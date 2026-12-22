@@ -26,5 +26,5 @@ internal sealed class FakeSyntax : IDocumentSyntax
     public ImmutableArray<HeadingAnchor> Anchors(RenderDocument doc) => MarkdownSyntax.Instance.Anchors(doc);
 
     /// <summary>This syntax as the document window takes it.</summary>
-    public DocumentLanguage Language => new(this, SourceEditor.MarkdownHighlighting);
+    public DocumentLanguage Language => new(this, Shared.Tui.SyntaxHighlighting.Markdown);
 }

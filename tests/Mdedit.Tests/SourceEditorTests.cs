@@ -13,13 +13,11 @@ namespace Mdedit.Tests;
 public sealed class SourceEditorTests
 {
     [Fact]
-    public void The_highlighting_is_the_built_in_Markdown_definition_by_name_and_by_extension()
+    public void The_highlighting_is_the_Markdown_one()
     {
         var editor = new SourceEditor();
 
-        Assert.NotNull(HighlightingManager.Instance.GetDefinition(SourceEditor.HighlightingName));
-        Assert.Same(HighlightingManager.Instance.GetDefinition(SourceEditor.HighlightingName), editor.HighlightingDefinition);
-        Assert.Same(editor.HighlightingDefinition, HighlightingManager.Instance.GetDefinitionByExtension(".md"));
+        Assert.Same(Shared.Tui.SyntaxHighlighting.Markdown, editor.HighlightingDefinition);
     }
 
     [Fact]

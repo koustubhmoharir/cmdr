@@ -7,7 +7,7 @@ namespace Shared.Tui;
 
 /// <summary>
 /// The syntax highlighting definitions of the viewers of the applications: the files and the languages that they show, by their
-/// names and their first line. The own grammars (JSON, YAML, TOML, AsciiDoc, .env and shell) are embedded from
+/// names and their first line. The own grammars (JSON, YAML, TOML, Markdown, AsciiDoc, .env and shell) are embedded from
 /// <c>Highlighting/*.xshd</c>; the other languages are the built-in definitions of the Terminal.Gui editor. Some of the built-in
 /// definitions name colours that the theme has no role for, so their grammar is loaded again with those colours given a role (see
 /// <see cref="LoadBuiltIn"/>).
@@ -57,6 +57,9 @@ public static class SyntaxHighlighting
     /// <summary>The AsciiDoc grammar (built on first use).</summary>
     private static readonly Lazy<IHighlightingDefinition> AsciidocGrammar = new(() => LoadOwn("Asciidoc.xshd"));
 
+    /// <summary>The Markdown grammar (built on first use).</summary>
+    private static readonly Lazy<IHighlightingDefinition> MarkdownGrammar = new(() => LoadOwn("Markdown.xshd"));
+
     /// <summary>The .env grammar (built on first use).</summary>
     private static readonly Lazy<IHighlightingDefinition> EnvGrammar = new(() => LoadOwn("Env.xshd"));
 
@@ -96,6 +99,9 @@ public static class SyntaxHighlighting
     /// <see cref="MaxLength"/> and <see cref="MaxLineLength"/> are not applied: <see cref="ForFile"/> and <see cref="ForLanguage"/> do.
     /// </summary>
     public static IHighlightingDefinition Asciidoc => AsciidocGrammar.Value;
+
+    /// <summary>The Markdown definition, for a view that needs it before it has a text (see <see cref="Asciidoc"/>).</summary>
+    public static IHighlightingDefinition Markdown => MarkdownGrammar.Value;
 
     /// <summary>
     /// The highlighting definition for a file, by its name and then by the interpreter named in its first line. The name is matched
@@ -164,6 +170,8 @@ public static class SyntaxHighlighting
                 return YamlGrammar.Value;
             case ".toml":
                 return TomlGrammar.Value;
+            case ".md" or ".markdown" or ".mdown" or ".mkd":
+                return MarkdownGrammar.Value;
             case ".adoc" or ".asciidoc" or ".asc":
                 return AsciidocGrammar.Value;
             case ".sh" or ".bash" or ".zsh" or ".ksh":
@@ -176,7 +184,6 @@ public static class SyntaxHighlighting
             ".csx" => ".cs",
             ".cxx" or ".hxx" => ".cpp",
             ".pyi" => ".py",
-            ".markdown" or ".mdown" or ".mkd" => ".md",
             ".props" or ".resx" or ".svg" or ".slnx" or ".xhtml" => ".xml",
             _ => extension,
         };

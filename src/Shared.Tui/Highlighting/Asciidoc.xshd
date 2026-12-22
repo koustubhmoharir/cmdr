@@ -22,8 +22,8 @@
   Known limitations: markup inside other markup, a title, a block title or a description term is not coloured separately; a mark that
   is closed on another line is not coloured; cell bars are coloured only between |=== lines.
 
-  Headings, emphasis, code, links and images look as in the built-in Markdown definition, which gives code no colour or font of its
-  own. The colours name their Terminal.Gui roles with category=; the foreground is the fallback for a theme without them.
+  Headings, emphasis, code, links and images look as in Markdown.xshd. Code has one quiet colour there and here, as a document may be
+  full of it. The colours name their Terminal.Gui roles with category=; the foreground is the fallback for a theme without them.
   The regular expressions that are element text are compiled with IgnorePatternWhitespace, so # is written as \#.
 -->
 <SyntaxDefinition name="Asciidoc" xmlns="http://icsharpcode.net/sharpdevelop/syntaxdefinition/2008">
@@ -32,13 +32,13 @@
   <Color name="Attribute" foreground="#9cdcfe" category="CodeAttribute" />
   <Color name="Directive" foreground="#c586c0" category="CodePreprocessor" />
   <Color name="Comment" foreground="#6a9955" category="CodeComment" />
-  <Color name="Block" foreground="#ce9178" category="CodeString" />
+  <Color name="Block" foreground="#b5cea8" category="CodeNumber" />
   <Color name="Delimiter" foreground="#d4d4d4" category="CodePunctuation" />
   <Color name="ListMarker" foreground="#b5cea8" category="CodeNumber" />
   <Color name="Admonition" foreground="#569cd6" category="CodeKeyword" fontWeight="bold" />
   <Color name="Emphasis" fontStyle="italic" />
   <Color name="StrongEmphasis" fontWeight="bold" />
-  <Color name="Code" />
+  <Color name="Code" foreground="#b5cea8" category="CodeNumber" />
   <Color name="Mark" foreground="#569cd6" category="CodeConstant" />
   <Color name="Link" foreground="#9cdcfe" category="CodeIdentifier" />
   <Color name="Image" foreground="#4ec9b0" category="CodeType" />

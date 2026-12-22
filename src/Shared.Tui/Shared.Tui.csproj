@@ -34,6 +34,7 @@
     <EmbeddedResource Include="Highlighting\Json.xshd" LogicalName="Shared.Tui.Highlighting.Json.xshd" />
     <EmbeddedResource Include="Highlighting\Yaml.xshd" LogicalName="Shared.Tui.Highlighting.Yaml.xshd" />
     <EmbeddedResource Include="Highlighting\Toml.xshd" LogicalName="Shared.Tui.Highlighting.Toml.xshd" />
+    <EmbeddedResource Include="Highlighting\Markdown.xshd" LogicalName="Shared.Tui.Highlighting.Markdown.xshd" />
     <EmbeddedResource Include="Highlighting\Asciidoc.xshd" LogicalName="Shared.Tui.Highlighting.Asciidoc.xshd" />
     <EmbeddedResource Include="Highlighting\Env.xshd" LogicalName="Shared.Tui.Highlighting.Env.xshd" />
     <EmbeddedResource Include="Highlighting\Shell.xshd" LogicalName="Shared.Tui.Highlighting.Shell.xshd" />

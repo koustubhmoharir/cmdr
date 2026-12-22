@@ -1,4 +1,5 @@
 using Mdedit.Core;
+using Shared.Tui;
 using Terminal.Gui.Editor.Highlighting;
 
 namespace Mdedit.Tui;
@@ -8,9 +9,11 @@ namespace Mdedit.Tui;
 /// <param name="Highlighting">The highlighting definition of the source editor, or null for no highlighting.</param>
 internal sealed record DocumentLanguage(IDocumentSyntax Syntax, IHighlightingDefinition? Highlighting)
 {
-    /// <summary>Markdown, with the built-in highlighting.</summary>
-    /// <exception cref="InvalidOperationException">The built-in Markdown highlighting definition cannot be found.</exception>
-    public static DocumentLanguage Markdown => new(MarkdownSyntax.Instance, SourceEditor.MarkdownHighlighting);
+    /// <summary>Markdown.</summary>
+    public static DocumentLanguage Markdown => new(MarkdownSyntax.Instance, SyntaxHighlighting.Markdown);
+
+    /// <summary>AsciiDoc.</summary>
+    public static DocumentLanguage Asciidoc => new(AsciidocSyntax.Instance, SyntaxHighlighting.Asciidoc);
 
     /// <summary>The name of the command that copies the source of the selection or block, such as <c>Copy Markdown</c>.</summary>
     /// <param name="syntax">The syntax of the source.</param>

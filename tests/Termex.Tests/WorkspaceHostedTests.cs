@@ -112,7 +112,7 @@ public sealed class WorkspaceHostedTests
         var config = new ConfigStandIn();
         using var workspace = new Workspace(
             app,
-            [new MarkdownEditorFactory(), new CommandEditorFactory(), logvu ?? new LogEditorFactory(), config, new CsvEditorFactory(), new TextEditorFactory()],
+            [new MarkdownEditorFactory(), new AsciidocEditorFactory(), new CommandEditorFactory(), logvu ?? new LogEditorFactory(), config, new CsvEditorFactory(), new TextEditorFactory()],
             folder,
             recent);
 
@@ -341,7 +341,7 @@ public sealed class WorkspaceHostedTests
                 return null;
             };
             Assert.False(((IBrowserHost)c.Workspace).OpenWith(commands, null));
-            Assert.Equal(["cmdr", "md", "logvu", "cfg", "csv", "text"], offered!.Select(editor => editor.Id));
+            Assert.Equal(["cmdr", "md", "adoc", "logvu", "cfg", "csv", "text"], offered!.Select(editor => editor.Id));
             yield break;
         }
     }

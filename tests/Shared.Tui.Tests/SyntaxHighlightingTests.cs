@@ -119,9 +119,9 @@ public sealed class SyntaxHighlightingTests
     [InlineData("a.h", "C++")]
     [InlineData("a.py", "Python")]
     [InlineData("a.pyi", "Python")]
-    [InlineData("a.md", "MarkDown")]
-    [InlineData("a.markdown", "MarkDown")]
-    [InlineData("a.mkd", "MarkDown")]
+    [InlineData("a.md", "Markdown")]
+    [InlineData("a.markdown", "Markdown")]
+    [InlineData("a.mkd", "Markdown")]
     [InlineData("a.html", "HTML")]
     [InlineData("a.css", "CSS")]
     [InlineData("a.go", "Go")]
@@ -317,7 +317,7 @@ public sealed class SyntaxHighlightingTests
         { "toml", "Section", VisualRole.CodeType },
         { "asciidoc", "Heading", VisualRole.CodeKeyword }, { "asciidoc", "BlockTitle", VisualRole.CodeFunctionName },
         { "asciidoc", "Attribute", VisualRole.CodeAttribute }, { "asciidoc", "Directive", VisualRole.CodePreprocessor },
-        { "asciidoc", "Comment", VisualRole.CodeComment }, { "asciidoc", "Block", VisualRole.CodeString },
+        { "asciidoc", "Comment", VisualRole.CodeComment }, { "asciidoc", "Block", VisualRole.CodeNumber }, { "asciidoc", "Code", VisualRole.CodeNumber },
         { "asciidoc", "Delimiter", VisualRole.CodePunctuation }, { "asciidoc", "ListMarker", VisualRole.CodeNumber },
         { "asciidoc", "Admonition", VisualRole.CodeKeyword }, { "asciidoc", "Mark", VisualRole.CodeConstant },
         { "asciidoc", "Link", VisualRole.CodeIdentifier }, { "asciidoc", "Image", VisualRole.CodeType },

@@ -33,19 +33,11 @@ namespace Mdedit.Tui;
 /// editor then moves the caret to the head line of a fold it has folded over.
 /// </para>
 /// <para>
-/// <b>Highlighting.</b> The definition is given to the constructor. The Markdown one is <see cref="HighlightingName"/> (the <c>MarkDown-Mode</c>
-/// grammar), found through the default <see cref="HighlightingManager"/> (see <see cref="MarkdownHighlighting"/>). A missing definition is a
-/// broken installation and fails.
+/// <b>Highlighting.</b> The definition is given to the constructor (see <see cref="SyntaxHighlighting"/>).
 /// </para>
 /// </remarks>
 internal sealed class SourceEditor : TextArea
 {
-    /// <summary>The name of the built-in Markdown highlighting definition, as <see cref="HighlightingManager"/> registers it.</summary>
-    internal const string HighlightingName = "MarkDown";
-
-    /// <summary>The extension whose definition is used when the name is not found.</summary>
-    internal const string HighlightingExtension = ".md";
-
     /// <summary>The key that toggles word wrap.</summary>
     internal static readonly Key WrapKey = Key.W.WithAlt;
     internal event Action? WrapRequested;
@@ -67,17 +59,9 @@ internal sealed class SourceEditor : TextArea
     /// <summary>The user's word wrap choice, which <see cref="ApplyWrap"/> applies to the editor's <see cref="WordWrap"/> while it is shown.</summary>
     private bool _wrap = true;
 
-    /// <summary>The built-in Markdown highlighting definition.</summary>
-    /// <exception cref="InvalidOperationException">The definition cannot be found.</exception>
-    internal static IHighlightingDefinition MarkdownHighlighting =>
-        HighlightingManager.Instance.GetDefinition(HighlightingName)
-            ?? HighlightingManager.Instance.GetDefinitionByExtension(HighlightingExtension)
-            ?? throw new InvalidOperationException($"The highlighting definition '{HighlightingName}' is not available.");
-
     /// <summary>Creates an empty editor with the Markdown highlighting (see <see cref="SourceEditor(IHighlightingDefinition?)"/>).</summary>
-    /// <exception cref="InvalidOperationException">The built-in Markdown highlighting definition cannot be found.</exception>
     public SourceEditor()
-        : this(MarkdownHighlighting)
+        : this(SyntaxHighlighting.Markdown)
     {
     }
 
