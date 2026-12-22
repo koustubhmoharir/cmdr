@@ -25,6 +25,9 @@ public sealed partial class MainWindowTests
     private const string FifteenText = "Paragraph 15";
     private const int MiddleRow = 4;
 
+    // The same row on the screen, where the search bar is above the text.
+    private const int MiddleScreenRow = MiddleRow + 1;
+
     private static SearchQuery Query(string text) => new(text, false, false, false);
 
     [Fact]
@@ -51,7 +54,7 @@ public sealed partial class MainWindowTests
         Assert.True(viewFocus);
         Assert.False(fieldFocus);
         Assert.True(session.Window.Search.IsOpen);
-        Assert.Equal(MiddleRow, session.Screens[^1].RowOf(FifteenText));
+        Assert.Equal(MiddleScreenRow, session.Screens[^1].RowOf(FifteenText));
         Assert.Equal(ActiveBackground, AttributeOf(session.Screens[^1], FifteenText).Background);
     }
 
@@ -75,7 +78,7 @@ public sealed partial class MainWindowTests
         List<TerminalScreen> screens = TerminalHarness.RunWindow(app, window, 40, 12, () => { });
 
         Assert.Equal(new SourceRange(start, start + FifteenText.Length), window.View.SelectionRange);
-        Assert.Equal(MiddleRow + 1, screens[^1].RowOf(FifteenText));
+        Assert.Equal(MiddleScreenRow, screens[^1].RowOf(FifteenText));
     }
 
     [Fact]
@@ -104,7 +107,7 @@ public sealed partial class MainWindowTests
         Assert.Equal(start + FifteenText.Length, state.End);
         Assert.Equal(FifteenText, state.Text);
         Assert.Equal(MiddleRow, state.Row);
-        Assert.Equal(MiddleRow, session.Screens[^1].RowOf(FifteenText));
+        Assert.Equal(MiddleScreenRow, session.Screens[^1].RowOf(FifteenText));
     }
 
     [Fact]
@@ -130,7 +133,7 @@ public sealed partial class MainWindowTests
 
         Assert.Equal(start, window.Editor.SelectionStart);
         Assert.Equal(MiddleRow, window.Editor.CaretVisibleRow - window.Editor.Viewport.Y);
-        Assert.Equal(MiddleRow + 1, screens[^1].RowOf(FifteenText));
+        Assert.Equal(MiddleScreenRow, screens[^1].RowOf(FifteenText));
     }
 
     [Fact]
@@ -143,7 +146,7 @@ public sealed partial class MainWindowTests
 
         Assert.Null(session.Window.View.SelectionRange);
         Assert.Equal(line, session.Window.View.CursorOffset);
-        Assert.Equal(MiddleRow, session.Screens[^1].RowOf(FifteenText));
+        Assert.Equal(MiddleScreenRow, session.Screens[^1].RowOf(FifteenText));
     }
 
     [Fact]

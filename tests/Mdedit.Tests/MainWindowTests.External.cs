@@ -458,7 +458,7 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.CursorDown),
             (_, window) => window.CheckExternalChange());
 
-        Assert.Contains("is a folder, not a file", session.Screens[1].Text(MessageRow), StringComparison.Ordinal);
+        Assert.Contains("'notes.md' is a folder, not a file", session.Screens[1].Text(MessageRow), StringComparison.Ordinal);
         Assert.DoesNotContain("folder", session.Screens[^1].Text(MessageRow), StringComparison.Ordinal);
         Assert.Equal(0, session.Host.QuitCount);
     }

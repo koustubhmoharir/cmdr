@@ -365,6 +365,13 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// <summary>The name of the file, without its folder.</summary>
     private string FileName => Path.GetFileName(_opened.Path);
 
+    /// <summary>
+    /// A file error as the message line shows it: the path of the document is replaced by its name, so that a long path does not push the reason
+    /// off the line.
+    /// </summary>
+    /// <param name="error">The error, which may hold the full path.</param>
+    private string FileError(string error) => error.Replace(CurrentPath, FileName, StringComparison.Ordinal);
+
     /// <summary>The application, for the questions of edit mode. Only used while the window runs.</summary>
     private IApplication Ui => App ?? throw new InvalidOperationException("The window is not running in an application.");
 
@@ -1218,7 +1225,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
                     ShowMessage(Reloaded, error: false);
                     break;
                 case SaveOutcome.Failed:
-                    ShowMessage(result.Error ?? "the file cannot be saved", error: true);
+                    ShowMessage(FileError(result.Error ?? "the file cannot be saved"), error: true);
                     break;
             }
 
@@ -1365,7 +1372,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
                 break;
             case ExternalOutcome.Failed:
                 RefreshDirty();
-                ShowMessage(result.Error ?? "the file cannot be read", error: true);
+                ShowMessage(FileError(result.Error ?? "the file cannot be read"), error: true);
                 break;
         }
     }
