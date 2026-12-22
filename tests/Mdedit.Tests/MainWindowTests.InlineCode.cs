@@ -18,7 +18,7 @@ public sealed partial class MainWindowTests
     private static void InlineCodeKeyPress(IApplication app) => app.Keyboard.RaiseKeyDownEvent(MainWindow.InlineCodeKey);
 
     // Presses Ctrl+' and answers the dialog: the field's text is kept in `shown`, `typed` replaces it (null keeps it), and Enter or Esc closes.
-    private static void AnswerInlineCode(IApplication app, string? typed, List<string> shown, bool cancel = false)
+    internal static void AnswerInlineCode(IApplication app, string? typed, List<string> shown, bool cancel = false)
     {
         using var watch = new DialogWatch(app, "the inline code dialog", view => view is TextInputDialog, view =>
         {
@@ -258,5 +258,28 @@ public sealed partial class MainWindowTests
         Assert.Contains(MdeditHints.EditCommands(), c => c is { Name: "Inline code…", KeyText: "^'" });
         Assert.DoesNotContain(MdeditHints.ReadCommands(onLink: false, inTable: false), c => c.Name == "Inline code…");
         Assert.DoesNotContain("^'", MdeditHints.View.Text + MdeditHints.Edit.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void InlineCode_with_a_tab_is_not_opened_in_the_field_which_would_drop_it()
+    {
+        const string text = "x `a\tb` y\n";
+        bool asked = true;
+        Session session = Run(
+            Opened("notes.md", text),
+            100,
+            12,
+            (_, window) => window.NewKeyDownEvent(MainWindow.ModeKey),
+            (_, window) => window.Editor.PlaceCaret(Index(text, "b"), null),
+            (app, _) =>
+            {
+                InlineCodeKeyPress(app);
+                asked = app.TopRunnableView is TextInputDialog;
+            });
+
+        Assert.False(asked);
+        Assert.Contains(Enumerable.Range(0, 12), row => session.Screens[^1].Text(row).Contains(MainWindow.TabInCode, StringComparison.Ordinal));
+        Assert.Equal(text, session.Window.Editor.Buffer.Text);
+        Assert.False(session.Window.Dirty);
     }
 }

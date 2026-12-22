@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Mdedit.Core.Editing;
 using Mdedit.Core.Render;
 
@@ -148,6 +149,147 @@ public sealed class InlineCodeTests
     public void An_asciidoc_code_is_written_in_its_place(string code, string source, string expected)
     {
         Assert.Equal(expected, Write(AsciidocSyntax.Instance, source, code));
+    }
+
+    // A caret in the attribute list, or directly before the mark, is in no code.
+    [Theory]
+    [InlineData("[#f^oo]`abc`\r\n", false)]
+    [InlineData("[#foo^]`abc`\r\n", false)]
+    [InlineData("[#foo]^`abc`\r\n", false)]
+    [InlineData("[#foo]`^abc`\r\n", true)]
+    [InlineData("[#foo]``a^bc``\r\n", true)]
+    [InlineData("x ^`abc`", false)]
+    public void A_caret_is_in_a_code_only_after_its_opening_mark(string marked, bool inside)
+    {
+        int caret = marked.IndexOf('^');
+
+        InlineCodeSpan? found = InlineCode.At(AsciidocSyntax.Instance.Parse(marked.Remove(caret, 1)), caret, inView: false);
+
+        Assert.Equal(inside, found is not null);
+    }
+
+    // Each of these would change what is beside the place: the list would become text, or go to the new code.
+    [Theory]
+    [InlineData("[#f^oo]`abc`\r\n")]
+    [InlineData("[#foo^]`abc`\r\n")]
+    [InlineData("[#foo]^`abc`\r\n")]
+    [InlineData("[.r]^*b*")]
+    public void An_insertion_that_would_break_or_take_an_attribute_list_is_refused(string marked)
+    {
+        Assert.Equal(InlineCode.CantWrite, Write(AsciidocSyntax.Instance, marked, "xyz"));
+    }
+
+    // Asciidoctor makes formulas of these between backticks.
+    [Theory]
+    [InlineData("stem:[x]", "`+stem:[x]+`")]
+    [InlineData("latexmath:[x]", "`+latexmath:[x]+`")]
+    [InlineData("asciimath:[x]", "`+asciimath:[x]+`")]
+    [InlineData("stem:q[x]", "`+stem:q[x]+`")]
+    public void An_asciidoc_formula_macro_is_passed_through(string code, string written)
+    {
+        Assert.Equal($"x {written} y", Write(AsciidocSyntax.Instance, "x ^ y", code));
+    }
+
+    // A fence longer than every run of the paragraph is not closed or opened by one of them.
+    [Theory]
+    [InlineData("`a ``b ^", "x", "`a ``b ```x```")]
+    [InlineData("```x ``y `z ^", "x", "```x ``y `z ````x````")]
+    [InlineData("a\n\n`a ``b ^\n\n```", "x", "a\n\n`a ``b ```x```\n\n```")]
+    [InlineData("`a ``b ^", "`", InlineCode.CantWrite)]
+    public void A_markdown_fence_is_longer_than_the_runs_around_when_it_has_to_be(string source, string code, string expected)
+    {
+        Assert.Equal(expected, Write(MarkdownSyntax.Instance, source, code));
+    }
+
+    [Theory]
+    [InlineData(false, "a\n^", "a\n`x`")]
+    [InlineData(true, "a\n^", "a\n`x`")]
+    [InlineData(false, "a\r\n^", "a\r\n`x`")]
+    [InlineData(true, "a\r\n^", "a\r\n`x`")]
+    [InlineData(false, "a\r\n^\r\n\r\nb", "a\r\n`x`\r\n\r\nb")]
+    [InlineData(true, "a\r\n^\r\n\r\nb", "a\r\n`x`\r\n\r\nb")]
+    [InlineData(false, "- a\n^", "- a\n`x`")]
+    [InlineData(true, "* a\n^", "* a\n`x`")]
+    [InlineData(false, "- a\r\n^\r\n- b", "- a\r\n`x`\r\n- b")]
+    [InlineData(false, "> a\n^", "> a\n`x`")]
+    [InlineData(true, "> a\n^", "> a\n`x`")]
+    [InlineData(false, "> a\r\n> ^", "> a\r\n> `x`")]
+    [InlineData(false, "a  \n^", "a  \n`x`")]
+    // Between two paragraphs, and above one, the code would join them.
+    [InlineData(false, "a\n^\nb", InlineCode.CantWrite)]
+    [InlineData(true, "a\n^\nb", InlineCode.CantWrite)]
+    [InlineData(false, "a\r\n^\r\nb", InlineCode.CantWrite)]
+    [InlineData(true, "a\n\n^\nb", InlineCode.CantWrite)]
+    [InlineData(false, "^\nb", InlineCode.CantWrite)]
+    // The backslash at the end of the line above would become a line break.
+    [InlineData(false, "a\\\n^", InlineCode.CantWrite)]
+    // A line below a table would be one more row.
+    [InlineData(false, "| h |\n|---|\n| c |\n^", InlineCode.CantWrite)]
+    public void An_empty_line_below_a_paragraph_takes_a_code(bool asciidoc, string source, string expected)
+    {
+        Assert.Equal(expected, Write(Syntax(asciidoc), source, "x"));
+    }
+
+    [Theory]
+    [InlineData(false, "a ^ b", "a `p\tq` b")]
+    [InlineData(true, "a ^ b", "a `p\tq` b")]
+    [InlineData(true, "|===\n| ^\n|===\n", "|===\n| `p\tq`\n|===\n")]
+    [InlineData(false, "| h |\n|---|\n| ^ |", "| h |\n|---|\n| `p\tq` |")]
+    public void A_tab_is_written_as_a_tab_and_given_back(bool asciidoc, string source, string expected)
+    {
+        IDocumentSyntax syntax = Syntax(asciidoc);
+
+        Assert.Equal(expected, Write(syntax, source, "p\tq"));
+        Assert.Equal("p\tq", InlineCode.At(syntax.Parse(expected), expected.IndexOf('q'), inView: false)?.Text);
+    }
+
+    [Theory]
+    [InlineData("`a\tb`", "a\tb")]
+    [InlineData("`a&#9;b`", "a&#9;b")]
+    [InlineData("`a&#09;b`", "a\tb")]
+    [InlineData("`a b`", "a b")]
+    [InlineData("`a&#32;b`", "a b")]
+    public void The_text_of_an_asciidoc_code_tells_a_tab_from_a_blank(string source, string expected)
+    {
+        Assert.Equal(expected, InlineCode.At(AsciidocSyntax.Instance.Parse(source), 1, inView: false)?.Text);
+    }
+
+    [Theory]
+    [InlineData(false, "`a ``b ", "`")]
+    [InlineData(true, "ab `c`d", "x")]
+    public void A_refusal_parses_the_document_a_few_times(bool asciidoc, string end, string code)
+    {
+        var syntax = new CountingSyntax(Syntax(asciidoc));
+        string source = string.Concat(Enumerable.Repeat("Some words.\n\n", 20)) + end;
+        int at = asciidoc ? source.Length - 1 : source.Length;
+
+        ViewEditResult result = InlineCode.Replace(syntax, Syntax(asciidoc).Parse(source), at, at, code);
+
+        Assert.Equal(new ViewEditResult.Refusal(InlineCode.CantWrite), result);
+        Assert.InRange(syntax.Whole, 1, 8);
+    }
+
+    /// <summary>Counts the parses of a whole document, which is longer than any line that a form is tried in alone.</summary>
+    private sealed class CountingSyntax(IDocumentSyntax inner) : IDocumentSyntax
+    {
+        public int Whole { get; private set; }
+
+        public string Name => inner.Name;
+
+        public bool CanEditView => inner.CanEditView;
+
+        public RenderDocument Parse(string text, ICodeColorizer? colorizer = null, IIncludeSource? includes = null)
+        {
+            Whole += text.Length > 100 ? 1 : 0;
+            return inner.Parse(text, colorizer, includes);
+        }
+
+        public string CopySource(RenderDocument doc, int start, int end) => inner.CopySource(doc, start, end);
+
+        public ImmutableArray<HeadingAnchor> Anchors(RenderDocument doc) => inner.Anchors(doc);
+
+        public IReadOnlyList<InlineCodeForm> InlineCodeForms(string code, bool inTableCell, string around) =>
+            inner.InlineCodeForms(code, inTableCell, around);
     }
 
     [Theory]

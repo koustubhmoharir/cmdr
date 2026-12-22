@@ -29,33 +29,48 @@ public sealed class MarkdownSyntax : IDocumentSyntax
     public ImmutableArray<HeadingAnchor> Anchors(RenderDocument doc) => HeadingAnchors.Of(doc);
 
     /// <summary>
-    /// Fences of the two shortest lengths that are no run of backticks in the text, with a blank inside each end where CommonMark needs
-    /// one to keep the text. A pipe is escaped in a table cell.
+    /// Fences of the two shortest lengths that are no run of backticks in the text, then one longer than every run of backticks in the
+    /// text and in the paragraph around it, which no run there can close or open. There is a blank inside each end where CommonMark
+    /// needs one to keep the text. A pipe is escaped in a table cell.
     /// </summary>
     /// <inheritdoc/>
-    public IReadOnlyList<string> InlineCodeForms(string code, bool inTableCell)
+    public IReadOnlyList<InlineCodeForm> InlineCodeForms(string code, bool inTableCell, string around)
     {
         ArgumentNullException.ThrowIfNull(code);
+        ArgumentNullException.ThrowIfNull(around);
 
-        var runs = new HashSet<int>();
-        for (int index = 0, run = 0; index < code.Length; index++)
-        {
-            run = code[index] == '`' ? run + 1 : 0;
-            if (run > 0 && (index + 1 == code.Length || code[index + 1] != '`'))
-            {
-                runs.Add(run);
-            }
-        }
+        HashSet<int> runs = BacktickRuns(code);
 
         // One blank is stripped from each end when both ends have one and the text is not all blanks; a backtick at an end needs the blank.
         bool pad = code.StartsWith('`') || code.EndsWith('`') || (code.StartsWith(' ') && code.EndsWith(' ') && code.Trim(' ').Length > 0);
         string blank = pad ? " " : string.Empty;
         string text = inTableCell ? code.Replace("|", @"\|", StringComparison.Ordinal) : code;
-        return Enumerable.Range(1, runs.Count + 2)
-            .Where(length => !runs.Contains(length))
-            .Take(2)
+        List<int> lengths = Enumerable.Range(1, runs.Count + 2).Where(length => !runs.Contains(length)).Take(2).ToList();
+        int longer = BacktickRuns(around).Concat(runs).DefaultIfEmpty(0).Max() + 1;
+        if (!lengths.Contains(longer))
+        {
+            lengths.Add(longer);
+        }
+
+        return lengths
             .Select(length => new string('`', length))
-            .Select(fence => fence + blank + text + blank + fence)
+            .Select(fence => new InlineCodeForm(fence + blank, text, blank + fence))
             .ToArray();
+    }
+
+    /// <summary>The lengths of the runs of backticks of a text.</summary>
+    private static HashSet<int> BacktickRuns(string text)
+    {
+        var runs = new HashSet<int>();
+        for (int index = 0, run = 0; index < text.Length; index++)
+        {
+            run = text[index] == '`' ? run + 1 : 0;
+            if (run > 0 && (index + 1 == text.Length || text[index + 1] != '`'))
+            {
+                runs.Add(run);
+            }
+        }
+
+        return runs;
     }
 }

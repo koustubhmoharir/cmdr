@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text;
 using Mdedit.Core.Render;
 using Mdedit.Core.Tables;
 
@@ -59,7 +60,7 @@ public static class InlineCode
 
     /// <summary>
     /// The inline code that a caret is in, or null. In the source, the caret is between characters and is in a code when it is after its
-    /// start and before its end. In the rendered view the caret is on a shown character, and is in a code when that character is one of it.
+    /// opening mark and before its end: in an attribute list before the mark, or directly before the mark, it is not. In the rendered view the caret is on a shown character, and is in a code when that character is one of it.
     /// </summary>
     /// <param name="doc">The document.</param>
     /// <param name="offset">The caret's source offset.</param>
@@ -73,13 +74,13 @@ public static class InlineCode
             {
                 bool inside = inView
                     ? CodeCells(block, span).Any(cell => block.Start + cell.Offset == offset)
-                    : block.Start + span.OuterStart < offset && offset < block.Start + span.OuterEnd;
+                    : block.Start + MarkStart(span) < offset && offset < block.Start + span.OuterEnd;
                 if (inside)
                 {
                     return new InlineCodeSpan(
                         block.Start + MarkStart(span),
                         block.Start + span.OuterEnd,
-                        string.Concat(CodeCells(block, span).Select(cell => cell.Text)));
+                        ShownText(doc, block, CodeCells(block, span)));
                 }
             }
         }
@@ -217,7 +218,7 @@ public static class InlineCode
 
         Run line = first.Runs[selected[0].Run];
         Cell[] cells = selected.Select(cell => line.Cells[cell.Index]).ToArray();
-        string text = string.Concat(cells.Select(cell => cell.Text));
+        string text = ShownText(doc, first, cells);
         int low = EditSite.EscapeStart(doc, first, first.Start + cells[0].Offset);
         int high = first.Start + cells[^1].Offset + SourceLength.Of(doc, first, line, selected[^1].Index);
         var offsets = cells.Select(cell => first.Start + cell.Offset).ToHashSet();
@@ -329,18 +330,24 @@ public static class InlineCode
         }
 
         bool inTable = doc.Blocks.Any(block => block.Kind == BlockKind.Table && block.Start <= start && end <= block.End);
-        foreach (string form in syntax.InlineCodeForms(code, inTable))
+        var places = new Dictionary<(string Open, string Close), bool>();
+        bool first = true;
+        foreach (InlineCodeForm form in syntax.InlineCodeForms(code, inTable, Paragraph(doc.Text, start, end)))
         {
-            string written = held + form;
-            string text = string.Concat(doc.Text.AsSpan(0, start), written, doc.Text.AsSpan(end));
-            RenderDocument after = syntax.Parse(text);
-            var edit = new Edit(start, end, written.Length, held.Length);
-            if (!ShowsCode(after, edit, code) || !KeepsTheRest(doc, after, edit))
+            // The first form is the usual one and is tried at once. Each later one is parsed with the whole document only when it reads
+            // as the text by itself and its marks can stand at the place.
+            if (!first && !(Reads(syntax, form, code, inTable) && Stands(syntax, doc, start, end, held, form, places)))
             {
                 continue;
             }
 
-            int caret = start + written.Length;
+            first = false;
+            if (Verified(syntax, doc, start, end, held, form.Text, code) is not var (text, after, edit))
+            {
+                continue;
+            }
+
+            int caret = start + edit.Length;
             if (alignTables && inTable)
             {
                 if (Align(syntax, doc, after, edit) is not { } aligned)
@@ -356,6 +363,94 @@ public static class InlineCode
         }
 
         return new ViewEditResult.Refusal(CantWrite);
+    }
+
+    /// <summary>The new source with a form written over the range, when it shows the text as one code and everything else as before.</summary>
+    private static (string Text, RenderDocument After, Edit Edit)? Verified(
+        IDocumentSyntax syntax,
+        RenderDocument doc,
+        int start,
+        int end,
+        string held,
+        string form,
+        string code)
+    {
+        string written = held + form;
+        string text = string.Concat(doc.Text.AsSpan(0, start), written, doc.Text.AsSpan(end));
+        RenderDocument after = syntax.Parse(text);
+        var edit = new Edit(start, end, written.Length, held.Length);
+        return ShowsCode(after, edit, code) && KeepsTheRest(doc, after, edit) ? (text, after, edit) : null;
+    }
+
+    /// <summary>
+    /// Whether the marks of a form can stand at the place: the form with a plain word as its content is verified. The marks join what
+    /// is beside them or not whatever is between them, and a plain word joins nothing, so marks that fail with it fail with every
+    /// content. One parse of the document answers for all forms with the same marks.
+    /// </summary>
+    private static bool Stands(
+        IDocumentSyntax syntax,
+        RenderDocument doc,
+        int start,
+        int end,
+        string held,
+        InlineCodeForm form,
+        Dictionary<(string Open, string Close), bool> places)
+    {
+        const string word = "x";
+        if (!places.TryGetValue((form.Open, form.Close), out bool stands))
+        {
+            stands = Verified(syntax, doc, start, end, held, form.Open + word + form.Close, word) is not null;
+            places.Add((form.Open, form.Close), stands);
+        }
+
+        return stands;
+    }
+
+    /// <summary>
+    /// Whether a form reads as the text in a line of its own. Such a line is parsed at once; a form that does not read there does not
+    /// read in the document.
+    /// </summary>
+    private static bool Reads(IDocumentSyntax syntax, InlineCodeForm form, string code, bool inTable)
+    {
+        // A table reads "\|" as a pipe before anything else reads the cell.
+        string alone = inTable ? form.Text.Replace(@"\|", "|", StringComparison.Ordinal) : form.Text;
+        RenderDocument line = syntax.Parse($"x {alone} y");
+        return line.Blocks is [var block] && block.InlineSpans.Where(span => span.Kind == InlineSpanKind.Code).ToList() is [var found]
+            && ShownText(line, block, CodeCells(block, found)) == code;
+    }
+
+    /// <summary>The lines around a range up to the blank lines before and after it.</summary>
+    private static string Paragraph(string text, int start, int end)
+    {
+        static bool Blank(string value, int from, int to) => value.AsSpan(from, to - from).IsWhiteSpace();
+
+        int low = start == 0 ? 0 : text.LastIndexOf('\n', start - 1) + 1;
+        while (low > 0)
+        {
+            int previous = low == 1 ? 0 : text.LastIndexOf('\n', low - 2) + 1;
+            if (Blank(text, previous, low))
+            {
+                break;
+            }
+
+            low = previous;
+        }
+
+        int newline = text.IndexOf('\n', end);
+        int high = newline < 0 ? text.Length : newline;
+        while (high < text.Length)
+        {
+            int next = text.IndexOf('\n', high + 1);
+            int stop = next < 0 ? text.Length : next;
+            if (Blank(text, high, stop))
+            {
+                break;
+            }
+
+            high = stop;
+        }
+
+        return text[low..high];
     }
 
     /// <summary>
@@ -413,6 +508,23 @@ public static class InlineCode
         Cells(block).Where(cell => cell.IsMapped && (cell.Style.Inline & InlineStyle.Code) != 0
             && cell.Offset >= span.InnerStart && cell.Offset < span.InnerEnd);
 
+    /// <summary>
+    /// The text that shown characters of the source stand for. A tab is shown as a blank: the text holds the tab where the source has
+    /// one there, or a reference to it (<c>&amp;#09;</c>, with two digits, as Asciidoctor reads none with one).
+    /// </summary>
+    private static string ShownText(RenderDocument doc, RenderBlock block, IEnumerable<Cell> cells)
+    {
+        var text = new StringBuilder();
+        foreach (Cell cell in cells)
+        {
+            bool tab = cell.Text == " " && cell.IsMapped && doc.Text.AsSpan(block.Start + cell.Offset) is ['\t', ..]
+                or ['&', '#', '0', '9', ';', ..];
+            text.Append(tab ? "\t" : cell.Text);
+        }
+
+        return text.ToString();
+    }
+
     /// <summary>The offset of a code's opening mark, after its attribute list.</summary>
     private static int MarkStart(InlineSpan span) =>
         span.Opener.StartsWith('[') ? span.OuterStart + span.Opener.LastIndexOf(']') + 1 : span.OuterStart;
@@ -443,7 +555,8 @@ public static class InlineCode
                 }
                 else if (span.Kind == InlineSpanKind.Code)
                 {
-                    bool apart = end <= outerStart || start >= outerEnd;
+                    // An insertion in the attribute list before the mark is left to the verification.
+                    bool apart = end <= outerStart || start >= outerEnd || (start == end && start <= block.Start + MarkStart(span));
                     bool covered = (start <= outerStart || start == block.Start + MarkStart(span)) && end >= outerEnd;
                     if (!apart && !covered)
                     {
@@ -524,8 +637,8 @@ public static class InlineCode
                 && (entry.Cell.Style.Inline & InlineStyle.Code) != 0
                 && entry.Cell.Style == written[0].Cell.Style
                 && (entry.Cell.LinkId < 0 || owner.Links[entry.Cell.LinkId].Start < edit.Start))
-            && string.Concat(written.Select(entry => entry.Cell.Text)) == code
-            && string.Concat(CodeCells(owner, found).Select(cell => cell.Text)) == code;
+            && string.Concat(written.Select(entry => ShownText(after, entry.Block, [entry.Cell]))) == code
+            && ShownText(after, owner, CodeCells(owner, found)) == code;
     }
 
     /// <summary>One block as the verification compares it.</summary>
@@ -572,8 +685,12 @@ public static class InlineCode
         && first.Zip(second).All(pair => pair.First.Block == pair.Second.Block && pair.First.Cells.SequenceEqual(pair.Second.Cells));
 
     /// <summary>
-    /// Whether everything outside the written part shows as before. An insertion in no block, on a blank line, may make a paragraph of its
-    /// own.
+    /// Whether everything outside the written part shows as before. Two things are tolerated. An insertion in no block, on a blank line,
+    /// may make a paragraph of its own. And an insertion on an empty line may continue the block above: every block keeps its kind,
+    /// containers and characters, and the only difference is that the line break before the insertion now shows in the block of the
+    /// code, as one blank at its offset or as the start of one more line. An empty line is one with nothing but blanks and <c>&gt;</c>
+    /// before the insertion and nothing but blanks after it. The break after the line is not tolerated, so the block below is never
+    /// joined.
     /// </summary>
     private static bool KeepsTheRest(RenderDocument before, RenderDocument after, Edit edit)
     {
@@ -594,7 +711,12 @@ public static class InlineCode
 
         List<Shown> old = Show(before, at => at >= low && at < high, at => at);
         List<Shown> now = Show(after, at => at >= low && at < high + shift, at => at < edit.Start ? at : at - shift);
-        if (Same(old, now))
+        if (!KeepsAttributes(before, after, edit))
+        {
+            return false;
+        }
+
+        if (Same(old, now) || Continues(before, after, edit, old, now))
         {
             return true;
         }
@@ -618,6 +740,73 @@ public static class InlineCode
 
         now.RemoveAt(added);
         return Same(old, now);
+    }
+
+    /// <summary>
+    /// Whether every marked text outside the replaced range that has an attribute list still has it. An id or a role does not always
+    /// show, and marks written between a list and its text would take it over.
+    /// </summary>
+    private static bool KeepsAttributes(RenderDocument before, RenderDocument after, Edit edit)
+    {
+        int shift = edit.Length - (edit.End - edit.Start);
+        static IEnumerable<(InlineSpan Span, int End)> Attributed(RenderDocument doc) => doc.Blocks.SelectMany(block => block.InlineSpans
+            .Where(span => span.Opener.StartsWith('['))
+            .Select(span => (span, block.Start + span.OuterEnd)));
+
+        var now = Attributed(after).Select(entry => (entry.Span.Kind, entry.Span.Opener, entry.End)).ToHashSet();
+        return Attributed(before)
+            .Select(entry => (entry.Span, entry.End, Start: entry.End - (entry.Span.OuterEnd - entry.Span.OuterStart)))
+            .Where(entry => !(entry.Start >= edit.Start && entry.End <= edit.End))
+            .All(entry => now.Contains((entry.Span.Kind, entry.Span.Opener, entry.End <= edit.Start ? entry.End : entry.End + shift)));
+    }
+
+    /// <summary>Whether an insertion on an empty line only continues the block above (see <see cref="KeepsTheRest"/>).</summary>
+    private static bool Continues(RenderDocument before, RenderDocument after, Edit edit, List<Shown> old, List<Shown> now)
+    {
+        string source = before.Text;
+        if (edit.Start != edit.End || edit.Start == 0 || old.Count != now.Count)
+        {
+            return false;
+        }
+
+        int lineStart = source.LastIndexOf('\n', edit.Start - 1) + 1;
+        int newline = source.IndexOf('\n', edit.Start);
+        int lineEnd = newline < 0 ? source.Length : newline;
+        if (lineStart == 0 || source.AsSpan(lineStart, edit.Start - lineStart).ContainsAnyExcept(' ', '\t', '>')
+            || !source.AsSpan(edit.Start, lineEnd - edit.Start).IsWhiteSpace() && lineEnd > edit.Start)
+        {
+            return false;
+        }
+
+        int brk = lineStart >= 2 && source[lineStart - 2] == '\r' ? lineStart - 2 : lineStart - 1;
+        string blankAtBreak = $"\0{brk}";
+        bool tolerated = false;
+        for (int index = 0; index < old.Count; index++)
+        {
+            if (old[index].Block != now[index].Block)
+            {
+                return false;
+            }
+
+            ImmutableArray<string> was = old[index].Cells;
+            ImmutableArray<string> cells = now[index].Cells;
+            if (was.SequenceEqual(cells))
+            {
+                continue;
+            }
+
+            RenderBlock block = after.Blocks[index];
+            int extra = Enumerable.Range(0, cells.Length).FirstOrDefault(i => i >= was.Length || was[i] != cells[i]);
+            bool visible = cells[extra] == "\n" || (cells[extra].StartsWith(" \0", StringComparison.Ordinal) && cells[extra].EndsWith(blankAtBreak, StringComparison.Ordinal));
+            if (tolerated || !visible || block.Start > edit.Start || block.End < edit.Start || !was.SequenceEqual(cells.RemoveAt(extra)))
+            {
+                return false;
+            }
+
+            tolerated = true;
+        }
+
+        return tolerated;
     }
 
     /// <summary>

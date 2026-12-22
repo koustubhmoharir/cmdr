@@ -25,7 +25,8 @@ internal sealed class FakeSyntax : IDocumentSyntax
 
     public ImmutableArray<HeadingAnchor> Anchors(RenderDocument doc) => MarkdownSyntax.Instance.Anchors(doc);
 
-    public IReadOnlyList<string> InlineCodeForms(string code, bool inTableCell) => MarkdownSyntax.Instance.InlineCodeForms(code, inTableCell);
+    public IReadOnlyList<InlineCodeForm> InlineCodeForms(string code, bool inTableCell, string around) =>
+        MarkdownSyntax.Instance.InlineCodeForms(code, inTableCell, around);
 
     /// <summary>This syntax as the document window takes it.</summary>
     public DocumentLanguage Language => new(this, Shared.Tui.SyntaxHighlighting.Markdown);

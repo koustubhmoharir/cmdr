@@ -65,12 +65,14 @@
 
     <!--
       Constrained forms: the opening mark, content without a mark that could open (after a non-word character and before a
-      non-space), and the closing mark.
+      non-space), and the closing mark. A mark of the content is one that cannot open for one of two reasons, and the two
+      alternatives for it must not both take the same mark: they would be tried in every combination on a line that has no
+      closing mark.
     -->
-    <Rule color="StrongEmphasis">(?&lt;![\w;:}\\*])\*(?![\s*])(?:[^*]|(?&lt;=[\w;:}\\*])\*|\*(?=\s))*?(?&lt;![\s*])\*(?![\w*])</Rule>
-    <Rule color="Emphasis">(?&lt;![\w;:}\\])_(?![\s_])(?:[^_]|(?&lt;=[\w;:}\\])_|_(?=\s))*?(?&lt;![\s_])_(?!\w)</Rule>
-    <Rule color="Code">(?&lt;![\w;:"'\x60}\\])\x60(?![\s\x60])(?:[^\x60]|(?&lt;=[\w;:"'\x60}\\])\x60|\x60(?=\s))*?(?&lt;![\s\x60])\x60(?![\w"'\x60])</Rule>
-    <Rule color="Mark">(?&lt;![\w&amp;;:}\\\#])\#(?![\s\#])(?:[^\#]|(?&lt;=[\w&amp;;:}\\\#])\#|\#(?=\s))*?(?&lt;![\s\#])\#(?![\w\#])</Rule>
+    <Rule color="StrongEmphasis">(?&lt;![\w;:}\\*])\*(?![\s*])(?:[^*]|(?&lt;=[\w;:}\\*])\*|(?&lt;![\w;:}\\*])\*(?=\s))*?(?&lt;![\s*])\*(?![\w*])</Rule>
+    <Rule color="Emphasis">(?&lt;![\w;:}\\])_(?![\s_])(?:[^_]|(?&lt;=[\w;:}\\])_|(?&lt;![\w;:}\\])_(?=\s))*?(?&lt;![\s_])_(?!\w)</Rule>
+    <Rule color="Code">(?&lt;![\w;:"'\x60}\\])\x60(?![\s\x60])(?:[^\x60]|(?&lt;=[\w;:"'\x60}\\])\x60|(?&lt;![\w;:"'\x60}\\])\x60(?=\s))*?(?&lt;![\s\x60])\x60(?![\w"'\x60])</Rule>
+    <Rule color="Mark">(?&lt;![\w&amp;;:}\\\#])\#(?![\s\#])(?:[^\#]|(?&lt;=[\w&amp;;:}\\\#])\#|(?&lt;![\w&amp;;:}\\\#])\#(?=\s))*?(?&lt;![\s\#])\#(?![\w\#])</Rule>
   </RuleSet>
 
   <RuleSet name="Blocks">

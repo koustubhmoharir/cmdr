@@ -12,7 +12,8 @@
 
   Known limitations: a mark that is closed on another line is not coloured; markup inside other markup, a title or a quote is not coloured
   separately; a fenced block ends at any fence, as the engine cannot compare the end of a span with its begin; indented code is known by
-  its four blanks alone, so a paragraph of a nested item is taken for it.
+  its four blanks alone, so a paragraph of a nested item is taken for it; a fence may be indented by any number of blanks, as one
+  indented by four or more is nearly always in a nested list, so that an indented code block that starts with a fence opens one.
   The regular expressions that are element text are compiled with IgnorePatternWhitespace, so # is written as \# and a blank as [ ].
 -->
 <SyntaxDefinition name="Markdown" xmlns="http://icsharpcode.net/sharpdevelop/syntaxdefinition/2008">

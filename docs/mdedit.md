@@ -420,6 +420,7 @@ typed it. It works in the editable view and in edit mode, for Markdown and Ascii
 
 - **With a selection**, the selected text becomes inline code.
 - **With the caret in inline code**, a field opens with the text the code shows, without its markup. Enter writes the changed text back.
+  A code that holds a tab is not opened there, as the field cannot hold one; change it in the source.
 - **Anywhere else**, the field opens empty, and Enter inserts the code at the caret. Esc cancels.
 
 Plain backticks are used when they are enough. Otherwise, in Markdown the code gets longer runs of backticks (``` ``a`b`` ```), and in AsciiDoc

@@ -3,6 +3,16 @@ using Mdedit.Core.Render;
 
 namespace Mdedit.Core;
 
+/// <summary>A way to write inline code: the marks, and what stands between them.</summary>
+/// <param name="Open">The source before the content.</param>
+/// <param name="Content">The text, as it is written between the marks.</param>
+/// <param name="Close">The source after the content.</param>
+public sealed record InlineCodeForm(string Open, string Content, string Close)
+{
+    /// <summary>The whole source of the form.</summary>
+    public string Text => Open + Content + Close;
+}
+
 /// <summary>
 /// A markup language that the document window shows: how its source becomes a <see cref="RenderDocument"/>, and the few operations that depend on
 /// the markup. Everything else (layout, caret, search, folds, outline) works on the render model and is the same for every syntax. Implementations
@@ -42,5 +52,6 @@ public interface IDocumentSyntax
     /// </summary>
     /// <param name="code">The text the code shows: one line, not empty.</param>
     /// <param name="inTableCell">Whether the code is written in a table cell.</param>
-    IReadOnlyList<string> InlineCodeForms(string code, bool inTableCell);
+    /// <param name="around">The source of the paragraph the code is written in.</param>
+    IReadOnlyList<InlineCodeForm> InlineCodeForms(string code, bool inTableCell, string around);
 }

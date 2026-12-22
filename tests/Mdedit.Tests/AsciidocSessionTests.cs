@@ -109,6 +109,30 @@ public sealed class AsciidocSessionTests
         ]);
     }
 
+    // The field, the range that is written over and the title are those of the code the caret is in, or of none.
+    [Theory]
+    [InlineData("[#foo]`abc`\n", "foo", "Inline code:")]
+    [InlineData("[#foo]`abc`\n", "bc", "Inline code:abc")]
+    public void InlineCode_asks_with_the_code_at_the_caret_and_Enter_without_a_change_writes_nothing(string text, string at, string asked)
+    {
+        var shown = new List<string>();
+        Run(
+            (session, window, _) =>
+            [
+                () => window.NewKeyDownEvent(Key.E.WithAlt),
+                () => window.Editor.PlaceCaret(text.IndexOf(at, StringComparison.Ordinal), null),
+                () =>
+                {
+                    MainWindowTests.AnswerInlineCode(window.App!, null, shown);
+                    Assert.Equal(text, window.Editor.Buffer.Text);
+                    Assert.False(session.IsDirty);
+                },
+            ],
+            text: text);
+
+        Assert.Equal([asked], shown);
+    }
+
     [Fact]
     public void Tab_passes_over_the_copies_of_a_repeated_cell()
     {

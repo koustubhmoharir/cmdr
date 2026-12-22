@@ -28,6 +28,9 @@ internal sealed partial class MainWindow
     /// <summary>The message when the text changed while the dialog was open.</summary>
     internal const string ChangedUnderDialog = "The text changed; no code was written";
 
+    /// <summary>The message for a code that holds a tab: the dialog's field would drop it.</summary>
+    internal const string TabInCode = "This code has a tab, which the field can't hold; change it in the source";
+
     private const string InlineCodeTitle = "Inline code";
 
     private void WriteInlineCode()
@@ -90,12 +93,18 @@ internal sealed partial class MainWindow
 
     /// <summary>
     /// Asks for the text of a code and writes it. An empty text writes nothing, and neither does the text the code already shows, which
-    /// keeps the markup inside it.
+    /// keeps the markup inside it. A code with a tab is not asked about: the field drops tabs, so the answer would lose them.
     /// </summary>
     /// <param name="current">The text of the code the caret is in, or null.</param>
     /// <param name="write">Writes the answer.</param>
     private void AskInlineCode(string? current, Action<string> write)
     {
+        if (current is not null && current.Contains('\t'))
+        {
+            ShowMessage(TabInCode, error: true);
+            return;
+        }
+
         int version = _editor.Version;
         TextInputDialog.Ask(Ui, this, InlineCodeTitle, current ?? string.Empty, code =>
         {

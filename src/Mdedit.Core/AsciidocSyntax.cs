@@ -67,18 +67,20 @@ public sealed class AsciidocSyntax : IDocumentSyntax
     /// <summary>
     /// Backticks (constrained, then unconstrained), then with a passthrough inside them: <c>+x+</c>, <c>++x++</c>, <c>pass:c[x]</c> and
     /// <c>$$x$$</c>. Last, backticks around the text with its troublesome characters written as character references, which a document
-    /// cannot redefine as it can attributes: a few characters first, then more. Where the marks would run into what is beside them,
+    /// cannot redefine as it can attributes: a few characters first, then more. A tab is written as it is, and as a reference only in the
+    /// last of those. Where the marks would run into what is beside them,
     /// <c>{empty}</c> keeps them apart. Plain backticks are not offered for a text that Asciidoctor would change in them (see
     /// <see cref="Replaced"/>). A pipe is escaped in a table cell.
     /// </summary>
     /// <inheritdoc/>
-    public IReadOnlyList<string> InlineCodeForms(string code, bool inTableCell)
+    public IReadOnlyList<InlineCodeForm> InlineCodeForms(string code, bool inTableCell, string around)
     {
         ArgumentNullException.ThrowIfNull(code);
 
         string text = inTableCell ? code.Replace("|", @"\|", StringComparison.Ordinal) : code;
         var contents = new List<string>();
-        if (!Replaced.IsMatch(code) && !code.Contains('\t'))
+        HashSet<int> symbols = Symbols(code);
+        if (symbols.Count == 0)
         {
             contents.Add(text);
         }
@@ -99,7 +101,7 @@ public sealed class AsciidocSyntax : IDocumentSyntax
             contents.Add($"$${text}$$");
         }
 
-        foreach (string escaped in Escapings.Select(escaping => Escape(code, escaping, inTableCell)))
+        foreach (string escaped in Escapings.Select(escaping => Escape(code, symbols, escaping, inTableCell)))
         {
             if (!contents.Contains(escaped))
             {
@@ -107,11 +109,14 @@ public sealed class AsciidocSyntax : IDocumentSyntax
             }
         }
 
-        string[] marked = contents.SelectMany(content => new[] { $"`{content}`", $"``{content}``" }).ToArray();
-        string[] apart = contents.SelectMany(content => new[] { $"{{empty}}``{content}``", $"``{content}``{{empty}}", $"{{empty}}``{content}``{{empty}}" })
-            .ToArray();
+        IEnumerable<InlineCodeForm> marked = contents.SelectMany(content => Marks.Select(mark => new InlineCodeForm(mark.Open, content, mark.Close)));
+        IEnumerable<InlineCodeForm> apart = contents.SelectMany(content => Apart.Select(mark => new InlineCodeForm(mark.Open, content, mark.Close)));
         return [.. marked, .. apart];
     }
+
+    private static readonly (string Open, string Close)[] Marks = [("`", "`"), ("``", "``")];
+
+    private static readonly (string Open, string Close)[] Apart = [("{empty}``", "``"), ("``", "``{empty}"), ("{empty}``", "``{empty}")];
 
     /// <summary>
     /// The characters that are written as references, from the fewest to all that are no letter, digit or space. Each set has the
@@ -129,32 +134,17 @@ public sealed class AsciidocSyntax : IDocumentSyntax
 
     /// <summary>
     /// A text with character references for the given characters, for one character of each thing that Asciidoctor would replace
-    /// (see <see cref="Replaced"/>), for a tab, and in the last set for every character that is no letter, digit or space.
+    /// (see <see cref="Symbols"/>), and in the last set for every character that is no letter, digit or space, and for a tab.
     /// </summary>
-    private static string Escape(string code, string characters, bool inTableCell)
+    private static string Escape(string code, HashSet<int> symbols, string characters, bool inTableCell)
     {
-        var references = new HashSet<int>();
-        foreach (Match match in Replaced.Matches(code))
-        {
-            // Matches do not overlap, but what follows one can hold another: every position is tried.
-            for (int start = match.Index; start < match.Index + match.Length; start++)
-            {
-                Match at = Replaced.Match(code, start);
-                if (at.Success && at.Index == start)
-                {
-                    int symbol = Enumerable.Range(start, at.Length).FirstOrDefault(index => !char.IsLetterOrDigit(code[index]), start);
-                    references.Add(symbol);
-                }
-            }
-        }
-
         bool all = characters == Escapings[^1];
         var written = new StringBuilder();
         int index = 0;
         foreach (Rune rune in code.EnumerateRunes())
         {
             char first = code[index];
-            bool reference = references.Contains(index) || first == '\t' || characters.Contains(first)
+            bool reference = symbols.Contains(index) || characters.Contains(first)
                 || (all && !Rune.IsLetterOrDigit(rune) && first != ' ' && rune.IsAscii);
             if (reference)
             {
@@ -177,10 +167,47 @@ public sealed class AsciidocSyntax : IDocumentSyntax
     }
 
     /// <summary>
+    /// One character of each thing in a text that Asciidoctor would replace (see <see cref="Replaced"/>): its first character that is
+    /// no letter or digit. Every position is looked at once.
+    /// </summary>
+    private static HashSet<int> Symbols(string code)
+    {
+        var symbols = new HashSet<int>();
+        foreach (Match match in Replaced.Matches(code))
+        {
+            Group found = match.Groups["found"];
+            int symbol = found.Index;
+            while (symbol < found.Index + found.Length - 1 && char.IsLetterOrDigit(code[symbol]))
+            {
+                symbol++;
+            }
+
+            symbols.Add(symbol);
+        }
+
+        // These take any text up to a closing brace, so one search for the last brace serves all of them.
+        int brace = code.LastIndexOf('}');
+        foreach (Match match in Setters.Matches(code))
+        {
+            if (match.Index + match.Length <= brace)
+            {
+                symbols.Add(match.Index);
+            }
+        }
+
+        return symbols;
+    }
+
+    /// <summary>
     /// What Asciidoctor substitutes inside backticks although this parser shows it as written: attribute references, the textual
-    /// replacements (symbols, dashes, the ellipsis, arrows, apostrophes), character references, superscripts and subscripts, and an address at sign, after which Asciidoctor may see an email address.
+    /// replacements (symbols, dashes, the ellipsis, arrows, apostrophes), character references, superscripts and subscripts, the
+    /// formulas of <c>stem:</c>, <c>latexmath:</c> and <c>asciimath:</c>, and an address at sign, after which Asciidoctor may see an
+    /// email address, and a quoted menu path ("File &gt; Save"), which a document with <c>experimental</c> set shows as a menu. The pattern is a lookahead, so that things that overlap are all found.
     /// </summary>
     private static readonly Regex Replaced = new(
-        @"\{(?:\w[\w-]*|(?:set|counter2?):[^}]*)\}|\((?:C|R|TM)\)|--|\.\.\.|->|=>|<-|<=|\w'\w|`'|\^\S+?\^|~\S+?~|@(?=[\w.-]*\.[a-zA-Z]{2,5}(?![a-zA-Z0-9_]))|&(?:#\d+|#[xX][0-9A-Fa-f]+|\w+);",
+        @"(?=(?<found>\{\w[\w-]*\}|\((?:C|R|TM)\)|--|\.\.\.|->|=>|<-|<=|\w'\w|`'|\^\S+?\^|~\S+?~|(?:stem|latexmath|asciimath):(?:[a-z]+(?:,[a-z-]+)*)?\[|@(?=[\w.-]*\.[a-zA-Z]{2,5}(?![a-zA-Z0-9_]))|&(?:#\d+|#[xX][0-9A-Fa-f]+|\w+);|""(?=[\w&][^""]*"")[^""]*?(?<= )>(?= )[^""]*""))",
         RegexOptions.CultureInvariant);
+
+    /// <summary>The starts of the attribute references that set a value or count.</summary>
+    private static readonly Regex Setters = new(@"\{(?:set|counter2?):", RegexOptions.CultureInvariant);
 }
