@@ -263,6 +263,9 @@ public sealed partial class BrowserViewTests
         {
             Touch(System.IO.Path.Combine(root, "a.md"));
             Touch(System.IO.Path.Combine(root, "b.txt"));
+            Touch(System.IO.Path.Combine(root, "c.adoc"));
+            Touch(System.IO.Path.Combine(root, "d.ASCIIDOC"));
+            Touch(System.IO.Path.Combine(root, "e.asc"));
             Directory.CreateDirectory(System.IO.Path.Combine(root, "sub"));
         }, Body);
 
@@ -273,11 +276,16 @@ public sealed partial class BrowserViewTests
             Assert.Equal(new[] { "sub", "a.md" }, Names(h.List));
             Assert.Equal("2 items, Markdown files", h.Browser.StatusLabel.Text);
 
+            PickFileType(h, "  AsciiDoc files");
+            yield return true;
+            Assert.Equal(new[] { "sub", "c.adoc", "d.ASCIIDOC", "e.asc" }, Names(h.List));
+            Assert.Equal("4 items, AsciiDoc files", h.Browser.StatusLabel.Text);
+
             // Every file type, and the folders are always shown.
             PickFileType(h, "  All files");
             yield return true;
-            Assert.Equal(new[] { "sub", "a.md", "b.txt" }, Names(h.List));
-            Assert.Equal("3 items", h.Browser.StatusLabel.Text);
+            Assert.Equal(new[] { "sub", "a.md", "b.txt", "c.adoc", "d.ASCIIDOC", "e.asc" }, Names(h.List));
+            Assert.Equal("6 items", h.Browser.StatusLabel.Text);
         }
     }
 

@@ -18,6 +18,7 @@ internal sealed partial class BrowserView
     [
         new("All files", null),
         OfExtensions("Markdown files", ".md", ".markdown", ".mdown", ".mkd"),
+        OfExtensions("AsciiDoc files", ".adoc", ".asciidoc", ".asc"),
         OfExtensions("Delimited files", ".csv", ".tsv", ".tab"),
         OfExtensions("Text files", ".txt"),
     ];

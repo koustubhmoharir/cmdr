@@ -80,14 +80,14 @@ public sealed class SyntaxHighlightingTests
         "a.cxx", "a.hxx", "a.go", "a.java", "a.ps1", "a.psm1", "a.psd1", "a.py", "a.pyw", "a.pyi", "a.sql", "a.vb", "a.xml", "a.xsl",
         "a.xslt", "a.xsd", "a.manifest", "a.config", "a.addin", "a.xshd", "a.wxs", "a.proj", "a.csproj", "a.vbproj", "a.targets", "a.xaml",
         "a.map", "a.wsdl", "a.ps1xml", "a.nuspec", "a.md", "a.markdown", "a.mdown", "a.mkd", "a.props", "a.resx", "a.svg", "a.slnx",
-        "a.xhtml", ".env", ".env.local", "prod.env", ".bashrc", ".zshrc", ".profile", ".envrc",
+        "a.xhtml", "a.adoc", "a.asciidoc", "a.asc", ".env", ".env.local", "prod.env", ".bashrc", ".zshrc", ".profile", ".envrc",
     };
 
     /// <summary>The highlighting definition of each language name that the callers pass.</summary>
     public static TheoryData<string, string> LanguageNames => new()
     {
         { "json", "Json" }, { "JSONC", "Json" }, { "Json5", "Json" }, { "yaml", "Yaml" }, { "toml", "Toml" }, { "env", "Env" },
-        { "xml", "XML" }, { "shell", "Shell" },
+        { "xml", "XML" }, { "shell", "Shell" }, { "AsciiDoc", "Asciidoc" },
     };
 
     [Theory]
@@ -99,6 +99,10 @@ public sealed class SyntaxHighlightingTests
     [InlineData("dir/config.yaml", "Yaml")]
     [InlineData("a.yml", "Yaml")]
     [InlineData("a.toml", "Toml")]
+    [InlineData("a.adoc", "Asciidoc")]
+    [InlineData("a.asciidoc", "Asciidoc")]
+    [InlineData("a.asc", "Asciidoc")]
+    [InlineData("doc/README.ADOC", "Asciidoc")]
     [InlineData("a.sh", "Shell")]
     [InlineData("a.bash", "Shell")]
     [InlineData("a.zsh", "Shell")]
@@ -311,6 +315,12 @@ public sealed class SyntaxHighlightingTests
         { "toml", "Comment", VisualRole.CodeComment }, { "toml", "String", VisualRole.CodeString }, { "toml", "Key", VisualRole.CodeIdentifier },
         { "toml", "Number", VisualRole.CodeNumber }, { "toml", "Constant", VisualRole.CodeConstant }, { "toml", "Punctuation", VisualRole.CodePunctuation },
         { "toml", "Section", VisualRole.CodeType },
+        { "asciidoc", "Heading", VisualRole.CodeKeyword }, { "asciidoc", "BlockTitle", VisualRole.CodeFunctionName },
+        { "asciidoc", "Attribute", VisualRole.CodeAttribute }, { "asciidoc", "Directive", VisualRole.CodePreprocessor },
+        { "asciidoc", "Comment", VisualRole.CodeComment }, { "asciidoc", "Block", VisualRole.CodeString },
+        { "asciidoc", "Delimiter", VisualRole.CodePunctuation }, { "asciidoc", "ListMarker", VisualRole.CodeNumber },
+        { "asciidoc", "Admonition", VisualRole.CodeKeyword }, { "asciidoc", "Mark", VisualRole.CodeConstant },
+        { "asciidoc", "Link", VisualRole.CodeIdentifier }, { "asciidoc", "Image", VisualRole.CodeType },
         { "env", "Comment", VisualRole.CodeComment }, { "env", "String", VisualRole.CodeString }, { "env", "Key", VisualRole.CodeIdentifier },
         { "env", "Keyword", VisualRole.CodeKeyword }, { "env", "Variable", VisualRole.CodeAttribute },
         { "shell", "Comment", VisualRole.CodeComment }, { "shell", "String", VisualRole.CodeString }, { "shell", "Key", VisualRole.CodeIdentifier },

@@ -7,9 +7,10 @@ namespace Shared.Tui;
 
 /// <summary>
 /// The syntax highlighting definitions of the viewers of the applications: the files and the languages that they show, by their
-/// names and their first line. The own grammars (JSON, YAML, TOML, .env and shell) are embedded from <c>Highlighting/*.xshd</c>; the
-/// other languages are the built-in definitions of the Terminal.Gui editor. Some of the built-in definitions name colours that the
-/// theme has no role for, so their grammar is loaded again with those colours given a role (see <see cref="LoadBuiltIn"/>).
+/// names and their first line. The own grammars (JSON, YAML, TOML, AsciiDoc, .env and shell) are embedded from
+/// <c>Highlighting/*.xshd</c>; the other languages are the built-in definitions of the Terminal.Gui editor. Some of the built-in
+/// definitions name colours that the theme has no role for, so their grammar is loaded again with those colours given a role (see
+/// <see cref="LoadBuiltIn"/>).
 /// </summary>
 /// <remarks>
 /// The definitions are built once per process, on first use, and are not registered in the global <see cref="HighlightingManager"/>.
@@ -21,6 +22,7 @@ public static class SyntaxHighlighting
     /// </summary>
     /// <remarks>
     /// Measured: on a jump to the end the engine scans every line from the top, which takes up to about a second for a text of this length.
+    /// AsciiDoc is the slowest: about 1.7 times as long as TOML.
     /// </remarks>
     public const int MaxLength = 2 * 1024 * 1024;
 
@@ -51,6 +53,9 @@ public static class SyntaxHighlighting
 
     /// <summary>The TOML grammar (built on first use).</summary>
     private static readonly Lazy<IHighlightingDefinition> TomlGrammar = new(() => LoadOwn("Toml.xshd"));
+
+    /// <summary>The AsciiDoc grammar (built on first use).</summary>
+    private static readonly Lazy<IHighlightingDefinition> AsciidocGrammar = new(() => LoadOwn("Asciidoc.xshd"));
 
     /// <summary>The .env grammar (built on first use).</summary>
     private static readonly Lazy<IHighlightingDefinition> EnvGrammar = new(() => LoadOwn("Env.xshd"));
@@ -87,6 +92,12 @@ public static class SyntaxHighlighting
         ("GetSetAddRemove", "CodeKeyword")));
 
     /// <summary>
+    /// The AsciiDoc definition, for a view that needs it before it has a text, such as at its construction. The limits of
+    /// <see cref="MaxLength"/> and <see cref="MaxLineLength"/> are not applied: <see cref="ForFile"/> and <see cref="ForLanguage"/> do.
+    /// </summary>
+    public static IHighlightingDefinition Asciidoc => AsciidocGrammar.Value;
+
+    /// <summary>
     /// The highlighting definition for a file, by its name and then by the interpreter named in its first line. The name is matched
     /// without regard to case: first the extension, then the special names (the shell start-up files and the .env files), then the
     /// <c>#!</c> line (of a shell, Python, Node or PowerShell script).
@@ -112,7 +123,7 @@ public static class SyntaxHighlighting
 
     /// <summary>
     /// The highlighting definition for a language that is named by the caller, such as the format name of a configuration file. The name
-    /// is matched without regard to case: json, jsonc and json5 (the same JSON grammar), yaml, toml, env, xml and shell.
+    /// is matched without regard to case: json, jsonc and json5 (the same JSON grammar), yaml, toml, asciidoc, env, xml and shell.
     /// </summary>
     /// <param name="name">The name of the language.</param>
     /// <param name="text">The text.</param>
@@ -127,6 +138,7 @@ public static class SyntaxHighlighting
             "json" or "jsonc" or "json5" => JsonGrammar.Value,
             "yaml" => YamlGrammar.Value,
             "toml" => TomlGrammar.Value,
+            "asciidoc" => AsciidocGrammar.Value,
             "env" => EnvGrammar.Value,
             "xml" => XmlGrammar.Value,
             "shell" => ShellGrammar.Value,
@@ -152,6 +164,8 @@ public static class SyntaxHighlighting
                 return YamlGrammar.Value;
             case ".toml":
                 return TomlGrammar.Value;
+            case ".adoc" or ".asciidoc" or ".asc":
+                return AsciidocGrammar.Value;
             case ".sh" or ".bash" or ".zsh" or ".ksh":
                 return ShellGrammar.Value;
         }
