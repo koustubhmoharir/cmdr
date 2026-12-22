@@ -1,3 +1,4 @@
+using Mdedit.Core;
 using Mdedit.Core.Render;
 using Terminal.Gui.Editor.Document;
 using Terminal.Gui.Editor.Document.Folding;
@@ -5,7 +6,7 @@ using Terminal.Gui.Editor.Document.Folding;
 namespace Mdedit.Tui;
 
 /// <summary>
-/// The editor's folding strategy: one folding for each fold unit of the Markdown in the buffer, as the view folds them. A section folds from
+/// The editor's folding strategy: one folding for each fold unit of the source in the buffer, as the view folds them. A section folds from
 /// the end of its heading's first line to the end of its last block, so the heading line stays visible; a code block folds from the end of
 /// its fence line to the end of its last line (its closing fence, or the end of the block when it has none).
 /// </summary>
@@ -16,11 +17,12 @@ namespace Mdedit.Tui;
 /// dropped with its state; a new unit starts unfolded.
 /// </para>
 /// <para>
-/// <b>Parsing.</b> <see cref="UpdateFoldings"/> parses the buffer's text (without colouring), so its units are current. The window decides when
-/// to call it (see <see cref="EditorFolds"/>); the editor does not call it by itself.
+/// <b>Parsing.</b> <see cref="UpdateFoldings"/> parses the buffer's text (without colouring or includes), so its units are current. The window
+/// decides when to call it (see <see cref="EditorFolds"/>); the editor does not call it by itself.
 /// </para>
 /// </remarks>
-internal sealed class MarkdownFoldingStrategy : IFoldingStrategy
+/// <param name="syntax">The syntax of the buffer's text.</param>
+internal sealed class SyntaxFoldingStrategy(IDocumentSyntax syntax) : IFoldingStrategy
 {
     /// <summary>
     /// The number of lines the view hides for the unit of each folding, keyed by the folding's anchor, as the last
@@ -29,7 +31,7 @@ internal sealed class MarkdownFoldingStrategy : IFoldingStrategy
     /// </summary>
     public IReadOnlyDictionary<AnchorOffset, int> HiddenLines { get; private set; } = new Dictionary<AnchorOffset, int>();
 
-    /// <summary>Recomputes the foldings of the buffer's Markdown and keeps the state of the units whose starts survive.</summary>
+    /// <summary>Recomputes the foldings of the buffer's text and keeps the state of the units whose starts survive.</summary>
     /// <param name="manager">The folding manager of the editor, which receives the new foldings.</param>
     /// <param name="document">The buffer.</param>
     /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
@@ -52,7 +54,7 @@ internal sealed class MarkdownFoldingStrategy : IFoldingStrategy
             }
         }
 
-        RenderDocument render = RenderDocument.Parse(document.Text);
+        RenderDocument render = syntax.Parse(document.Text);
         var newFoldings = new List<NewFolding>();
         var units = new Dictionary<int, (AnchorOffset Anchor, bool Folded)>();
         var hidden = new Dictionary<AnchorOffset, int>();

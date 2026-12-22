@@ -57,14 +57,14 @@ internal sealed partial class MainWindow
     {
         if (_editing)
         {
-            return MdeditHints.EditCommands();
+            return MdeditHints.EditCommands(_syntax);
         }
 
         bool onLink = _view.CaretLink is not null;
         bool inTable = _view.TableCellAtCaret() is not null;
         return _reading
-            ? MdeditHints.ReadCommands(onLink, inTable)
-            : MdeditHints.ViewCommands(onLink, inTable);
+            ? MdeditHints.ReadCommands(onLink, inTable, _syntax)
+            : MdeditHints.ViewCommands(onLink, inTable, _syntax);
     }
 
     /// <summary>

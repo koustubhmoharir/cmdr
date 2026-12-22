@@ -1,4 +1,5 @@
 using System.Text;
+using Mdedit.Core;
 using Mdedit.Core.Render;
 using Mdedit.Tui;
 using Shared.Tui;
@@ -59,7 +60,7 @@ public sealed partial class MainWindowTests
 
         Assert.Equal(new[] { Osc52.Build("**bold**") }, written);
         Assert.Equal("**bold**", Decoded(written[0]));
-        Assert.Equal(MainWindow.CopiedMarkdown, MessageLeft(session.Screens[^1]));
+        Assert.Equal(MainWindow.CopiedSource(MarkdownSyntax.Instance), MessageLeft(session.Screens[^1]));
     }
 
     [Fact]

@@ -1,4 +1,5 @@
 using System.Reflection;
+using Mdedit.Core;
 using Mdedit.Core.Render;
 using Terminal.Gui.Drawing;
 using Terminal.Gui.Editor;
@@ -9,14 +10,14 @@ namespace Mdedit.Tui;
 
 /// <summary>
 /// The editor's folds and their link to the view's fold state. The editor's <see cref="FoldingManager"/> holds one folding per fold unit (see
-/// <see cref="MarkdownFoldingStrategy"/>); the view keeps its folded units as tracked positions. The two agree at the moments that matter:
+/// <see cref="SyntaxFoldingStrategy"/>); the view keeps its folded units as tracked positions. The two agree at the moments that matter:
 /// entering edit mode takes the view's state into the foldings, and every change of a folding's state (a gutter click, or a folding moved
 /// by an update) gives the view the editor's state.
 /// </summary>
 /// <remarks>
 /// <para>
 /// <b>Automatic folding is off.</b> The editor does not run the strategy by itself. A change that may affect the foldings (see
-/// <see cref="MarkdownFoldingStrategy.ChangeMayAffectFoldings"/>) raises <see cref="UpdateRequested"/>, and the window runs
+/// <see cref="SyntaxFoldingStrategy.ChangeMayAffectFoldings"/>) raises <see cref="UpdateRequested"/>, and the window runs
 /// <see cref="Update"/> later, once per batch of changes. Until then the foldings move with the edits, as the editor keeps them.
 /// </para>
 /// <para>
@@ -36,6 +37,7 @@ namespace Mdedit.Tui;
 /// </remarks>
 /// <param name="editor">The source editor, whose buffer is the document.</param>
 /// <param name="view">The rendered view, which keeps the fold state the editor shares.</param>
+/// <param name="syntax">The syntax of the document.</param>
 internal sealed class EditorFolds
 {
     // The name of the editor's private handler for a folding change. Terminal.Gui.Editor keeps it private; see EditorFoldingChangedHandler.
@@ -43,7 +45,7 @@ internal sealed class EditorFolds
 
     private readonly SourceEditor _editor;
     private readonly RenderedView _view;
-    private readonly MarkdownFoldingStrategy _strategy = new();
+    private readonly SyntaxFoldingStrategy _strategy;
     private readonly FoldingManager _manager;
 
     // The editor's own handler for a folding change, which the editor subscribes when it is given the manager. See EditorFoldingChangedHandler.
@@ -58,13 +60,16 @@ internal sealed class EditorFolds
     /// <summary>Creates the folds of an editor and links them to a view.</summary>
     /// <param name="editor">The source editor.</param>
     /// <param name="view">The rendered view.</param>
+    /// <param name="syntax">The syntax of the document.</param>
     /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
     /// <exception cref="InvalidOperationException">Terminal.Gui.Editor no longer has the editor's folding-change handler (see <see cref="EditorFoldingChangedHandler"/>).</exception>
-    public EditorFolds(SourceEditor editor, RenderedView view)
+    public EditorFolds(SourceEditor editor, RenderedView view, IDocumentSyntax syntax)
     {
         ArgumentNullException.ThrowIfNull(editor);
         ArgumentNullException.ThrowIfNull(view);
+        ArgumentNullException.ThrowIfNull(syntax);
 
+        _strategy = new SyntaxFoldingStrategy(syntax);
         _editor = editor;
         _view = view;
         _manager = new FoldingManager(editor.Buffer);
@@ -79,7 +84,7 @@ internal sealed class EditorFolds
     /// <summary>Raised when a change of the text may add or remove a folding. The window calls <see cref="Update"/> later.</summary>
     public event Action? UpdateRequested;
 
-    /// <summary>Recomputes the foldings from the buffer's Markdown. The folded state of the units whose starts survive is kept.</summary>
+    /// <summary>Recomputes the foldings from the buffer's text. The folded state of the units whose starts survive is kept.</summary>
     public void Update() => Batch(() => _strategy.UpdateFoldings(_manager, _editor.Buffer));
 
     /// <summary>
@@ -229,7 +234,7 @@ internal sealed class EditorFolds
     /// <summary>A change of the buffer: the window is asked to update the foldings when the change may affect them.</summary>
     private void OnTextChanging(object? sender, TextChangeEventArgs args)
     {
-        if (MarkdownFoldingStrategy.MayChangeStructure(args.InsertedText.Text, args.RemovedText.Text))
+        if (SyntaxFoldingStrategy.MayChangeStructure(args.InsertedText.Text, args.RemovedText.Text))
         {
             UpdateRequested?.Invoke();
         }

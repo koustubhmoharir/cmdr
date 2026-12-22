@@ -1,3 +1,4 @@
+using Mdedit.Core;
 using Shared.Tui;
 using Terminal.Gui.Input;
 using Terminal.Gui.Views;
@@ -65,7 +66,8 @@ internal static class MdeditHints
     /// </summary>
     /// <param name="onLink">Whether the caret is on a link.</param>
     /// <param name="inTable">Whether the caret is in a table cell.</param>
-    public static IReadOnlyList<PaletteCommand> ViewCommands(bool onLink, bool inTable)
+    /// <param name="syntax">The syntax of the document. Null is Markdown.</param>
+    public static IReadOnlyList<PaletteCommand> ViewCommands(bool onLink, bool inTable, IDocumentSyntax? syntax = null)
     {
         var commands = new List<PaletteCommand>
         {
@@ -77,7 +79,7 @@ internal static class MdeditHints
             new("Find next", Key.F3, "F3"),
             new("Find previous", Key.F3.WithShift, "⇧F3"),
             new("Copy text", Key.C.WithCtrl, "^C"),
-            new("Copy Markdown", Key.C.WithAlt, "Alt+C"),
+            new(DocumentLanguage.CopySourceName(syntax ?? MarkdownSyntax.Instance), Key.C.WithAlt, "Alt+C"),
             new("Cut", Key.X.WithCtrl, "^X"),
             new("Paste", Key.V.WithCtrl, "^V"),
             new("Undo", Key.Z.WithCtrl, "^Z"),
@@ -139,15 +141,22 @@ internal static class MdeditHints
     /// </summary>
     /// <param name="onLink">Whether the caret is on a link.</param>
     /// <param name="inTable">Whether the caret is in a table cell.</param>
-    public static IReadOnlyList<PaletteCommand> ReadCommands(bool onLink, bool inTable)
+    /// <param name="syntax">The syntax of the document. Null is Markdown.</param>
+    public static IReadOnlyList<PaletteCommand> ReadCommands(bool onLink, bool inTable, IDocumentSyntax? syntax = null)
     {
+        syntax ??= MarkdownSyntax.Instance;
         var commands = new List<PaletteCommand>();
-        foreach (ReadKey entry in ReadKeys.All.Where(entry => Applies(entry.When, onLink, inTable)))
+        foreach (ReadKey entry in ReadKeys.For(syntax).Where(entry => Applies(entry.When, onLink, inTable)))
         {
             commands.Add(new PaletteCommand(entry.Name, entry.Bare, entry.KeyText));
         }
 
-        commands.Add(new PaletteCommand("Edit source", MainWindow.ModeKey, "Alt+E"));
+        // Without an editable view the bare e is the entry for the source (see ReadKeys.For).
+        if (syntax.CanEditView)
+        {
+            commands.Add(new PaletteCommand("Edit source", MainWindow.ModeKey, "Alt+E"));
+        }
+
         commands.Add(new PaletteCommand("Replace", Key.R.WithCtrl, "^R"));
         commands.Add(new PaletteCommand("Save", Key.S.WithCtrl, "^S"));
         commands.Add(new PaletteCommand("Line numbers", MainWindow.LineNumbersKey, "Alt+L"));
@@ -179,12 +188,14 @@ internal static class MdeditHints
 
     /// <summary>
     /// The commands of the palette in edit mode, in the order they are listed. Undo and Redo are the editor's own keys (Ctrl+Z and Ctrl+Y, bound
-    /// by the text area), so the palette raises them into the editor.
+    /// by the text area), so the palette raises them into the editor. When the syntax cannot edit the view, View and Read mode would both go to
+    /// read mode, so only View is listed.
     /// </summary>
-    public static IReadOnlyList<PaletteCommand> EditCommands() =>
+    /// <param name="syntax">The syntax of the document. Null is Markdown.</param>
+    public static IReadOnlyList<PaletteCommand> EditCommands(IDocumentSyntax? syntax = null) =>
     [
         new("View", MainWindow.ModeKey, "Alt+E"),
-        new("Read mode", MainWindow.ReadKey, "Alt+R"),
+        .. (syntax ?? MarkdownSyntax.Instance).CanEditView ? [new PaletteCommand("Read mode", MainWindow.ReadKey, "Alt+R")] : Array.Empty<PaletteCommand>(),
         new("Replace", Key.R.WithCtrl, "^R"),
         new("Save", Key.S.WithCtrl, "^S"),
         new("Find", Key.F.WithCtrl, "^F"),

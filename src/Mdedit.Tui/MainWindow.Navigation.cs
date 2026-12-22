@@ -163,7 +163,7 @@ internal sealed partial class MainWindow
             RenderBuffer();
         }
 
-        if (HeadingAnchors.Find(HeadingAnchors.Of(_view.Document), fragment) is { } start)
+        if (HeadingAnchors.Find(_syntax.Anchors(_view.Document), fragment) is { } start)
         {
             PlaceStart(start, start);
         }

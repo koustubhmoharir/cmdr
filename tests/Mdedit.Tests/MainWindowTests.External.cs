@@ -252,7 +252,7 @@ public sealed partial class MainWindowTests
         app.Init("ansi");
         app.Driver!.SetScreenSize(100, 12);
         var host = new FakeEditorHost(app);
-        using var editor = new MarkdownEditorSession(host, file, NoLineNumbers());
+        using var editor = new DocumentEditorSession(host, file, NoLineNumbers(), DocumentLanguage.Markdown);
         var window = (MainWindow)editor.View;
         host.Window = window;
         editor.Activate();
