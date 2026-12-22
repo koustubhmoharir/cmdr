@@ -23,41 +23,7 @@ internal static class MarkdownCopy
             }
         }
 
-        string text = doc.Text;
-        var result = new StringBuilder();
-        result.Append(ContainerPrefix(doc, start));
-
-        var openers = new StringBuilder();
-        var closers = new StringBuilder();
-        foreach (RenderBlock block in doc.Blocks)
-        {
-            foreach (InlineSpan span in block.InlineSpans)
-            {
-                int outerStart = block.Start + span.OuterStart;
-                int outerEnd = block.Start + span.OuterEnd;
-                int innerStart = block.Start + span.InnerStart;
-                int innerEnd = block.Start + span.InnerEnd;
-
-                // A range that starts inside the container gets the part of its opener the range does not have, and a range that
-                // ends inside it gets the rest of its closer. Openers go outermost first, closers innermost first.
-                if (outerStart < start && start < innerEnd)
-                {
-                    int head = Math.Clamp(Math.Min(start, innerStart) - outerStart, 0, span.Opener.Length);
-                    openers.Append(span.Opener.AsSpan(0, head));
-                }
-
-                if (innerStart < end && end < outerEnd)
-                {
-                    int tail = Math.Clamp(end - innerEnd, 0, span.Closer.Length);
-                    closers.Insert(0, span.Closer.Substring(tail));
-                }
-            }
-        }
-
-        result.Append(openers);
-        result.Append(text.AsSpan(start, end - start));
-        result.Append(closers);
-        return result.ToString();
+        return ContainerPrefix(doc, start) + SpanCopy.Of(doc, start, end);
     }
 
     /// <summary>

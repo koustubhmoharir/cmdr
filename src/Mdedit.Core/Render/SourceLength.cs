@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Text.RegularExpressions;
 
@@ -5,7 +6,7 @@ namespace Mdedit.Core.Render;
 
 /// <summary>
 /// The length in the source of one cell of a run: the whole reference of an HTML entity when no other cell of the run lies inside it,
-/// else the grapheme cluster at the cell's offset. The markup around a cell (emphasis delimiters, the backslash of an escape) is not part
+/// or of an AsciiDoc attribute reference when no other cell of the run lies inside it, else the grapheme cluster at the cell's offset. The markup around a cell (emphasis delimiters, the backslash of an escape) is not part
 /// of the length. A search match's end and the source a deletion removes both use this rule.
 /// </summary>
 internal static class SourceLength
@@ -43,13 +44,58 @@ internal static class SourceLength
         {
             Match entity = EntityPattern.Match(text, absolute);
             int length = entity.Success ? Math.Min(entity.Length, limit - absolute) : 0;
-            bool otherCellInside = run.Cells.Any(other => other.IsMapped && other.Offset > cell.Offset && other.Offset < cell.Offset + length);
-            if (length > 0 && !otherCellInside)
+            if (length > 0 && !OtherCellInside(run, cell.Offset, length))
+            {
+                return length;
+            }
+        }
+
+        // A cell that does not show the brace at its offset stands for a whole {name}.
+        if (text[absolute] == '{' && !cell.Text.StartsWith('{'))
+        {
+            int length = ReferenceLength(text.AsSpan(absolute, limit - absolute));
+            if (length > 0 && !OtherCellInside(run, cell.Offset, length))
             {
                 return length;
             }
         }
 
         return StringInfo.GetNextTextElementLength(text.AsSpan(absolute, limit - absolute));
+    }
+
+    /// <summary>
+    /// The offset just after the last mapped character of each run, relative to the block at <paramref name="start"/>, or
+    /// <see cref="Cell.Synthetic"/> for a run with no mapped character: the <see cref="TableRowModel.ContentEnds"/> of a row.
+    /// The last mapped cell's source length is taken from the text, so an entity or an escape ends where it ends in the source.
+    /// </summary>
+    /// <param name="text">The source text.</param>
+    /// <param name="start">The absolute offset of the block.</param>
+    /// <param name="end">The absolute offset of the block's end, exclusive.</param>
+    /// <param name="runs">One run per column.</param>
+    public static ImmutableArray<int> ContentEnds(string text, int start, int end, ImmutableArray<Run> runs)
+    {
+        var ends = ImmutableArray.CreateBuilder<int>(runs.Length);
+        foreach (Run run in runs)
+        {
+            int last = run.Cells.Length - 1;
+            while (last >= 0 && !run.Cells[last].IsMapped)
+            {
+                last--;
+            }
+
+            ends.Add(last < 0 ? Cell.Synthetic : run.Cells[last].Offset + Of(text, start, end, run, last));
+        }
+
+        return ends.ToImmutable();
+    }
+
+    private static bool OtherCellInside(Run run, int offset, int length) =>
+        run.Cells.Any(other => other.IsMapped && other.Offset > offset && other.Offset < offset + length);
+
+    /// <summary>The length of the <c>{name}</c> at the start of <paramref name="text"/>, or 0.</summary>
+    private static int ReferenceLength(ReadOnlySpan<char> text)
+    {
+        int close = text.IndexOfAny('}', '\r', '\n');
+        return close > 1 && text[close] == '}' ? close + 1 : 0;
     }
 }

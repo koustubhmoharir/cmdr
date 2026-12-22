@@ -5,7 +5,7 @@ namespace Mdedit.Core.Render;
 /// <summary>
 /// The identity of a block's layout in a <see cref="LayoutCache"/>: its source text, kind, heading level, language, container
 /// chain, tightness, first-in-item flag, the width, and for a folded head the number of lines its fold hides (the summary shows
-/// that number, so it is part of the layout). The container chain is compared element by element, because
+/// that number, so it is part of the layout), and the block's <see cref="RenderBlock.ContentKey"/>. The container chain is compared element by element, because
 /// <see cref="ImmutableArray{T}"/> equality is by reference.
 /// </summary>
 internal sealed class LayoutKey : IEquatable<LayoutKey>
@@ -21,6 +21,7 @@ internal sealed class LayoutKey : IEquatable<LayoutKey>
     private readonly bool _unwrapped;
     private readonly string _references;
     private readonly int? _foldedLines;
+    private readonly string _content;
 
     /// <summary>Makes the key of a block at a width.</summary>
     /// <param name="text">The source text of the block, <c>document.Text[Start..End]</c>.</param>
@@ -41,6 +42,7 @@ internal sealed class LayoutKey : IEquatable<LayoutKey>
         _isFirstInItem = block.IsFirstInItem;
         _width = width;
         _unwrapped = unwrapped;
+        _content = block.ContentKey;
     }
 
     /// <summary>Whether the two keys lay out the same block the same way.</summary>
@@ -57,6 +59,7 @@ internal sealed class LayoutKey : IEquatable<LayoutKey>
             || !string.Equals(_text, other._text, StringComparison.Ordinal)
             || !string.Equals(_language, other._language, StringComparison.Ordinal)
             || !string.Equals(_references, other._references, StringComparison.Ordinal)
+            || !string.Equals(_content, other._content, StringComparison.Ordinal)
             || _containers.Length != other._containers.Length)
         {
             return false;
@@ -90,6 +93,7 @@ internal sealed class LayoutKey : IEquatable<LayoutKey>
         hash.Add(_unwrapped);
         hash.Add(_foldedLines);
         hash.Add(_references, StringComparer.Ordinal);
+        hash.Add(_content, StringComparer.Ordinal);
         foreach (Container entry in _containers)
         {
             hash.Add(entry);

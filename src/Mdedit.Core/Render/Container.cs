@@ -39,6 +39,12 @@ public readonly record struct Container
     /// </summary>
     public string? Marker { get; init; }
 
+    /// <summary>
+    /// Whether <see cref="Marker"/> is not written in the source, as the number of an AsciiDoc <c>.</c> item: its cells are then
+    /// synthetic and <see cref="MarkerOffset"/> means nothing.
+    /// </summary>
+    public bool IsGenerated { get; init; }
+
     /// <summary>A block quote.</summary>
     /// <param name="isFirstLeaf">Whether the leaf is the first leaf of the quote.</param>
     public static Container Quote(bool isFirstLeaf) => new() { Kind = ContainerKind.Quote, IsFirstLeaf = isFirstLeaf };
@@ -61,4 +67,14 @@ public readonly record struct Container
     /// <param name="isFirstLeaf">Whether the leaf is the first leaf of the item, which gets the marker.</param>
     public static Container Ordered(int markerOffset, string marker, bool isFirstLeaf) =>
         new() { Kind = ContainerKind.OrderedItem, MarkerOffset = markerOffset, Marker = marker, IsFirstLeaf = isFirstLeaf };
+
+    /// <summary>An item of an ordered list whose number the source does not write.</summary>
+    /// <param name="marker">The marker shown, such as <c>3.</c>.</param>
+    /// <param name="isFirstLeaf">Whether the leaf is the first leaf of the item, which gets the marker.</param>
+    public static Container GeneratedOrdered(string marker, bool isFirstLeaf) =>
+        new() { Kind = ContainerKind.OrderedItem, Marker = marker, IsGenerated = true, IsFirstLeaf = isFirstLeaf };
+
+    /// <summary>An indentation with no marker.</summary>
+    /// <param name="isFirstLeaf">Whether the leaf is the first leaf of the indented part.</param>
+    public static Container Indent(bool isFirstLeaf) => new() { Kind = ContainerKind.Indent, IsFirstLeaf = isFirstLeaf };
 }

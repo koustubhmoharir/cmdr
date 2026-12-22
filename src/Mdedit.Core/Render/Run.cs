@@ -12,4 +12,12 @@ namespace Mdedit.Core.Render;
 /// line (after its container prefix and any indentation of the block), the hard break that starts a paragraph line, or 0
 /// for the first run of a paragraph or heading. An empty run is anchored here.
 /// </param>
-public sealed record Run(ImmutableArray<Cell> Cells, int Start);
+public sealed record Run(ImmutableArray<Cell> Cells, int Start)
+{
+    /// <summary>
+    /// For a line of an included file: the offset of its include line, relative to the start of the block. The text of such a run
+    /// is not in the document, so its cells are synthetic (but for the one the caret rests on) and copy and search treat the run
+    /// as the include line. Null for a run of the document's own text.
+    /// </summary>
+    public int? IncludeOffset { get; init; }
+}

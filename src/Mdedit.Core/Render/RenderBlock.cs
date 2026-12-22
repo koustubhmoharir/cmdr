@@ -51,4 +51,11 @@ public sealed record RenderBlock(
     /// cells. For a table, the links of all its cells. Empty for blocks without links. Images are not links.
     /// </summary>
     public ImmutableArray<LinkInfo> Links { get; init; } = ImmutableArray<LinkInfo>.Empty;
+
+    /// <summary>
+    /// What identifies the content of a block whose look does not follow from its source text alone (attribute values, titles of
+    /// cross references, included files, attributes on lines above the block), so that a <see cref="LayoutCache"/> tells two such
+    /// blocks apart. Empty for Markdown.
+    /// </summary>
+    public string ContentKey { get; init; } = string.Empty;
 }

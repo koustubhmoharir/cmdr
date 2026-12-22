@@ -174,7 +174,7 @@ internal static class LinePrefix
 
     /// <summary>
     /// The marker of a list item, or blanks of its width. A bullet is its glyph by depth and a space. An ordered item is its
-    /// number as written, mapped to the source, and a space.
+    /// number and a space; a number written in the source is mapped to it. An indentation is four blanks.
     /// </summary>
     private static void AddItem(ImmutableArray<Cell>.Builder cells, Container entry, bool showMarker)
     {
@@ -185,10 +185,22 @@ internal static class LinePrefix
             return;
         }
 
+        if (entry.Kind == ContainerKind.Indent)
+        {
+            cells.AddRange(SyntheticCell.Text("    ", StyleRole.Body));
+            return;
+        }
+
         string marker = entry.Marker ?? string.Empty;
         if (!showMarker)
         {
             cells.AddRange(SyntheticCell.Text(new string(' ', DisplayWidth.Of(marker) + 1), StyleRole.Body));
+            return;
+        }
+
+        if (entry.IsGenerated)
+        {
+            cells.AddRange(SyntheticCell.Text(marker + " ", StyleRole.ListMarker));
             return;
         }
 
