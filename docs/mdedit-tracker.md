@@ -124,6 +124,7 @@ The first version is M0–M3.
 - [x] Own parser with Asciidoctor as the reference; includes as links (AsciiDoc files) or in place (other files).
 - [x] Source highlighting for AsciiDoc and an own grammar for Markdown, with one quiet colour for code.
 - [x] Opens in termex (`.adoc`, `.asciidoc`, `.asc`, `--as adoc`); "AsciiDoc files" in the browser's file types.
+- [x] Ctrl+' writes inline code with the markup it needs, in Markdown and AsciiDoc.
 - [ ] Typing in the rendered view.
 - [ ] The fold gutter of edit mode shows its arrows on the wrong rows when lines above the screen are wrapped, in Markdown too. The
       gutter is that of the Terminal.Gui.Editor package.

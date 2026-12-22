@@ -408,6 +408,22 @@ undo history:
 - A join across blocks whose last block continues over lines with container prefixes (a quote or a list) is refused.
 - What a paste renders (a list marker in the middle of a paragraph, say) is not checked: the paste writes the source as given.
 
+## Inline code
+
+Ctrl+' (or "Inline code…" in the palette) writes inline code, with whatever markup the text needs to show exactly as you
+typed it. It works in the editable view and in edit mode, for Markdown and AsciiDoc:
+
+- **With a selection**, the selected text becomes inline code.
+- **With the caret in inline code**, a field opens with the text the code shows, without its markup. Enter writes the changed text back.
+- **Anywhere else**, the field opens empty, and Enter inserts the code at the caret. Esc cancels.
+
+Plain backticks are used when they are enough. Otherwise, in Markdown the code gets longer runs of backticks (``` ``a`b`` ```), and in AsciiDoc
+a passthrough inside the backticks (`` `+{name}+` ``). In a table a `|` is escaped. The result is read back before it is written: when
+it would show something else, or change the text around it, nothing is written and the message line says why.
+
+The key needs a terminal that sends Ctrl+' as a key of its own, such as Windows Terminal, kitty, WezTerm or Ghostty. In others,
+use the palette.
+
 ## Folding
 
 Sections (a heading and everything up to the next heading of the same or a higher level) and code blocks fold. A folded
