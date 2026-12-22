@@ -117,6 +117,7 @@ The keys of the rendered view. Read mode adds the bare keys and refuses the edit
 | Ctrl+Up/Down | Scroll one row up / down, leaving the caret and the selection where they are. Nothing scrolls when the caret would leave the screen |
 | Ctrl+Home/End | First cell of the document / the end of the last paragraph |
 | Ctrl+G | Go to a line (see Go to line) |
+| Ctrl+' | Write inline code (see Inline code) |
 | Alt+L | Hide or show the line numbers, in both modes |
 | Ctrl+F1 | Open the command palette, in both modes (see Command palette) |
 | Shift+F1 | Not taken by the editor, so termex opens the tab's file path menu, in both modes: `Copy name`, `Copy relative path` (relative to the outermost git repository holding the file, or to the current directory when the file is inside it; left out when that is the name) and `Copy full path` (absolute, with `/`). Typing filters the items by their labels. Enter copies the chosen path (to the terminal and the clipboard) and says `Copied …`; Esc closes. The palette's `File path` entry sends the same key |
@@ -281,6 +282,7 @@ own line ending (a CRLF file gets CRLF).
 | Esc | Close an open search and stay in source mode |
 | Ctrl+Up/Down | Scroll one row up / down, leaving the caret and the selection where they are, as in view mode |
 | Ctrl+G, Alt+L | Go to a line; hide or show the line numbers (as in view mode) |
+| Ctrl+' | Write inline code (see Inline code) |
 | Alt+Z | Fold or unfold the section or code block at the caret |
 | Alt+0 | Fold every section and code block, or unfold them all when one is folded (as in view mode) |
 | Alt+O | Open the outline of the headings, to go to one (see Outline) |
