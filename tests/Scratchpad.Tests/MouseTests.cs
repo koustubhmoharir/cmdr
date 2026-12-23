@@ -87,7 +87,7 @@ public sealed class MouseTests
             rig.Click(31, 1);
             rig.Click(31, 1);
             rig.Drag(31, 1, (36, 3));
-            Assert.True(rig.Cursor is GridCursor { Row: 1, Column: 1, AnchorRow: 0, AnchorColumn: 0 });
+            Assert.True(rig.Cursor is GridCursor { Row: 0, Column: 0, EndRow: 1, EndColumn: 1 });
 
             PadPoint origin = rig.Window.Canvas.Origin;
             string before = rig.Pad.Text;
@@ -145,7 +145,7 @@ public sealed class MouseTests
             rig.Menu(() => rig.Mouse(MouseFlags.RightButtonClicked, 31, 1), Key.Esc);
             Assert.Equal(selected, rig.Cursor);
             rig.Menu(() => rig.Mouse(MouseFlags.RightButtonClicked, 31, 3), Key.Esc);
-            Assert.True(rig.Cursor is GridCursor { Row: 1, Column: 0, AnchorColumn: 0 });
+            Assert.True(rig.Cursor is GridCursor { Row: 1, Column: 0, EndColumn: 0 });
             yield break;
         }
     }

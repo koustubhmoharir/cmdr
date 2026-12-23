@@ -273,9 +273,16 @@ public class CursorTests
         Assert.Equal((1, 2), Cell());
         editor.Home();
         Assert.Equal((1, 0), Cell());
+
+        // The cell where a selection starts stays the current one, and the next arrow goes on from it.
         editor.ToStart(extend: true);
+        Assert.Equal((1, 0), Cell());
+        Assert.Equal(0, ((GridCursor)editor.Cursor).EndRow);
+        editor.End(extend: true);
+        Assert.True(editor.Cursor is GridCursor { Row: 1, Column: 0, EndRow: 0, EndColumn: 2 });
+        Assert.False(editor.Move(PadDirection.Right, extend: true));
+        editor.Move(PadDirection.Up);
         Assert.Equal((0, 0), Cell());
-        Assert.Equal(1, ((GridCursor)editor.Cursor).AnchorRow);
         editor.Move(PadDirection.Down);
         editor.Move(PadDirection.Right);
 

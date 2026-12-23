@@ -46,14 +46,17 @@ public sealed class PadBlockView
 
     private bool IsGrid => _body.Block is GridBlock;
 
-    // The first and last row and column of the selected cells, or of the current one.
-    private (int Top, int Left, int Bottom, int Right)? SelectedCells => _cursor switch
+    // The current cell, and the cells of the selection, which has at least that one.
+    private GridArea? CurrentCell => _cursor switch
     {
-        GridCursor on => (Math.Min(on.Row, on.AnchorRow), Math.Min(on.Column, on.AnchorColumn),
-            Math.Max(on.Row, on.AnchorRow), Math.Max(on.Column, on.AnchorColumn)),
-        TextCursor { Place: { Kind: TextPlaceKind.Cell } place } => (place.Row, place.Column, place.Row, place.Column),
+        GridCursor on => new(on.Row, on.Column, on.Row, on.Column),
+        TextCursor { Place: { Kind: TextPlaceKind.Cell } place } => new(place.Row, place.Column, place.Row, place.Column),
         _ => null,
     };
+
+    private GridArea? SelectedCells => _cursor is GridCursor on
+        ? new(Math.Min(on.Row, on.EndRow), Math.Min(on.Column, on.EndColumn), Math.Max(on.Row, on.EndRow), Math.Max(on.Column, on.EndColumn))
+        : CurrentCell;
 
     /// <summary>The cells of one row, from 0 to the height minus 1. Their widths add up to the width of the block.</summary>
     public ImmutableArray<PadCell> Row(int row)
@@ -71,8 +74,12 @@ public sealed class PadBlockView
             {
                 bool junction = IsJunction(column + _scrollX);
                 // Next to the selected cells, also where the border cuts them.
-                bool heavy = IsWithinColumns(column + _scrollX) && IsWithinRows(top ? _scrollY : _scrollY + Rect.Height - 3);
-                columns[column] = heavy ? Strong(junction ? top ? "┯" : "┷" : "━") : Border(junction ? top ? "┬" : "┴" : "─", top ? PadEdges.Top : PadEdges.Bottom);
+                int beside = top ? _scrollY : _scrollY + Rect.Height - 3;
+                bool heavy = IsWithin(SelectedCells, column + _scrollX, beside);
+                string line = heavy ? junction ? top ? "┯" : "┷" : "━" : junction ? top ? "┬" : "┴" : "─";
+                columns[column] = IsWithin(CurrentCell, column + _scrollX, beside)
+                    ? Strong(line)
+                    : Border(line, top ? PadEdges.Top : PadEdges.Bottom);
             }
 
             if (top)
@@ -105,8 +112,8 @@ public sealed class PadBlockView
         return cells.ToImmutable();
 
         PadCell Side(int column, string text, PadEdges side) =>
-            IsWithinRows(row - 1 + _scrollY) && IsWithinColumns(column)
-                ? Strong(!rule ? "┃" : side == PadEdges.Left ? "┠" : "┨")
+            IsWithin(CurrentCell, column, row - 1 + _scrollY) ? Strong("┃")
+                : IsWithin(SelectedCells, column, row - 1 + _scrollY) ? Border(!rule ? "┃" : side == PadEdges.Left ? "┠" : "┨", side)
                 : Border(text, side);
     }
 
@@ -133,26 +140,36 @@ public sealed class PadBlockView
         return new PadCell(text, 1, Line, kind, PadCellFlags.None);
     }
 
-    // A line between the cells of a grid, at a column and row of the content. It is on no side of the block, so it has the
-    // colour of the cursor when all four sides have it.
-    private PadCell InnerLine(string text, int column, int row) =>
-        !IsOutline(column, row) ? Border(text, PadEdges.None)
-            : Strong(text == "─" ? "━" : text == "│" ? "┃" : IsWithinColumns(column) ? "┿" : "╂");
+    // A line between the cells of a grid, at a column and row of the content: thick around the selection, and around the current
+    // cell in the full colour too. It is on no side of the block, so it has the colour of the cursor when all four sides have it.
+    private PadCell InnerLine(string text, int column, int row)
+    {
+        bool current = IsOutline(CurrentCell, column, row);
+        if (!current && !IsOutline(SelectedCells, column, row))
+        {
+            return Border(text, PadEdges.None);
+        }
+
+        string heavy = text == "─" ? "━" : text == "│" ? "┃" : IsWithinColumns(SelectedCells, column) ? "┿" : "╂";
+        return current ? Strong(heavy) : Border(heavy, PadEdges.None);
+    }
 
     // A line at the place of the cursor itself.
     private static PadCell Strong(string text) => new(text, 1, Line, PadCellKind.CursorLine, PadCellFlags.None);
 
-    // Whether a column and row of the content are on the outline of the selected cells, where the lines are heavy. The junctions
-    // at its corners are not: their arms reach into the lines of other cells.
-    private bool IsOutline(int column, int row) =>
-        (IsWithinColumns(column) && (IsWithinRows(row + 1) != IsWithinRows(row - 1)) && !IsWithinRows(row))
-        || (IsWithinRows(row) && (IsWithinColumns(column + 1) != IsWithinColumns(column - 1)) && !IsWithinColumns(column));
+    // Whether a column and row of the content are on the outline of some cells. The junctions at its corners are not: their arms
+    // reach into the lines of other cells.
+    private bool IsOutline(GridArea? cells, int column, int row) =>
+        (IsWithinColumns(cells, column) && (IsWithinRows(cells, row + 1) != IsWithinRows(cells, row - 1)) && !IsWithinRows(cells, row))
+        || (IsWithinRows(cells, row) && (IsWithinColumns(cells, column + 1) != IsWithinColumns(cells, column - 1)) && !IsWithinColumns(cells, column));
 
-    private bool IsWithinColumns(int column) =>
-        SelectedCells is { } cells && column >= _body.ColumnLefts[cells.Left] && column < RightOf(cells.Right);
+    private bool IsWithin(GridArea? cells, int column, int row) => IsWithinColumns(cells, column) && IsWithinRows(cells, row);
 
-    private bool IsWithinRows(int row) => SelectedCells is { } cells
-        && row >= _body.RowTops[cells.Top] && row < _body.RowTops[cells.Bottom] + _body.RowHeights[cells.Bottom];
+    private bool IsWithinColumns(GridArea? cells, int column) =>
+        cells is { } area && column >= _body.ColumnLefts[area.Left] && column < RightOf(area.Right);
+
+    private bool IsWithinRows(GridArea? cells, int row) => cells is { } area
+        && row >= _body.RowTops[area.Top] && row < _body.RowTops[area.Bottom] + _body.RowHeights[area.Bottom];
 
     // The column after a grid column. The last one is padded to the width of the block.
     private int RightOf(int column) =>
@@ -338,7 +355,7 @@ public sealed class PadBlockView
                 columns[left - 1] = InnerLine("│", left - 1 + _scrollX, row);
             }
 
-            PadCellFlags flags = GridFlags(index, column) | (index == 0 && grid.HasHeader ? PadCellFlags.Header : PadCellFlags.None);
+            PadCellFlags flags = index == 0 && grid.HasHeader ? PadCellFlags.Header : PadCellFlags.None;
             for (int at = Math.Max(0, left); at < Math.Min(columns.Length, right); at++)
             {
                 columns[at] = columns[at]!.Value with { Flags = flags };
@@ -362,16 +379,6 @@ public sealed class PadBlockView
         PadCellFlags flags = item == on.Item ? PadCellFlags.Current : PadCellFlags.None;
         bool selected = on.Item != on.Anchor && item >= Math.Min(on.Item, on.Anchor) && item <= Math.Max(on.Item, on.Anchor);
         return selected ? flags | PadCellFlags.Selected : flags;
-    }
-
-    // In a selection of several cells all but the current one have a background; the lines around them show the rest.
-    private PadCellFlags GridFlags(int row, int column)
-    {
-        bool selected = _cursor is GridCursor on
-            && (on.Row != row || on.Column != column)
-            && row >= Math.Min(on.Row, on.AnchorRow) && row <= Math.Max(on.Row, on.AnchorRow)
-            && column >= Math.Min(on.Column, on.AnchorColumn) && column <= Math.Max(on.Column, on.AnchorColumn);
-        return selected ? PadCellFlags.Selected : PadCellFlags.None;
     }
 
     /// <summary>Draws one row of a text at a column of the content.</summary>
@@ -438,4 +445,7 @@ public sealed class PadBlockView
             columns[at] = null;
         }
     }
+
+    /// <summary>The first and last row and column of some cells of a grid.</summary>
+    private readonly record struct GridArea(int Top, int Left, int Bottom, int Right);
 }

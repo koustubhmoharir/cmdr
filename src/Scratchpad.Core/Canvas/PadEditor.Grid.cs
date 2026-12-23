@@ -93,11 +93,11 @@ public sealed partial class PadEditor
     }
 
     private static GridCursor At(GridCursor cursor, int row, int column) =>
-        cursor with { Row = row, Column = column, AnchorRow = row, AnchorColumn = column };
+        cursor with { Row = row, Column = column, EndRow = row, EndColumn = column };
 
     private static (int Top, int Bottom, int Left, int Right) Selected(GridCursor cursor) =>
-        (Math.Min(cursor.Row, cursor.AnchorRow), Math.Max(cursor.Row, cursor.AnchorRow),
-            Math.Min(cursor.Column, cursor.AnchorColumn), Math.Max(cursor.Column, cursor.AnchorColumn));
+        (Math.Min(cursor.Row, cursor.EndRow), Math.Max(cursor.Row, cursor.EndRow),
+            Math.Min(cursor.Column, cursor.EndColumn), Math.Max(cursor.Column, cursor.EndColumn));
 
     private static ImmutableArray<T> Moved<T>(ImmutableArray<T> items, int first, int last, int step)
     {
@@ -121,7 +121,7 @@ public sealed partial class PadEditor
         }
 
         return Apply(Pad.With(grid with { Rows = Moved(grid.Rows, top, bottom, step) }),
-            cursor with { Row = cursor.Row + step, AnchorRow = cursor.AnchorRow + step });
+            cursor with { Row = cursor.Row + step, EndRow = cursor.EndRow + step });
     }
 
     private bool MoveColumns(GridCursor cursor, int step)
@@ -138,7 +138,7 @@ public sealed partial class PadEditor
             ColumnWidths = Moved(grid.ColumnWidths, left, right, step),
             Rows = [.. grid.Rows.Select(row => Moved(row, left, right, step))],
         };
-        return Apply(Pad.With(changed), cursor with { Column = cursor.Column + step, AnchorColumn = cursor.AnchorColumn + step });
+        return Apply(Pad.With(changed), cursor with { Column = cursor.Column + step, EndColumn = cursor.EndColumn + step });
     }
 
     private bool ReplaceCell(GridCursor cursor, string text)

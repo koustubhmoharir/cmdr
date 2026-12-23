@@ -41,7 +41,7 @@ public sealed class WindowCommandTests
         editor.Enter();
         Assert.True(editor.SelectAll());
         var cells = Assert.IsType<GridCursor>(editor.Cursor);
-        Assert.Equal((0, 0, 1, 1), (cells.AnchorRow, cells.AnchorColumn, cells.Row, cells.Column));
+        Assert.Equal((0, 0, 1, 1), (cells.Row, cells.Column, cells.EndRow, cells.EndColumn));
     }
 
     [Fact]

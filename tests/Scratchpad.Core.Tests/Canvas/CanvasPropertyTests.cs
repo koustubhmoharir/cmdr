@@ -186,9 +186,9 @@ public class CanvasPropertyTests
             case GridCursor cell:
                 var grid = Assert.IsType<GridBlock>(at);
                 Assert.InRange(cell.Row, 0, grid.Rows.Length - 1);
-                Assert.InRange(cell.AnchorRow, 0, grid.Rows.Length - 1);
+                Assert.InRange(cell.EndRow, 0, grid.Rows.Length - 1);
                 Assert.InRange(cell.Column, 0, grid.ColumnWidths.Length - 1);
-                Assert.InRange(cell.AnchorColumn, 0, grid.ColumnWidths.Length - 1);
+                Assert.InRange(cell.EndColumn, 0, grid.ColumnWidths.Length - 1);
                 break;
             case TextCursor inside:
                 string text = at switch

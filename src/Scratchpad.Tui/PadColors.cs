@@ -8,7 +8,7 @@ namespace Scratchpad.Tui;
 
 /// <summary>
 /// The look of a drawn cell of a block: the content as mdedit styles it, lines dim, in a soft shade of
-/// the accent colour on the cursor's block and in the accent colour at the cursor itself, a character under a notch reversed in that colour, the bullet of the current item and selected items and grid cells
+/// the accent colour on the cursor's block and in the accent colour at the cursor itself, a character under a notch reversed in that colour, the bullet of the current item and selected items
 /// on their own colour as a list's current row, and selected text reversed. Pure.
 /// </summary>
 internal static class PadColors

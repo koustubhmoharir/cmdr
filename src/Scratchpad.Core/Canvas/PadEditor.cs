@@ -439,9 +439,9 @@ public sealed partial class PadEditor
                 return cell with
                 {
                     Row = Math.Clamp(cell.Row, 0, grid.Rows.Length - 1),
-                    AnchorRow = Math.Clamp(cell.AnchorRow, 0, grid.Rows.Length - 1),
+                    EndRow = Math.Clamp(cell.EndRow, 0, grid.Rows.Length - 1),
                     Column = Math.Clamp(cell.Column, 0, grid.ColumnWidths.Length - 1),
-                    AnchorColumn = Math.Clamp(cell.AnchorColumn, 0, grid.ColumnWidths.Length - 1),
+                    EndColumn = Math.Clamp(cell.EndColumn, 0, grid.ColumnWidths.Length - 1),
                 };
             case (TextCursor inside, _) when Has(block, inside.Place):
                 string text = TextOf(block, inside.Place);
@@ -502,7 +502,9 @@ public sealed partial class PadEditor
                 BodyUnit unit = body.Items[item.Item];
                 return (unit.Left - 2, unit.Top, 2 + unit.Rows.Width, Math.Max(1, unit.Rows.Count));
             case GridCursor cell:
-                return (body.ColumnLefts[cell.Column], body.RowTops[cell.Row], body.ColumnWidths[cell.Column], body.RowHeights[cell.Row]);
+                // The corner that moves.
+                return (body.ColumnLefts[cell.EndColumn], body.RowTops[cell.EndRow],
+                    body.ColumnWidths[cell.EndColumn], body.RowHeights[cell.EndRow]);
             default:
                 var text = (TextCursor)cursor;
                 BodyUnit inside = body.Unit(text.Place);

@@ -37,7 +37,7 @@ public sealed partial class PadEditor
         return Command(Run.None, () => Select(Valid(cursor, cell)));
     }
 
-    /// <summary>Ctrl+A: the whole text, all items or all cells, with the cursor at the end.</summary>
+    /// <summary>Ctrl+A: the whole text or all items, with the cursor at the end, or all cells, with the first one current.</summary>
     public bool SelectAll() => Command(Run.None, () => Cursor switch
     {
         TextCursor text => Select(text with
@@ -49,10 +49,10 @@ public sealed partial class PadEditor
         ItemCursor item => Select(item with { Anchor = 0, Item = ((ListBlock)Find(item.Block)!).Items.Length - 1 }),
         GridCursor cell when Find(cell.Block) is GridBlock grid => Select(cell with
         {
-            AnchorRow = 0,
-            AnchorColumn = 0,
-            Row = grid.Rows.Length - 1,
-            Column = grid.ColumnWidths.Length - 1,
+            Row = 0,
+            Column = 0,
+            EndRow = grid.Rows.Length - 1,
+            EndColumn = grid.ColumnWidths.Length - 1,
         }),
         _ => false,
     });
@@ -76,7 +76,7 @@ public sealed partial class PadEditor
     public bool Home(bool extend = false) => Command(Run.None, () => Cursor switch
     {
         ItemCursor item => ToItem(item, 0, extend),
-        GridCursor cell => ToCell(cell, cell.Row, 0, extend),
+        GridCursor cell => ToCell(cell, extend ? cell.EndRow : cell.Row, 0, extend),
         TextCursor text => ToRowEnd(text, end: false, extend),
         _ => false,
     });
@@ -85,7 +85,7 @@ public sealed partial class PadEditor
     public bool End(bool extend = false) => Command(Run.None, () => Cursor switch
     {
         ItemCursor item => ToItem(item, int.MaxValue, extend),
-        GridCursor cell => ToCell(cell, cell.Row, int.MaxValue, extend),
+        GridCursor cell => ToCell(cell, extend ? cell.EndRow : cell.Row, int.MaxValue, extend),
         TextCursor text => ToRowEnd(text, end: true, extend),
         _ => false,
     });
@@ -263,22 +263,18 @@ public sealed partial class PadEditor
 
     private bool MoveOnCells(GridCursor cursor, PadDirection direction, bool extend)
     {
-        PadPoint cell = new PadPoint(cursor.Column, cursor.Row).Step(direction);
+        PadPoint from = extend ? new PadPoint(cursor.EndColumn, cursor.EndRow) : new PadPoint(cursor.Column, cursor.Row);
+        PadPoint cell = from.Step(direction);
         return ToCell(cursor, cell.Y, cell.X, extend);
     }
 
+    // Extending moves the opposite corner of the selection: the cell where it started stays the current one.
     private bool ToCell(GridCursor cursor, int row, int column, bool extend)
     {
         var grid = (GridBlock)Find(cursor.Block)!;
         row = Math.Clamp(row, 0, grid.Rows.Length - 1);
         column = Math.Clamp(column, 0, grid.ColumnWidths.Length - 1);
-        return Select(cursor with
-        {
-            Row = row,
-            Column = column,
-            AnchorRow = extend ? cursor.AnchorRow : row,
-            AnchorColumn = extend ? cursor.AnchorColumn : column,
-        });
+        return Select(extend ? cursor with { EndRow = row, EndColumn = column } : At(cursor, row, column));
     }
 
     private bool NextCell(GridCursor cursor, bool back)

@@ -102,7 +102,7 @@ public sealed partial class PadEditor
         return content switch
         {
             ItemCursor item => Between(place.Row, item.Item, item.Anchor),
-            GridCursor grid => Between(place.Row, grid.Row, grid.AnchorRow) && Between(place.Column, grid.Column, grid.AnchorColumn),
+            GridCursor grid => Between(place.Row, grid.Row, grid.EndRow) && Between(place.Column, grid.Column, grid.EndColumn),
             TextCursor text => text.Place == place && text.Offset != text.Anchor && Between(offset, text.Offset, text.Anchor),
             _ => false,
         };

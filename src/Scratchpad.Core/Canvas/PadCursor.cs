@@ -45,11 +45,11 @@ public sealed record ItemCursor(int Block, int Item, int Anchor) : ContentCursor
 
 /// <summary>On a grid cell.</summary>
 /// <param name="Block">The grid.</param>
-/// <param name="Row">The row.</param>
-/// <param name="Column">The column.</param>
-/// <param name="AnchorRow">The row of the other corner of the selection.</param>
-/// <param name="AnchorColumn">The column of the other corner of the selection.</param>
-public sealed record GridCursor(int Block, int Row, int Column, int AnchorRow, int AnchorColumn) : ContentCursor(Block);
+/// <param name="Row">The row of the current cell, where a selection starts.</param>
+/// <param name="Column">The column of the current cell.</param>
+/// <param name="EndRow">The row of the opposite corner of the selection, which extending moves.</param>
+/// <param name="EndColumn">The column of the opposite corner of the selection.</param>
+public sealed record GridCursor(int Block, int Row, int Column, int EndRow, int EndColumn) : ContentCursor(Block);
 
 /// <summary>The kind of text that a <see cref="TextCursor"/> is in.</summary>
 public enum TextPlaceKind

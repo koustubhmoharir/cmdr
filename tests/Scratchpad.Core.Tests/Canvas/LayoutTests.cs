@@ -395,7 +395,7 @@ public class LayoutTests
     }
 
     [Fact]
-    public void The_lines_around_several_selected_cells_are_thick_as_around_one()
+    public void The_lines_around_the_selected_cells_and_around_the_current_one_are_thick()
     {
         string[][] rows = [["a", "b", "c", "d"], ["e", "f", "g", "h"], ["i", "j", "k", "l"], ["m", "n", "o", "p"]];
         PadEditor inner = Open(Grid(0, 0, [1, 1, 1, 1], false, rows)).Into();
@@ -404,26 +404,28 @@ public class LayoutTests
         inner.Move(PadDirection.Right, extend: true);
         inner.Move(PadDirection.Down, extend: true);
         Shows(inner,
-            "╭─┬─┬─┬─╮", "│a│b│c│d│", "├─┼━┿━┼─┤", "│e┃f│g┃h│", "├─╂─┼─╂─┤", "│i┃j│k┃l│", "├─┼━┿━┼─┤", "│m│n│o│p│", "╰─┴─┴─┴─╯");
+            "╭─┬─┬─┬─╮", "│a│b│c│d│", "├─┼━┿━┼─┤", "│e┃f┃g┃h│", "├─╂━┼─╂─┤", "│i┃j│k┃l│", "├─┼━┿━┼─┤", "│m│n│o│p│", "╰─┴─┴─┴─╯");
 
         inner.SelectAll();
         Shows(inner,
-            "╭━┯━┯━┯━╮", "┃a│b│c│d┃", "┠─┼─┼─┼─┨", "┃e│f│g│h┃", "┠─┼─┼─┼─┨", "┃i│j│k│l┃", "┠─┼─┼─┼─┨", "┃m│n│o│p┃", "╰━┷━┷━┷━╯");
+            "╭━┯━┯━┯━╮", "┃a┃b│c│d┃", "┠━┼─┼─┼─┨", "┃e│f│g│h┃", "┠─┼─┼─┼─┨", "┃i│j│k│l┃", "┠─┼─┼─┼─┨", "┃m│n│o│p┃", "╰━┷━┷━┷━╯");
     }
 
     [Fact]
-    public void Of_several_selected_cells_all_but_the_current_one_are_marked()
+    public void Of_a_selection_the_lines_around_the_current_cell_are_in_the_full_colour_and_no_cell_is_marked()
     {
         PadEditor editor = Open(Grid(0, 0, [1, 1], true, ["a", "b"], ["c", "d"])).Into();
-        Assert.Equal(PadCellFlags.Header, editor.Layout.Blocks[0].Row(1)[1].Flags);
-
         editor.Move(PadDirection.Right, extend: true);
+        editor.Move(PadDirection.Down, extend: true);
         PadBlockView view = editor.Layout.Blocks[0];
 
-        Assert.Equal(PadCellFlags.Selected | PadCellFlags.Header, view.Row(1)[1].Flags);
+        Shows(editor, "╭━┯━╮", "┃a┃b┃", "┠━┼─┨", "┃c│d┃", "╰━┷━╯");
+        string full = string.Join('|', Enumerable.Range(0, 5).Select(
+            row => string.Concat(view.Row(row).Select(cell => cell.Kind == PadCellKind.CursorLine ? cell.Text : " "))));
+        Assert.Equal(" ━   |┃ ┃  | ━   |     |     ", full);
+        Assert.Equal(PadCellFlags.Header, view.Row(1)[1].Flags);
         Assert.Equal(PadCellFlags.Header, view.Row(1)[3].Flags);
         Assert.Equal(PadCellFlags.None, view.Row(3)[1].Flags);
-        Assert.Equal(StyleRole.TableBorder, view.Row(1)[2].Style.Role);
     }
 
     [Fact]

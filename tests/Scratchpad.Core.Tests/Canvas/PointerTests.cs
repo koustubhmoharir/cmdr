@@ -57,7 +57,7 @@ public class PointerTests
         Click(editor, 5, 3);
         Assert.Equal(new OnBlockCursor(editor.Pad.Blocks[0].Id, At(5, 3)), editor.Cursor);
         Click(editor, 5, 3);
-        Assert.True(editor.Cursor is GridCursor { Row: 1, Column: 1, AnchorRow: 1, AnchorColumn: 1 });
+        Assert.True(editor.Cursor is GridCursor { Row: 1, Column: 1, EndRow: 1, EndColumn: 1 });
         Click(editor, 1, 1);
         Assert.True(editor.Cursor is GridCursor { Row: 0, Column: 0 });
         editor.DoubleClickAt(At(2, 1));
@@ -76,10 +76,10 @@ public class PointerTests
         PadEditor grid = Open(Grid(0, 0, [2, 2], false, ["aa", "bb"], ["cc", "dd"])).Into();
         grid.PressAt(At(4, 3));
         grid.DragTo(At(1, 1));
-        Assert.True(grid.Cursor is GridCursor { Row: 0, Column: 0, AnchorRow: 1, AnchorColumn: 1 });
+        Assert.True(grid.Cursor is GridCursor { Row: 1, Column: 1, EndRow: 0, EndColumn: 0 });
         Assert.True(grid.IsSelectedAt(At(4, 1)));
         grid.DragTo(At(90, 90));
-        Assert.True(grid.Cursor is GridCursor { Row: 1, Column: 1, AnchorRow: 1, AnchorColumn: 1 });
+        Assert.True(grid.Cursor is GridCursor { Row: 1, Column: 1, EndRow: 1, EndColumn: 1 });
         Assert.False(grid.IsSelectedAt(At(4, 1)));
 
         PadEditor list = Open(List(0, 0, (0, "one"), (1, "two"), (0, "three"))).Into();

@@ -11,7 +11,7 @@ public enum PadCellKind
     /// <summary>The border and the lines of the block that the cursor is on or in.</summary>
     CursorBorder,
 
-    /// <summary>A line at the place of the cursor itself: the side it is on, a notch, or a thick line around the current cell.</summary>
+    /// <summary>A line at the place of the cursor itself: the side it is on, a notch, or a line around the current cell.</summary>
     CursorLine,
 
     /// <summary>The caption in the top border.</summary>
@@ -37,7 +37,7 @@ public enum PadCellFlags
     /// <summary>The bullet of the current item.</summary>
     Current = 1,
 
-    /// <summary>The bullet of a selected item, or a cell of a selected grid cell or character.</summary>
+    /// <summary>The bullet of a selected item, or a selected character.</summary>
     Selected = 2,
 
     /// <summary>A cell of a grid's header row.</summary>
