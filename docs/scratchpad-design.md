@@ -132,7 +132,8 @@ The cursor is always at one of these places. Enter goes one level in and Esc one
 
 - Every block has a rounded border, dim by default. The caption is in the top border; a long one ends in `…`.
 - The border shows where the cursor is: one coloured edge when it is on that edge, two on a corner, all four when it is on the
-  block or inside it.
+  block or inside it. The lines of the block are then in a softer shade; the edge the cursor is on, the notches and the thick
+  lines of a cell are in the full colour.
 - **On a block** a notch on each edge marks the cell an arrow leads to. The side ticks reach half a cell outside, to look as
   long as the others (a cell is twice as high as wide). Where a line of a grid meets the edge, the notch keeps it (`┽┾╀╁`); a
   character of the caption or of `▾ 3 more` stays and is reversed.

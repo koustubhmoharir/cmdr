@@ -8,8 +8,11 @@ public enum PadCellKind
     /// <summary>A border or a line of a grid.</summary>
     Border,
 
-    /// <summary>A side of the border, a line of a grid or a tick beside a block that shows where the cursor is.</summary>
+    /// <summary>The border and the lines of the block that the cursor is on or in.</summary>
     CursorBorder,
+
+    /// <summary>A line at the place of the cursor itself: the side it is on, a notch, or a thick line around the current cell.</summary>
+    CursorLine,
 
     /// <summary>The caption in the top border.</summary>
     Caption,

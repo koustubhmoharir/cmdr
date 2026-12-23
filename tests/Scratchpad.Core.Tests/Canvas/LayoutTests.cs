@@ -203,14 +203,14 @@ public class LayoutTests
     {
         PadEditor editor = Open(Text("ab\ncd"));
         string Coloured() => string.Join('/', Enumerable.Range(0, 4).Select(row => string.Concat(
-            editor.Layout.Blocks[0].Row(row).Select(cell => cell.Kind == PadCellKind.CursorBorder ? "#" : "."))));
+            editor.Layout.Blocks[0].Row(row).Select(cell => cell.Kind switch { PadCellKind.CursorBorder => "#", PadCellKind.CursorLine => "*", _ => "." }))));
 
         editor.PlaceAt(new PadPoint(0, 1));
-        Assert.Equal("#.../#.../#.../#...", Coloured());
+        Assert.Equal("*.../*.../*.../*...", Coloured());
         editor.PlaceAt(new PadPoint(3, 3));
-        Assert.Equal("...#/...#/...#/####", Coloured());
+        Assert.Equal("...*/...*/...*/****", Coloured());
         editor.PlaceAt(new PadPoint(1, 1));
-        Assert.Equal("####/#..#/#..#/####", Coloured());
+        Assert.Equal("#*##/*..*/#..#/#*##", Coloured());
     }
 
     [Fact]
@@ -220,7 +220,7 @@ public class LayoutTests
         editor.PlaceAt(new PadPoint(2, 2));
 
         Shows(editor, "╭─┸─╮", "│abc│", "┥def┝", "│ghi│", "╰─┰─╯");
-        Assert.Equal(PadCellKind.CursorBorder, editor.Layout.Blocks[0].Row(2)[0].Kind);
+        Assert.Equal(PadCellKind.CursorLine, editor.Layout.Blocks[0].Row(2)[0].Kind);
     }
 
     [Fact]
@@ -274,7 +274,7 @@ public class LayoutTests
         PadTick[] ticks = [.. editor.Layout.Blocks[0].Ticks];
         Assert.Equal([new PadPoint(-1, 2), new PadPoint(5, 2)], ticks.Select(tick => tick.Cell));
         Assert.Equal(["╺", "╸"], ticks.Select(tick => tick.Drawn.Text));
-        Assert.All(ticks, tick => Assert.Equal((PadCellKind.CursorBorder, PadCellFlags.None), (tick.Drawn.Kind, tick.Drawn.Flags)));
+        Assert.All(ticks, tick => Assert.Equal((PadCellKind.CursorLine, PadCellFlags.None), (tick.Drawn.Kind, tick.Drawn.Flags)));
 
         // They are drawing only.
         Assert.Equal(5, editor.Layout.Blocks[0].Rect.Width);
@@ -336,40 +336,40 @@ public class LayoutTests
         Assert.Equal(["3,1 • Selected", "4,1 • Current, Selected"], Marked());
     }
 
-    // The cells of the block in the accent colour as #, the others as dots.
+    // The lines of the cursor's block as #, those at the cursor itself as *, all other cells as dots.
     private static string Accented(PadEditor editor)
     {
         PadBlockView view = editor.Layout.Blocks[0];
         return Lines([.. Enumerable.Range(0, view.Rect.Height).Select(row => string.Concat(
-            view.Row(row).Select(cell => cell.Kind == PadCellKind.CursorBorder ? "#" : ".")))]);
+            view.Row(row).Select(cell => cell.Kind switch { PadCellKind.CursorBorder => "#", PadCellKind.CursorLine => "*", _ => "." })))]);
     }
 
     private static PadEditor Square() =>
         Open(Grid(0, 0, [1, 1, 1], false, ["a", "b", "c"], ["d", "e", "f"], ["g", "h", "i"]));
 
     [Fact]
-    public void On_a_grid_all_its_lines_are_in_the_accent_colour_and_on_an_edge_only_that_side()
+    public void On_a_grid_all_its_lines_show_the_cursor_and_on_an_edge_only_that_side()
     {
         PadEditor editor = Square();
         editor.PlaceAt(new PadPoint(1, 1));
 
-        Assert.Equal(Lines("#######", "#.#.#.#", "#######", "#.#.#.#", "#######", "#.#.#.#", "#######"), Accented(editor));
+        Assert.Equal(Lines("#*#####", "*.#.#.*", "#######", "#.#.#.#", "#######", "#.#.#.#", "#*#####"), Accented(editor));
 
         editor.PlaceAt(new PadPoint(0, 1));
-        Assert.Equal(Lines("#......", "#......", "#......", "#......", "#......", "#......", "#......"), Accented(editor));
+        Assert.Equal(Lines("*......", "*......", "*......", "*......", "*......", "*......", "*......"), Accented(editor));
     }
 
     [Fact]
-    public void On_a_cell_all_lines_are_in_the_accent_colour_and_those_around_it_heavy_up_to_the_junctions()
+    public void On_a_cell_all_lines_show_the_cursor_and_those_around_it_are_strong_and_heavy_up_to_the_junctions()
     {
         PadEditor editor = Square().Into();
-        string all = Lines("#######", "#.#.#.#", "#######", "#.#.#.#", "#######", "#.#.#.#", "#######");
-        Assert.Equal(all, Accented(editor));
+        Assert.Equal(Lines("#*#####", "*.*.#.#", "#*#####", "#.#.#.#", "#######", "#.#.#.#", "#######"), Accented(editor));
         Shows(editor, "╭━┬─┬─╮", "┃a┃b│c│", "├━┼─┼─┤", "│d│e│f│", "├─┼─┼─┤", "│g│h│i│", "╰─┴─┴─╯");
 
         editor.Move(PadDirection.Right);
         editor.Move(PadDirection.Down);
         Shows(editor, "╭─┬─┬─╮", "│a│b│c│", "├─┼━┼─┤", "│d┃e┃f│", "├─┼━┼─┤", "│g│h│i│", "╰─┴─┴─╯");
+        Assert.Equal(Lines("#######", "#.#.#.#", "###*###", "#.*.*.#", "###*###", "#.#.#.#", "#######"), Accented(editor));
 
         editor.Enter();
         Assert.IsType<TextCursor>(editor.Cursor);

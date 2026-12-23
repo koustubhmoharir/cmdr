@@ -16,6 +16,13 @@ public sealed class DrawingTests
         PadRig.Table(30, 0, "6,3", "|Name |Qty", "|Nut |4").Replace("[x=30,y=0,", "[%header,x=30,y=0,", StringComparison.Ordinal),
         PadRig.Bullets(0, 6, "* one", "** two"));
 
+    // The colour of the border of the cursor's block.
+    private static Color Soft(PadRig rig)
+    {
+        Color background = rig.Window.Canvas.GetAttributeForRole(VisualRole.Normal).Background;
+        return PadColors.Softer(MdColors.Accent, background.A == 0 ? rig.App.Driver!.DefaultAttribute?.Background ?? Color.None : background);
+    }
+
     [Fact]
     public void A_small_pad_draws_borders_captions_and_formatted_content_and_the_cursor_is_on_the_first_block()
     {
@@ -39,8 +46,9 @@ public sealed class DrawingTests
             Assert.Equal(new PadPoint(1, 1), cursor.Cell);
             Assert.Null(rig.Window.Canvas.Cursor.Position);
 
-            // All four sides of the cursor's block and its notches in the accent colour, the other borders dim.
-            Assert.Equal(MdColors.Accent, screen.At("╭┸Release").Foreground);
+            // The border of the cursor's block in a soft shade, its notches in the accent colour, the other borders dim.
+            Assert.Equal(Soft(rig), screen.At("╭┸Release").Foreground);
+            Assert.Equal(MdColors.Accent, screen.At("┸Release").Foreground);
             Assert.Equal(MdColors.Accent, screen.At("╺┥").Foreground);
             Assert.Equal(MdColors.Accent, screen.At("┝╸").Foreground);
             Assert.Equal(MdColors.Accent, screen.Cells[3][30].Attribute.Foreground);
@@ -147,7 +155,7 @@ public sealed class DrawingTests
         {
             rig.Press(Key.Tab);
             TerminalScreen before = rig.Screen();
-            Assert.Equal(MdColors.Accent, before.Cells[3][41].Attribute.Foreground);
+            Assert.Equal(Soft(rig), before.Cells[3][41].Attribute.Foreground);
             rig.Press(Key.Enter);
             Assert.IsType<GridCursor>(rig.Cursor);
             TerminalScreen screen = rig.Screen();
@@ -156,7 +164,7 @@ public sealed class DrawingTests
             Assert.Equal(before.At("Nut").Background, screen.At("Nut").Background);
             Assert.Equal(MdColors.Accent, screen.Cells[3][41].Attribute.Foreground);
             Assert.Equal(MdColors.Accent, screen.Cells[4][36].Attribute.Foreground);
-            Assert.Equal(MdColors.Accent, screen.Cells[4][43].Attribute.Foreground);
+            Assert.Equal(Soft(rig), screen.Cells[4][43].Attribute.Foreground);
 
             // Several selected cells have a background.
             rig.Press(Key.CursorRight.WithShift);
@@ -288,5 +296,10 @@ public sealed class DrawingTests
         {
             Assert.True(Shared.Tui.ColorContrast.ContrastRatio(PadColors.Readable(colour, background), background) >= 3);
         }
+
+        // The soft shade is still readable, and stands out less than the accent colour.
+        Color accent = PadColors.Readable(MdColors.Accent, background);
+        double soft = Shared.Tui.ColorContrast.ContrastRatio(PadColors.Softer(accent, background), background);
+        Assert.InRange(soft, 3, Shared.Tui.ColorContrast.ContrastRatio(accent, background) * 0.7);
     }
 }

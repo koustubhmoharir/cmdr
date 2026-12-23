@@ -7,8 +7,8 @@ using Attribute = Terminal.Gui.Drawing.Attribute;
 namespace Scratchpad.Tui;
 
 /// <summary>
-/// The look of a drawn cell of a block: the content as mdedit styles it, lines dim and in the accent colour where they show the
-/// cursor, a character under a notch reversed in that colour, the bullet of the current item and selected items and grid cells
+/// The look of a drawn cell of a block: the content as mdedit styles it, lines dim, in a soft shade of
+/// the accent colour on the cursor's block and in the accent colour at the cursor itself, a character under a notch reversed in that colour, the bullet of the current item and selected items and grid cells
 /// on their own colour as a list's current row, and selected text reversed. Pure.
 /// </summary>
 internal static class PadColors
@@ -26,7 +26,8 @@ internal static class PadColors
         Attribute attribute = notch ? new Attribute(MdColors.Accent, normal.Background, TextStyle.Bold | TextStyle.Reverse) : cell.Kind switch
         {
             PadCellKind.Border => MdColors.For(new(Mdedit.Core.Render.StyleRole.TableBorder), normal),
-            PadCellKind.CursorBorder => new Attribute(MdColors.Accent, normal.Background, TextStyle.Bold),
+            PadCellKind.CursorBorder => new Attribute(MdColors.Accent, normal.Background),
+            PadCellKind.CursorLine => new Attribute(MdColors.Accent, normal.Background, TextStyle.Bold),
             PadCellKind.Caption => new Attribute(normal.Foreground, normal.Background, TextStyle.Bold),
             _ => MdColors.For(cell.Style, normal),
         };
@@ -36,6 +37,11 @@ internal static class PadColors
         {
             attribute = new Attribute(Readable(attribute.Foreground, background), attribute.Background,
                 attribute.Style & (background.A != 0 && IsLight(background) ? ~TextStyle.Faint : ~TextStyle.None));
+        }
+
+        if (cell.Kind == PadCellKind.CursorBorder)
+        {
+            attribute = new Attribute(Softer(attribute.Foreground, background), attribute.Background, attribute.Style);
         }
 
         if ((cell.Flags & PadCellFlags.Header) != 0)
@@ -63,6 +69,16 @@ internal static class PadColors
     /// <summary>The colour, or a darker shade of it where that is read better on the background.</summary>
     public static Color Readable(Color colour, Color background) =>
         ColorContrast.Pick(colour, new Color(colour.R / 2, colour.G / 2, colour.B / 2), background);
+
+    /// <summary>A shade of the colour that is nearer to the background, so that it stands out less on a dark and a light one.</summary>
+    public static Color Softer(Color colour, Color background)
+    {
+        // Without a known background the terminal is taken for a dark one.
+        Color towards = background.A == 0 ? new Color(0, 0, 0) : background;
+        return new Color(Mix(colour.R, towards.R), Mix(colour.G, towards.G), Mix(colour.B, towards.B));
+
+        static int Mix(int from, int to) => ((from * 65) + (to * 35)) / 100;
+    }
 
     private static bool IsLight(Color background) =>
         ColorContrast.ContrastRatio(new Color(0, 0, 0), background) > ColorContrast.ContrastRatio(new Color(0xFF, 0xFF, 0xFF), background);

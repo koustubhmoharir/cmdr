@@ -69,7 +69,7 @@ public sealed class PadBlockView
             {
                 bool junction = IsJunction(column + _scrollX);
                 bool heavy = IsBesideCurrent(column + _scrollX, top ? _scrollY - 1 : _scrollY + Rect.Height - 2);
-                columns[column] = Border(junction ? top ? "┬" : "┴" : heavy ? "━" : "─", top ? PadEdges.Top : PadEdges.Bottom);
+                columns[column] = heavy ? Strong("━") : Border(junction ? top ? "┬" : "┴" : "─", top ? PadEdges.Top : PadEdges.Bottom);
             }
 
             if (top)
@@ -96,12 +96,13 @@ public sealed class PadBlockView
         Array.Fill(columns, new PadCell(" ", 1, Plain, PadCellKind.Content, PadCellFlags.None));
         bool rule = Content(columns, row - 1 + _scrollY);
         bool notched = _cursor is OnBlockCursor on && on.Cell.Y == Rect.Y + row;
-        cells.Add(Border(notched ? rule ? "┽" : "┥" : rule ? "├" : Side(_scrollX - 1), PadEdges.Left));
+        cells.Add(notched ? Strong(rule ? "┽" : "┥") : Side(_scrollX - 1, rule ? "├" : "│", PadEdges.Left));
         Add(cells, columns);
-        cells.Add(Border(notched ? rule ? "┾" : "┝" : rule ? "┤" : Side(_scrollX + inner), PadEdges.Right));
+        cells.Add(notched ? Strong(rule ? "┾" : "┝") : Side(_scrollX + inner, rule ? "┤" : "│", PadEdges.Right));
         return cells.ToImmutable();
 
-        string Side(int column) => IsBesideCurrent(column, row - 1 + _scrollY) ? "┃" : "│";
+        PadCell Side(int column, string text, PadEdges side) =>
+            !rule && IsBesideCurrent(column, row - 1 + _scrollY) ? Strong("┃") : Border(text, side);
     }
 
     private static void Add(ImmutableArray<PadCell>.Builder cells, PadCell?[] columns)
@@ -118,22 +119,22 @@ public sealed class PadBlockView
 
     private PadCell Border(string text, PadEdges side)
     {
-        bool shows = _cursor switch
+        PadCellKind kind = _cursor switch
         {
-            EdgeCursor edge => (Rect.EdgesAt(edge.Cell) & side) != 0,
-            null => false,
-            _ => true,
+            EdgeCursor edge => (Rect.EdgesAt(edge.Cell) & side) != 0 ? PadCellKind.CursorLine : PadCellKind.Border,
+            null => PadCellKind.Border,
+            _ => PadCellKind.CursorBorder,
         };
-        return new PadCell(text, 1, Line, shows ? PadCellKind.CursorBorder : PadCellKind.Border, PadCellFlags.None);
+        return new PadCell(text, 1, Line, kind, PadCellFlags.None);
     }
 
     // A line between the cells of a grid, at a column and row of the content. It is on no side of the block, so it has the
     // colour of the cursor when all four sides have it.
-    private PadCell InnerLine(string text, int column, int row)
-    {
-        bool heavy = IsBesideCurrent(column, row);
-        return Border(!heavy ? text : text == "─" ? "━" : "┃", PadEdges.None);
-    }
+    private PadCell InnerLine(string text, int column, int row) =>
+        IsBesideCurrent(column, row) ? Strong(text == "─" ? "━" : "┃") : Border(text, PadEdges.None);
+
+    // A line at the place of the cursor itself.
+    private static PadCell Strong(string text) => new(text, 1, Line, PadCellKind.CursorLine, PadCellFlags.None);
 
     // Whether a column and row of the content are beside the current cell, where its lines are heavy. The junctions at its
     // corners are not: their arms reach into the lines of other cells. The border of the block counts as the column or row next
@@ -157,7 +158,7 @@ public sealed class PadBlockView
     }
 
     private static PadTick Tick(int x, int y, string text) =>
-        new(new PadPoint(x, y), new PadCell(text, 1, Line, PadCellKind.CursorBorder, PadCellFlags.None));
+        new(new PadPoint(x, y), Strong(text));
 
     // The notch of the top or bottom border, at the column that an arrow key would move to. Its tick points out of the block.
     // A character of the caption or of the overflow mark stays and is marked instead.
@@ -174,7 +175,7 @@ public sealed class PadBlockView
         bool junction = IsJunction(column + _scrollX);
         columns[at] = cell.Kind is PadCellKind.Caption or PadCellKind.Marker
             ? cell with { Flags = cell.Flags | PadCellFlags.Notch }
-            : cell with { Text = top ? junction ? "╀" : "┸" : junction ? "╁" : "┰" };
+            : Strong(top ? junction ? "╀" : "┸" : junction ? "╁" : "┰");
     }
 
     private bool IsJunction(int column) =>
