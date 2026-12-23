@@ -131,6 +131,9 @@ results of an older generation are dropped.
   together stay within twice the budget (64 MB): the oldest past overlay is *collapsed* first (undoing into that
   generation jumps to its start, and `LastNote` says how many edits that took back), then the furthest future generations
   are dropped (`LastNote`: redo shortened).
+- **The cursor's place.** Each step, and each Transformed generation, keeps where the view's cursor was on the step's other side
+  (`CsvDocument.Cursor` gives it). Undo and Redo swap it with the present place and offer it as `CursorAfterStep`. It is not known
+  after a jump over collapsed edits; the cursor then keeps its row and column.
 - **Disk budget** (`DiskBudgetBytes`, default the smaller of 4 GB and the free space less 1 GB): past generations' temp
   files beyond it drop the oldest generations entirely (`LastNote`: undo shortened).
 - **Dirty** means the current generation is not based on the file as opened or saved, or its overlay is dirty.

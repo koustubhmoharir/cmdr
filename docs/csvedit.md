@@ -168,7 +168,7 @@ shows `+k fields not shown` on the message line, keeps them, and cannot change i
 
 | Key | |
 |---|---|
-| Alt+I / Alt+Shift+I (or Ins / Alt+Ins) | Insert an empty row below / above the cursor's |
+| Alt+I / Alt+Shift+I | Insert an empty row below / above the cursor's |
 | Ctrl+D | Duplicate the selected rows (or the cursor's) below them |
 | Alt+Delete | Delete the selected rows (or the cursor's) |
 | Alt+Up / Alt+Down | Move the selected rows up / down |

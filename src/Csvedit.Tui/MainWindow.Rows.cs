@@ -4,7 +4,7 @@ using Terminal.Gui.Input;
 namespace Csvedit.Tui;
 
 /// <summary>
-/// The row operations of the window: Alt+I (or Ins) inserts an empty row below the cursor's row, Alt+Shift+I (or Alt+Ins) above it (the cursor moves to the new row, in the same
+/// The row operations of the window: Alt+I inserts an empty row below the cursor's row, Alt+Shift+I above it (the cursor moves to the new row, in the same
 /// column); Ctrl+D duplicates the selected rows (or the cursor's row) below them; Alt+Delete deletes them (the cursor keeps its row index, clamped);
 /// Alt+Up and Alt+Down move them by one row (the selection and the cursor move with them).
 /// </summary>
@@ -14,10 +14,10 @@ namespace Csvedit.Tui;
 /// </remarks>
 internal sealed partial class MainWindow
 {
-    /// <summary>Alt+I: inserts an empty row below the cursor's row, as Ins does. Alt is for rows and Ctrl for columns.</summary>
+    /// <summary>Alt+I: inserts an empty row below the cursor's row. Alt is for rows and Ctrl for columns.</summary>
     internal static readonly Key InsertKey = Key.I.WithAlt;
 
-    /// <summary>Alt+Shift+I: inserts an empty row above the cursor's row, as Alt+Ins does.</summary>
+    /// <summary>Alt+Shift+I: inserts an empty row above the cursor's row.</summary>
     internal static readonly Key InsertAboveKey = Key.I.WithAlt.WithShift;
 
     /// <summary>Ctrl+D: duplicates the selected rows below them.</summary>
@@ -35,13 +35,13 @@ internal sealed partial class MainWindow
     /// <summary>The row keys. Returns false for a key they do not bind.</summary>
     private bool HandleRowKey(Key key)
     {
-        if (key == InsertKey || key == Key.InsertChar)
+        if (key == InsertKey)
         {
             InsertRow(above: false);
             return true;
         }
 
-        if (key == InsertAboveKey || key == Key.InsertChar.WithAlt)
+        if (key == InsertAboveKey)
         {
             InsertRow(above: true);
             return true;

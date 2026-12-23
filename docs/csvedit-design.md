@@ -357,7 +357,7 @@ an edit (see Cell editing).
 | Shift+F2 | Edit the cell in the multi-line editor (`TextArea` dialog); also what F2 offers on a value with a line break |
 | Ctrl+Enter | Show the cell's whole value (read-only dialog, as dbx's `ValueDialog`) |
 | Delete | Clear the selected cells (one undo step) |
-| Alt+I / Alt+Shift+I (or Ins / Alt+Ins) | Insert an empty row below / above the cursor's row |
+| Alt+I / Alt+Shift+I | Insert an empty row below / above the cursor's row |
 | Ctrl+D | Duplicate the selected rows below them (SheetKraft's Duplicate) |
 | Alt+Delete | Delete the selected rows. Alt is for rows and Ctrl for columns, as in scratchpads |
 | Ctrl+Delete | Delete the selected columns or the current column |
@@ -374,7 +374,7 @@ an edit (see Cell editing).
 | Alt+Shift+Left / Right | Move the divider by a column width |
 | Alt+L | Layout dialog |
 | Alt+Left/Right | Narrow / widen the cursor's column by one, remembered for the file (**Assumption**: dbx has no width keys) |
-| Ctrl+Z / Ctrl+Y | Undo / redo |
+| Ctrl+Z / Ctrl+Y | Undo / redo. The cursor goes back to where it was when the change was made; a redo puts it back to where it was before the undo |
 | Shift+F1 | File path menu (mdedit) |
 | Ctrl+F1 | Command palette (every command, as in the other apps) |
 | Ctrl+S, Ctrl+O, Ctrl+Q | Save, open another file, quit (unsaved-changes flow) |

@@ -278,10 +278,15 @@ public sealed class ColumnCommandTests : IDisposable
             {
                 Assert.Equal(1, window.Model.Position.Column);
                 Assert.Empty(window.Model.Selection.SelectedColumns);
+                app.Keyboard.RaiseKeyDownEvent(Key.CursorDown);
                 app.Keyboard.RaiseKeyDownEvent(MainWindow.UndoKey);
                 Assert.Equal(Named, Table(window));
                 Assert.Empty(window.Model.Selection.SelectedColumns);
+
+                // The cursor is back where the column was inserted, and with the redo where it was before the undo.
+                Assert.Equal((0, 0), (window.Model.Position.Row, window.Model.Position.Column));
                 app.Keyboard.RaiseKeyDownEvent(MainWindow.RedoKey);
+                Assert.Equal((1, 1), (window.Model.Position.Row, window.Model.Position.Column));
                 Assert.Equal("c1,,c2,c3\n1,,2,3\n4,,5,6\n", Table(window));
                 Assert.Empty(window.Model.Selection.SelectedColumns);
 

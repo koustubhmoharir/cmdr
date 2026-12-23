@@ -169,8 +169,31 @@ public sealed partial class CsvDocument : IDisposable
     /// <summary>Gets the last explicitly committed formula set until a history step changes it.</summary>
     internal FormulaSet? LastCommittedFormulas { get; private set; }
 
-    /// <summary>Tracks structural steps of the current overlay.</summary>
-    private void TrackStructure() => Overlay.StructureChanged = () => StructureVersion++;
+    /// <summary>
+    /// Gives the place of the view's cursor, or null. It is asked when a change is made, undone or redone, before the view follows; the
+    /// step keeps it.
+    /// </summary>
+    public Func<CellPlace?>? Cursor { get; set; }
+
+    /// <summary>
+    /// Where the last <see cref="Undo"/> or <see cref="Redo"/> puts the cursor: after an undo where it was when the change was made, after a
+    /// redo where it was before the undo. Null when that is not known.
+    /// </summary>
+    public CellPlace? CursorAfterStep { get; private set; }
+
+    /// <summary>Connects the current overlay: its structural steps are counted, and its steps keep the cursor's place.</summary>
+    private void TrackStructure()
+    {
+        Overlay.StructureChanged = () => StructureVersion++;
+        Overlay.Cursor = () => Cursor?.Invoke();
+    }
+
+    // Takes the place that the step into a transformed generation kept, and leaves the present one for the way back.
+    private void SwapPlace(Generation transformed, CellPlace? present)
+    {
+        CursorAfterStep = transformed.Place;
+        transformed.Place = present;
+    }
 
     // The last snapshot taken, and what it was taken from: it is returned again while none of those has changed.
     private DocumentSnapshot? _snapshot;
@@ -346,9 +369,11 @@ public sealed partial class CsvDocument : IDisposable
     {
         ThrowIfUnusable();
         LastNote = null;
+        CursorAfterStep = null;
         FormulaSet before = Formulas;
         if (Overlay.Undo())
         {
+            CursorAfterStep = Overlay.StepPlace;
             if (Formulas != before) LastCommittedFormulas = null;
             return true;
         }
@@ -386,9 +411,11 @@ public sealed partial class CsvDocument : IDisposable
     {
         ThrowIfUnusable();
         LastNote = null;
+        CursorAfterStep = null;
         FormulaSet before = Formulas;
         if (Overlay.Redo())
         {
+            CursorAfterStep = Overlay.StepPlace;
             if (Formulas != before) LastCommittedFormulas = null;
             return true;
         }
@@ -414,6 +441,7 @@ public sealed partial class CsvDocument : IDisposable
     private bool MoveToPast(int crossings, bool stepInTarget)
     {
         FormulaSet before = Formulas;
+        CellPlace? present = Cursor?.Invoke();
         Generation target = _past[^crossings];
         bool collapsed = target.IsCollapsed;
         int steps = target.CollapsedSteps;
@@ -433,8 +461,14 @@ public sealed partial class CsvDocument : IDisposable
         if (stepInTarget)
         {
             Overlay.Undo();
+            CursorAfterStep = Overlay.StepPlace;
         }
-        else if (collapsed && steps > 0)
+        else if (_future[^1].IsTransformed)
+        {
+            SwapPlace(_future[^1], present);
+        }
+
+        if (!stepInTarget && collapsed && steps > 0)
         {
             if (target.CollapsedStructuralSteps) StructureVersion++;
             LastNote = UndoNote(steps);
@@ -452,6 +486,7 @@ public sealed partial class CsvDocument : IDisposable
     private bool MoveToFuture(int crossings, bool stepInTarget)
     {
         FormulaSet before = Formulas;
+        CellPlace? present = Cursor?.Invoke();
         for (int n = 0; n < crossings; n++)
         {
             Generation next = _future[^1];
@@ -465,7 +500,16 @@ public sealed partial class CsvDocument : IDisposable
         _current.Activate();
         TrackStructure();
         _baseVersion++;
-        if (stepInTarget) Overlay.Redo();
+        if (stepInTarget)
+        {
+            Overlay.Redo();
+            CursorAfterStep = Overlay.StepPlace;
+        }
+        else
+        {
+            SwapPlace(_current, present);
+        }
+
         if (Formulas != before) LastCommittedFormulas = null;
         EnforceMemory();
         EnforceDisk();
@@ -927,6 +971,9 @@ public sealed partial class CsvDocument : IDisposable
         /// consolidated one, whose start is the end of the previous generation: that boundary is invisible.
         /// </summary>
         public bool IsTransformed { get; }
+
+        /// <summary>For a transformed generation, where the cursor was on the other side of the step into it, as a step of an overlay keeps it.</summary>
+        public CellPlace? Place { get; set; }
 
         /// <summary>The page cache; null while the generation is not current.</summary>
         public PageCache? Cache { get; private set; }

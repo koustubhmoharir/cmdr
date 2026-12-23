@@ -463,7 +463,7 @@ public sealed class FormulaColumnTests : IDisposable
                 Assert.Equal(["2", "4", "1"], window.Document.Rows.Fields(0));
                 Press(app, MainWindow.UndoKey);
                 Assert.Equal(["A amount", "B price", "C units", "D ƒ", "E ƒ"], Headers(window));
-                Assert.Equal(ColumnId.File(2), window.Model.Map[window.Model.Position.Column]);
+                Assert.Equal(3, window.Model.Position.Column);
                 Press(app, MainWindow.RedoKey);
                 Assert.Equal(["A amount", "B price", "C units", "D ƒ"], Headers(window));
                 Assert.Equal(ColumnId.File(2), window.Model.Map[window.Model.Position.Column]);

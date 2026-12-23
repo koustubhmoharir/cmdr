@@ -181,7 +181,7 @@ public sealed partial class CsvDocument
         {
             FormulaSet initialFormulas = rewriteFormulas?.Invoke(Formulas) ?? Formulas;
             next = new Generation(new TempFileSource(written.Path), written.Start, written.SkipLines, written.Index, new CancellationTokenSource(),
-                false, Layout.Format, _options, initialFormulas, transformed);
+                false, Layout.Format, _options, initialFormulas, transformed) { Place = transformed ? Cursor?.Invoke() : null };
         }
         catch (Exception exception)
         {

@@ -654,6 +654,7 @@ internal sealed partial class MainWindow : Window
         document = create
             ? CsvDocument.CreateNew(_opened.Path, layout, post, _options)
             : CsvDocument.Open(_opened.Path, layout, post, _options, initialFormulas);
+        document.Cursor = () => new CellPlace(_model.Position.Row, _model.Position.Column);
         _readOnly = readOnly;
         return document;
     }

@@ -9,7 +9,24 @@ namespace Csvedit.Core.Document;
 public sealed partial class Overlay
 {
     /// <summary>One undo step: its changes in order, and the estimated bytes it holds.</summary>
-    private sealed record Step(List<Change> Changes, long Bytes, bool IsFormula, bool IsStructural);
+    private sealed record Step(List<Change> Changes, long Bytes, bool IsFormula, bool IsStructural)
+    {
+        /// <summary>Where the cursor was on the other side of the step: before it while it can be undone, after it while it can be redone.</summary>
+        public CellPlace? Place { get; set; }
+    }
+
+    /// <summary>Gives the place of the cursor, for the steps to keep; null without a view.</summary>
+    internal Func<CellPlace?>? Cursor { get; set; }
+
+    /// <summary>The place that the step undone or redone last kept, or null.</summary>
+    internal CellPlace? StepPlace { get; private set; }
+
+    // Takes the place that a step kept, and leaves the cursor's present one for the way back.
+    private void SwapPlace(Step step)
+    {
+        StepPlace = step.Place;
+        step.Place = Cursor?.Invoke();
+    }
 
     /// <summary>Notifies the document when a committed step changes row positions or replaces content.</summary>
     internal Action? StructureChanged { get; set; }
@@ -80,6 +97,7 @@ public sealed partial class Overlay
         }
 
         _redo.Add(step);
+        SwapPlace(step);
         CountStructuralStep(step, -1);
         Version++;
         return true;
@@ -101,6 +119,7 @@ public sealed partial class Overlay
         }
 
         _undo.Add(step);
+        SwapPlace(step);
         CountStructuralStep(step, 1);
         Version++;
         return true;
@@ -153,7 +172,7 @@ public sealed partial class Overlay
 
         DropRedo();
         var step = new Step(changes, bytes, changes[0] is FormulaChange,
-            replacesContent || changes.Exists(change => change is SpliceChange));
+            replacesContent || changes.Exists(change => change is SpliceChange)) { Place = Cursor?.Invoke() };
         _undo.Add(step);
         CountStep(step, bytes);
         CountStructuralStep(step, 1);

@@ -77,7 +77,7 @@ public sealed class CellEditingTests : IDisposable
             (app, _) => app.Keyboard.RaiseKeyDownEvent(MainWindow.UndoKey));
 
         Assert.Equal("1", session.Window.Document.Rows.Fields(0)[0]);
-        Assert.Equal("row 2 / 3  col 1 / 3", WindowFixture.MessagePosition(session.Screens[^1].Line(WindowFixture.MessageRow)));
+        Assert.Equal("row 1 / 3  col 1 / 3", WindowFixture.MessagePosition(session.Screens[^1].Line(WindowFixture.MessageRow)));
         Assert.False(session.Editor.IsDirty);
     }
 

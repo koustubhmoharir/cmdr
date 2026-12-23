@@ -712,6 +712,7 @@ internal sealed partial class MainWindow
 
         DocumentChanged();
         DropSelectionOfOtherColumns(fileColumns);
+        RestoreCursor();
         if (_document.LastNote is { } note)
         {
             ShowMessage(note, error: false);
@@ -726,6 +727,26 @@ internal sealed partial class MainWindow
         {
             _model.Position.ClearRange();
             ClearColumnSelection();
+        }
+    }
+
+    // Puts the cursor where the step undone or redone says. A range from another cell would change its shape, so it is dropped.
+    private void RestoreCursor()
+    {
+        GridPosition position = _model.Position;
+        if (_document.CursorAfterStep is not { } place)
+        {
+            return;
+        }
+
+        int row = Math.Clamp(place.Row, 0, Math.Max(0, _document.RowCount - 1));
+        int column = Math.Clamp(place.Column, 0, Math.Max(0, _model.Map.Count - 1));
+        if ((row, column) != (position.Row, position.Column))
+        {
+            position.ClearRange();
+            position.Row = row;
+            position.Column = column;
+            _grid.Redraw();
         }
     }
 
@@ -758,6 +779,7 @@ internal sealed partial class MainWindow
 
         DocumentChanged();
         DropSelectionOfOtherColumns(fileColumns);
+        RestoreCursor();
         if (_document.LastNote is { } note)
         {
             ShowMessage(note, error: false);
