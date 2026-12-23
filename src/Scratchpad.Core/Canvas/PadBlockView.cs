@@ -8,10 +8,6 @@ public sealed class PadBlockView
 {
     private const string Bullets = "•◦▪";
 
-    // The outline of a selection. A cell is about twice as high as wide: with 2 dashes across and 4 down all are as long.
-    private const string DashAcross = "╍";
-    private const string DashDown = "┋";
-
     private static readonly CellStyle Plain = new(StyleRole.Body);
     private static readonly CellStyle Line = new(StyleRole.TableBorder);
 
@@ -81,9 +77,10 @@ public sealed class PadBlockView
                 int beside = top ? _scrollY : _scrollY + Rect.Height - 3;
                 bool heavy = IsWithin(SelectedCells, column + _scrollX, beside);
                 bool current = IsWithin(CurrentCell, column + _scrollX, beside);
-                string line = heavy ? junction ? top ? "┯" : "┷" : current ? "━" : DashAcross : junction ? top ? "┬" : "┴" : "─";
+                string line = heavy ? junction ? top ? "┯" : "┷" : "━" : junction ? top ? "┬" : "┴" : "─";
                 columns[column] = current
                     ? Strong(line)
+                    : heavy ? Outline(line)
                     : Border(line, top ? PadEdges.Top : PadEdges.Bottom);
             }
 
@@ -118,7 +115,7 @@ public sealed class PadBlockView
 
         PadCell Side(int column, string text, PadEdges side) =>
             IsWithin(CurrentCell, column, row - 1 + _scrollY) ? Strong("┃")
-                : IsWithin(SelectedCells, column, row - 1 + _scrollY) ? Border(!rule ? DashDown : side == PadEdges.Left ? "┠" : "┨", side)
+                : IsWithin(SelectedCells, column, row - 1 + _scrollY) ? Outline(!rule ? "┃" : side == PadEdges.Left ? "┠" : "┨")
                 : Border(text, side);
     }
 
@@ -145,8 +142,8 @@ public sealed class PadBlockView
         return new PadCell(text, 1, Line, kind, PadCellFlags.None);
     }
 
-    // A line between the cells of a grid, at a column and row of the content: thick around the current cell, and dashed around
-    // the rest of the selection. It is on no side of the block, so it has the colour of the cursor when all four sides have it.
+    // A line between the cells of a grid, at a column and row of the content: thick around the current cell, and around the
+    // rest of the selection in a colour of its own. It is on no side of the block, so it has the colour of the cursor when all four sides have it.
     private PadCell InnerLine(string text, int column, int row)
     {
         bool current = IsOutline(CurrentCell, column, row);
@@ -155,12 +152,15 @@ public sealed class PadBlockView
             return Border(text, PadEdges.None);
         }
 
-        return current ? Strong(text == "─" ? "━" : "┃")
-            : Border(text == "─" ? DashAcross : text == "│" ? DashDown : IsWithinColumns(SelectedCells, column) ? "┿" : "╂", PadEdges.None);
+        string heavy = text == "─" ? "━" : text == "│" ? "┃" : IsWithinColumns(SelectedCells, column) ? "┿" : "╂";
+        return current ? Strong(heavy) : Outline(heavy);
     }
 
     // A line at the place of the cursor itself.
     private static PadCell Strong(string text) => new(text, 1, Line, PadCellKind.CursorLine, PadCellFlags.None);
+
+    // A line around the selected cells, away from the current one.
+    private static PadCell Outline(string text) => new(text, 1, Line, PadCellKind.SelectionLine, PadCellFlags.None);
 
     // Whether a column and row of the content are on the outline of some cells. The junctions at its corners are not: their arms
     // reach into the lines of other cells.

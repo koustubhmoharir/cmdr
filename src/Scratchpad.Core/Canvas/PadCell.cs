@@ -14,6 +14,9 @@ public enum PadCellKind
     /// <summary>A line at the place of the cursor itself: the side it is on, a notch, or a line around the current cell.</summary>
     CursorLine,
 
+    /// <summary>A line around several selected cells of a grid, where it is not around the current one.</summary>
+    SelectionLine,
+
     /// <summary>The caption in the top border.</summary>
     Caption,
 

@@ -8,11 +8,14 @@ namespace Scratchpad.Tui;
 
 /// <summary>
 /// The look of a drawn cell of a block: the content as mdedit styles it, lines dim, in a soft shade of
-/// the accent colour on the cursor's block and in the accent colour at the cursor itself, a character under a notch reversed in that colour, the bullet of the current item and selected items
+/// the accent colour on the cursor's block and in the accent colour at the cursor itself, green around several selected cells, a character under a notch reversed in that colour, the bullet of the current item and selected items
 /// on their own colour as a list's current row, and selected text reversed. Pure.
 /// </summary>
 internal static class PadColors
 {
+    /// <summary>The green of the lines around several selected cells of a grid, apart from the accent colour around the current one.</summary>
+    public static readonly Color SelectionLine = new(0x98, 0xC3, 0x79);
+
     /// <summary>The attribute of a cell.</summary>
     /// <param name="cell">The cell.</param>
     /// <param name="normal">The view's normal attribute.</param>
@@ -28,6 +31,7 @@ internal static class PadColors
             PadCellKind.Border => MdColors.For(new(Mdedit.Core.Render.StyleRole.TableBorder), normal),
             PadCellKind.CursorBorder => new Attribute(MdColors.Accent, normal.Background),
             PadCellKind.CursorLine => new Attribute(MdColors.Accent, normal.Background, TextStyle.Bold),
+            PadCellKind.SelectionLine => new Attribute(SelectionLine, normal.Background, TextStyle.Bold),
             PadCellKind.Caption => new Attribute(normal.Foreground, normal.Background, TextStyle.Bold),
             _ => MdColors.For(cell.Style, normal),
         };

@@ -264,6 +264,24 @@ public class EditTests
     }
 
     [Fact]
+    public void A_paste_on_selected_cells_goes_into_the_top_left_one_and_typing_into_the_current_one()
+    {
+        PadEditor editor = SmallGrid().Into();
+        editor.Move(PadDirection.Right);
+        editor.Move(PadDirection.Down);
+        editor.Move(PadDirection.Up, extend: true);
+        editor.Move(PadDirection.Left, extend: true);
+
+        editor.Paste("x");
+        Assert.Equal("x,b;c,d;e,f", Cells(editor));
+        Assert.Equal(TextPlace.Cell(0, 0), Caret(editor).Place);
+
+        editor.Undo();
+        editor.Type("y");
+        Assert.Equal("a,b;c,y;e,f", Cells(editor));
+    }
+
+    [Fact]
     public void Typing_on_a_cell_replaces_its_text()
     {
         PadEditor editor = SmallGrid().Into();

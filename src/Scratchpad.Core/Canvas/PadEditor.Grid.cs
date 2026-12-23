@@ -142,6 +142,13 @@ public sealed partial class PadEditor
         return Apply(Pad.With(changed), cursor with { Column = cursor.Column + step, EndColumn = cursor.EndColumn + step });
     }
 
+    // The cursor on the top left cell of the selection.
+    private GridCursor FirstOf(GridCursor cursor)
+    {
+        (int top, _, int left, _) = Selected((GridBlock)Find(cursor.Block)!, cursor);
+        return At(cursor, top, left);
+    }
+
     private bool ReplaceCell(GridCursor cursor, string text)
     {
         var grid = (GridBlock)Find(cursor.Block)!;

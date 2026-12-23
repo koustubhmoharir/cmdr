@@ -11,8 +11,10 @@ public sealed partial class PadEditor
     /// </summary>
     public bool Type(string text) => Write(text, Run.Typing);
 
-    /// <summary>Pasted text, which goes where typed text goes, as a step of its own.</summary>
-    public bool Paste(string text) => Write(text, Run.None);
+    /// <summary>
+    /// Pasted text, which goes where typed text goes, as a step of its own. With several cells selected it goes into the first of them.
+    /// </summary>
+    public bool Paste(string text) => Write(text, Run.None, first: true);
 
     /// <summary>Deletes the selection or what is before the caret, or the text of grid cells.</summary>
     public bool Backspace() => Cursor switch
@@ -164,7 +166,7 @@ public sealed partial class PadEditor
         return clean.ToString();
     }
 
-    private bool Write(string text, Run run)
+    private bool Write(string text, Run run, bool first = false)
     {
         ArgumentNullException.ThrowIfNull(text);
 
@@ -179,7 +181,7 @@ public sealed partial class PadEditor
             TextCursor inside => Command(run, () => Splice(
                 inside, Math.Min(inside.Offset, inside.Anchor), Math.Max(inside.Offset, inside.Anchor), clean)),
             CanvasCursor canvas => Command(run, () => AddBlock(canvas, new TextBlock { Content = clean }, TextPlace.Whole)),
-            GridCursor cell => Command(run, () => ReplaceCell(cell, clean)),
+            GridCursor cell => Command(run, () => ReplaceCell(first ? FirstOf(cell) : cell, clean)),
             _ => false,
         };
     }
