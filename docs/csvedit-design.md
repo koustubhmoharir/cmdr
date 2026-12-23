@@ -365,7 +365,7 @@ an edit (see Cell editing).
 | Ctrl+C | Copy the selection as tab-separated text (Excel's clipboard format; values with tabs or line breaks quoted); OSC 52 and the application clipboard |
 | Alt+C | Copy the selection as CSV in the file's delimiter and quoting |
 | Ctrl+X | Copy, then clear the cells |
-| Ctrl+V, terminal paste | Paste a block at the top left cell of the selection, or at the cursor: tab-separated when the text has tabs, else the file's delimiter; rows beyond the last row are added; one undo step. A paste that would change truncated or hidden fields is refused |
+| Ctrl+V, terminal paste | Paste a block at the top left cell of the selection, or at the cursor, a single value into every selected cell: tab-separated when the text has tabs, else the file's delimiter; rows beyond the last row are added; one undo step. A paste that would change truncated or hidden fields is refused |
 | Ctrl+F; F3 / Shift+F3 | Find (SearchBar) in the selected columns or all; the match's cell is selected and scrolled into view. Runs in the background past the loaded pages, Esc cancels |
 | Ctrl+R (Ctrl+H where the terminal tells it from Backspace) | Replace (see Search and replace) |
 | Alt+F | Switch areas or create the first formula column |

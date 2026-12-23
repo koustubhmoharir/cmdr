@@ -434,6 +434,30 @@ public sealed class CellEditingTests : IDisposable
     }
 
     [Fact]
+    public void A_single_pasted_value_fills_the_selection_as_one_step()
+    {
+        OpenedCsv file = Opened("data.csv", Small);
+
+        Session session = Run(
+            file,
+            null,
+            (app, window) =>
+            {
+                window.NewKeyDownEvent(Key.CursorDown);
+                window.NewKeyDownEvent(Key.CursorDown.WithShift);
+                window.NewKeyDownEvent(Key.CursorRight.WithShift);
+                app.RaisePasteEvent("x");
+                Assert.Equal(new[] { "x", "x", "7" }, window.Document.Rows.Fields(1).ToArray());
+                Assert.Equal(new[] { "x", "x", "100" }, window.Document.Rows.Fields(2).ToArray());
+                Assert.Equal("1", window.Document.Rows.Fields(0)[0]);
+            },
+            (app, _) => app.Keyboard.RaiseKeyDownEvent(MainWindow.UndoKey));
+
+        Assert.Equal(new[] { "2", "Bob", "7" }, session.Window.Document.Rows.Fields(1).ToArray());
+        Assert.Equal(new[] { "3", "Cy", "100" }, session.Window.Document.Rows.Fields(2).ToArray());
+    }
+
+    [Fact]
     public void A_paste_past_the_last_row_appends_inserted_rows_which_show_the_plus_mark()
     {
         OpenedCsv file = Opened("data.csv", Small);

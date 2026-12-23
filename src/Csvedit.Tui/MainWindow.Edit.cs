@@ -638,7 +638,7 @@ internal sealed partial class MainWindow
     }
 
     /// <summary>
-    /// Pastes text as a block at the top left cell of the selection, or at the cursor, as one edit. That cell is then the current one. The text is parsed by <see cref="CsvPaste"/>; rows past the last row are added. A refused
+    /// Pastes text as a block at the top left cell of the selection, or at the cursor, as one edit. That cell is then the current one. A single value fills the selection. The text is parsed by <see cref="CsvPaste"/>; rows past the last row are added. A refused
     /// paste says why and changes nothing.
     /// </summary>
     /// <param name="text">The text pasted.</param>
@@ -661,6 +661,12 @@ internal sealed partial class MainWindow
         if (_grid.SelectedRange is { } selected)
         {
             (row, column) = (selected.FirstRow, selected.FirstColumn);
+            if (rows is [[var value]])
+            {
+                string[] filled = new string[selected.ColumnCount];
+                Array.Fill(filled, value);
+                rows = Enumerable.Repeat<IReadOnlyList<string>>(filled, selected.RowCount).ToArray();
+            }
         }
 
         int existingWidth = Math.Min(rows.Max(cells => cells.Count), _model.Map.Count - column);
