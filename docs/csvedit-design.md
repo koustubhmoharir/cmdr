@@ -321,7 +321,7 @@ orders.csv *                                          row 1,204 / 48,311   col 3
 1206 ⚠┃ 10445  ┃ "Unclosed, quote  │ 2026-11-03 │        │           │
 …
 customer: Brightside & Co
-F2 Edit  Ins Row  ^D Dup  ^Del Delete  ^F Find  ^C Copy  Alt+L Layout  ^S Save  ^Q Quit
+F2 Edit  Alt+I Row  ^D Dup  Alt+Del Delete  ^F Find  ^C Copy  Alt+L Layout  ^S Save  ^Q Quit
 ```
 
 - **No pane border**, as mdedit: the grid takes every column between the title bar and the message line.
@@ -357,10 +357,10 @@ an edit (see Cell editing).
 | Shift+F2 | Edit the cell in the multi-line editor (`TextArea` dialog); also what F2 offers on a value with a line break |
 | Ctrl+Enter | Show the cell's whole value (read-only dialog, as dbx's `ValueDialog`) |
 | Delete | Clear the selected cells (one undo step) |
-| Ins / Alt+Ins | Insert an empty row below / above the cursor's row |
+| Alt+I / Alt+Shift+I (or Ins / Alt+Ins) | Insert an empty row below / above the cursor's row |
 | Ctrl+D | Duplicate the selected rows below them (SheetKraft's Duplicate) |
-| Ctrl+Delete | Delete the selected rows |
-| Alt+Delete | Delete the selected columns or the current column |
+| Alt+Delete | Delete the selected rows. Alt is for rows and Ctrl for columns, as in scratchpads |
+| Ctrl+Delete | Delete the selected columns or the current column |
 | Alt+Up/Down | Move the selected rows (cfgedit's table editor) |
 | Ctrl+C | Copy the selection as tab-separated text (Excel's clipboard format; values with tabs or line breaks quoted); OSC 52 and the application clipboard |
 | Alt+C | Copy the selection as CSV in the file's delimiter and quoting |
@@ -411,7 +411,7 @@ which the overlay does not represent yet; see Later.
 Chosen over a trailing empty column in the grid, so that a new file can get a second column.
 
 - **Ctrl+I** inserts columns after the selection and **Ctrl+Shift+I** inserts before it.
-  Each insertion creates columns in the selected area. The palette and header menu offer both insertion commands and **Delete columns**.
+  Each insertion creates columns in the selected area. The cursor moves to the first of them, and no header is selected. The palette and header menu offer both insertion commands and **Delete columns**.
   Right-clicking outside the selection targets the clicked column.
 - **Columns:** those of the selection (a rectangle's, else the selected columns), else the cursor's; an insert adds as many
   as there are, left of the lowest or right of the highest.

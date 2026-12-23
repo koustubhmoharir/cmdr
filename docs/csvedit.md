@@ -116,7 +116,7 @@ inference. These choices affect the current view only and leave the CSV values u
 | Alt+N | Count the rows that match the search |
 | Ctrl+R (or Ctrl+H) | Replace in the selection, the selected columns or all (see Search) |
 | Ctrl+Space | Select the cursor's column (or clear it) |
-| Alt+Delete | Delete the selected columns or the cursor’s column |
+| Ctrl+Delete | Delete the selected columns or the cursor’s column |
 | Ctrl+I | Insert columns after the selection in the same area |
 | Ctrl+Shift+I | Insert columns before the selection in the same area |
 | Alt+F | Switch between the file and formula areas, creating the first formula column if needed |
@@ -168,9 +168,9 @@ shows `+k fields not shown` on the message line, keeps them, and cannot change i
 
 | Key | |
 |---|---|
-| Ins / Alt+Ins | Insert an empty row below / above the cursor's |
+| Alt+I / Alt+Shift+I (or Ins / Alt+Ins) | Insert an empty row below / above the cursor's |
 | Ctrl+D | Duplicate the selected rows (or the cursor's) below them |
-| Ctrl+Delete | Delete the selected rows (or the cursor's) |
+| Alt+Delete | Delete the selected rows (or the cursor's) |
 | Alt+Up / Alt+Down | Move the selected rows up / down |
 
 Each is one undo step. A row with a value longer than 32,767 characters or more than 1,000 fields cannot be duplicated,
@@ -182,11 +182,12 @@ above the data in the multi-line editor; after a save the layout skips as many l
 Press **Ctrl+I** to insert after the selection or **Ctrl+Shift+I** to insert before it. The new columns
 are empty and belong to the same area as the selection. A selected block supplies the columns. Otherwise
 the command uses the selected headers or the cursor's column. Selecting three columns inserts three in
-one undo step. Only file column changes rewrite the CSV data.
+one undo step. The cursor moves to the first new column, and no header is selected. Only file column
+changes rewrite the CSV data.
 
 If your terminal sends Ctrl+I as Tab or cannot distinguish Ctrl+Shift+I, use **Insert column right** or
 **Insert column left** in the command palette (Ctrl+F1) or the header's right-click menu. Both menus
-also offer **Delete columns** if your terminal intercepts **Alt+Delete**. This shortcut works in both
+also offer **Delete columns** if your terminal intercepts **Ctrl+Delete**. This shortcut works in both
 areas and deletes the selected columns in one undo step.
 
 - An inserted file column is empty, and so is its name in the header row. Every row that reaches the column gets an empty

@@ -692,6 +692,7 @@ internal sealed partial class MainWindow
             return;
         }
 
+        int fileColumns = _model.Map.FileColumnCount;
         bool undone;
         try
         {
@@ -710,9 +711,21 @@ internal sealed partial class MainWindow
         }
 
         DocumentChanged();
+        DropSelectionOfOtherColumns(fileColumns);
         if (_document.LastNote is { } note)
         {
             ShowMessage(note, error: false);
+        }
+    }
+
+    // An undo or redo that adds or removes file columns does not say which, so a selection by column number could be of other columns
+    // than those selected: it is cleared.
+    private void DropSelectionOfOtherColumns(int fileColumnsBefore)
+    {
+        if (_model.Map.FileColumnCount != fileColumnsBefore)
+        {
+            _model.Position.ClearRange();
+            ClearColumnSelection();
         }
     }
 
@@ -725,6 +738,7 @@ internal sealed partial class MainWindow
             return;
         }
 
+        int fileColumns = _model.Map.FileColumnCount;
         bool redone;
         try
         {
@@ -743,6 +757,7 @@ internal sealed partial class MainWindow
         }
 
         DocumentChanged();
+        DropSelectionOfOtherColumns(fileColumns);
         if (_document.LastNote is { } note)
         {
             ShowMessage(note, error: false);

@@ -152,8 +152,9 @@ column count. A file without fields keeps its synthetic first column.
   Rejoining the panes uses the nearest whole-column offset to preserve the cursor's screen position.
   Narrow windows temporarily clamp the divider or suspend it and, if necessary, the file freeze.
 - **Map changes** (insert, remove, undo, a column command) remap the cursor, the selected columns and the rectangle by
-  identity; a target that is gone moves to the nearest column to its left, and a rectangle that cannot be kept exactly
-  is cleared.
+  identity; a cursor whose column is gone moves to the nearest column to its left, a selected column that is gone is no longer
+  selected, and a rectangle that cannot be kept exactly is cleared. An undo or redo that adds or removes file columns clears the
+  selection, as it does not say which columns they are.
 - **Freeze:** the session and `layouts.json` keep the requested file prefix. (Column widths are not set by
   hand in csvedit today; formula column widths come from a stable default (the name's width, at least 10) and the
   first computed page, never a blocking read.)
@@ -182,7 +183,7 @@ column count. A file without fields keeps its synthetic first column.
 - **Ctrl+I** inserts after the last target and **Ctrl+Shift+I** before the first. Each adds as many
   empty columns as there are targets. File columns use the document transform. Formula columns use
   a single `InsertEmpty` operation, including on read-only files.
-- **Alt+Delete** (**Delete columns**) removes the selected file columns with a transform or the selected formula columns
+- **Ctrl+Delete** (**Delete columns**) removes the selected file columns with a transform or the selected formula columns
   with one formula history step.
 - **References:** a reference to a file column moves with the column; a reference to a deleted file or formula column
   becomes `#REF!` in the formula text. A range whose endpoint is deleted becomes `#REF!`; a range keeps whatever columns

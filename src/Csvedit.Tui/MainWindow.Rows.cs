@@ -4,27 +4,27 @@ using Terminal.Gui.Input;
 namespace Csvedit.Tui;
 
 /// <summary>
-/// The row operations of the window: Ins inserts an empty row below the cursor's row, Alt+Ins above it (the cursor moves to the new row, in the same
-/// column); Ctrl+D duplicates the selected rows (or the cursor's row) below them; Ctrl+Delete deletes them (the cursor keeps its row index, clamped);
+/// The row operations of the window: Alt+I (or Ins) inserts an empty row below the cursor's row, Alt+Shift+I (or Alt+Ins) above it (the cursor moves to the new row, in the same
+/// column); Ctrl+D duplicates the selected rows (or the cursor's row) below them; Alt+Delete deletes them (the cursor keeps its row index, clamped);
 /// Alt+Up and Alt+Down move them by one row (the selection and the cursor move with them).
 /// </summary>
 /// <remarks>
 /// Each operation is one edit through <see cref="TryEdit"/>, so one undo step; a refusal (a duplicate of a truncated row, say, or a busy document)
-/// is shown on the message line and nothing changes. On a document with no rows, Ins inserts the first row.
+/// is shown on the message line and nothing changes. On a document with no rows, Alt+I inserts the first row.
 /// </remarks>
 internal sealed partial class MainWindow
 {
-    /// <summary>Ins: inserts an empty row below the cursor's row.</summary>
-    internal static readonly Key InsertKey = Key.InsertChar;
+    /// <summary>Alt+I: inserts an empty row below the cursor's row, as Ins does. Alt is for rows and Ctrl for columns.</summary>
+    internal static readonly Key InsertKey = Key.I.WithAlt;
 
-    /// <summary>Alt+Ins: inserts an empty row above the cursor's row.</summary>
-    internal static readonly Key InsertAboveKey = Key.InsertChar.WithAlt;
+    /// <summary>Alt+Shift+I: inserts an empty row above the cursor's row, as Alt+Ins does.</summary>
+    internal static readonly Key InsertAboveKey = Key.I.WithAlt.WithShift;
 
     /// <summary>Ctrl+D: duplicates the selected rows below them.</summary>
     internal static readonly Key DuplicateKey = Key.D.WithCtrl;
 
-    /// <summary>Ctrl+Delete: deletes the selected rows.</summary>
-    internal static readonly Key DeleteRowsKey = Key.Delete.WithCtrl;
+    /// <summary>Alt+Delete: deletes the selected rows.</summary>
+    internal static readonly Key DeleteRowsKey = Key.Delete.WithAlt;
 
     /// <summary>Alt+Up: moves the selected rows up by one.</summary>
     internal static readonly Key MoveUpKey = Key.CursorUp.WithAlt;
@@ -35,13 +35,13 @@ internal sealed partial class MainWindow
     /// <summary>The row keys. Returns false for a key they do not bind.</summary>
     private bool HandleRowKey(Key key)
     {
-        if (key == InsertKey)
+        if (key == InsertKey || key == Key.InsertChar)
         {
             InsertRow(above: false);
             return true;
         }
 
-        if (key == InsertAboveKey)
+        if (key == InsertAboveKey || key == Key.InsertChar.WithAlt)
         {
             InsertRow(above: true);
             return true;

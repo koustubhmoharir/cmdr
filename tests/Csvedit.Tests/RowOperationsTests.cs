@@ -7,7 +7,7 @@ using Terminal.Gui.Input;
 namespace Csvedit.Tests;
 
 /// <summary>
-/// The row operations of the window, driven by the keys and read back from the document and the cursor: Ins, Alt+Ins, Ctrl+D, Ctrl+Delete,
+/// The row operations of the window, driven by the keys and read back from the document and the cursor: Alt+I, Alt+Shift+I, Ctrl+D, Alt+Delete,
 /// Alt+Up and Alt+Down, on the cursor's row and on a selection, with the cursor's position, and each one as one undo step.
 /// </summary>
 [Collection("Terminal GUI")]
@@ -274,7 +274,7 @@ public sealed class RowOperationsTests : IDisposable
             queue,
             null,
             null,
-            (app, _) => app.Keyboard.RaiseKeyDownEvent(MainWindow.InsertKey),
+            (app, _) => app.Keyboard.RaiseKeyDownEvent(Key.InsertChar),
             (_, w) => Assert.Equal(afterInsert, WindowFixture.Rows(w.Document)),
             (app, _) => app.Keyboard.RaiseKeyDownEvent(Key.Z.WithCtrl),
             (_, w) => Assert.Equal(Original, WindowFixture.Rows(w.Document)),
@@ -291,7 +291,7 @@ public sealed class RowOperationsTests : IDisposable
             (app, _) => app.Keyboard.RaiseKeyDownEvent(Key.Z.WithCtrl),
             (_, w) => Assert.Equal(Original, WindowFixture.Rows(w.Document)),
             (app, _) => app.Keyboard.RaiseKeyDownEvent(Key.CursorDown),
-            (app, _) => app.Keyboard.RaiseKeyDownEvent(MainWindow.InsertAboveKey),
+            (app, _) => app.Keyboard.RaiseKeyDownEvent(Key.InsertChar.WithAlt),
             (_, w) => Assert.Equal(afterInsertAbove, WindowFixture.Rows(w.Document)),
             (app, _) => app.Keyboard.RaiseKeyDownEvent(Key.Z.WithCtrl),
             (_, w) => Assert.Equal(Original, WindowFixture.Rows(w.Document)),

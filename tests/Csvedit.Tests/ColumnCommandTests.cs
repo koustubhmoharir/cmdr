@@ -168,7 +168,7 @@ public sealed class ColumnCommandTests : IDisposable
         int rowsEnd = commands.FindIndex(command => command.Name == "Move rows down");
 
         Assert.Equal(new[] { "Insert column left", "Insert column right", "Delete columns" }, commands.Skip(rowsEnd + 1).Take(3).Select(command => command.Name));
-        Assert.Equal(new[] { "^⇧I", "^I", "Alt+Del" }, commands.Skip(rowsEnd + 1).Take(3).Select(command => command.KeyText));
+        Assert.Equal(new[] { "^⇧I", "^I", "^Del" }, commands.Skip(rowsEnd + 1).Take(3).Select(command => command.KeyText));
         Assert.Equal(
             new[] { MainWindow.InsertLeftKey, MainWindow.InsertRightKey, MainWindow.DeleteColumnsKey },
             commands.Skip(rowsEnd + 1).Take(3).Select(command => command.Key));
@@ -231,7 +231,7 @@ public sealed class ColumnCommandTests : IDisposable
 
         Assert.Equal("c1,,,c2,c3\n1,,,2,3\n4,,,5,6\n", Table(session.Window));
         Assert.Equal(1, session.Window.Model.Position.Column);
-        Assert.Equal(new[] { 1, 2 }, session.Window.Model.Selection.SelectedColumns.Order());
+        Assert.Empty(session.Window.Model.Selection.SelectedColumns);
     }
 
     [Theory]
@@ -258,7 +258,46 @@ public sealed class ColumnCommandTests : IDisposable
 
         Assert.Equal("c1,c2,c3,,\n1,2,3,,\n4,5,6,,\n", Table(session.Window));
         Assert.Equal(3, session.Window.Model.Position.Column);
-        Assert.Equal(new[] { 3, 4 }, session.Window.Model.Selection.SelectedColumns.Order());
+        Assert.Empty(session.Window.Model.Selection.SelectedColumns);
+    }
+
+    [Fact]
+    public void Undo_and_redo_of_an_insert_select_no_header()
+    {
+        var queue = new PostQueue();
+        OpenedCsv file = _fixture.Opened("data.csv", Named);
+        Run(
+            file,
+            queue,
+            null,
+            waitForIndex: true,
+            drain: true,
+            (app, _) => app.Keyboard.RaiseKeyDownEvent(Key.I.WithCtrl),
+            (app, window) => WaitForMessage(queue, app, window, "Inserted 1 column"),
+            (app, window) =>
+            {
+                Assert.Equal(1, window.Model.Position.Column);
+                Assert.Empty(window.Model.Selection.SelectedColumns);
+                app.Keyboard.RaiseKeyDownEvent(MainWindow.UndoKey);
+                Assert.Equal(Named, Table(window));
+                Assert.Empty(window.Model.Selection.SelectedColumns);
+                app.Keyboard.RaiseKeyDownEvent(MainWindow.RedoKey);
+                Assert.Equal("c1,,c2,c3\n1,,2,3\n4,,5,6\n", Table(window));
+                Assert.Empty(window.Model.Selection.SelectedColumns);
+
+                // A header selected in between is not passed on to the column that takes its number.
+                window.Model.Selection.ToggleColumn(1);
+                app.Keyboard.RaiseKeyDownEvent(MainWindow.UndoKey);
+                Assert.Equal(Named, Table(window));
+                Assert.Empty(window.Model.Selection.SelectedColumns);
+
+                // An undo that leaves the columns as they are keeps the selection.
+                window.Model.Position.Row = 0;
+                app.Keyboard.RaiseKeyDownEvent(MainWindow.InsertKey);
+                window.Model.Selection.ToggleColumn(1);
+                app.Keyboard.RaiseKeyDownEvent(MainWindow.UndoKey);
+                Assert.Equal([1], window.Model.Selection.SelectedColumns);
+            });
     }
 
     [Fact]
@@ -307,9 +346,9 @@ public sealed class ColumnCommandTests : IDisposable
                     return;
                 }
 
-                // xterm and tmux encode Alt+Delete as CSI 3;3~.
-                var key = new Terminal.Gui.Drivers.CsiKeyPattern().GetKey("\u001b[3;3~");
-                Assert.Equal(Key.Delete.WithAlt, key);
+                // xterm and tmux encode Ctrl+Delete as CSI 3;5~.
+                var key = new Terminal.Gui.Drivers.CsiKeyPattern().GetKey("\u001b[3;5~");
+                Assert.Equal(Key.Delete.WithCtrl, key);
                 app.Keyboard.RaiseKeyDownEvent(key!);
             },
             (app, window) => WaitForMessage(queue, app, window, "Deleted 1 column"));
@@ -374,7 +413,7 @@ public sealed class ColumnCommandTests : IDisposable
         Assert.Equal("c2,c3\n2,3\n5,6\n", Table(session.Window));
         Assert.Equal(1, session.Window.Model.Position.Column);
         Assert.Equal(1, session.Window.Model.Position.FrozenColumns);
-        Assert.Equal([0], session.Window.Model.Selection.SelectedColumns);
+        Assert.Empty(session.Window.Model.Selection.SelectedColumns);
     }
 
     [Fact]

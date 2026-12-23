@@ -367,16 +367,16 @@ internal sealed partial class MainWindow
         _model.RememberColumn();
         if (!_model.Map.HasFormulas)
         {
-            InsertFormulaColumns(0, 1, select: false);
+            InsertFormulaColumns(0, 1);
             return;
         }
 
         _model.Position.ClearRange();
         _model.Position.Column = _model.OtherAreaColumn();
-        SetColumnSelection([]);
+        ClearColumnSelection();
     }
 
-    private void InsertFormulaColumns(int index, int count, bool select = true)
+    private void InsertFormulaColumns(int index, int count)
     {
         if (TryEditFormulas(_document.Formulas.InsertEmpty(index, count)) is { } error)
         {
@@ -387,7 +387,7 @@ internal sealed partial class MainWindow
         int first = _model.Map.FileColumnCount + index;
         _model.Position.ClearRange();
         _model.Position.Column = first;
-        SetColumnSelection(select ? Enumerable.Range(first, count) : []);
+        ClearColumnSelection();
     }
 
     /// <summary>Parses at the displayed reference row and commits the definition in one history step.</summary>

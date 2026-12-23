@@ -36,7 +36,7 @@ internal sealed partial class MainWindow
     internal static readonly Key InsertRightKey = Key.I.WithCtrl;
 
     /// <summary>Delete the selected columns or the cursor's column.</summary>
-    internal static readonly Key DeleteColumnsKey = Key.Delete.WithAlt;
+    internal static readonly Key DeleteColumnsKey = Key.Delete.WithCtrl;
 
     /// <summary>The palette's carrier key for Set column type.</summary>
     internal static readonly Key SetColumnTypeKey = Key.F3.WithAlt;
@@ -325,7 +325,7 @@ internal sealed partial class MainWindow
         {
             position.ClearRange();
             position.Column = _model.Map.ViewOfFile(request.At);
-            SetColumnSelection(Enumerable.Range(request.At, request.Count).Select(_model.Map.ViewOfFile));
+            ClearColumnSelection();
         }
         else if (keepCursorIndex)
         {
@@ -370,18 +370,13 @@ internal sealed partial class MainWindow
         _ => error?.Message ?? "The columns could not be changed.",
     };
 
-    // Replaces the column selection with the given columns: the selected columns are cleared, then the given ones are selected.
-    private void SetColumnSelection(IEnumerable<int> columns)
+    // Clears the column selection.
+    private void ClearColumnSelection()
     {
         GridColumnSelection selection = _model.Selection;
         foreach (int selected in selection.SelectedColumns.ToArray())
         {
             selection.ToggleColumn(selected);
-        }
-
-        foreach (int column in columns)
-        {
-            selection.ToggleColumn(column);
         }
 
         _grid.Redraw();

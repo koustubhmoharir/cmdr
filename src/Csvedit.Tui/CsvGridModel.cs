@@ -286,8 +286,9 @@ internal sealed class CsvGridModel : IGridModel
         Position.Column = Math.Max(0, AtOrLeft(oldCursor));
         Position.FirstColumn = Math.Max(0, AtOrLeft(Position.FirstColumn));
         Position.FrozenColumns = AtOrLeft(Position.FrozenColumns - 1) + 1;
+        // A selected column that is gone is not selected any more: no other column takes its place.
         var selection = new GridColumnSelection(_data.ColumnCount);
-        foreach (int view in _selection.SelectedColumns.Select(column => Math.Max(0, AtOrLeft(column))).Distinct())
+        foreach (int view in _selection.SelectedColumns.Select(Exact).Where(view => view >= 0))
         {
             selection.ToggleColumn(view, _layout.AreaBoundary);
         }

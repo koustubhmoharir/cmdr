@@ -54,9 +54,11 @@ public sealed class FormulaAreaTests
         Assert.All(set.Columns, c => Assert.Null(c.FormulaAt(0)));
         Assert.Equal(3, window.Model.Map.FileColumnCount);
         Assert.Equal(before ? 3 : 5, window.Model.Position.Column);
-        Assert.Equal(2, window.Model.Selection.SelectedColumns.Count);
+        Assert.Empty(window.Model.Selection.SelectedColumns);
+        window.Model.Selection.ToggleColumn(before ? 3 : 5);
         Press(Key.Z.WithCtrl);
         Assert.Equal<int>([0, 1], window.Document.Formulas.Placements);
+        Assert.Empty(window.Model.Selection.SelectedColumns);
         Press(Key.Y.WithCtrl);
         Assert.Same(set, window.Document.Formulas);
     });

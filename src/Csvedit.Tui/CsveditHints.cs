@@ -47,7 +47,7 @@ internal static class CsveditHints
     [
         new("Insert column left", MainWindow.InsertLeftKey, "^⇧I"),
         new("Insert column right", MainWindow.InsertRightKey, "^I"),
-        new("Delete columns", MainWindow.DeleteColumnsKey, "Alt+Del"),
+        new("Delete columns", MainWindow.DeleteColumnsKey, "^Del"),
         new("Set column type", MainWindow.SetColumnTypeKey, string.Empty),
         new("Formula area", MainWindow.FormulaAreaKey, "Alt+F"),
         new(pinned ? "Unfreeze separator" : "Freeze separator", MainWindow.FreezeSeparatorKey, "Alt+⇧F"),
@@ -56,10 +56,10 @@ internal static class CsveditHints
 
     internal static IReadOnlyList<PaletteCommand> RowCommands { get; } =
     [
-        new("Insert row below", MainWindow.InsertKey, "Ins"),
-        new("Insert row above", MainWindow.InsertAboveKey, "Alt+Ins"),
+        new("Insert row below", MainWindow.InsertKey, "Alt+I"),
+        new("Insert row above", MainWindow.InsertAboveKey, "Alt+⇧I"),
         new("Duplicate rows", MainWindow.DuplicateKey, "^D"),
-        new("Delete rows", MainWindow.DeleteRowsKey, "^Del"),
+        new("Delete rows", MainWindow.DeleteRowsKey, "Alt+Del"),
         new("Move rows up", MainWindow.MoveUpKey, "Alt+↑"),
         new("Move rows down", MainWindow.MoveDownKey, "Alt+↓"),
     ];
