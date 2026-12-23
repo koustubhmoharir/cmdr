@@ -130,8 +130,9 @@ public class CanvasPropertyTests
             {
                 var cells = block.Row(row);
                 Assert.Equal(block.Rect.Width, cells.Sum(cell => cell.Width));
-                Assert.Contains(cells[0].Text, "╭╰│├");
-                Assert.Contains(cells[^1].Text, "╮╯│┤");
+                bool notched = block.Id == (editor.Cursor as OnBlockCursor)?.Block && block.Rect.Y + row == layout.CursorCell.Y;
+                Assert.Contains(cells[0].Text, notched ? "┥┽" : "╭╰│├");
+                Assert.Contains(cells[^1].Text, notched ? "┝┾" : "╮╯│┤");
                 Assert.All(cells, cell => Assert.True(cell.Text.Length > 0 && !cell.Text.Any(char.IsControl), cell.Text));
             }
         }

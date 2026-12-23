@@ -132,8 +132,21 @@ The cursor is always at one of these places. Enter goes one level in and Esc one
 
 - Every block has a rounded border, dim by default. The caption is in the top border; a long one ends in `…`.
 - The border shows where the cursor is: one coloured edge when it is on that edge, two on a corner, all four when it is on the
-  block or inside it. Inside, there is a text cursor. On an item or cell, that item or cell is highlighted.
-- The cursor itself is visible at every place, so the colours are not the only sign.
+  block or inside it.
+- **On a block** a notch on each edge marks the cell an arrow leads to. The side ticks reach half a cell outside, to look as
+  long as the others (a cell is twice as high as wide). Where a line of a grid meets the edge, the notch keeps it (`┽┾╀╁`); a
+  character of the caption or of `▾ 3 more` stays and is reversed.
+
+  ```
+   ╭──┸───────╮
+  ╺┥Ship it.  ┝╸
+   ╰──┰───────╯
+  ```
+
+- **On an item** its bullet is highlighted, and those of all selected items.
+- **On a cell** the lines around it are coloured, also while inside its text; the other lines of the grid stay dim. Several
+  selected cells have the dimmed highlight.
+- The terminal's cursor blinks on the canvas, on an edge and inside text. Elsewhere the drawing alone shows the cursor.
 - Text wraps at `w`. Content that does not fit the height is marked on the border (`▾ 3 more`) and scrolls while the cursor is inside.
 - Resizing a grid changes how much of it shows, not its columns.
 - The view follows the cursor.

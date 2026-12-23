@@ -36,7 +36,22 @@ public sealed class PadBlockView
     /// <summary>The number of content rows below the shown ones.</summary>
     public int HiddenBelow => Math.Max(0, _body.Height - _scrollY - (Rect.Height - 2));
 
+    /// <summary>
+    /// The cells beside the block that lengthen the notches of the left and right side; empty unless the cursor is on the block.
+    /// They are not part of the block: only the drawing knows them.
+    /// </summary>
+    public ImmutableArray<PadTick> Ticks => _cursor is OnBlockCursor on
+        ? [Tick(Rect.X - 1, on.Cell.Y, "╺"), Tick(Rect.Right + 1, on.Cell.Y, "╸")]
+        : [];
+
     private bool IsGrid => _body.Block is GridBlock;
+
+    private (int Row, int Column)? CurrentCell => _cursor switch
+    {
+        GridCursor on => (on.Row, on.Column),
+        TextCursor { Place.Kind: TextPlaceKind.Cell } inside => (inside.Place.Row, inside.Place.Column),
+        _ => null,
+    };
 
     /// <summary>The cells of one row, from 0 to the height minus 1. Their widths add up to the width of the block.</summary>
     public ImmutableArray<PadCell> Row(int row)
@@ -65,6 +80,11 @@ public sealed class PadBlockView
                 BottomText(columns);
             }
 
+            if (_cursor is OnBlockCursor over)
+            {
+                Notch(columns, over.Cell.X - Rect.X - 1, top);
+            }
+
             PadEdges side = top ? PadEdges.Top : PadEdges.Bottom;
             cells.Add(Border(top ? "╭" : "╰", side | PadEdges.Left));
             Add(cells, columns);
@@ -74,9 +94,10 @@ public sealed class PadBlockView
 
         Array.Fill(columns, new PadCell(" ", 1, Plain, PadCellKind.Content, PadCellFlags.None));
         bool rule = Content(columns, row - 1 + _scrollY);
-        cells.Add(Border(rule ? "├" : "│", PadEdges.Left));
+        bool notched = _cursor is OnBlockCursor on && on.Cell.Y == Rect.Y + row;
+        cells.Add(Border(notched ? rule ? "┽" : "┥" : rule ? "├" : "│", PadEdges.Left));
         Add(cells, columns);
-        cells.Add(Border(rule ? "┤" : "│", PadEdges.Right));
+        cells.Add(Border(notched ? rule ? "┾" : "┝" : rule ? "┤" : "│", PadEdges.Right));
         return cells.ToImmutable();
     }
 
@@ -101,6 +122,48 @@ public sealed class PadBlockView
             _ => true,
         };
         return new PadCell(text, 1, Line, shows ? PadCellKind.CursorBorder : PadCellKind.Border, PadCellFlags.None);
+    }
+
+    // A line between the cells of a grid, at a column and row of the content.
+    private PadCell InnerLine(string text, int column, int row) =>
+        new(text, 1, Line, FramesCurrent(column, row) ? PadCellKind.CursorBorder : PadCellKind.Border, PadCellFlags.None);
+
+    // Whether a line at a column and row of the content is one of those around the current cell.
+    private bool FramesCurrent(int column, int row)
+    {
+        if (CurrentCell is not var (cellRow, cellColumn))
+        {
+            return false;
+        }
+
+        int left = _body.ColumnLefts[cellColumn] - 1;
+
+        // The last column is padded to the width of the block.
+        int right = cellColumn == _body.ColumnWidths.Length - 1 ? int.MaxValue : left + _body.ColumnWidths[cellColumn] + 1;
+        int top = _body.RowTops[cellRow] - 1;
+        int bottom = top + _body.RowHeights[cellRow] + 1;
+        return column >= left && column <= right && row >= top && row <= bottom;
+    }
+
+    private static PadTick Tick(int x, int y, string text) =>
+        new(new PadPoint(x, y), new PadCell(text, 1, Line, PadCellKind.CursorBorder, PadCellFlags.None));
+
+    // The notch of the top or bottom border, at the column that an arrow key would move to. Its tick points out of the block.
+    // A character of the caption or of the overflow mark stays and is marked instead.
+    private void Notch(PadCell?[] columns, int column, bool top)
+    {
+        // The second column of a wide character has no cell of its own.
+        int at = column;
+        while (columns[at] is null)
+        {
+            at--;
+        }
+
+        PadCell cell = columns[at]!.Value;
+        bool junction = IsJunction(column + _scrollX);
+        columns[at] = cell.Kind is PadCellKind.Caption or PadCellKind.Marker
+            ? cell with { Flags = cell.Flags | PadCellFlags.Notch }
+            : cell with { Text = top ? junction ? "╀" : "┸" : junction ? "╁" : "┰" };
     }
 
     private bool IsJunction(int column) =>
@@ -206,22 +269,13 @@ public sealed class PadBlockView
             case ListBlock list:
                 int index = _body.ItemAt(row);
                 BodyUnit unit = _body.Items[index];
-                PadCellFlags flags = ItemFlags(index);
-                if (flags != PadCellFlags.None)
-                {
-                    for (int column = Math.Max(0, unit.Left - 2 - _scrollX); column < columns.Length; column++)
-                    {
-                        columns[column] = columns[column]!.Value with { Flags = flags };
-                    }
-                }
-
                 if (row == unit.Top)
                 {
                     string bullet = Bullets[list.Items[index].Level % Bullets.Length].ToString();
-                    Glyph(columns, unit.Left - 2, new Glyph(bullet, 1, new CellStyle(StyleRole.ListMarker), -1), PadCellKind.Marker, flags);
+                    Glyph(columns, unit.Left - 2, new Glyph(bullet, 1, new CellStyle(StyleRole.ListMarker), -1), PadCellKind.Marker, BulletFlags(index));
                 }
 
-                Text(columns, row - unit.Top, unit.Left, unit.Rows, TextPlace.Item(index), flags);
+                Text(columns, row - unit.Top, unit.Left, unit.Rows, TextPlace.Item(index), PadCellFlags.None);
                 return false;
 
             default:
@@ -245,7 +299,7 @@ public sealed class PadBlockView
         {
             for (int column = 0; column < columns.Length; column++)
             {
-                columns[column] = Border(IsJunction(column + _scrollX) ? "┼" : "─", PadEdges.None);
+                columns[column] = InnerLine(IsJunction(column + _scrollX) ? "┼" : "─", column + _scrollX, row);
             }
 
             return true;
@@ -268,7 +322,7 @@ public sealed class PadBlockView
 
             if (column > 0 && left - 1 >= 0 && left - 1 < columns.Length)
             {
-                columns[left - 1] = Border("│", PadEdges.None);
+                columns[left - 1] = InnerLine("│", left - 1 + _scrollX, row);
             }
 
             PadCellFlags flags = GridFlags(index, column) | (index == 0 && grid.HasHeader ? PadCellFlags.Header : PadCellFlags.None);
@@ -284,36 +338,27 @@ public sealed class PadBlockView
         return false;
     }
 
-    private PadCellFlags ItemFlags(int item)
+    // The bullet alone marks the current item and the items of a selection.
+    private PadCellFlags BulletFlags(int item)
     {
-        switch (_cursor)
+        if (_cursor is not ItemCursor on)
         {
-            case ItemCursor on:
-                PadCellFlags flags = item == on.Item ? PadCellFlags.Current : PadCellFlags.None;
-                bool selected = on.Item != on.Anchor && item >= Math.Min(on.Item, on.Anchor) && item <= Math.Max(on.Item, on.Anchor);
-                return selected ? flags | PadCellFlags.Selected : flags;
-            case TextCursor inside:
-                return inside.Place.Row == item ? PadCellFlags.Current : PadCellFlags.None;
-            default:
-                return PadCellFlags.None;
+            return PadCellFlags.None;
         }
+
+        PadCellFlags flags = item == on.Item ? PadCellFlags.Current : PadCellFlags.None;
+        bool selected = on.Item != on.Anchor && item >= Math.Min(on.Item, on.Anchor) && item <= Math.Max(on.Item, on.Anchor);
+        return selected ? flags | PadCellFlags.Selected : flags;
     }
 
+    // Only a selection of several cells has a background; the current cell is shown by its lines.
     private PadCellFlags GridFlags(int row, int column)
     {
-        switch (_cursor)
-        {
-            case GridCursor on:
-                PadCellFlags flags = row == on.Row && column == on.Column ? PadCellFlags.Current : PadCellFlags.None;
-                bool selected = (on.Row != on.AnchorRow || on.Column != on.AnchorColumn)
-                    && row >= Math.Min(on.Row, on.AnchorRow) && row <= Math.Max(on.Row, on.AnchorRow)
-                    && column >= Math.Min(on.Column, on.AnchorColumn) && column <= Math.Max(on.Column, on.AnchorColumn);
-                return selected ? flags | PadCellFlags.Selected : flags;
-            case TextCursor inside:
-                return inside.Place.Row == row && inside.Place.Column == column ? PadCellFlags.Current : PadCellFlags.None;
-            default:
-                return PadCellFlags.None;
-        }
+        bool selected = _cursor is GridCursor on
+            && (on.Row != on.AnchorRow || on.Column != on.AnchorColumn)
+            && row >= Math.Min(on.Row, on.AnchorRow) && row <= Math.Max(on.Row, on.AnchorRow)
+            && column >= Math.Min(on.Column, on.AnchorColumn) && column <= Math.Max(on.Column, on.AnchorColumn);
+        return selected ? PadCellFlags.Selected : PadCellFlags.None;
     }
 
     /// <summary>Draws one row of a text at a column of the content.</summary>

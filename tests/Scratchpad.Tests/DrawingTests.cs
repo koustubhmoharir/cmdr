@@ -26,10 +26,10 @@ public sealed class DrawingTests
             TerminalScreen screen = rig.Screen();
 
             // The first block starts 4 columns and 2 rows inside the view.
-            Assert.Equal("    ╭ Release plan ──────────╮    ╭──────┬───╮", screen.Text(2));
-            Assert.Equal("    │Ship Friday, see it.    │    │Name  │Qty│", screen.Text(3));
+            Assert.Equal("    ╭┸Release plan ──────────╮    ╭──────┬───╮", screen.Text(2));
+            Assert.Equal("   ╺┥Ship Friday, see it.    ┝╸   │Name  │Qty│", screen.Text(3));
             Assert.Equal("    │Second line.            │    ├──────┼───┤", screen.Text(4));
-            Assert.Equal("    ╰────────────────────────╯    │Nut   │4  │", screen.Text(5));
+            Assert.Equal("    ╰┰───────────────────────╯    │Nut   │4  │", screen.Text(5));
             Assert.Equal("                                  ╰──────┴───╯", screen.Text(6));
             Assert.Equal("    ╭───────╮", screen.Text(8));
             Assert.Equal("    │• one  │", screen.Text(9));
@@ -37,11 +37,13 @@ public sealed class DrawingTests
 
             OnBlockCursor cursor = Assert.IsType<OnBlockCursor>(rig.Cursor);
             Assert.Equal(new PadPoint(1, 1), cursor.Cell);
-            Assert.Equal(new System.Drawing.Point(5, 3), rig.Window.Canvas.Cursor.Position);
-            Assert.Equal(CursorStyle.BlinkingBlock, rig.Window.Canvas.Cursor.Style);
+            Assert.Null(rig.Window.Canvas.Cursor.Position);
 
-            // All four sides of the cursor's block in the accent colour, the other borders dim.
-            Assert.Equal(MdColors.Accent, screen.At("╭ Release").Foreground);
+            // All four sides of the cursor's block and its notches in the accent colour, the other borders dim.
+            Assert.Equal(MdColors.Accent, screen.At("╭┸Release").Foreground);
+            Assert.Equal(MdColors.Accent, screen.At("╺┥").Foreground);
+            Assert.Equal(MdColors.Accent, screen.At("┝╸").Foreground);
+            Assert.Equal(MdColors.Accent, screen.Cells[3][30].Attribute.Foreground);
             Assert.Equal(MdColors.Dim, screen.At("╭──────┬").Foreground);
             Assert.True(screen.At("Friday").Style.HasFlag(TextStyle.Bold));
             Assert.True(screen.At("Name").Style.HasFlag(TextStyle.Bold));
@@ -74,25 +76,135 @@ public sealed class DrawingTests
     }
 
     [Fact]
-    public void The_current_item_and_cell_are_on_their_own_colour_and_a_text_selection_is_reversed()
+    public void The_bullet_of_the_current_item_is_on_its_own_colour_and_a_text_selection_is_reversed()
     {
         PadRig.Run(Small, Steps);
 
         static IEnumerable<bool> Steps(PadRig rig)
         {
-            TerminalScreen before = rig.Screen();
             rig.Press(Key.Tab, Key.Tab);
             Assert.IsType<OnBlockCursor>(rig.Cursor);
+            TerminalScreen before = rig.Screen();
             rig.Press(Key.Enter);
             Assert.IsType<ItemCursor>(rig.Cursor);
             TerminalScreen screen = rig.Screen();
-            Assert.NotEqual(screen.At("two").Background, screen.At("one").Background);
+            Assert.NotEqual(before.At("•").Background, screen.At("•").Background);
+            Assert.Equal(before.At("◦").Background, screen.At("◦").Background);
+            Assert.Equal(before.At("one").Background, screen.At("one").Background);
 
             rig.Press(Key.Enter, Key.Home.WithShift);
             screen = rig.Screen();
             Assert.True(screen.At("one").Style.HasFlag(TextStyle.Reverse));
             Assert.False(screen.At("two").Style.HasFlag(TextStyle.Reverse));
-            Assert.NotEqual(before.RowOf("one"), -1);
+            Assert.Equal(before.At("•").Background, screen.At("•").Background);
+            yield break;
+        }
+    }
+
+    [Fact]
+    public void The_terminal_cursor_shows_on_the_canvas_on_an_edge_and_inside_only()
+    {
+        PadRig.Run(Small, Steps);
+
+        static IEnumerable<bool> Steps(PadRig rig)
+        {
+            System.Drawing.Point? Shown() => rig.Window.Canvas.Cursor.Position;
+
+            Assert.IsType<OnBlockCursor>(rig.Cursor);
+            Assert.Null(Shown());
+            rig.Press(Key.CursorLeft);
+            Assert.IsType<EdgeCursor>(rig.Cursor);
+            Assert.NotNull(Shown());
+            Assert.Equal(CursorStyle.BlinkingBlock, rig.Window.Canvas.Cursor.Style);
+            rig.Press(Key.CursorLeft);
+            Assert.IsType<CanvasCursor>(rig.Cursor);
+            Assert.NotNull(Shown());
+
+            // Back onto the block, then to the table, a cell and its text.
+            rig.Press(Key.CursorRight, Key.CursorRight, Key.Tab);
+            Assert.IsType<OnBlockCursor>(rig.Cursor);
+            Assert.Null(Shown());
+            rig.Press(Key.Enter);
+            Assert.IsType<GridCursor>(rig.Cursor);
+            Assert.Null(Shown());
+            rig.Press(Key.Enter);
+            Assert.IsType<TextCursor>(rig.Cursor);
+            Assert.NotNull(Shown());
+
+            rig.Press(Key.Esc, Key.Esc, Key.Tab, Key.Enter);
+            Assert.IsType<ItemCursor>(rig.Cursor);
+            Assert.Null(Shown());
+            yield break;
+        }
+    }
+
+    [Fact]
+    public void The_current_cell_has_coloured_lines_and_no_background()
+    {
+        PadRig.Run(Small, Steps);
+
+        static IEnumerable<bool> Steps(PadRig rig)
+        {
+            rig.Press(Key.Tab);
+            TerminalScreen before = rig.Screen();
+            Assert.Equal(MdColors.Dim, before.Cells[3][41].Attribute.Foreground);
+            rig.Press(Key.Enter);
+            Assert.IsType<GridCursor>(rig.Cursor);
+            TerminalScreen screen = rig.Screen();
+
+            Assert.Equal(before.At("Name").Background, screen.At("Name").Background);
+            Assert.Equal(before.At("Nut").Background, screen.At("Nut").Background);
+            Assert.Equal(MdColors.Accent, screen.Cells[3][41].Attribute.Foreground);
+            Assert.Equal(MdColors.Accent, screen.Cells[4][36].Attribute.Foreground);
+            Assert.Equal(MdColors.Dim, screen.Cells[4][43].Attribute.Foreground);
+
+            // Several selected cells have a background.
+            rig.Press(Key.CursorRight.WithShift);
+            screen = rig.Screen();
+            Assert.NotEqual(before.At("Name").Background, screen.At("Name").Background);
+            Assert.NotEqual(before.At("Qty").Background, screen.At("Qty").Background);
+            Assert.Equal(before.At("Nut").Background, screen.At("Nut").Background);
+            yield break;
+        }
+    }
+
+    [Fact]
+    public void A_caption_letter_under_a_notch_is_reversed()
+    {
+        PadRig.Run(Small, Steps);
+
+        static IEnumerable<bool> Steps(PadRig rig)
+        {
+            Assert.True(rig.Editor.PlaceAt(new PadPoint(2, 1)));
+            rig.App.LayoutAndDraw();
+            TerminalScreen screen = rig.Screen();
+
+            Assert.Equal("R", screen.Cells[2][6].Grapheme);
+            Assert.True(screen.Cells[2][6].Attribute.Style.HasFlag(TextStyle.Reverse));
+            Assert.Equal(MdColors.Accent, screen.Cells[2][6].Attribute.Foreground);
+            Assert.False(screen.Cells[2][7].Attribute.Style.HasFlag(TextStyle.Reverse));
+            yield break;
+        }
+    }
+
+    [Fact]
+    public void A_tick_covers_half_of_a_neighbours_wide_character_and_is_clipped_at_the_edge_of_the_view()
+    {
+        string pad = PadRig.Text(
+            PadRig.Note(0, 0, "x", more: ",w=4"),
+            PadRig.Note(3, 0, "漢", more: ",w=5"));
+        PadRig.Run(pad, Steps);
+
+        static IEnumerable<bool> Steps(PadRig rig)
+        {
+            Assert.IsType<OnBlockCursor>(rig.Cursor);
+            TerminalScreen screen = rig.Screen();
+            Assert.Equal("   ╺┥x ┝╸  │", screen.Text(3));
+            Assert.Equal(MdColors.Accent, screen.Cells[3][8].Attribute.Foreground);
+
+            rig.Window.Canvas.Origin = new PadPoint(0, -2);
+            rig.App.LayoutAndDraw();
+            Assert.Equal("┥x ┝╸  │", rig.Line(3));
             yield break;
         }
     }

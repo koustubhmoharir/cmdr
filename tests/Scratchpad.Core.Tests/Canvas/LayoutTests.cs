@@ -117,7 +117,7 @@ public class LayoutTests
         Shows(editor, "╭ Numbers ▴ 2 more ──╮", "│3                   │", "│4                   │", "╰ ▾ 1 more ──────────╯");
 
         editor.Esc();
-        Shows(editor, "╭ Numbers ───────────╮", "│1                   │", "│2                   │", "╰ ▾ 3 more ──────────╯");
+        Shows(editor, "╭┸Numbers ───────────╮", "┥1                   ┝", "│2                   │", "╰┰▾ 3 more ──────────╯");
     }
 
     [Fact]
@@ -141,7 +141,7 @@ public class LayoutTests
 
         PadCell[] row = [.. editor.Layout.Blocks[0].Row(1)];
         Assert.Equal(PadCellKind.Source, row[3].Kind);
-        Assert.Equal(PadCellFlags.Current, row[3].Flags);
+        Assert.Equal(PadCellFlags.None, row[3].Flags);
         Assert.Equal(PadCellKind.Content, editor.Layout.Blocks[0].Row(2)[3].Kind);
     }
 
@@ -194,7 +194,7 @@ public class LayoutTests
         Assert.Equal(Lines("╭────╮", "│aa╭────╮", "╰──│bbbb│", "   ╰────╯"), Picture(editor, 0, 0, 9, 4));
 
         editor.GoTo(editor.Pad.Blocks[0].Id);
-        Assert.Equal(Lines("╭────╮", "│aaaa│──╮", "╰────╯bb│", "   ╰────╯"), Picture(editor, 0, 0, 9, 4));
+        Assert.Equal(Lines("╭┸───╮", "┥aaaa┝──╮", "╰┰───╯bb│", "   ╰────╯"), Picture(editor, 0, 0, 9, 4));
         Assert.Equal(editor.Pad.Blocks[0].Id, editor.Layout.BlockAt(new PadPoint(3, 1))!.Id);
     }
 
@@ -214,14 +214,197 @@ public class LayoutTests
     }
 
     [Fact]
-    public void The_current_item_and_the_selected_cells_are_marked()
+    public void Notches_show_the_cells_that_the_arrows_lead_to()
+    {
+        PadEditor editor = Open(Text("abc\ndef\nghi"));
+        editor.PlaceAt(new PadPoint(2, 2));
+
+        Shows(editor, "╭─┸─╮", "│abc│", "┥def┝", "│ghi│", "╰─┰─╯");
+        Assert.Equal(PadCellKind.CursorBorder, editor.Layout.Blocks[0].Row(2)[0].Kind);
+    }
+
+    [Fact]
+    public void A_notch_where_a_line_of_a_grid_meets_the_edge_keeps_the_junction()
+    {
+        PadEditor editor = Open(Grid(0, 0, [1, 1], false, ["a", "b"], ["c", "d"]));
+        editor.PlaceAt(new PadPoint(2, 2));
+
+        Shows(editor, "╭─╀─╮", "│a│b│", "┽─┼─┾", "│c│d│", "╰─╁─╯");
+    }
+
+    [Fact]
+    public void A_character_of_the_caption_or_the_overflow_mark_stays_under_a_notch()
+    {
+        static PadBlockView On(PadEditor editor, int x, int y)
+        {
+            editor.PlaceAt(new PadPoint(x, y));
+            return editor.Layout.Blocks[0];
+        }
+
+        PadEditor titled = Open(Text("abcdef", caption: "Title"));
+        PadBlockView view = On(titled, 2, 1);
+        Shows(titled, "╭ Title ╮", "┥abcdef ┝", "╰─┰─────╯");
+        Assert.Equal(PadCellFlags.Notch, view.Row(0)[2].Flags);
+        Assert.Equal(PadCellFlags.None, view.Row(0)[3].Flags);
+
+        // A blank beside the caption is border.
+        On(titled, 1, 1);
+        Shows(titled, "╭┸Title ╮", "┥abcdef ┝", "╰┰──────╯");
+
+        // The second column of a wide character belongs to it.
+        PadEditor wide = Open(Text("a", caption: "漢字"));
+        view = On(wide, 3, 1);
+        Shows(wide, "╭ 漢字 ╮", "┥a     ┝", "╰──┰───╯");
+        Assert.Equal(PadCellFlags.Notch, view.Row(0)[2].Flags);
+        Assert.Equal(PadCellFlags.None, view.Row(0)[3].Flags);
+
+        PadEditor cut = Open(Text("1\n2\n3\n4\n5", w: 14, h: 4));
+        view = On(cut, 2, 1);
+        Shows(cut, "╭─┸──────────╮", "┥1           ┝", "│2           │", "╰ ▾ 3 more ──╯");
+        Assert.Equal(PadCellFlags.Notch, view.Row(3)[2].Flags);
+        Assert.Equal(PadCellKind.Marker, view.Row(3)[2].Kind);
+    }
+
+    [Fact]
+    public void Ticks_beside_the_block_lengthen_the_side_notches()
+    {
+        PadEditor editor = Open(Text("abc\ndef"));
+        editor.PlaceAt(new PadPoint(1, 2));
+
+        PadTick[] ticks = [.. editor.Layout.Blocks[0].Ticks];
+        Assert.Equal([new PadPoint(-1, 2), new PadPoint(5, 2)], ticks.Select(tick => tick.Cell));
+        Assert.Equal(["╺", "╸"], ticks.Select(tick => tick.Drawn.Text));
+        Assert.All(ticks, tick => Assert.Equal((PadCellKind.CursorBorder, PadCellFlags.None), (tick.Drawn.Kind, tick.Drawn.Flags)));
+
+        // They are drawing only.
+        Assert.Equal(5, editor.Layout.Blocks[0].Rect.Width);
+        Assert.Null(editor.Layout.BlockAt(new PadPoint(5, 2)));
+    }
+
+    [Fact]
+    public void Only_the_cursor_on_a_block_has_notches()
+    {
+        static void Plain(PadEditor editor)
+        {
+            foreach (PadBlockView view in editor.Layout.Blocks)
+            {
+                Assert.Empty(view.Ticks);
+                for (int row = 0; row < view.Rect.Height; row++)
+                {
+                    Assert.All(view.Row(row), cell =>
+                    {
+                        Assert.DoesNotContain(cell.Text, "┥┝┸┰┽┾╀╁");
+                        Assert.False(cell.Flags.HasFlag(PadCellFlags.Notch));
+                    });
+                }
+            }
+        }
+
+        PadEditor list = Open(List(0, 0, (0, "a"), (0, "b")));
+        list.PlaceAt(new PadPoint(0, 1));
+        Plain(list);
+        list.PlaceAt(new PadPoint(0, 10));
+        Plain(list);
+        list.Into();
+        Plain(list);
+        list.Enter();
+        Plain(list);
+
+        PadEditor grid = Open(Grid(0, 0, [1, 1], false, ["a", "b"])).Into();
+        Plain(grid);
+    }
+
+    [Fact]
+    public void The_bullet_alone_marks_the_current_and_the_selected_items()
+    {
+        ListBlock list = List(0, 0, (0, "alpha beta gamma"), (0, "two"), (0, "three")) with { Width = 14 };
+        PadEditor editor = Open(list).Into();
+        string[] Marked()
+        {
+            PadBlockView view = editor.Layout.Blocks[0];
+            return [.. Enumerable.Range(0, view.Rect.Height).SelectMany(row => view.Row(row)
+                .Select((cell, column) => (cell, column))
+                .Where(drawn => drawn.cell.Flags != PadCellFlags.None)
+                .Select(drawn => $"{row},{drawn.column} {drawn.cell.Text} {drawn.cell.Flags}"))];
+        }
+
+        // The item wraps: its second row has no mark.
+        Assert.Equal(["1,1 • Current"], Marked());
+        editor.Move(PadDirection.Down);
+        Assert.Equal(["3,1 • Current"], Marked());
+        editor.Move(PadDirection.Down, extend: true);
+        Assert.Equal(["3,1 • Selected", "4,1 • Current, Selected"], Marked());
+    }
+
+    // The cells of the block in the accent colour as #, the others as dots.
+    private static string Accented(PadEditor editor)
+    {
+        PadBlockView view = editor.Layout.Blocks[0];
+        return Lines([.. Enumerable.Range(0, view.Rect.Height).Select(row => string.Concat(
+            view.Row(row).Select(cell => cell.Kind == PadCellKind.CursorBorder ? "#" : ".")))]);
+    }
+
+    private static PadEditor Square() =>
+        Open(Grid(0, 0, [1, 1, 1], false, ["a", "b", "c"], ["d", "e", "f"], ["g", "h", "i"]));
+
+    [Fact]
+    public void On_a_grid_all_its_inner_lines_are_dim()
+    {
+        PadEditor editor = Square();
+        editor.PlaceAt(new PadPoint(1, 1));
+
+        Assert.Equal(Lines("#######", "#.....#", "#.....#", "#.....#", "#.....#", "#.....#", "#######"), Accented(editor));
+    }
+
+    [Fact]
+    public void The_lines_around_the_current_cell_are_in_the_accent_colour()
+    {
+        PadEditor corner = Square().Into();
+        Assert.Equal(Lines("#######", "#.#...#", "###...#", "#.....#", "#.....#", "#.....#", "#######"), Accented(corner));
+
+        corner.Move(PadDirection.Right);
+        corner.Move(PadDirection.Down);
+        Assert.Equal(Lines("#######", "#.....#", "#.###.#", "#.#.#.#", "#.###.#", "#.....#", "#######"), Accented(corner));
+
+        // The last column is padded to the block's width.
+        PadEditor wide = Open(Grid(0, 0, [1, 1], false, ["a", "b"], ["c", "d"]) with { Width = 9 }).Into();
+        wide.Move(PadDirection.Right);
+        Assert.Equal(Lines("#########", "#.#.....#", "#.#######", "#.......#", "#########"), Accented(wide));
+    }
+
+    [Fact]
+    public void The_lines_of_a_cell_follow_a_grid_that_is_scrolled_sideways()
+    {
+        PadEditor editor = Open(Grid(0, 0, [4, 4, 4], false, ["aaaa", "bbbb", "cccc"], ["d", "e", "f"]) with { Width = 8 }).Into();
+        editor.Move(PadDirection.Right);
+
+        Shows(editor, "╭─┬────╮", "│a│bbbb│", "├─┼────┤", "│ │e   │", "╰─┴────╯");
+        Assert.Equal(Lines("########", "#.#....#", "#.######", "#......#", "########"), Accented(editor));
+    }
+
+    [Fact]
+    public void Inside_a_cell_its_lines_stay_in_the_accent_colour()
+    {
+        PadEditor editor = Open(Grid(0, 0, [2, 2], false, ["a", "b"], ["c", "d"])).Into();
+        editor.Move(PadDirection.Right);
+        editor.Move(PadDirection.Down);
+        editor.Enter();
+
+        Assert.IsType<TextCursor>(editor.Cursor);
+        Assert.Equal(Lines("#######", "#.....#", "#..####", "#..#..#", "#######"), Accented(editor));
+    }
+
+    [Fact]
+    public void Only_a_selection_of_several_cells_marks_them()
     {
         PadEditor editor = Open(Grid(0, 0, [1, 1], true, ["a", "b"], ["c", "d"])).Into();
+        Assert.Equal(PadCellFlags.Header, editor.Layout.Blocks[0].Row(1)[1].Flags);
+
         editor.Move(PadDirection.Right, extend: true);
         PadBlockView view = editor.Layout.Blocks[0];
 
         Assert.Equal(PadCellFlags.Selected | PadCellFlags.Header, view.Row(1)[1].Flags);
-        Assert.Equal(PadCellFlags.Current | PadCellFlags.Selected | PadCellFlags.Header, view.Row(1)[3].Flags);
+        Assert.Equal(PadCellFlags.Selected | PadCellFlags.Header, view.Row(1)[3].Flags);
         Assert.Equal(PadCellFlags.None, view.Row(3)[1].Flags);
         Assert.Equal(StyleRole.TableBorder, view.Row(1)[2].Style.Role);
     }

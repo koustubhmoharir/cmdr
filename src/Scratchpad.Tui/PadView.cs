@@ -122,7 +122,10 @@ internal sealed class PadView : View
         int x = layout.CursorCell.X - _origin.X;
         int y = layout.CursorCell.Y - _origin.Y;
         CursorStyle style = layout.HasCaret ? CursorStyle.BlinkingBar : CursorStyle.BlinkingBlock;
-        bool visible = x >= 0 && y >= 0 && x < Viewport.Width && y < Viewport.Height;
+
+        // On a block, an item or a grid cell the drawing alone shows the cursor.
+        bool visible = _editor.Cursor is not (OnBlockCursor or ItemCursor or GridCursor)
+            && x >= 0 && y >= 0 && x < Viewport.Width && y < Viewport.Height;
         Cursor = new Cursor { Position = visible ? ViewportToScreen(new System.Drawing.Point(x, y)) : null, Style = style };
     }
 
@@ -182,12 +185,24 @@ internal sealed class PadView : View
 
                     if (x + cell.Width > 0)
                     {
-                        Attribute attribute = PadColors.For(cell, normal, background, layout.HasCaret, terminal, HasFocus);
+                        Attribute attribute = PadColors.For(cell, normal, background, terminal, HasFocus);
                         Put(texts, attributes, y * width, width, x, cell, attribute);
                     }
 
                     x += cell.Width;
                 }
+            }
+        }
+
+        // Over every block: the cursor's block is in front.
+        foreach (PadTick tick in layout.Blocks.SelectMany(block => block.Ticks))
+        {
+            int x = tick.Cell.X - _origin.X;
+            int y = tick.Cell.Y - _origin.Y;
+            if (x >= 0 && x < width && y >= 0 && y < height)
+            {
+                Attribute attribute = PadColors.For(tick.Drawn, normal, background, terminal, HasFocus);
+                Put(texts, attributes, y * width, width, x, tick.Drawn, attribute);
             }
         }
 

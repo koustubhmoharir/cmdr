@@ -7,8 +7,9 @@ using Attribute = Terminal.Gui.Drawing.Attribute;
 namespace Scratchpad.Tui;
 
 /// <summary>
-/// The look of a drawn cell of a block: the content as mdedit styles it, the border dim and in the accent colour where it shows
-/// the cursor, the current item or grid cell on its own colour as a list's current row, and selected text reversed. Pure.
+/// The look of a drawn cell of a block: the content as mdedit styles it, lines dim and in the accent colour where they show the
+/// cursor, a character under a notch reversed in that colour, the bullet of the current item and selected items and grid cells
+/// on their own colour as a list's current row, and selected text reversed. Pure.
 /// </summary>
 internal static class PadColors
 {
@@ -16,12 +17,13 @@ internal static class PadColors
     /// <param name="cell">The cell.</param>
     /// <param name="normal">The view's normal attribute.</param>
     /// <param name="background">The background that the terminal shows where the normal attribute has none.</param>
-    /// <param name="caret">Whether the cursor is inside a text, where the item or cell is not highlighted.</param>
     /// <param name="terminal">The terminal's colours, for a highlight of text in the default colour.</param>
     /// <param name="focused">Whether the view has the focus.</param>
-    public static Attribute For(PadCell cell, Attribute normal, Color background, bool caret, Attribute? terminal, bool focused)
+    public static Attribute For(PadCell cell, Attribute normal, Color background, Attribute? terminal, bool focused)
     {
-        Attribute attribute = cell.Kind switch
+        // A notch on a character is the accent colour reversed, whatever the character is.
+        bool notch = (cell.Flags & PadCellFlags.Notch) != 0;
+        Attribute attribute = notch ? new Attribute(MdColors.Accent, normal.Background, TextStyle.Bold | TextStyle.Reverse) : cell.Kind switch
         {
             PadCellKind.Border => MdColors.For(new(Mdedit.Core.Render.StyleRole.TableBorder), normal),
             PadCellKind.CursorBorder => new Attribute(MdColors.Accent, normal.Background, TextStyle.Bold),
@@ -48,7 +50,7 @@ internal static class PadColors
                 : attribute;
         }
 
-        if (!caret && (cell.Flags & (PadCellFlags.Current | PadCellFlags.Selected)) != 0)
+        if ((cell.Flags & (PadCellFlags.Current | PadCellFlags.Selected)) != 0)
         {
             bool current = (cell.Flags & PadCellFlags.Current) != 0;
             var text = new Attribute(attribute.Foreground, attribute.Background, attribute.Style | TextStyle.Bold);
