@@ -124,10 +124,10 @@ public class LayoutTests
     public void A_grid_scrolls_sideways_to_the_cell()
     {
         PadEditor editor = Open(Grid(0, 0, [4, 4, 4], false, ["aaaa", "bbbb", "cccc"]) with { Width = 8 }).Into();
-        Shows(editor, "╭────┬─╮", "│aaaa│b│", "╰────┴─╯");
+        Shows(editor, "╭━━━━┬─╮", "┃aaaa┃b│", "╰━━━━┴─╯");
 
         editor.End();
-        Shows(editor, "╭─┬────╮", "│b│cccc│", "╰─┴────╯");
+        Shows(editor, "╭─┬━━━━╮", "│b┃cccc┃", "╰─┴━━━━╯");
     }
 
     [Fact]
@@ -348,50 +348,50 @@ public class LayoutTests
         Open(Grid(0, 0, [1, 1, 1], false, ["a", "b", "c"], ["d", "e", "f"], ["g", "h", "i"]));
 
     [Fact]
-    public void On_a_grid_all_its_inner_lines_are_dim()
+    public void On_a_grid_all_its_lines_are_in_the_accent_colour_and_on_an_edge_only_that_side()
     {
         PadEditor editor = Square();
         editor.PlaceAt(new PadPoint(1, 1));
 
-        Assert.Equal(Lines("#######", "#.....#", "#.....#", "#.....#", "#.....#", "#.....#", "#######"), Accented(editor));
+        Assert.Equal(Lines("#######", "#.#.#.#", "#######", "#.#.#.#", "#######", "#.#.#.#", "#######"), Accented(editor));
+
+        editor.PlaceAt(new PadPoint(0, 1));
+        Assert.Equal(Lines("#......", "#......", "#......", "#......", "#......", "#......", "#......"), Accented(editor));
     }
 
     [Fact]
-    public void The_lines_around_the_current_cell_are_in_the_accent_colour()
+    public void On_a_cell_all_lines_are_in_the_accent_colour_and_those_around_it_heavy_up_to_the_junctions()
     {
-        PadEditor corner = Square().Into();
-        Assert.Equal(Lines("#######", "#.#...#", "##....#", "#.....#", "#.....#", "#.....#", "#######"), Accented(corner));
+        PadEditor editor = Square().Into();
+        string all = Lines("#######", "#.#.#.#", "#######", "#.#.#.#", "#######", "#.#.#.#", "#######");
+        Assert.Equal(all, Accented(editor));
+        Shows(editor, "╭━┬─┬─╮", "┃a┃b│c│", "├━┼─┼─┤", "│d│e│f│", "├─┼─┼─┤", "│g│h│i│", "╰─┴─┴─╯");
 
-        corner.Move(PadDirection.Right);
-        corner.Move(PadDirection.Down);
-        Assert.Equal(Lines("#######", "#.....#", "#..#..#", "#.#.#.#", "#..#..#", "#.....#", "#######"), Accented(corner));
+        editor.Move(PadDirection.Right);
+        editor.Move(PadDirection.Down);
+        Shows(editor, "╭─┬─┬─╮", "│a│b│c│", "├─┼━┼─┤", "│d┃e┃f│", "├─┼━┼─┤", "│g│h│i│", "╰─┴─┴─╯");
 
+        editor.Enter();
+        Assert.IsType<TextCursor>(editor.Cursor);
+        Assert.Contains("┃e", Picture(editor), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_heavy_lines_of_a_cell_follow_the_size_of_the_block_and_its_scrolling()
+    {
         // The last column is padded to the block's width.
         PadEditor wide = Open(Grid(0, 0, [1, 1], false, ["a", "b"], ["c", "d"]) with { Width = 9 }).Into();
         wide.Move(PadDirection.Right);
-        Assert.Equal(Lines("#########", "#.#.....#", "#..######", "#.......#", "#########"), Accented(wide));
-    }
+        Shows(wide, "╭─┬━━━━━╮", "│a┃b    ┃", "├─┼━━━━━┤", "│c│d    │", "╰─┴─────╯");
 
-    [Fact]
-    public void The_lines_of_a_cell_follow_a_grid_that_is_scrolled_sideways()
-    {
-        PadEditor editor = Open(Grid(0, 0, [4, 4, 4], false, ["aaaa", "bbbb", "cccc"], ["d", "e", "f"]) with { Width = 8 }).Into();
-        editor.Move(PadDirection.Right);
+        PadEditor sideways = Open(Grid(0, 0, [4, 4, 4], false, ["aaaa", "bbbb", "cccc"], ["d", "e", "f"]) with { Width = 8 }).Into();
+        sideways.Move(PadDirection.Right);
+        Shows(sideways, "╭─┬━━━━╮", "│a┃bbbb┃", "├─┼━━━━┤", "│ │e   │", "╰─┴────╯");
 
-        Shows(editor, "╭─┬────╮", "│a│bbbb│", "├─┼────┤", "│ │e   │", "╰─┴────╯");
-        Assert.Equal(Lines("########", "#.#....#", "#..#####", "#......#", "########"), Accented(editor));
-    }
-
-    [Fact]
-    public void Inside_a_cell_its_lines_stay_in_the_accent_colour()
-    {
-        PadEditor editor = Open(Grid(0, 0, [2, 2], false, ["a", "b"], ["c", "d"])).Into();
-        editor.Move(PadDirection.Right);
-        editor.Move(PadDirection.Down);
-        editor.Enter();
-
-        Assert.IsType<TextCursor>(editor.Cursor);
-        Assert.Equal(Lines("#######", "#.....#", "#...###", "#..#..#", "#######"), Accented(editor));
+        // The border is the line of a cell that is scrolled to it.
+        PadEditor down = Open(Grid(0, 0, [9], false, ["a"], ["b"], ["c"]) with { Height = 3 }).Into();
+        down.Move(PadDirection.Down);
+        Shows(down, "╭ ▴ 2 ━━━━╮", "┃b        ┃", "╰ ▾ 2 ━━━━╯");
     }
 
     [Fact]

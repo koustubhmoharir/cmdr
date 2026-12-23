@@ -68,7 +68,8 @@ public sealed class PadBlockView
             for (int column = 0; column < inner; column++)
             {
                 bool junction = IsJunction(column + _scrollX);
-                columns[column] = Border(junction ? top ? "┬" : "┴" : "─", top ? PadEdges.Top : PadEdges.Bottom);
+                bool heavy = IsBesideCurrent(column + _scrollX, top ? _scrollY - 1 : _scrollY + Rect.Height - 2);
+                columns[column] = Border(junction ? top ? "┬" : "┴" : heavy ? "━" : "─", top ? PadEdges.Top : PadEdges.Bottom);
             }
 
             if (top)
@@ -95,10 +96,12 @@ public sealed class PadBlockView
         Array.Fill(columns, new PadCell(" ", 1, Plain, PadCellKind.Content, PadCellFlags.None));
         bool rule = Content(columns, row - 1 + _scrollY);
         bool notched = _cursor is OnBlockCursor on && on.Cell.Y == Rect.Y + row;
-        cells.Add(Border(notched ? rule ? "┽" : "┥" : rule ? "├" : "│", PadEdges.Left));
+        cells.Add(Border(notched ? rule ? "┽" : "┥" : rule ? "├" : Side(_scrollX - 1), PadEdges.Left));
         Add(cells, columns);
-        cells.Add(Border(notched ? rule ? "┾" : "┝" : rule ? "┤" : "│", PadEdges.Right));
+        cells.Add(Border(notched ? rule ? "┾" : "┝" : rule ? "┤" : Side(_scrollX + inner), PadEdges.Right));
         return cells.ToImmutable();
+
+        string Side(int column) => IsBesideCurrent(column, row - 1 + _scrollY) ? "┃" : "│";
     }
 
     private static void Add(ImmutableArray<PadCell>.Builder cells, PadCell?[] columns)
@@ -124,28 +127,33 @@ public sealed class PadBlockView
         return new PadCell(text, 1, Line, shows ? PadCellKind.CursorBorder : PadCellKind.Border, PadCellFlags.None);
     }
 
-    // A line between the cells of a grid, at a column and row of the content.
-    private PadCell InnerLine(string text, int column, int row) =>
-        new(text, 1, Line, FramesCurrent(column, row) ? PadCellKind.CursorBorder : PadCellKind.Border, PadCellFlags.None);
+    // A line between the cells of a grid, at a column and row of the content. It is on no side of the block, so it has the
+    // colour of the cursor when all four sides have it.
+    private PadCell InnerLine(string text, int column, int row)
+    {
+        bool heavy = IsBesideCurrent(column, row);
+        return Border(!heavy ? text : text == "─" ? "━" : "┃", PadEdges.None);
+    }
 
-    // Whether a line at a column and row of the content is one of those around the current cell. The junctions at its corners are
-    // not: their arms reach into the lines of the cells beside it.
-    private bool FramesCurrent(int column, int row)
+    // Whether a column and row of the content are beside the current cell, where its lines are heavy. The junctions at its
+    // corners are not: their arms reach into the lines of other cells. The border of the block counts as the column or row next
+    // to the shown content.
+    private bool IsBesideCurrent(int column, int row)
     {
         if (CurrentCell is not var (cellRow, cellColumn))
         {
             return false;
         }
 
-        int left = _body.ColumnLefts[cellColumn] - 1;
+        int left = _body.ColumnLefts[cellColumn];
 
         // The last column is padded to the width of the block.
-        int right = cellColumn == _body.ColumnWidths.Length - 1 ? int.MaxValue : left + _body.ColumnWidths[cellColumn] + 1;
-        int top = _body.RowTops[cellRow] - 1;
-        int bottom = top + _body.RowHeights[cellRow] + 1;
-        bool across = column > left && column < right;
-        bool down = row > top && row < bottom;
-        return (across && row >= top && row <= bottom) || (down && column >= left && column <= right);
+        int right = cellColumn == _body.ColumnWidths.Length - 1 ? int.MaxValue : left + _body.ColumnWidths[cellColumn];
+        int top = _body.RowTops[cellRow];
+        int bottom = top + _body.RowHeights[cellRow];
+        bool across = column >= left && column < right;
+        bool down = row >= top && row < bottom;
+        return (across && row >= top - 1 && row <= bottom) || (down && column >= left - 1 && column <= right);
     }
 
     private static PadTick Tick(int x, int y, string text) =>

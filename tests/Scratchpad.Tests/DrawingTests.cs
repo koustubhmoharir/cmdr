@@ -139,7 +139,7 @@ public sealed class DrawingTests
     }
 
     [Fact]
-    public void The_current_cell_has_coloured_lines_and_no_background()
+    public void On_a_cell_the_lines_are_coloured_and_it_has_no_background()
     {
         PadRig.Run(Small, Steps);
 
@@ -147,7 +147,7 @@ public sealed class DrawingTests
         {
             rig.Press(Key.Tab);
             TerminalScreen before = rig.Screen();
-            Assert.Equal(MdColors.Dim, before.Cells[3][41].Attribute.Foreground);
+            Assert.Equal(MdColors.Accent, before.Cells[3][41].Attribute.Foreground);
             rig.Press(Key.Enter);
             Assert.IsType<GridCursor>(rig.Cursor);
             TerminalScreen screen = rig.Screen();
@@ -156,7 +156,7 @@ public sealed class DrawingTests
             Assert.Equal(before.At("Nut").Background, screen.At("Nut").Background);
             Assert.Equal(MdColors.Accent, screen.Cells[3][41].Attribute.Foreground);
             Assert.Equal(MdColors.Accent, screen.Cells[4][36].Attribute.Foreground);
-            Assert.Equal(MdColors.Dim, screen.Cells[4][43].Attribute.Foreground);
+            Assert.Equal(MdColors.Accent, screen.Cells[4][43].Attribute.Foreground);
 
             // Several selected cells have a background.
             rig.Press(Key.CursorRight.WithShift);

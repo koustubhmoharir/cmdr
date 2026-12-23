@@ -144,8 +144,17 @@ The cursor is always at one of these places. Enter goes one level in and Esc one
   ```
 
 - **On an item** its bullet is highlighted, and those of all selected items.
-- **On a cell** the lines around it are coloured, also while inside its text; the other lines of the grid stay dim, and so do
-  the junctions at its corners, whose arms belong to other cells too. Several selected cells have the dimmed highlight.
+- **On a grid**, on a cell and inside one, all lines of the grid are coloured. Those around the current cell are thick up to
+  the junctions. Several selected cells have the dimmed highlight.
+
+  ```
+  ╭────┬───╮
+  │Name│Qty│
+  ├────┼━━━┤
+  │Nut ┃4  ┃
+  ╰────┴━━━╯
+  ```
+
 - The terminal's cursor blinks on the canvas, on an edge and inside text. Elsewhere the drawing alone shows the cursor.
 - Text wraps at `w`. Content that does not fit the height is marked on the border (`▾ 3 more`) and scrolls while the cursor is inside.
 - Resizing a grid changes how much of it shows, not its columns.
