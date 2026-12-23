@@ -266,8 +266,11 @@ internal sealed class CsvGridModel : IGridModel
         int oldCursor = Position.Column;
         if (Position.AnchorColumn is { } anchor)
         {
-            int first = Math.Min(anchor, oldCursor);
-            int last = Math.Max(anchor, oldCursor);
+            // With everything selected, the range is the area of the cursor.
+            bool all = Position.AllSelected;
+            int files = previous.FileColumnCount;
+            int first = !all ? Math.Min(anchor, oldCursor) : oldCursor < files ? 0 : files;
+            int last = !all ? Math.Max(anchor, oldCursor) : oldCursor < files ? files - 1 : previous.Count - 1;
             int start = Exact(first);
             if (start < 0 || Enumerable.Range(first, last - first + 1).Any(column => Exact(column) != start + column - first))
             {
@@ -276,6 +279,7 @@ internal sealed class CsvGridModel : IGridModel
             else
             {
                 Position.AnchorColumn = Exact(anchor);
+                Position.AllSelected = all;
             }
         }
 

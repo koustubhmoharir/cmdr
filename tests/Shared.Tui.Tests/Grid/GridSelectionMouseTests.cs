@@ -40,7 +40,7 @@ public sealed class GridSelectionMouseTests
         Run(grid, 10, app => Raise(app, MouseFlags.LeftButtonClicked, 0, 2));
 
         Assert.Equal(new GridRange(1, 0, 1, 2), grid.SelectedRange);
-        Assert.Equal((1, 2), (model.Position.Row, model.Position.Column));
+        Assert.Equal((1, 0), (model.Position.Row, model.Position.Column));
     }
 
     [Fact]
@@ -58,7 +58,7 @@ public sealed class GridSelectionMouseTests
     }
 
     [Fact]
-    public void A_drag_selects_the_rectangle_from_the_press_cell_to_the_pointer_cell()
+    public void A_drag_selects_the_rectangle_from_the_press_cell_which_stays_current_to_the_pointer_cell()
     {
         FakeGridModel model = Model();
         var grid = new DataGrid { AllowsRangeSelection = true };
@@ -72,7 +72,9 @@ public sealed class GridSelectionMouseTests
             app => Raise(app, MouseFlags.LeftButtonReleased, ColumnC, 3));
 
         Assert.Equal(new GridRange(0, 1, 2, 2), grid.SelectedRange);
-        Assert.Equal((2, 2), (model.Position.Row, model.Position.Column));
+        Assert.Equal((0, 1), (model.Position.Row, model.Position.Column));
+        grid.HandleKey(Key.CursorDown);
+        Assert.Equal((1, 1), (model.Position.Row, model.Position.Column));
     }
 
     [Fact]
@@ -132,7 +134,7 @@ public sealed class GridSelectionMouseTests
             app => Raise(app, MouseFlags.LeftButtonPressed | MouseFlags.PositionReport, ColumnB, 4));
 
         Assert.Equal(1, model.Position.FirstRow);
-        Assert.Equal(3, model.Position.Row);
+        Assert.Equal(0, model.Position.Row);
         Assert.Equal(new GridRange(0, 1, 3, 1), grid.SelectedRange);
     }
 

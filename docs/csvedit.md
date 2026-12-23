@@ -107,7 +107,7 @@ inference. These choices affect the current view only and leave the CSV values u
 | Tab / Shift+Tab | Next / previous cell, on to the next row |
 | Ctrl+Up / Ctrl+Down | Scroll one row, keeping the cursor |
 | Shift + a move key | Extend a block while keeping the starting cell current. The next arrow without Shift moves from that cell. |
-| Ctrl+A | Select every cell in the active area |
+| Ctrl+A | Select every cell in the active area. The current cell stays, and Shift + a move key starts a new block there. |
 | Ctrl+C | Copy the selected cells (or the cursor's) as tab-separated text, the way spreadsheets paste it |
 | Alt+C | Copy them as CSV, with the file's delimiter and quoting |
 | Ctrl+G | Go to a row: `1204`, or a row and a column: `1204:3`, `1204:amount` (by number or name) |
@@ -333,6 +333,6 @@ does); so does the palette's "Replace".
 
 ## Mouse
 
-The wheel scrolls the rows; a click places the cursor; a drag selects a block of cells; a click on a row number selects the
+The wheel scrolls the rows; a click places the cursor; a drag selects a block of cells and keeps the first one current; a click on a row number selects the
 row; a click on a column name selects the column, and a right-click on it offers the column commands; a click on a header separator freezes or unfreezes; the hints line (a click on a hint performs its key)
 and the dialogs take clicks.

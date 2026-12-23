@@ -27,7 +27,7 @@ namespace Shared.Tui.Grid;
 /// <para>
 /// <b>Range selection.</b> With <see cref="AllowsRangeSelection"/> on, the cells between the anchor and the cursor are selected (see
 /// <see cref="GridPosition.AnchorRow"/> and <see cref="SelectedRange"/>). Shift extends the range while keeping the starting cell current;
-/// a move without Shift clears the range. A left drag from a cell selects the rectangle from the press to the pointer, scrolling past the top
+/// a move without Shift clears the range. A left drag from a cell selects the rectangle from the press, which stays current, to the pointer, scrolling past the top
 /// and bottom edges; a click on the gutter of a row selects that row. The selected cells are drawn on <see cref="SelectionBackground"/>, and the
 /// cursor cell keeps the cursor's colours. With the option off the grid behaves as before (dbx).
 /// </para>
@@ -108,7 +108,7 @@ public sealed class DataGrid : View
         Initialized += (_, _) => Subscribe();
     }
 
-    /// <summary>Raised when a left click selects a cell, so that the pane takes the focus.</summary>
+    /// <summary>Raised when a left click selects a cell or a drag ends, so that the pane takes the focus and shows the cursor's place.</summary>
     public event Action? Clicked;
 
     /// <summary>
@@ -184,7 +184,7 @@ public sealed class DataGrid : View
     }
 
     /// <summary>
-    /// The rectangle of the range selection, from the anchor to the cursor, or null when there is no range (or the option is off). The callers
+    /// The rectangle of the range selection, from the anchor to the cursor or the whole area after Select All, or null when there is no range (or the option is off). The callers
     /// that act on the selection fall back to the cursor cell when it is null.
     /// </summary>
     public GridRange? SelectedRange
@@ -203,6 +203,11 @@ public sealed class DataGrid : View
             }
 
             GridLayout layout = _model.Layout;
+            if (position.AllSelected)
+            {
+                return new GridRange(0, AreaFirst(layout, position.Column), layout.RowCount - 1, AreaLast(layout, position.Column));
+            }
+
             var anchor = new GridCell(Math.Clamp(anchorRow, 0, layout.RowCount - 1), Math.Clamp(anchorColumn, 0, layout.ColumnCount - 1));
             var cursor = new GridCell(Math.Clamp(position.Row, 0, layout.RowCount - 1), Math.Clamp(position.Column, AreaFirst(layout, anchor.Column), AreaLast(layout, anchor.Column)));
             return GridRange.Between(anchor, cursor);
@@ -210,7 +215,7 @@ public sealed class DataGrid : View
     }
 
     /// <summary>
-    /// Selects the active area from its first cell to its last. Does nothing
+    /// Selects every cell of the active area; the current cell stays where it is. Does nothing
     /// when the range selection is off or the grid has no cells.
     /// </summary>
     public void SelectAll()
@@ -222,10 +227,9 @@ public sealed class DataGrid : View
 
         GridPosition position = _model.Position;
         position.ClearRange();
-        position.AnchorRow = 0;
-        position.AnchorColumn = AreaFirst(_model.Layout, position.Column);
-        position.Row = _model.Layout.RowCount - 1;
-        position.Column = AreaLast(_model.Layout, position.Column);
+        position.AnchorRow = position.Row;
+        position.AnchorColumn = position.Column;
+        position.AllSelected = true;
         SetNeedsDraw();
     }
 
@@ -913,8 +917,8 @@ public sealed class DataGrid : View
         if (AllowsRangeSelection && position.X < layout.GutterWidth + 1)
         {
             cursor.AnchorRow = row;
-            cursor.AnchorColumn = AreaFirst(layout, cursor.Column);
-            cursor.Column = AreaLast(layout, cursor.Column);
+            cursor.AnchorColumn = AreaLast(layout, cursor.Column);
+            cursor.Column = AreaFirst(layout, cursor.Column);
         }
         else if (layout.ColumnAt(position.X, cursor, Viewport.Width) is { } column)
         {
@@ -1026,6 +1030,11 @@ public sealed class DataGrid : View
 
             // A drag's release may be followed by a click of the same gesture, which is not a click.
             _suppressClick = wasDragged && !clicked;
+            if (wasDragged)
+            {
+                Clicked?.Invoke();
+            }
+
             return !clicked || wasDragged;
         }
 
@@ -1061,8 +1070,8 @@ public sealed class DataGrid : View
         return false;
     }
 
-    // Moves the cursor to the cell under a drag's pointer, and extends the range from the press cell to it. A pointer above or below the rows
-    // scrolls them by one row. A pointer off the columns (the gutter's side, or past the right edge) keeps the cursor's column; a drag from the
+    // Puts the cursor on the press cell, and extends the range from it to the cell under a drag's pointer. A pointer above or below the rows
+    // scrolls them by one row. A pointer off the columns (the gutter's side, or past the right edge) keeps the range's column; a drag from the
     // gutter selects whole rows.
     private void DragTo(Point point)
     {
@@ -1092,23 +1101,23 @@ public sealed class DataGrid : View
         row = Math.Clamp(row, 0, layout.RowCount - 1);
         int column = _pressedGutter
             ? AreaLast(layout, _pressCell.Column)
-            : layout.ColumnAt(point.X, position, Viewport.Width) ?? position.Column;
+            : layout.ColumnAt(point.X, position, Viewport.Width) ?? (_dragged ? position.AnchorColumn : null) ?? _pressCell.Column;
         column = Math.Clamp(column, AreaFirst(layout, _pressCell.Column), AreaLast(layout, _pressCell.Column));
         if (!_dragged && (row != _pressCell.Row || (!_pressedGutter && column != _pressCell.Column)))
         {
             _dragged = true;
         }
 
+        position.Row = _pressCell.Row;
+        ClearSelectionOnCrossing(layout, position.Column, _pressCell.Column);
+        position.Column = _pressCell.Column;
         if (_dragged)
         {
-            position.FollowRangeEnd = false;
-            position.AnchorRow = _pressCell.Row;
-            position.AnchorColumn = _pressCell.Column;
+            position.AnchorRow = row;
+            position.AnchorColumn = column;
+            position.FollowRangeEnd = true;
         }
 
-        position.Row = row;
-        ClearSelectionOnCrossing(layout, position.Column, column);
-        position.Column = column;
         SetNeedsDraw();
     }
 

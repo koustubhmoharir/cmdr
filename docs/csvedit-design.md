@@ -348,7 +348,7 @@ an edit (see Cell editing).
 | Key | |
 |---|---|
 | Arrows, PgUp/PgDn, Home/End, Ctrl+Home/End | Move the cursor cell; Home/End to the first / last column, Ctrl+Home/End to the first / last row |
-| Shift + the moves | Extend a rectangular selection; Ctrl+A selects the active area; a click on the gutter selects the row |
+| Shift + the moves | Extend a rectangular selection; Ctrl+A selects the active area and keeps the current cell; a click on the gutter selects the row |
 | Ctrl+Up/Down | Scroll one row, keeping the cursor (mdedit) |
 | Tab / Shift+Tab | Next / previous cell, wrapping to the next row |
 | Ctrl+G | Go to row (and optionally `:column`, by number or name) |
@@ -384,7 +384,7 @@ Bindings are checked in a real terminal with the pty driver before they are fixe
 ### Mouse
 
 Every feature works with the mouse, as in the other apps: the wheel scrolls rows and Shift+wheel or the horizontal wheel
-scrolls columns; a click places the cursor, a drag selects a rectangle (scrolling past the edges); a double-click edits;
+scrolls columns; a click places the cursor, a drag selects a rectangle from the current cell (scrolling past the edges); a double-click edits;
 a click on the header selects a column, on the gutter a row, on a header separator toggles freezing; a right-click opens a menu
 near the clicked cell or header without moving the cursor or changing the selection. Cells offer cell, column
 and row commands in separate groups. Headers offer column commands. A click runs a command, and the X beside

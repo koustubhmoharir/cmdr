@@ -58,15 +58,16 @@ public sealed partial class MainWindowTests
     }
 
     [Fact]
-    public void Ctrl_A_selects_every_cell_with_the_cursor_on_the_last_one()
+    public void Ctrl_A_selects_every_cell_and_the_cursor_stays()
     {
         OpenedCsv file = Opened("data.csv", Small);
 
-        Session session = RunQueued(file, Width, Height, null, (_, window, _) => window.NewKeyDownEvent(Key.A.WithCtrl));
+        Session session = RunQueued(file, Width, Height, null, (_, window, _) => window.NewKeyDownEvent(Key.CursorDown),
+            (_, window, _) => window.NewKeyDownEvent(Key.A.WithCtrl));
 
-        Assert.Equal((0, 0), (session.Window.Model.Position.AnchorRow, session.Window.Model.Position.AnchorColumn));
-        Assert.Equal((2, 2), (session.Window.Model.Position.Row, session.Window.Model.Position.Column));
-        Assert.Equal("row 3 / 3  col 3 / 3", WindowFixture.MessagePosition(session.Screens[^1].Line(WindowFixture.MessageRow)));
+        Assert.True(session.Window.Model.Position.AllSelected);
+        Assert.Equal((1, 0), (session.Window.Model.Position.Row, session.Window.Model.Position.Column));
+        Assert.Equal("row 2 / 3  col 1 / 3", WindowFixture.MessagePosition(session.Screens[^1].Line(WindowFixture.MessageRow)));
         Assert.False(session.Editor.IsDirty);
     }
 
@@ -103,6 +104,27 @@ public sealed partial class MainWindowTests
 
         Assert.Equal("1,\"He said \"\"hi\"\"\"\n2,plain", clipboard.Text);
         Assert.Equal("Copied 4 cells as CSV", WindowFixture.MessageLeft(session.Screens[^1].Text(MessageRow)));
+    }
+
+    [Fact]
+    public void A_drag_keeps_the_cell_where_it_started_current_and_the_position_shows_it()
+    {
+        OpenedCsv file = Opened("data.csv", Small);
+        static void Raise(IApplication app, MouseFlags flags, int x, int y) =>
+            app.Mouse.RaiseMouseEvent(new Mouse { Flags = flags, ScreenPosition = new(x, y) });
+
+        Session session = RunQueued(
+            file,
+            Width,
+            Height,
+            null,
+            (app, _, _) => Raise(app, MouseFlags.LeftButtonPressed, 5, 4),
+            (app, _, _) => Raise(app, MouseFlags.LeftButtonPressed | MouseFlags.PositionReport, 5, 2),
+            (app, _, _) => Raise(app, MouseFlags.LeftButtonReleased, 5, 2));
+
+        Assert.Equal((2, 0), (session.Window.Model.Position.Row, session.Window.Model.Position.Column));
+        Assert.Equal((0, 0), (session.Window.Model.Position.AnchorRow, session.Window.Model.Position.AnchorColumn));
+        Assert.Equal("row 3 / 3  col 1 / 3", WindowFixture.MessagePosition(session.Screens[^1].Line(WindowFixture.MessageRow)));
     }
 
     [Fact]

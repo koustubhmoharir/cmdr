@@ -118,16 +118,27 @@ public sealed class RangeSelectionKeyTests
     }
 
     [Fact]
-    public void Select_all_selects_every_cell_with_the_cursor_on_the_last_cell()
+    public void Select_all_selects_every_cell_and_keeps_the_current_one_from_which_Shift_starts_again()
     {
         var grid = new DataGrid { AllowsRangeSelection = true };
         FakeGridModel model = Model();
         grid.Show(model);
 
+        grid.HandleKey(Key.CursorDown);
+        grid.HandleKey(Key.CursorRight);
+
         grid.SelectAll();
 
         Assert.Equal(new GridRange(0, 0, 3, 2), grid.SelectedRange);
-        Assert.Equal((3, 2), (model.Position.Row, model.Position.Column));
+        Assert.Equal((1, 1), (model.Position.Row, model.Position.Column));
+
+        grid.HandleKey(Key.CursorDown.WithShift);
+        Assert.Equal(new GridRange(1, 1, 2, 1), grid.SelectedRange);
+
+        grid.SelectAll();
+        grid.HandleKey(Key.CursorDown);
+        Assert.Null(grid.SelectedRange);
+        Assert.Equal((2, 1), (model.Position.Row, model.Position.Column));
     }
 
     [Fact]

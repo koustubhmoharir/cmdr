@@ -12,8 +12,11 @@ internal sealed partial class TableDesignerView
         try
         {
             var values = DelimitedText.Parse(text, '\t');
-            var result = DraftPaste.Apply(Draft, Position.Row, Position.Column, values,
-                Position.AnchorRow ?? -1, Position.AnchorColumn ?? -1);
+            // One value fills the selected cells; a block goes to the current cell.
+            bool fill = values.Count == 1 && values[0].Count == 1;
+            var result = fill && _grid.SelectedRange is { } range
+                ? DraftPaste.Apply(Draft, range.FirstRow, range.FirstColumn, values, range.LastRow, range.LastColumn)
+                : DraftPaste.Apply(Draft, Position.Row, Position.Column, values);
             Apply(result);
             FocusCell(Position.Row, Position.Column);
         }

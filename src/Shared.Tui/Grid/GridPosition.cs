@@ -37,12 +37,37 @@ public sealed class GridPosition
     /// The row of the corner opposite the current cell, or null when there is no range.
     /// Shift moves this corner while keeping Row and Column on the starting cell.
     /// </summary>
-    public int? AnchorRow { get; set; }
+    public int? AnchorRow
+    {
+        get => _anchorRow;
+        set
+        {
+            _anchorRow = value;
+            AllSelected = false;
+        }
+    }
 
     /// <summary>The column of the opposite corner, or null when there is no range.</summary>
-    public int? AnchorColumn { get; set; }
+    public int? AnchorColumn
+    {
+        get => _anchorColumn;
+        set
+        {
+            _anchorColumn = value;
+            AllSelected = false;
+        }
+    }
 
-    // Follow the moving corner during keyboard extension. Mouse dragging and Select All move the cursor itself.
+    /// <summary>
+    /// Whether every cell of the current cell's area is selected, whatever the corners say. The corners are then on the current cell, so
+    /// that Shift starts a new range there. Setting a corner ends it.
+    /// </summary>
+    public bool AllSelected { get; set; }
+
+    private int? _anchorRow;
+    private int? _anchorColumn;
+
+    // Follow the moving corner while a key or a drag extends the range.
     internal bool FollowRangeEnd { get; set; }
     internal int ScrollRow => FollowRangeEnd ? AnchorRow ?? Row : Row;
     internal int ScrollColumn => FollowRangeEnd ? AnchorColumn ?? Column : Column;
