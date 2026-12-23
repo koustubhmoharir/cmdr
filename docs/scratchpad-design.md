@@ -120,7 +120,7 @@ The cursor is always at one of these places. Enter goes one level in and Esc one
 
 ## Editing
 
-| Place | Enter | Shift+Enter | Tab, Shift+Tab | Alt+I | Delete |
+| Place | Enter | Shift+Enter | Tab, Shift+Tab | Alt+; | Delete |
 | --- | --- | --- | --- | --- | --- |
 | Canvas | | | Next, previous block | Menu: text, list, grid | |
 | On an edge | Onto the block | | Next, previous block | | |
@@ -131,14 +131,13 @@ The cursor is always at one of these places. Enter goes one level in and Esc one
 | Inside an item | New item | New line | Its level | | |
 | Inside a cell | Cell below | New line | Next, previous cell | New row below | |
 
-- **Rows and columns.** Alt is for rows and Ctrl for columns, as in csvedit. Alt+I and Alt+Shift+I add a row below and above,
-  Ctrl+I and Ctrl+Shift+I a column right and left. These work from inside a cell too, but for Ctrl+I, which is italic there. On a cell, Alt+Delete removes the selected rows and
+- **Rows and columns.** Alt is for rows and Ctrl for columns, as in csvedit. Alt+; and Alt+Shift+; add a row below and above,
+  Ctrl+; and Ctrl+Shift+; a column right and left, also from inside a cell. On a cell, Alt+Delete removes the selected rows and
   Ctrl+Delete the selected columns; the last row and column stay. Inside a cell, Ctrl+Delete deletes a word.
-  A terminal without the kitty keyboard protocol sends Ctrl+I as Tab; the palette has these commands too.
-- **Alt+Shift+I** on an item adds one above.
+  The keys with a semicolon need the kitty keyboard protocol; the palette has these commands too.
+- **Alt+Shift+;** on an item adds one above.
 - **Bold, italic and colours.** Ctrl+B, Ctrl+I and Alt+T, a menu of named colour combinations. Inside a text they change the selection or the
   word at the cursor, on items and cells the whole text of the selected ones. mdedit's formatter writes the marks and reads the result back.
-  On a cell Ctrl+I stays the key for a column, as in csvedit; the palette has italic.
 - **Source and formatted text.** Content is shown formatted. The text block, item or cell the cursor is inside shows its
   AsciiDoc source.
 - **Typing** on the empty canvas starts a text block with its first character at the cursor. Pasting there does the same. On a grid cell it replaces the text, as in csvedit. On a list item

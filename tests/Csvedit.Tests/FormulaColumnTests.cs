@@ -494,8 +494,8 @@ public sealed class FormulaColumnTests : IDisposable
     public void Menus_offer_area_and_column_commands()
     {
         var commands = CsveditHints.GridCommands();
-        Assert.Contains(new PaletteCommand(InsertLeft, MainWindow.InsertLeftKey, "^⇧I"), commands);
-        Assert.Contains(new PaletteCommand(InsertRight, MainWindow.InsertRightKey, "^I"), commands);
+        Assert.Contains(new PaletteCommand(InsertLeft, MainWindow.InsertLeftKey, "^⇧;"), commands);
+        Assert.Contains(new PaletteCommand(InsertRight, MainWindow.InsertRightKey, "^;"), commands);
         Run((app, window) =>
         {
             Choose(app, () => Press(app, CommandPalette.OpenKey), "Formula area");

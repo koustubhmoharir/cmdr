@@ -1,5 +1,6 @@
 using System.Data.Common;
 using Dbx.Tui;
+using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
@@ -27,7 +28,7 @@ public sealed class AccessViewTests : IDisposable
             () => fields[0].Text = "ma",
             () => { lists[0].SetFocus(); Press(Key.CursorDown); },
             () => Press(Key.Enter),
-            () => Press(Key.I.WithCtrl));
+            () => Press(InsertKeys.Entry));
         Assert.Contains("detail gamma", ScreenReader.AllText(screens[2]));
         Assert.Equal(2, view.Opened);
         Assert.Equal(1, view.Created);

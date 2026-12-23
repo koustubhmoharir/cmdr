@@ -30,10 +30,10 @@ namespace Csvedit.Tui;
 internal sealed partial class MainWindow
 {
     /// <summary>Insert empty columns before the selection.</summary>
-    internal static readonly Key InsertLeftKey = Key.I.WithCtrl.WithShift;
+    internal static readonly Key InsertLeftKey = InsertKeys.ColumnLeft;
 
     /// <summary>Insert empty columns after the selection.</summary>
-    internal static readonly Key InsertRightKey = Key.I.WithCtrl;
+    internal static readonly Key InsertRightKey = InsertKeys.Column;
 
     /// <summary>Delete the selected columns or the cursor's column.</summary>
     internal static readonly Key DeleteColumnsKey = Key.Delete.WithCtrl;
@@ -80,9 +80,10 @@ internal sealed partial class MainWindow
             return true;
         }
 
-        if (key == InsertLeftKey || key == InsertRightKey)
+        Key insert = InsertKeys.Read(key);
+        if (insert == InsertLeftKey || insert == InsertRightKey)
         {
-            InsertTargetColumns(left: key == InsertLeftKey);
+            InsertTargetColumns(left: insert == InsertLeftKey);
             return true;
         }
 

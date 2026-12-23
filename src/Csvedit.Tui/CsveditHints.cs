@@ -45,8 +45,8 @@ internal static class CsveditHints
     /// <summary>Commands shared by the palette and the column header menu.</summary>
     public static IReadOnlyList<PaletteCommand> ColumnCommands(bool pinned) =>
     [
-        new("Insert column left", MainWindow.InsertLeftKey, "^⇧I"),
-        new("Insert column right", MainWindow.InsertRightKey, "^I"),
+        new("Insert column left", MainWindow.InsertLeftKey, "^⇧;"),
+        new("Insert column right", MainWindow.InsertRightKey, "^;"),
         new("Delete columns", MainWindow.DeleteColumnsKey, "^Del"),
         new("Set column type", MainWindow.SetColumnTypeKey, string.Empty),
         new("Formula area", MainWindow.FormulaAreaKey, "Alt+F"),
@@ -56,8 +56,8 @@ internal static class CsveditHints
 
     internal static IReadOnlyList<PaletteCommand> RowCommands { get; } =
     [
-        new("Insert row below", MainWindow.InsertKey, "Alt+I"),
-        new("Insert row above", MainWindow.InsertAboveKey, "Alt+⇧I"),
+        new("Insert row below", MainWindow.InsertKey, "Alt+;"),
+        new("Insert row above", MainWindow.InsertAboveKey, "Alt+⇧;"),
         new("Duplicate rows", MainWindow.DuplicateKey, "^D"),
         new("Delete rows", MainWindow.DeleteRowsKey, "Alt+Del"),
         new("Move rows up", MainWindow.MoveUpKey, "Alt+↑"),

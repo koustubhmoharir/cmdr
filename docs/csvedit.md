@@ -117,8 +117,8 @@ inference. These choices affect the current view only and leave the CSV values u
 | Ctrl+R (or Ctrl+H) | Replace in the selection, the selected columns or all (see Search) |
 | Ctrl+Space | Select the cursor's column (or clear it) |
 | Ctrl+Delete | Delete the selected columns or the cursor’s column |
-| Ctrl+I | Insert columns after the selection in the same area |
-| Ctrl+Shift+I | Insert columns before the selection in the same area |
+| Ctrl+; | Insert columns after the selection in the same area |
+| Ctrl+Shift+; | Insert columns before the selection in the same area |
 | Alt+F | Switch between the file and formula areas, creating the first formula column if needed |
 | Alt+Z | Freeze through the current file column or unfreeze it |
 | Alt+Shift+F | Pin or release the formula divider |
@@ -168,7 +168,7 @@ shows `+k fields not shown` on the message line, keeps them, and cannot change i
 
 | Key | |
 |---|---|
-| Alt+I / Alt+Shift+I | Insert an empty row below / above the cursor's |
+| Alt+; / Alt+Shift+; | Insert an empty row below / above the cursor's |
 | Ctrl+D | Duplicate the selected rows (or the cursor's) below them |
 | Alt+Delete | Delete the selected rows (or the cursor's) |
 | Alt+Up / Alt+Down | Move the selected rows up / down |
@@ -179,13 +179,13 @@ above the data in the multi-line editor; after a save the layout skips as many l
 
 ### Columns
 
-Press **Ctrl+I** to insert after the selection or **Ctrl+Shift+I** to insert before it. The new columns
+Press **Ctrl+;** to insert after the selection or **Ctrl+Shift+;** to insert before it. The new columns
 are empty and belong to the same area as the selection. A selected block supplies the columns. Otherwise
 the command uses the selected headers or the cursor's column. Selecting three columns inserts three in
 one undo step. The cursor moves to the first new column, and no header is selected. Only file column
 changes rewrite the CSV data.
 
-If your terminal sends Ctrl+I as Tab or cannot distinguish Ctrl+Shift+I, use **Insert column right** or
+If your terminal does not send Ctrl+; or Ctrl+Shift+; (it needs the kitty keyboard protocol), use **Insert column right** or
 **Insert column left** in the command palette (Ctrl+F1) or the header's right-click menu. Both menus
 also offer **Delete columns** if your terminal intercepts **Ctrl+Delete**. This shortcut works in both
 areas and deletes the selected columns in one undo step.
@@ -218,7 +218,7 @@ columns. Reloading the same file or changing its layout keeps the formulas and c
   Deleting the last formula column removes the divider.
 - Arrows and Tab can move between areas. Shift selection, mouse drags, header selections and **Ctrl+A**
   stay within one area. Formula reference picking can cross the divider.
-- **Ctrl+I** and **Ctrl+Shift+I** in the formula area add blank formula columns. A new column starts
+- **Ctrl+;** and **Ctrl+Shift+;** in the formula area add blank formula columns. A new column starts
   unnamed, with `ƒ` at the right edge of the header. Edit the header to name it. Type a formula starting
   with `=` or press F2 or Enter to edit a cell. Esc cancels the edit. Undo insertion separately with Ctrl+Z.
 - Formula editing starts in **Reference** mode. Use the arrow keys to pick a cell. More arrows move the

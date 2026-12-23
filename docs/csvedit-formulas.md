@@ -180,7 +180,7 @@ column count. A file without fields keeps its synthetic first column.
 
 ### Column commands with formula columns
 
-- **Ctrl+I** inserts after the last target and **Ctrl+Shift+I** before the first. Each adds as many
+- **Ctrl+;** inserts after the last target and **Ctrl+Shift+;** before the first. Each adds as many
   empty columns as there are targets. File columns use the document transform. Formula columns use
   a single `InsertEmpty` operation, including on read-only files.
 - **Ctrl+Delete** (**Delete columns**) removes the selected file columns with a transform or the selected formula columns

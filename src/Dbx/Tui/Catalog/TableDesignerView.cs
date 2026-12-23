@@ -51,7 +51,7 @@ internal sealed partial class TableDesignerView : BuiltInTabView
         KeyHints.Bound(Key.F5, "F5 Create"),
         KeyHints.Bound(Key.F8, "F8 Problems"),
         KeyHints.Bound(Key.V.WithCtrl, "^V Paste"),
-        KeyHints.Bound(Key.I.WithCtrl, "^I Insert"));
+        KeyHints.Bound(InsertKeys.Row, "Alt+; Insert"));
     public override IReadOnlyList<PaletteCommand> PaletteCommands =>
     [
         new("Preview SQL", Key.F6, "F6"),
@@ -62,8 +62,8 @@ internal sealed partial class TableDesignerView : BuiltInTabView
         new("Paste", Key.V.WithCtrl, "^V"),
         new("Paste sample", Key.V.WithCtrl.WithShift, "^Shift+V"),
         new("Export CSV", Key.S.WithCtrl, "^S"),
-        new("Insert row", Key.I.WithCtrl, "^I"),
-        new("Insert row above", Key.I.WithCtrl.WithShift, "^Shift+I"),
+        new("Insert row", InsertKeys.Row, "Alt+;"),
+        new("Insert row above", InsertKeys.RowAbove, "Alt+⇧;"),
         new("Remove rows", Key.Delete.WithAlt, "Alt+Del"),
         new("Move row up", Key.CursorUp.WithAlt, "Alt+Up"),
         new("Move row down", Key.CursorDown.WithAlt, "Alt+Down"),

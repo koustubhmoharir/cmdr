@@ -64,13 +64,13 @@ internal abstract class ManagementList : BuiltInTabView
     protected abstract void CreateNew();
     public override Hint? Hints => KeyHints.Join(
         KeyHints.Bound(Key.Enter, "Enter Open"),
-        KeyHints.Bound(Key.I.WithCtrl, "^I " + _createLabel),
+        KeyHints.Bound(InsertKeys.Entry, "^; " + _createLabel),
         KeyHints.Bound(Key.R.WithAlt, "Alt+R Refresh"),
         KeyHints.Bound(Key.F.WithCtrl, "Ctrl+F Filter"));
     public override IReadOnlyList<PaletteCommand> PaletteCommands =>
     [
         new("Open", Key.Enter, "Enter"),
-        new(_createLabel, Key.I.WithCtrl, "Ctrl+I"),
+        new(_createLabel, InsertKeys.Entry, "Ctrl+;"),
         new("Refresh", Key.R.WithAlt, "Alt+R"),
         new("Filter", Key.F.WithCtrl, "Ctrl+F")
     ];
@@ -260,7 +260,7 @@ internal abstract class ManagementList : BuiltInTabView
 
     protected override bool OnKeyDown(Key key)
     {
-        if (key == Key.I.WithCtrl)
+        if (InsertKeys.Read(key) == InsertKeys.Entry)
         {
             if (_loaded && !_busy && !_loading)
                 CreateNew();
@@ -291,7 +291,7 @@ internal abstract class ManagementList : BuiltInTabView
             _list.SetFocus();
             return true;
         }
-        if (key == Key.I.WithCtrl)
+        if (InsertKeys.Read(key) == InsertKeys.Entry)
         {
             if (_loaded && !_busy && !_loading)
                 CreateNew();

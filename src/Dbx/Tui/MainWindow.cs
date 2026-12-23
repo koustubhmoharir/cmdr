@@ -373,7 +373,7 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
             RefreshHints();
         }
 
-        if (key == Key.I.WithCtrl && _results.HasFocus && Workspace.SelectedQueryTab is not null && _results.ShownSet is not null)
+        if (InsertKeys.Read(key) == InsertKeys.Entry && _results.HasFocus && Workspace.SelectedQueryTab is not null && _results.ShownSet is not null)
         {
             OpenResultDraft();
             return true;
@@ -1110,7 +1110,7 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         }
 
         if (Workspace.SelectedQueryTab is not null && _results.ShownSet is not null)
-            commands.Add(new PaletteCommand("New table from result", OpenResultDraft, "Ctrl+I"));
+            commands.Add(new PaletteCommand("New table from result", OpenResultDraft, "Ctrl+;"));
 
         // A window command whose key the view's commands already list is left out: the view names what the key does in the tab (Alt+R is the
         // tab's Refresh there, not Refresh schema).

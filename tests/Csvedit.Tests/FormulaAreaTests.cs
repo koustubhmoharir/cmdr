@@ -1,6 +1,7 @@
 using Csvedit.Core.Formulas;
 using Csvedit.Tui;
 using Shared.Tui.Grid;
+using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
 
@@ -23,7 +24,7 @@ public sealed class FormulaAreaTests
         Press(Key.CursorRight);
         Press(Key.F.WithAlt);
         Assert.Equal(3, position.Column);
-        Press(Key.I.WithCtrl);
+        Press(InsertKeys.Column);
         Assert.Equal(4, position.Column);
         Press(Key.CursorDown);
         Press(Key.F.WithAlt);
@@ -46,9 +47,9 @@ public sealed class FormulaAreaTests
     {
         void Press(Key key) => app.Keyboard.RaiseKeyDownEvent(key);
         Press(Key.F.WithAlt);
-        Press(Key.I.WithCtrl);
+        Press(InsertKeys.Column);
         Press(Key.CursorLeft.WithShift);
-        Press(before ? Key.I.WithCtrl.WithShift : Key.I.WithCtrl);
+        Press(before ? InsertKeys.ColumnLeft : InsertKeys.Column);
         var set = window.Document.Formulas;
         Assert.Equal<int>(before ? [2, 3, 0, 1] : [0, 1, 2, 3], set.Placements);
         Assert.All(set.Columns, c => Assert.Null(c.FormulaAt(0)));

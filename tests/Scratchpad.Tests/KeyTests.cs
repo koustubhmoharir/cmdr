@@ -53,12 +53,11 @@ public sealed class KeyTests
             rig.Menu(PadWindow.ColorKey, Key.T, Key.E, Key.A, Key.L, Key.Enter);
             Assert.Equal("*[.teal]#_one_#|*[.teal]#_two_#", Items(rig));
 
-            // On a cell Ctrl+I is a new column.
             rig.Press(Key.Esc, Key.Tab, Key.Enter, Key.CursorRight.WithShift, Key.B.WithCtrl);
             Assert.Equal("*a*|*b*/c|d", Cells(rig));
-            rig.Window.Commands().Single(c => c is { Name: "Italic", KeyText: "" }).Execute!();
+            rig.Press(Key.I.WithCtrl);
             Assert.Equal("*_a_*|*_b_*/c|d", Cells(rig));
-            rig.Press(Key.Home, Key.I.WithCtrl);
+            rig.Press(Key.Home, InsertKeys.Column);
             Assert.Equal("*_a_*||*_b_*/c||d", Cells(rig));
             Assert.DoesNotContain(InlineFormatter.NothingToFormat, rig.MessageLine);
             rig.Press(Key.B.WithCtrl);
@@ -176,10 +175,10 @@ public sealed class KeyTests
             Assert.Equal("*two|*one", Items(rig));
             rig.Press(Key.CursorDown.WithAlt, Key.Tab);
             Assert.Equal("*one|**two", Items(rig));
-            rig.Press(Key.Tab.WithShift, Key.I.WithAlt.WithShift);
+            rig.Press(Key.Tab.WithShift, InsertKeys.RowAbove);
             rig.Type("above");
             Assert.Equal("*one|*above|*two", Items(rig));
-            rig.Press(Key.Esc, Key.Delete, Key.End, Key.I.WithAlt);
+            rig.Press(Key.Esc, Key.Delete, Key.End, InsertKeys.Row);
             rig.Type("new");
             Assert.Equal("*one|*two|*new", Items(rig));
             rig.Press(Key.Enter);
@@ -200,7 +199,7 @@ public sealed class KeyTests
             Assert.Equal("d|c/b|a", Cells(rig));
             rig.Press(Key.Z.WithCtrl, Key.Z.WithCtrl, Key.Home.WithCtrl, Key.A.WithCtrl, Key.Delete);
             Assert.Equal("|/|", Cells(rig));
-            rig.Press(Key.Z.WithCtrl, Key.Home.WithCtrl, Key.I.WithAlt);
+            rig.Press(Key.Z.WithCtrl, Key.Home.WithCtrl, InsertKeys.Row);
             Assert.Equal(3, ((GridBlock)Block(rig, 2)).Rows.Length);
             rig.Press(Key.Z.WithCtrl, Key.Home.WithCtrl, Key.Tab);
             Assert.Equal(1, Assert.IsType<GridCursor>(rig.Cursor).Column);
@@ -220,9 +219,9 @@ public sealed class KeyTests
         static IEnumerable<bool> Steps(PadRig rig)
         {
             On(rig, 2);
-            rig.Press(Key.Enter, Key.I.WithAlt);
+            rig.Press(Key.Enter, InsertKeys.Row);
             Assert.Equal("a|b/|/c|d", Cells(rig));
-            rig.Press(Key.I.WithCtrl);
+            rig.Press(InsertKeys.Column);
             Assert.Equal("a||b/||/c||d", Cells(rig));
             Assert.Equal((1, 1), (((GridCursor)rig.Cursor).Row, ((GridCursor)rig.Cursor).Column));
             rig.Press(Key.Delete.WithAlt);
@@ -231,9 +230,9 @@ public sealed class KeyTests
             Assert.Equal("a|b/c|d", Cells(rig));
 
             // With Shift before the cursor's: left of the column, above the row.
-            rig.Press(Key.Home.WithCtrl, Key.I.WithCtrl.WithShift);
+            rig.Press(Key.Home.WithCtrl, InsertKeys.ColumnLeft);
             Assert.Equal("|a|b/|c|d", Cells(rig));
-            rig.Press(Key.I.WithAlt.WithShift);
+            rig.Press(InsertKeys.RowAbove);
             Assert.Equal("||/|a|b/|c|d", Cells(rig));
             rig.Press(Key.Z.WithCtrl, Key.Z.WithCtrl);
             Assert.Equal("a|b/c|d", Cells(rig));
@@ -251,18 +250,17 @@ public sealed class KeyTests
             rig.Press(Key.Delete.WithCtrl);
             Assert.Equal("|b/c|d", Cells(rig));
             Assert.IsType<TextCursor>(rig.Cursor);
-            rig.Press(Key.I.WithAlt);
+            rig.Press(InsertKeys.Row);
             Assert.Equal("|b/|/c|d", Cells(rig));
             Assert.Equal(1, Assert.IsType<GridCursor>(rig.Cursor).Row);
-            rig.Press(Key.Enter);
-            rig.Window.Commands().Single(c => c.Name == "New column right").Execute!();
+            rig.Press(Key.Enter, InsertKeys.Column);
             Assert.Equal("||b/||/c||d", Cells(rig));
 
             // Nothing outside of a grid.
             rig.Press(Key.Esc, Key.Tab.WithShift, Key.Enter);
             Assert.IsType<ItemCursor>(rig.Cursor);
             string before = rig.Pad.Text;
-            rig.Press(Key.I.WithCtrl.WithShift, Key.Delete.WithAlt, Key.Delete.WithCtrl);
+            rig.Press(InsertKeys.ColumnLeft, Key.Delete.WithAlt, Key.Delete.WithCtrl);
             Assert.Equal(before, rig.Pad.Text);
             yield break;
         }
@@ -275,23 +273,23 @@ public sealed class KeyTests
 
         static IEnumerable<bool> Steps(PadRig rig)
         {
-            rig.Menu(Key.I.WithAlt, Key.CursorDown, Key.Enter);
+            rig.Menu(InsertKeys.Row, Key.CursorDown, Key.Enter);
             rig.Type("item");
             Assert.IsType<ListBlock>(rig.Pad.Blocks.Single());
             rig.Press(Key.Esc, Key.Esc);
             Assert.IsType<OnBlockCursor>(rig.Cursor);
 
             // A new block where there is one: said, not done.
-            rig.Press(Key.I.WithAlt);
+            rig.Press(InsertKeys.Row);
             Assert.Contains(PadWindow.NotEmptyPlace, rig.MessageLine);
             rig.Press(Key.CursorRight);
             Assert.DoesNotContain(PadWindow.NotEmptyPlace, rig.MessageLine);
 
             rig.Press(Key.End.WithCtrl, Key.CursorDown, Key.CursorDown, Key.CursorDown);
-            rig.Menu(Key.I.WithAlt, Key.CursorDown, Key.CursorDown, Key.Enter);
+            rig.Menu(InsertKeys.Row, Key.CursorDown, Key.CursorDown, Key.Enter);
             Assert.IsType<GridBlock>(rig.Pad.Blocks.Last());
             rig.Press(Key.Z.WithCtrl);
-            rig.Menu(Key.I.WithAlt, Key.Esc);
+            rig.Menu(InsertKeys.Row, Key.Esc);
             Assert.Single(rig.Pad.Blocks);
 
             Assert.IsType<CanvasCursor>(rig.Cursor);

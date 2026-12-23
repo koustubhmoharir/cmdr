@@ -173,7 +173,7 @@ session. Values are converted to the declared type and sent as parameters, never
 ```
 
 - **Connections dialog.** Opened by a key and at startup when no connection is open. Lists name, provider and the
-  masked string (⚠ for a plain-text password). Enter opens, F2 edits, Ctrl+I adds, Del removes (confirmed), a key tests.
+  masked string (⚠ for a plain-text password). Enter opens, F2 edits, Ctrl+; adds, Del removes (confirmed), a key tests.
   The add/edit dialog has Name, Provider, Connection string and Password (typed masked with a Save password checkbox,
   or a secret reference); see *Passwords not saved* under [Command line and config file](#command-line-and-config-file)
   for the prompt on open. When editing, the string is shown masked, and a `********` left in it keeps the stored password. Test and Open run in the

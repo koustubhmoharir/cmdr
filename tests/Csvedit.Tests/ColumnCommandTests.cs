@@ -168,7 +168,7 @@ public sealed class ColumnCommandTests : IDisposable
         int rowsEnd = commands.FindIndex(command => command.Name == "Move rows down");
 
         Assert.Equal(new[] { "Insert column left", "Insert column right", "Delete columns" }, commands.Skip(rowsEnd + 1).Take(3).Select(command => command.Name));
-        Assert.Equal(new[] { "^⇧I", "^I", "^Del" }, commands.Skip(rowsEnd + 1).Take(3).Select(command => command.KeyText));
+        Assert.Equal(new[] { "^⇧;", "^;", "^Del" }, commands.Skip(rowsEnd + 1).Take(3).Select(command => command.KeyText));
         Assert.Equal(
             new[] { MainWindow.InsertLeftKey, MainWindow.InsertRightKey, MainWindow.DeleteColumnsKey },
             commands.Skip(rowsEnd + 1).Take(3).Select(command => command.Key));
@@ -224,7 +224,7 @@ public sealed class ColumnCommandTests : IDisposable
             (app, _) => SelectColumnsOneAndTwo(app),
             (app, _) =>
             {
-                if (shortcut) app.Keyboard.RaiseKeyDownEvent(Key.I.WithCtrl.WithShift);
+                if (shortcut) app.Keyboard.RaiseKeyDownEvent(InsertKeys.ColumnLeft);
                 else ChooseCommand(app, "Insert column left");
             },
             (app, window) => WaitForMessage(queue, app, window, "Inserted 2 columns"));
@@ -251,7 +251,7 @@ public sealed class ColumnCommandTests : IDisposable
             (app, _) => SelectColumnsOneAndTwo(app),
             (app, _) =>
             {
-                if (shortcut) app.Keyboard.RaiseKeyDownEvent(Key.I.WithCtrl);
+                if (shortcut) app.Keyboard.RaiseKeyDownEvent(InsertKeys.Column);
                 else ChooseCommand(app, "Insert column right");
             },
             (app, window) => WaitForMessage(queue, app, window, "Inserted 2 columns"));
@@ -272,7 +272,7 @@ public sealed class ColumnCommandTests : IDisposable
             null,
             waitForIndex: true,
             drain: true,
-            (app, _) => app.Keyboard.RaiseKeyDownEvent(Key.I.WithCtrl),
+            (app, _) => app.Keyboard.RaiseKeyDownEvent(InsertKeys.Column),
             (app, window) => WaitForMessage(queue, app, window, "Inserted 1 column"),
             (app, window) =>
             {

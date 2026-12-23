@@ -438,9 +438,10 @@ internal sealed partial class TableDesignerView : BuiltInTabView
             });
             return true;
         }
-        if (key == Key.I.WithCtrl || key == Key.I.WithCtrl.WithShift)
+        Key insert = InsertKeys.Read(key);
+        if (insert == InsertKeys.Row || insert == InsertKeys.RowAbove)
         {
-            InsertRow(key.IsShift);
+            InsertRow(insert.IsShift);
             return true;
         }
         if (key == Key.Delete.WithAlt)

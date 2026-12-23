@@ -15,23 +15,19 @@ internal sealed partial class PadWindow
     internal static readonly Key OutlineKey = Key.O.WithAlt;
 
     /// <summary>A new block, or an item or grid row below. In a grid Alt is for rows and Ctrl for columns.</summary>
-    internal static readonly Key NewKey = Key.I.WithAlt;
+    internal static readonly Key NewKey = InsertKeys.Row;
 
     /// <summary>A new item or grid row above.</summary>
-    internal static readonly Key NewAboveKey = Key.I.WithAlt.WithShift;
+    internal static readonly Key NewAboveKey = InsertKeys.RowAbove;
 
-    /// <summary>A new column on a grid cell; elsewhere the key is <see cref="ItalicKey"/>.</summary>
-    internal static readonly Key NewColumnKey = Key.I.WithCtrl;
-
-    internal static readonly Key NewColumnLeftKey = Key.I.WithCtrl.WithShift;
+    internal static readonly Key NewColumnKey = InsertKeys.Column;
+    internal static readonly Key NewColumnLeftKey = InsertKeys.ColumnLeft;
     internal static readonly Key RemoveRowKey = Key.Delete.WithAlt;
 
     /// <summary>Removes the selected columns on a grid cell; inside a text it deletes a word.</summary>
     internal static readonly Key RemoveColumnKey = Key.Delete.WithCtrl;
 
     internal static readonly Key BoldKey = Key.B.WithCtrl;
-
-    /// <summary>Italic text, except on a grid cell, where the key adds a column as in csvedit.</summary>
     internal static readonly Key ItalicKey = Key.I.WithCtrl;
 
     /// <summary>The menu of colours for text.</summary>
@@ -70,6 +66,7 @@ internal sealed partial class PadWindow
     private bool HandleKey(Key key)
     {
         ClearMessage();
+        key = InsertKeys.Read(key);
         if (key == CommandPalette.OpenKey)
         {
             ShowPalette();
@@ -211,7 +208,7 @@ internal sealed partial class PadWindow
         {
             _editor.Insert(above: true);
         }
-        else if (key == NewColumnLeftKey || (key == NewColumnKey && _editor.Cursor is GridCursor))
+        else if (key == NewColumnKey || key == NewColumnLeftKey)
         {
             _editor.InsertColumn(left: key == NewColumnLeftKey);
         }

@@ -12,7 +12,7 @@ namespace Dbx.Tui;
 internal static class ConnectionRows
 {
     /// <summary>The text shown when there are no connections.</summary>
-    public const string EmptyMessage = "No connections yet. Ctrl+I adds one.";
+    public const string EmptyMessage = "No connections yet. Ctrl+; adds one.";
 
     /// <summary>The marker of a connection with a plain-text password, which takes two columns with its space.</summary>
     public const string Warning = "⚠ ";

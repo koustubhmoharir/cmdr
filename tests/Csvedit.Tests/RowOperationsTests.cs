@@ -7,7 +7,7 @@ using Terminal.Gui.Input;
 namespace Csvedit.Tests;
 
 /// <summary>
-/// The row operations of the window, driven by the keys and read back from the document and the cursor: Alt+I, Alt+Shift+I, Ctrl+D, Alt+Delete,
+/// The row operations of the window, driven by the keys and read back from the document and the cursor: Alt+;, Alt+Shift+;, Ctrl+D, Alt+Delete,
 /// Alt+Up and Alt+Down, on the cursor's row and on a selection, with the cursor's position, and each one as one undo step.
 /// </summary>
 [Collection("Terminal GUI")]

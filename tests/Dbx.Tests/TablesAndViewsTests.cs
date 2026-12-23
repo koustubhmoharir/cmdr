@@ -88,19 +88,19 @@ public sealed class TablesAndViewsTests : IDisposable
         Assert.Contains("~12 004 rows", screen.Text(customers), StringComparison.Ordinal);
         Assert.Contains("~1 204 331 rows", screen.Text(screen.RowOf("sales.orders")), StringComparison.Ordinal);
         Assert.True(screen.RowOf("sales.v_open_orders") > screen.RowOf("sales.orders"));
-        Assert.StartsWith("^I Create  Enter Open  ^F Find  ←→ Fold  ^C Copy", screen.Text(HintsRow), StringComparison.Ordinal);
+        Assert.StartsWith("^; Create  Enter Open  ^F Find  ←→ Fold  ^C Copy", screen.Text(HintsRow), StringComparison.Ordinal);
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Ctrl_I_opens_an_independent_draft_from_filter_or_outline(bool outline)
+    public void Ctrl_semicolon_opens_an_independent_draft_from_filter_or_outline(bool outline)
     {
         Run([
             .. OpenTab(),
             () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
             () => { if (outline) Press(Key.CursorDown); },
-            () => Press(Key.I.WithCtrl),
+            () => Press(InsertKeys.Entry),
             () => Type("Orders"),
         ]);
 
@@ -118,7 +118,7 @@ public sealed class TablesAndViewsTests : IDisposable
         Run([
             .. OpenTab(),
             () => _loader.Listings[0].Complete(Listing()),
-            () => Press(Key.I.WithCtrl),
+            () => Press(InsertKeys.Entry),
             () => Type("Orders"),
             () => Press(Key.Enter),
             () => Type("id"),
@@ -152,7 +152,7 @@ public sealed class TablesAndViewsTests : IDisposable
         Run([
             .. OpenTab(),
             () => _loader.Listings[0].Complete(Listing()),
-            () => Press(Key.I.WithCtrl),
+            () => Press(InsertKeys.Entry),
             () => Type("Orders"),
             () => Press(Key.Enter),
             () => _app.Driver!.Clipboard = new DraftClipboard("id\tinteger\nname\ttext"),
@@ -169,7 +169,7 @@ public sealed class TablesAndViewsTests : IDisposable
         Run([
             .. OpenTab(),
             () => _loader.Listings[0].Complete(Listing()),
-            () => Press(Key.I.WithCtrl),
+            () => Press(InsertKeys.Entry),
             () => Type("Orders"),
             () => Press(Key.Enter),
             () => Type("id"),
@@ -191,7 +191,7 @@ public sealed class TablesAndViewsTests : IDisposable
         Run([
             .. OpenTab(),
             () => _loader.Listings[0].Complete(Listing()),
-            () => Press(Key.I.WithCtrl),
+            () => Press(InsertKeys.Entry),
             () => Type("Orders"),
             () => Press(Key.Enter),
             () => Type("id"),
@@ -222,23 +222,25 @@ public sealed class TablesAndViewsTests : IDisposable
     }
 
     [Fact]
-    public void Enter_queues_column_names_and_Ctrl_I_inserts_a_row()
+    public void Enter_queues_column_names_and_Alt_semicolon_inserts_a_row()
     {
         Run([
             .. OpenTab(),
             () => _loader.Listings[0].Complete(Listing()),
-            () => Press(Key.I.WithCtrl),
+            () => Press(InsertKeys.Entry),
             () => Type("Orders"),
             () => Press(Key.Enter),
             () => Type("id"),
             () => Press(Key.Enter),
             () => Type("description"),
             () => Press(Key.Enter),
-            () => Press(Key.I.WithCtrl),
+            () => Press(InsertKeys.Row),
+            () => Press(Key.CursorUp),
+            () => Press(InsertKeys.RowAbove),
         ]);
 
         var draft = Assert.Single(_window.Workspace.SelectedConnectionTab!.Tabs.OfType<TableDraftTab>());
-        Assert.Equal(new[] { "id", "description", "" }, draft.Draft.Columns.Select(c => c.Name));
+        Assert.Equal(new[] { "id", "", "description", "" }, draft.Draft.Columns.Select(c => c.Name));
     }
 
     [Fact]
@@ -248,7 +250,7 @@ public sealed class TablesAndViewsTests : IDisposable
         Run([
             .. OpenTab(),
             () => _loader.Listings[0].Complete(Listing()),
-            () => Press(Key.I.WithCtrl),
+            () => Press(InsertKeys.Entry),
             () => Press(Key.Enter),
             () => _app.RaisePasteEvent("id\tint\nname\ttext\nnote\ttext"),
             () => Assert.Equal(["id:int", "name:text", "note:text"], Cells()),
@@ -274,7 +276,7 @@ public sealed class TablesAndViewsTests : IDisposable
         Run([
             .. OpenTab(),
             () => _loader.Listings[0].Complete(Listing()),
-            () => Press(Key.I.WithCtrl),
+            () => Press(InsertKeys.Entry),
             () => Press(Key.Enter),
             () => Type("id"),
             () =>
@@ -302,7 +304,7 @@ public sealed class TablesAndViewsTests : IDisposable
         Run([
             .. OpenTab(),
             () => _loader.Listings[0].Complete(Listing()),
-            () => Press(Key.I.WithCtrl),
+            () => Press(InsertKeys.Entry),
             () => Press(Key.Enter),
             () => Type("i"),
             () => Assert.True(Draft().IsModified),
@@ -324,7 +326,7 @@ public sealed class TablesAndViewsTests : IDisposable
         Run([
             .. OpenTab(),
             () => _loader.Listings[0].Complete(Listing()),
-            () => Press(Key.I.WithCtrl),
+            () => Press(InsertKeys.Entry),
             () => Type("Orders"),
             () => PressAndPlay(Key.F4.WithCtrl, PlayerStep.Titled("Discard table draft", _ => Press(Key.Enter))),
         ]);
@@ -339,7 +341,7 @@ public sealed class TablesAndViewsTests : IDisposable
         Run([
             .. OpenTab(),
             () => _loader.Listings[0].Complete(Listing()),
-            () => Press(Key.I.WithCtrl),
+            () => Press(InsertKeys.Entry),
             () => Type("Orders"),
             () => Press(Key.Enter),
             () => Type("id"),
