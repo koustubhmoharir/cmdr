@@ -148,7 +148,8 @@ internal sealed class TableDraftTab : BuiltInTab
 
     internal TableDraft Draft { get; private set; } = null!;
     private bool _modified;
-    public override bool IsModified => _modified;
+    internal bool HasPendingCellChange { get; set; }
+    public override bool IsModified => _modified || HasPendingCellChange;
     internal bool Busy { get; set; }
 
     internal void Update(TableDraft draft, bool modified)

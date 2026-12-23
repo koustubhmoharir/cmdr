@@ -80,6 +80,7 @@ internal sealed partial class TableDesignerView : BuiltInTabView
         field.KeyHandler = ChoiceKey;
         field.ValueChanged += (_, _) =>
         {
+            UpdatePendingCellChange();
             if (!_changingChoice && _cellColumn == 1)
                 ShowChoices();
         };
@@ -104,9 +105,19 @@ internal sealed partial class TableDesignerView : BuiltInTabView
         field.SetFocus();
         field.ClearAllSelection();
         field.InsertionPoint = TextWidth.Graphemes(value).Count();
+        UpdatePendingCellChange();
         if (_cellColumn == 1)
             ShowChoices();
     }
+
+    private void UpdatePendingCellChange()
+    {
+        bool wasModified = _tab.IsModified;
+        _tab.HasPendingCellChange = _cellField is { } field && field.Text != _gridModel.FullText(_cellRow, _cellColumn);
+        if (_tab.IsModified != wasModified)
+            _refresh();
+    }
+
     private void CancelCell()
     {
         if (_cellField is not { } field)
@@ -116,6 +127,7 @@ internal sealed partial class TableDesignerView : BuiltInTabView
         _grid.Remove(field);
         field.Dispose();
         _grid.SetFocus();
+        UpdatePendingCellChange();
     }
     private bool CommitCell()
     {

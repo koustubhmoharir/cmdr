@@ -242,6 +242,56 @@ public sealed class TablesAndViewsTests : IDisposable
     }
 
     [Fact]
+    public void Middle_click_on_a_draft_with_a_pending_cell_edit_offers_to_keep_the_edit()
+    {
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing()),
+            () => Press(Key.I.WithCtrl),
+            () => Press(Key.Enter),
+            () => Type("id"),
+            () =>
+            {
+                var screen = ScreenReader.Read(_app, Width, Height);
+                int x = screen.Text(0).IndexOf("New table", StringComparison.Ordinal);
+                Assert.True(x >= 0, AllText(screen));
+                using var player = new DialogPlayer(_app, null, [PlayerStep.Titled("Discard table draft", _ => Press(Key.Enter))]);
+                player.Start();
+                _app.InjectSequence([new MouseInjectionEvent(new Mouse { Flags = MouseFlags.MiddleButtonClicked, ScreenPosition = new(x + 1, 0) })]);
+                player.Finish();
+            },
+            () => Press(Key.Tab),
+        ]);
+
+        var draft = Assert.Single(_window.Workspace.SelectedConnectionTab!.Tabs.OfType<TableDraftTab>());
+        Assert.Equal("id", Assert.Single(draft.Draft.Columns).Name);
+        Assert.True(draft.IsModified);
+    }
+
+    [Fact]
+    public void Cancelling_or_reverting_a_pending_cell_edit_restores_the_clean_draft()
+    {
+        TableDraftTab Draft() => Assert.Single(_window.Workspace.SelectedConnectionTab!.Tabs.OfType<TableDraftTab>());
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing()),
+            () => Press(Key.I.WithCtrl),
+            () => Press(Key.Enter),
+            () => Type("i"),
+            () => Assert.True(Draft().IsModified),
+            () => Press(Key.Backspace),
+            () => Assert.False(Draft().IsModified),
+            () => Type("id"),
+            () => PressAndPlay(Key.F4.WithCtrl, PlayerStep.Titled("Discard table draft", _ => Press(Key.Enter))),
+            () => Press(Key.Esc),
+            () => Assert.False(Draft().IsModified),
+            () => Press(Key.F4.WithCtrl),
+        ]);
+
+        Assert.Empty(_window.Workspace.SelectedConnectionTab!.Tabs.OfType<TableDraftTab>());
+    }
+
+    [Fact]
     public void Closing_a_modified_draft_defaults_to_keeping_it()
     {
         Run([
