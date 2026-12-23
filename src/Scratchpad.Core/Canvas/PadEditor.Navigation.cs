@@ -37,7 +37,7 @@ public sealed partial class PadEditor
         return Command(Run.None, () => Select(Valid(cursor, cell)));
     }
 
-    /// <summary>Ctrl+A: the whole text or all items, with the cursor at the end, or all cells, with the first one current.</summary>
+    /// <summary>Ctrl+A: the whole text or all items, with the cursor at the end, or all cells, with the current one kept.</summary>
     public bool SelectAll() => Command(Run.None, () => Cursor switch
     {
         TextCursor text => Select(text with
@@ -47,13 +47,7 @@ public sealed partial class PadEditor
             Wanted = null,
         }),
         ItemCursor item => Select(item with { Anchor = 0, Item = ((ListBlock)Find(item.Block)!).Items.Length - 1 }),
-        GridCursor cell when Find(cell.Block) is GridBlock grid => Select(cell with
-        {
-            Row = 0,
-            Column = 0,
-            EndRow = grid.Rows.Length - 1,
-            EndColumn = grid.ColumnWidths.Length - 1,
-        }),
+        GridCursor cell => Select(At(cell, cell.Row, cell.Column) with { All = true }),
         _ => false,
     });
 
@@ -274,7 +268,7 @@ public sealed partial class PadEditor
         var grid = (GridBlock)Find(cursor.Block)!;
         row = Math.Clamp(row, 0, grid.Rows.Length - 1);
         column = Math.Clamp(column, 0, grid.ColumnWidths.Length - 1);
-        return Select(extend ? cursor with { EndRow = row, EndColumn = column } : At(cursor, row, column));
+        return Select(extend ? cursor with { EndRow = row, EndColumn = column, All = false } : At(cursor, row, column));
     }
 
     private bool NextCell(GridCursor cursor, bool back)

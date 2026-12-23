@@ -49,7 +49,14 @@ public sealed record ItemCursor(int Block, int Item, int Anchor) : ContentCursor
 /// <param name="Column">The column of the current cell.</param>
 /// <param name="EndRow">The row of the opposite corner of the selection, which extending moves.</param>
 /// <param name="EndColumn">The column of the opposite corner of the selection.</param>
-public sealed record GridCursor(int Block, int Row, int Column, int EndRow, int EndColumn) : ContentCursor(Block);
+public sealed record GridCursor(int Block, int Row, int Column, int EndRow, int EndColumn) : ContentCursor(Block)
+{
+    /// <summary>
+    /// Whether every cell is selected, whatever the corners say. The corners are then on the current cell, so that extending
+    /// starts there.
+    /// </summary>
+    public bool All { get; init; }
+}
 
 /// <summary>The kind of text that a <see cref="TextCursor"/> is in.</summary>
 public enum TextPlaceKind

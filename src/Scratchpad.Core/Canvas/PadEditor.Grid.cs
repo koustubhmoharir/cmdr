@@ -28,7 +28,7 @@ public sealed partial class PadEditor
     /// <summary>Removes the selected rows; one row stays.</summary>
     public bool RemoveRow() => OnCell((grid, cursor) =>
     {
-        (int top, int bottom, _, _) = Selected(cursor);
+        (int top, int bottom, _, _) = Selected(grid, cursor);
         int count = bottom - top + 1;
         if (count >= grid.Rows.Length)
         {
@@ -42,7 +42,7 @@ public sealed partial class PadEditor
     /// <summary>Removes the selected columns; one column stays.</summary>
     public bool RemoveColumn() => OnCell((grid, cursor) =>
     {
-        (_, _, int left, int right) = Selected(cursor);
+        (_, _, int left, int right) = Selected(grid, cursor);
         int count = right - left + 1;
         if (count >= grid.ColumnWidths.Length)
         {
@@ -65,7 +65,7 @@ public sealed partial class PadEditor
             return false;
         }
 
-        (_, _, int left, int right) = Selected(cursor);
+        (_, _, int left, int right) = Selected(grid, cursor);
         ImmutableArray<int?>.Builder widths = grid.ColumnWidths.ToBuilder();
         for (int column = left; column <= right; column++)
         {
@@ -93,10 +93,11 @@ public sealed partial class PadEditor
     }
 
     private static GridCursor At(GridCursor cursor, int row, int column) =>
-        cursor with { Row = row, Column = column, EndRow = row, EndColumn = column };
+        cursor with { Row = row, Column = column, EndRow = row, EndColumn = column, All = false };
 
-    private static (int Top, int Bottom, int Left, int Right) Selected(GridCursor cursor) =>
-        (Math.Min(cursor.Row, cursor.EndRow), Math.Max(cursor.Row, cursor.EndRow),
+    private static (int Top, int Bottom, int Left, int Right) Selected(GridBlock grid, GridCursor cursor) => cursor.All
+        ? (0, grid.Rows.Length - 1, 0, grid.ColumnWidths.Length - 1)
+        : (Math.Min(cursor.Row, cursor.EndRow), Math.Max(cursor.Row, cursor.EndRow),
             Math.Min(cursor.Column, cursor.EndColumn), Math.Max(cursor.Column, cursor.EndColumn));
 
     private static ImmutableArray<T> Moved<T>(ImmutableArray<T> items, int first, int last, int step)
@@ -111,7 +112,7 @@ public sealed partial class PadEditor
     private bool MoveRows(GridCursor cursor, int step)
     {
         var grid = (GridBlock)Find(cursor.Block)!;
-        (int top, int bottom, _, _) = Selected(cursor);
+        (int top, int bottom, _, _) = Selected(grid, cursor);
 
         // The header row does not move, and nothing moves above it.
         int fixedRows = grid.HasHeader ? 1 : 0;
@@ -127,7 +128,7 @@ public sealed partial class PadEditor
     private bool MoveColumns(GridCursor cursor, int step)
     {
         var grid = (GridBlock)Find(cursor.Block)!;
-        (_, _, int left, int right) = Selected(cursor);
+        (_, _, int left, int right) = Selected(grid, cursor);
         if (left + step < 0 || right + step >= grid.ColumnWidths.Length)
         {
             return false;
@@ -153,7 +154,7 @@ public sealed partial class PadEditor
     private bool ClearCells(GridCursor cursor)
     {
         var grid = (GridBlock)Find(cursor.Block)!;
-        (int top, int bottom, int left, int right) = Selected(cursor);
+        (int top, int bottom, int left, int right) = Selected(grid, cursor);
         ImmutableArray<ImmutableArray<string>>.Builder rows = grid.Rows.ToBuilder();
         bool cleared = false;
         for (int row = top; row <= bottom; row++)

@@ -8,6 +8,10 @@ public sealed class PadBlockView
 {
     private const string Bullets = "•◦▪";
 
+    // The outline of a selection. A cell is about twice as high as wide: with 2 dashes across and 4 down all are as long.
+    private const string DashAcross = "╍";
+    private const string DashDown = "┋";
+
     private static readonly CellStyle Plain = new(StyleRole.Body);
     private static readonly CellStyle Line = new(StyleRole.TableBorder);
 
@@ -55,7 +59,7 @@ public sealed class PadBlockView
     };
 
     private GridArea? SelectedCells => _cursor is GridCursor on
-        ? new(Math.Min(on.Row, on.EndRow), Math.Min(on.Column, on.EndColumn), Math.Max(on.Row, on.EndRow), Math.Max(on.Column, on.EndColumn))
+        ? on.All ? new(0, 0, _body.RowTops.Length - 1, _body.ColumnWidths.Length - 1) : new(Math.Min(on.Row, on.EndRow), Math.Min(on.Column, on.EndColumn), Math.Max(on.Row, on.EndRow), Math.Max(on.Column, on.EndColumn))
         : CurrentCell;
 
     /// <summary>The cells of one row, from 0 to the height minus 1. Their widths add up to the width of the block.</summary>
@@ -76,8 +80,9 @@ public sealed class PadBlockView
                 // Next to the selected cells, also where the border cuts them.
                 int beside = top ? _scrollY : _scrollY + Rect.Height - 3;
                 bool heavy = IsWithin(SelectedCells, column + _scrollX, beside);
-                string line = heavy ? junction ? top ? "┯" : "┷" : "━" : junction ? top ? "┬" : "┴" : "─";
-                columns[column] = IsWithin(CurrentCell, column + _scrollX, beside)
+                bool current = IsWithin(CurrentCell, column + _scrollX, beside);
+                string line = heavy ? junction ? top ? "┯" : "┷" : current ? "━" : DashAcross : junction ? top ? "┬" : "┴" : "─";
+                columns[column] = current
                     ? Strong(line)
                     : Border(line, top ? PadEdges.Top : PadEdges.Bottom);
             }
@@ -113,7 +118,7 @@ public sealed class PadBlockView
 
         PadCell Side(int column, string text, PadEdges side) =>
             IsWithin(CurrentCell, column, row - 1 + _scrollY) ? Strong("┃")
-                : IsWithin(SelectedCells, column, row - 1 + _scrollY) ? Border(!rule ? "┃" : side == PadEdges.Left ? "┠" : "┨", side)
+                : IsWithin(SelectedCells, column, row - 1 + _scrollY) ? Border(!rule ? DashDown : side == PadEdges.Left ? "┠" : "┨", side)
                 : Border(text, side);
     }
 
@@ -140,8 +145,8 @@ public sealed class PadBlockView
         return new PadCell(text, 1, Line, kind, PadCellFlags.None);
     }
 
-    // A line between the cells of a grid, at a column and row of the content: thick around the selection, and around the current
-    // cell in the full colour too. It is on no side of the block, so it has the colour of the cursor when all four sides have it.
+    // A line between the cells of a grid, at a column and row of the content: thick around the current cell, and dashed around
+    // the rest of the selection. It is on no side of the block, so it has the colour of the cursor when all four sides have it.
     private PadCell InnerLine(string text, int column, int row)
     {
         bool current = IsOutline(CurrentCell, column, row);
@@ -150,8 +155,8 @@ public sealed class PadBlockView
             return Border(text, PadEdges.None);
         }
 
-        string heavy = text == "─" ? "━" : text == "│" ? "┃" : IsWithinColumns(SelectedCells, column) ? "┿" : "╂";
-        return current ? Strong(heavy) : Border(heavy, PadEdges.None);
+        return current ? Strong(text == "─" ? "━" : "┃")
+            : Border(text == "─" ? DashAcross : text == "│" ? DashDown : IsWithinColumns(SelectedCells, column) ? "┿" : "╂", PadEdges.None);
     }
 
     // A line at the place of the cursor itself.

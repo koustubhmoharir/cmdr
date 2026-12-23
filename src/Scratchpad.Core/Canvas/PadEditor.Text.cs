@@ -79,7 +79,7 @@ public sealed partial class PadEditor
 
             case GridCursor cell:
                 var grid = (GridBlock)Find(cell.Block)!;
-                (int top, int bottom, int left, int right) = Selected(cell);
+                (int top, int bottom, int left, int right) = Selected(grid, cell);
                 return string.Join('\n', Enumerable.Range(top, bottom - top + 1).Select(row =>
                     string.Join('\t', Enumerable.Range(left, right - left + 1).Select(column => Quoted(grid.Rows[row][column])))));
 
