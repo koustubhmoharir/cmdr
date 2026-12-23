@@ -324,6 +324,40 @@ internal sealed class TimelineController : IDisposable, ISearchHost
 
     internal void JournalStatus(string message, bool error) => ShowNotice(message, error);
 
+    internal sealed record VisualState(int Version, bool Paused, string? FileIdentity, long Offset, int ScreenRow = 0);
+    private VisualState? _restoredVisualState;
+
+    internal VisualState CaptureVisualState()
+    {
+        if (_restoredVisualState is { } pending) return pending;
+        if (_model.Mode == TimelineMode.Follow) return new VisualState(1, false, null, 0);
+        var key = _model.PendingPosition?.Key ?? _model.SelectedRow?.Key;
+        var member = key is { } k ? _store?.Snapshot.Find(k.Generation) : null;
+        return new VisualState(1, true, member?.Identity, key?.Offset ?? 0,
+            _model.PendingPosition?.ScreenRow ?? Math.Max(0, _model.SelectedScreenRow));
+    }
+
+    internal void RestoreVisualState(VisualState state)
+    {
+        if (state.Version == 1 && state.Offset >= 0) _restoredVisualState = state;
+    }
+
+    internal static RowKey? ResolveVisualRow(VisualState saved, IEnumerable<MemberInfo> members)
+    {
+        if (!saved.Paused || saved.FileIdentity is null || saved.Offset < 0) return null;
+        var member = members.FirstOrDefault(m => m.IsReadable && m.Identity == saved.FileIdentity);
+        return member is not null && saved.Offset < member.ReadCursor ? new RowKey(member.Generation, saved.Offset) : null;
+    }
+
+    private void ApplyRestoredVisualState(CatalogSnapshot catalog)
+    {
+        var saved = _restoredVisualState;
+        _restoredVisualState = null;
+        if (saved is null || !saved.Paused) return;
+        _model.Pause();
+        if (ResolveVisualRow(saved, catalog.Ordered) is { } key) _model.JumpTo(key, saved.ScreenRow);
+    }
+
     /// <summary>Runs on the store's worker thread. Hands the update to the UI thread.</summary>
     private void OnStoreUpdated(StoreUpdate update) => Post(() => Apply(update));
 
@@ -338,6 +372,7 @@ internal sealed class TimelineController : IDisposable, ISearchHost
             {
                 _started = true;
                 _model.Start(TimelineView.RowsFor(_view.Viewport.Height), _filter);
+                ApplyRestoredVisualState(update.Snapshot);
             }
 
             RefreshStatus();

@@ -59,6 +59,13 @@ internal sealed class BrowserPane : View
     private readonly PathListAutocomplete _completion;
     internal CompletionPopup PathPopup => _completion.Popup;
     private readonly Label _status;
+    private readonly IApplication _app;
+    private object? _gitTimer;
+    private string _gitFolder = string.Empty;
+    private string? _gitBranch;
+    private int _gitGeneration;
+    private readonly HashSet<string> _gitPending = new(PathComparison.Comparer);
+    private volatile bool _disposed;
     private readonly PreviewHeader _previewHeader;
     private readonly ListFindRow _findRow;
     private TextField _find => _findRow.Field;
@@ -92,8 +99,16 @@ internal sealed class BrowserPane : View
     {
         // The children can take the focus only when this view can, so the pane is focusable as well.
         CanFocus = true;
-        // The list starts at row 1, below the path row, and UpdateListLayout moves it below the find row while it shows.
-        _list = new FileListView(app, columns, readDetails) { X = 0, Y = 1, Width = Dim.Fill(), Height = Dim.Fill() };
+        _app = app;
+        ViewportChanged += (_, _) => UpdateStatus();
+        _gitTimer = app.AddTimeout(TimeSpan.FromSeconds(5), () =>
+        {
+            if (_disposed) return false;
+            if (IsActuallyVisible()) RefreshGit();
+            return true;
+        });
+        // The list starts below the locator and separator. A find moves it down further.
+        _list = new FileListView(app, columns, readDetails) { X = 0, Y = 2, Width = Dim.Fill(), Height = Dim.Fill() };
         _list.GivenSource = GivenRowsOf;
         _list.Changed += OnListChanged;
         _list.PreviewRequested += OnPreviewRequested;
@@ -132,18 +147,18 @@ internal sealed class BrowserPane : View
         // Shown in place of the path and the status while a preview shows or a name find does, so that the row is not taken for the file's first line.
         _previewHeader = new PreviewHeader { X = 0, Y = 0, Width = Dim.Fill(), Height = 1, Visible = false };
 
-        _findRow = new ListFindRow(text => _list.Search(text));
+        _findRow = new ListFindRow(text => _list.Search(text)) { Y = 2 };
 
         // Ctrl+B pins the cursor's row in the find, and the field leaves it to the browser rather than moving the caret left as it binds it.
         _find.KeyBindings.Remove(Key.B.WithCtrl);
 
         // The content find takes the two rows below the path row, in place of the name row. Enter in its fields runs the list's content search.
-        _content = new ContentFindArea { X = 0, Y = 1, Width = Dim.Fill(), Height = 2, Visible = false };
+        _content = new ContentFindArea { X = 0, Y = 2, Width = Dim.Fill(), Height = 2, Visible = false };
         _content.SearchRequested += query => _list.SearchContent(query);
         _content.ListRequested += () => _list.SetFocus();
 
         // The preview takes the list's place, from the row below the path to the bottom of the pane, and its find bar takes the first preview row.
-        _preview = new FilePreview(app) { X = 0, Y = 1, Width = Dim.Fill(), Height = Dim.Fill() };
+        _preview = new FilePreview(app) { X = 0, Y = 2, Width = Dim.Fill(), Height = Dim.Fill() };
         _preview.Changed += OnPreviewChanged;
         _preview.Shown += OnPreviewShown;
         _preview.Closed += OnPreviewClosed;
@@ -151,7 +166,7 @@ internal sealed class BrowserPane : View
         _preview.OpenRequested += OnPreviewOpenRequested;
         _preview.CloseRequested += ClosePreview;
 
-        Add(_path, _status, _previewHeader, _list, _findRow, _content, _preview, _preview.FindBar, _crumbs, PathPopup);
+        Add(new TabRule { X = 0, Y = 1, Width = Dim.Fill(), Height = 1 }, _path, _status, _previewHeader, _list, _findRow, _content, _preview, _preview.FindBar, _crumbs, PathPopup);
         UpdateStatus();
     }
 
@@ -224,6 +239,7 @@ internal sealed class BrowserPane : View
     public void SetActive(bool active)
     {
         _isActive = active;
+        if (active) RefreshGit();
         _crumbs.ShowPath(_path.Text, active);
         UpdatePathEnabled();
     }
@@ -526,6 +542,7 @@ internal sealed class BrowserPane : View
     public void Reread()
     {
         _list.Refresh();
+        RefreshGit();
         _preview.CheckDisk();
     }
 
@@ -562,6 +579,7 @@ internal sealed class BrowserPane : View
         // preview's close would bring the row back with its text over the plain listing.
         if (searchEnded && (_findRow.Visible || _findRowWasVisible)) CloseFindRow(focusList: false);
         if (searchEnded && (_content.Visible || _contentWasVisible) && _content.SearchText.Length > 0) CloseContentFind(focusList: false);
+        if (_gitFolder != Folder) RefreshGit();
         ShowFolderInPath();
         UpdateStatus();
         Changed?.Invoke();
@@ -676,6 +694,7 @@ internal sealed class BrowserPane : View
     private void UpdateStatus()
     {
         string text = StatusText();
+        text = StatusWithBranch(text, _gitBranch, Viewport.Width);
         int width = TextWidth.Columns(text);
         if (width != _statusWidth)
         {
@@ -690,6 +709,12 @@ internal sealed class BrowserPane : View
         // While the preview shows, the header carries the same status and the file's path. In the name find it names the row under the cursor.
         if (_preview.IsShown) _previewHeader.Set(_preview.FilePath ?? string.Empty, isFolder: false, text);
         else if (_recent is not null) _previewHeader.Set(_list.Current?.FullPath ?? string.Empty, _list.Current?.IsFolder ?? false, text);
+    }
+
+    internal static string StatusWithBranch(string status, string? branch, int width)
+    {
+        int room = Math.Max(0, width - TextWidth.Columns(status) - 18);
+        return branch is null || room < 5 ? status : TextWidth.Truncate("⎇ " + branch, room - 2) + "  " + status;
     }
 
     private string StatusText()
@@ -750,8 +775,54 @@ internal sealed class BrowserPane : View
         int reserve = _content.Visible ? 2 : _findRow.Visible ? 1 : 0;
         if (reserve == _listReserve) return;
         _listReserve = reserve;
-        _list.Y = 1 + reserve;
+        _list.Y = 2 + reserve;
         _list.Height = Dim.Fill();
+    }
+
+    private bool IsActuallyVisible()
+    {
+        for (View? view = this; view is not null; view = view.SuperView)
+            if (!view.Visible) return false;
+        return true;
+    }
+
+    internal void RefreshGit()
+    {
+        string folder = Folder;
+        if (_gitFolder != folder)
+        {
+            _gitFolder = folder;
+            _gitBranch = null;
+            _gitGeneration++;
+            UpdateStatus();
+        }
+        if (folder.Length == 0 || _disposed || !_gitPending.Add(folder)) return;
+        int generation = _gitGeneration;
+        _ = Task.Run(() => BrowserGitMetadata.Branch(folder)).ContinueWith(task =>
+        {
+            if (_disposed) return;
+            _app.Invoke(() =>
+            {
+                _gitPending.Remove(folder);
+                if (_disposed || !task.IsCompletedSuccessfully || !PathComparison.Comparer.Equals(Folder, folder)) return;
+                // A quick trip away and back may have reused the pending read. Fetch a fresh HEAD.
+                if (generation != _gitGeneration) { RefreshGit(); return; }
+                if (_gitBranch == task.Result) return;
+                _gitBranch = task.Result;
+                UpdateStatus();
+            });
+        });
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _disposed = true;
+            _gitGeneration++;
+            if (_gitTimer is not null) { _app.RemoveTimeout(_gitTimer); _gitTimer = null; }
+        }
+        base.Dispose(disposing);
     }
 
     /// <summary>

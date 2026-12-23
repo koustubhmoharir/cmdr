@@ -47,7 +47,7 @@ public abstract class DocumentEditorFactory : IEditorFactory
     }
 }
 
-internal sealed class DocumentEditorSession : IEditorSession, IEditorNavigation, ILineNavigation
+internal sealed class DocumentEditorSession : IEditorSession, IEditorNavigation, ILineNavigation, IEditorViewState
 {
     private readonly MainWindow _window;
     public DocumentEditorSession(IEditorHost host, OpenedFile file, DisplayOptions display, DocumentLanguage language)
@@ -80,6 +80,8 @@ internal sealed class DocumentEditorSession : IEditorSession, IEditorNavigation,
         _window.SaveSession(completed);
     }
     public Action CapturePosition() => _window.CaptureSessionPosition();
+    public string CaptureViewState() => _window.CaptureViewState();
+    public void RestoreViewState(string state) => _window.RestoreViewState(state);
     public void GoToFragment(string fragment) => _window.NavigateFragment(fragment);
     public void Dispose() { _window.SessionChanged -= OnChanged; _window.Dispose(); }
 }

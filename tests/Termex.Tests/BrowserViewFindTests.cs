@@ -348,8 +348,8 @@ public sealed partial class BrowserViewTests
             Assert.False(h.Browser.FindRow.Visible);
             Assert.Equal(string.Empty, h.Find.Text);
             Assert.False(h.List.IsSearching);
-            Assert.DoesNotContain("Find: ", Row(h, 1));
-            Assert.Equal(1, h.List.FrameToScreen().Y);
+            Assert.DoesNotContain("Find: ", Row(h, 2));
+            Assert.Equal(2, h.List.FrameToScreen().Y);
 
             // With no find row, Ctrl+F starts an empty find, as it does on a listing that never had one.
             Press(h, Key.F.WithCtrl);

@@ -375,6 +375,9 @@ internal sealed class FilePreview : View
     /// <summary>Ctrl+F: finds in the previewed text, with the find bar's field focused.</summary>
     internal static readonly Key FindKey = Key.F.WithCtrl;
 
+    /// <summary>Ctrl+G: goes to a file line.</summary>
+    internal static readonly Key GoToLineKey = Key.G.WithCtrl;
+
     /// <summary>Ctrl+C: copies the selection.</summary>
     internal static readonly Key CopyKey = Key.C.WithCtrl;
 
@@ -432,6 +435,15 @@ internal sealed class FilePreview : View
         };
         _area.ViewportChanged += (_, _) => _gutter.Refresh();
         _find = new TextAreaSearch(() => _area, SetFindOpen);
+        _find.Bar.PassThroughKeys.Add(GoToLineKey);
+        _find.Bar.KeyDown += (_, key) =>
+        {
+            if (key == GoToLineKey && IsShown)
+            {
+                GoToLine();
+                key.Handled = true;
+            }
+        };
         _find.Bar.X = 0;
         _find.Bar.Y = Pos.Top(this);
         _find.Bar.Width = Dim.Fill();
@@ -527,6 +539,7 @@ internal sealed class FilePreview : View
         cursor ? KeyHints.Bound(Key.CursorDown, "↑↓←→ Move") : KeyHints.Bound(Key.CursorDown, "↑↓ Scroll"),
         KeyHints.Bound(CursorKey, cursor ? "Space Hide cursor" : "Space Cursor"),
         KeyHints.Bound(FindKey, "^F Find"),
+        KeyHints.Bound(GoToLineKey, "^G Go to line"),
         KeyHints.Bound(Key.W.WithAlt, "Alt+W Wrap"),
         .. cursor ? new[] { KeyHints.Bound(CopyKey, "^C Copy") } : Array.Empty<Hint>(),
         .. includeOpen ? new[] { KeyHints.Bound(Key.Enter, "Enter Open") } : Array.Empty<Hint>(),
@@ -643,6 +656,32 @@ internal sealed class FilePreview : View
         FocusWithoutCursor();
     }
 
+    /// <summary>Asks for a file line and shows its first column.</summary>
+    internal void GoToLine()
+    {
+        if (_shown is not { } file) return;
+        TextInputDialog.Ask(_app, this, "Go to line", string.Empty, input =>
+        {
+            if (!ReferenceEquals(_shown, file) || !int.TryParse(input, out int requested)) return;
+            requested = Math.Max(1, requested);
+            if (!PreviewText.TryDisplayLine(file.Layout, requested, 0, out int displayLine, out _))
+            {
+                if (file.Cut)
+                {
+                    string number = requested.ToString("N0", CultureInfo.InvariantCulture);
+                    Notice?.Invoke($"Line {number} is beyond the first {PreviewText.LimitBytes / (1024 * 1024)} MB shown.");
+                    return;
+                }
+                PreviewText.TryDisplayLine(file.Layout, file.Layout.FileLineCount, 0, out displayLine, out _);
+            }
+
+            ShowCursor();
+            _area.CaretOffset = _area.Document!.GetLineByNumber(displayLine + 1).Offset;
+            _area.CenterCaretRow();
+            Changed?.Invoke();
+        });
+    }
+
     /// <summary>The status of the preview: the position, with the file's lines, or the read in progress.</summary>
     public string StatusText()
     {
@@ -697,6 +736,12 @@ internal sealed class FilePreview : View
         if (!IsShown)
         {
             return false;
+        }
+
+        if (key == GoToLineKey)
+        {
+            GoToLine();
+            return true;
         }
 
         if (key == Key.W.WithAlt)

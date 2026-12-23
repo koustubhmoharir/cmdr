@@ -63,6 +63,7 @@ public sealed partial class Workspace
     private bool HandleReferencePreviewKey(Key key)
     {
         if (_referencePreview is not { } preview || _previewOwner is not { } owner || !owner.Visible || !owner.HasFocus || (!preview.IsShown && !preview.IsPending)) return false;
+        if (DialogScope.Of(owner)?.HasOpenDialog == true) return false;
         if (key == Key.Esc && preview.FindOpen) { preview.CloseFind(); return true; }
         if (key == Key.Esc || (key == Key.CursorLeft && !preview.ShowsCursor && !preview.FindBar.HasFocus))
         {
@@ -121,6 +122,7 @@ public sealed partial class Workspace
     {
         CloseReferences(false);
         _references = view;
+        DialogScope.Mark(view);
         _referenceLoading = loading;
         view.PreviewRequested += location => PreviewReference(view, location);
         view.FocusEditor += () =>
@@ -154,7 +156,18 @@ public sealed partial class Workspace
 
     private void UpdateReferencesLayout()
     {
-        bool visible = _references != null && !_browserShown && _active?.Session is TextEditorSession;
+        bool temporary = _temporaryBrowser != null && !_browserShown && _active != null;
+        _rule.Visible = !_browserShown && !temporary;
+        _area.Y = _browserShown ? 1 : temporary ? Pos.Bottom(_browserRule!) + 1 : 2;
+        if (_browserRule != null)
+        {
+            _browserRule.Visible = temporary;
+            if (!temporary) { _browserRule.StopDrag(); _browserRule.Y = 1; }
+            if (temporary) _browserRule.Y = Pos.Bottom(_temporaryBrowser!);
+        }
+        if (_temporaryBrowser != null)
+            _temporaryBrowser.Height = Dim.Func(_ => BrowserHeight());
+        bool visible = !temporary && _references != null && !_browserShown && _active?.Session is TextEditorSession;
         _area.Height = visible
             ? Dim.Func(_ => Math.Max(1, Viewport.Height - 3 - Math.Clamp(
                 _referenceHeight ?? Math.Max(5, (Viewport.Height - 2) / 3), 1, Math.Max(1, Viewport.Height - 4))))
@@ -180,6 +193,7 @@ public sealed partial class Workspace
         _referenceLoading = null;
         if (view != null)
         {
+            DialogScope.Of(view)?.CancelAll();
             ForgetReferencePreview(view);
             Remove(view);
             view.Dispose();
@@ -201,7 +215,7 @@ public sealed partial class Workspace
         view.Width = Dim.Fill();
         view.Height = Dim.Fill();
         var session = new ReferenceSession(view, path, line, loading, () => ForgetReferencePreview(view));
-        var tab = new Tab(session, null, "") { Origin = _active?.Origin };
+        var tab = new Tab(session, null, "");
         _tabs.Add(tab);
         view.Visible = false;
         _area.Add(view);

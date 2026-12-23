@@ -18,13 +18,13 @@ internal sealed partial class BrowserView
     ];
 
     // The hints of the name find's list, at the left. Each key does what it does in a listing, on any row, and the header rows refuse the file commands.
-    private static Hint[] NameListHints =>
+    private static Hint[] NameListHintsFor(bool temporary) =>
     [
         KeyHints.Bound(Key.CursorLeft, "← → Tree"),
         KeyHints.Bound(Key.Space, "Space Mark"),
         KeyHints.Bound(Key.B.WithCtrl, "^B Pin"),
         KeyHints.Bound(Key.X.WithCtrl, "^X Unlist"),
-        KeyHints.Bound(Key.Delete, "Del Delete"),
+        .. (temporary ? Array.Empty<Hint>() : new[] { KeyHints.Bound(Key.Delete, "Del Delete") }),
         KeyHints.Bound(Key.D0.WithAlt, "Alt+0 Fold")
     ];
 
@@ -90,7 +90,8 @@ internal sealed partial class BrowserView
             return;
         }
 
-        if (open(path) && pane.List.SearchTerms.Length == 0) pane.CloseFindRow(focusList: false);
+        bool temporary = IsTemporary;
+        if (open(path) && !temporary && pane.List.SearchTerms.Length == 0) pane.CloseFindRow(focusList: false);
     }
 
     // Shows a folder from the name find: Show folder, Enter on a folder of an empty find, or Enter on its header. A folder that no longer exists shows an error,

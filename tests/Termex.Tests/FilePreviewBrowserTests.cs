@@ -242,6 +242,60 @@ public sealed class FilePreviewBrowserTests
     }
 
     [Fact]
+    public void Go_to_line_works_from_scroll_cursor_and_find_and_cancel_preserves_position()
+    {
+        Scenario(root => Write(root, "text.txt", new string('x', 5000) + "\n" + Text()), Body,
+            prepare: h => DialogScope.Mark(h.Window));
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            foreach (bool tick in OpenPreview(h, "text.txt")) yield return tick;
+            Press(h, Key.G.WithCtrl);
+            yield return true;
+            Assert.IsType<TextInputDialog>(DialogScope.Of(h.Preview)!.TopDialog);
+            Type(h, "2");
+            Press(h, Key.Enter);
+            foreach (bool tick in UiScenario.Until(() => DialogScope.Of(h.Preview)!.TopDialog == null, "Go to line closed")) yield return tick;
+            Assert.True(h.Preview.ShowsCursor);
+            Assert.Contains("2:1", h.Preview.StatusText());
+            int offset = h.Preview.Area.CaretOffset;
+            Press(h, Key.G.WithCtrl);
+            yield return true;
+            Press(h, Key.Esc);
+            foreach (bool tick in UiScenario.Until(() => DialogScope.Of(h.Preview)!.TopDialog == null, "Cancelled go to line")) yield return tick;
+            Assert.Equal(offset, h.Preview.Area.CaretOffset);
+            Press(h, Key.F.WithCtrl);
+            yield return true;
+            Assert.True(h.Preview.FindBar.HasFocus);
+            Press(h, Key.G.WithCtrl);
+            yield return true;
+            Assert.IsType<TextInputDialog>(DialogScope.Of(h.Preview)!.TopDialog);
+            Type(h, "3");
+            Press(h, Key.Enter);
+            foreach (bool tick in UiScenario.Until(() => DialogScope.Of(h.Preview)!.TopDialog == null, "Go to line from find")) yield return tick;
+            Assert.Contains("3:1", h.Preview.StatusText());
+        }
+    }
+
+    [Fact]
+    public void Go_to_line_beyond_cut_preview_reports_limit()
+    {
+        Scenario(root => Write(root, "large.txt", string.Concat(Enumerable.Repeat("0123456789\n", 100000))), Body,
+            prepare: h => DialogScope.Mark(h.Window));
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            foreach (bool tick in OpenPreview(h, "large.txt")) yield return tick;
+            Press(h, Key.G.WithCtrl);
+            yield return true;
+            Type(h, "100000");
+            Press(h, Key.Enter);
+            foreach (bool tick in UiScenario.Until(() => DialogScope.Of(h.Preview)!.TopDialog == null, "Go to line closed")) yield return tick;
+            Assert.Contains(h.Host.Info, message => message.Contains("beyond the first 1 MB"));
+        }
+    }
+
+    [Fact]
     public void Right_on_a_file_shows_its_text_in_place_of_the_list_with_the_header_of_the_preview()
     {
         Scenario(root => Write(root, "text.txt", Text()), Body);
@@ -256,7 +310,7 @@ public sealed class FilePreviewBrowserTests
             Assert.False(h.PathBox.Enabled);
             Assert.True(ScreenHas(h, "preview  Top  61 lines"));
             string hints = Row(h, h.App.Screen.Height - 1);
-            Assert.Contains("↑↓ Scroll  Space Cursor  ^F Find  Alt+W Wrap", hints);
+            Assert.Contains("↑↓ Scroll  Space Cursor  ^F Find", hints);
             Assert.EndsWith("F10 Menu", hints.TrimEnd());
             Assert.Equal(1, hints.Split("^F Find").Length - 1);
         }

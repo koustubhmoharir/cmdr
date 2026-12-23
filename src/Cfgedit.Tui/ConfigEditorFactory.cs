@@ -58,7 +58,7 @@ public sealed class ConfigEditorFactory(IReadOnlyList<IConfigCheck> checks) : IE
     }
 }
 
-internal sealed class ConfigEditorSession : IEditorSession
+internal sealed class ConfigEditorSession : IEditorSession, IEditorViewState
 {
     private readonly MainWindow _window;
     private readonly SchemaFetcher? _fetcher;
@@ -82,6 +82,8 @@ internal sealed class ConfigEditorSession : IEditorSession
     public bool PrepareToLeave() => _window.PrepareSession();
     public void Activate() => _window.ActivateSession();
     public void Deactivate() => _window.DeactivateSession();
+    public string CaptureViewState() => _window.CaptureViewState();
+    public void RestoreViewState(string state) => _window.RestoreViewState(state);
     public void Save(Action<bool> completed)
     {
         ArgumentNullException.ThrowIfNull(completed);

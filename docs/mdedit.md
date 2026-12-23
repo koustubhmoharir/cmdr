@@ -144,7 +144,7 @@ The keys of the rendered view. Read mode adds the bare keys and refuses the edit
 | Ctrl+S | Save the file (see Saving) |
 | Ctrl+Z / Ctrl+Y | Undo / redo the source, in the editable view and in edit mode (see Edit mode). Refused in read mode |
 | Esc | Close the search bar |
-| Ctrl+O | Browse the files: termex's browser, in its own tab. This tab stays open as it is |
+| Ctrl+O | Toggle the temporary browser above the editor |
 | Alt+Left / Alt+Right | Back / forward between the places of the tabs: the file, the caret and the top line (see Links). In a table in the editable view, Alt+Left and Alt+Right move the column instead |
 | Alt+O | Open the outline of the headings (see Outline) |
 | Ctrl+Q | Quit |

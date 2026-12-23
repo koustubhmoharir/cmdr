@@ -78,7 +78,7 @@ public sealed class LogEditorFactory : IEditorFactory
 /// keeps reading meanwhile. When the editor saved the config, going back reloads it, and the timeline is replaced in the same tab with the reloaded
 /// config, carrying the active filter. The timeline itself saves nothing, so the session is dirty or busy only while the editor is.
 /// </summary>
-internal sealed class LogEditorSession : IEditorSession
+internal sealed class LogEditorSession : IEditorSession, IEditorViewState
 {
     private readonly IEditorHost _host;
     private readonly Func<View?, EnvScriptTrust> _trustFor;
@@ -123,6 +123,19 @@ internal sealed class LogEditorSession : IEditorSession
     public string? LossWarning => null;
     public event Action? Changed;
     public bool PrepareToLeave() => _editor.Session?.PrepareToLeave() ?? true;
+
+    public string CaptureViewState() => System.Text.Json.JsonSerializer.Serialize(_controller.CaptureVisualState());
+
+    public void RestoreViewState(string state)
+    {
+        try
+        {
+            var saved = System.Text.Json.JsonSerializer.Deserialize<TimelineController.VisualState>(state);
+            if (saved is not null) _controller.RestoreVisualState(saved);
+        }
+        catch (System.Text.Json.JsonException) { }
+        catch (ArgumentException) { }
+    }
 
     // The timeline is activated first and the editor last, so that the focus is in the editor, which is the one shown while it is open.
     public void Activate()

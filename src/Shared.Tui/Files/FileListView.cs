@@ -1248,6 +1248,14 @@ public sealed partial class FileListView : View
         _rows.SetNeedsDraw();
     }
 
+    /// <summary>The current row and scroll offset for workspace persistence.</summary>
+    public int SessionRow => _cursor;
+    /// <summary>The current vertical scroll offset.</summary>
+    public int SessionScroll => _rows.Viewport.Y;
+    /// <summary>Remembers a position for the next opening of the folder.</summary>
+    public void RestoreSessionPosition(string folder, string? entry, int row, int scroll) =>
+        _memos[folder] = new Memo(entry, Math.Max(0, row), Math.Max(0, scroll));
+
     private Memo CaptureMemo() => new(Current?.Name, _cursor, _rows.Viewport.Y);
 
     private static string? FindName(IReadOnlyList<FolderEntry> entries, string name) =>

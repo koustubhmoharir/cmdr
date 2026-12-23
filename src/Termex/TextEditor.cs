@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using Shared.Core;
 using Shared.Tui;
 using Terminal.Gui.Editor;
@@ -14,7 +15,7 @@ public sealed class TextEditorFactory : IEditorFactory
     internal const int MaxBytes = 16 * 1024 * 1024;
 
     // The choices of the run: every editor this factory opens shows the line numbers the same way (see TextDisplayOptions).
-    private readonly TextDisplayOptions _display = new();
+    internal TextDisplayOptions Display { get; } = new();
     public string Id => "text";
     public string Name => "Text";
     public bool Matches(string path) => false;
@@ -29,7 +30,7 @@ public sealed class TextEditorFactory : IEditorFactory
                 file = TextFile.CreateNew(path, SourceText.Create("", Encoding.UTF8, false), Decode, MaxBytes);
             }
             else file = TextFile.Open(path, Decode, MaxBytes);
-            return new TextEditorSession(host, file, _display);
+            return new TextEditorSession(host, file, Display);
         }
         catch (TextFileException ex) { throw new IOException(ex.Message, ex); }
     }
@@ -48,7 +49,7 @@ public sealed class TextEditorFactory : IEditorFactory
     }
 }
 
-internal sealed class TextEditorSession : IEditorSession, ILineNavigation, IEditorHistory
+internal sealed class TextEditorSession : IEditorSession, ILineNavigation, IEditorHistory, IEditorViewState
 {
     private readonly IEditorHost _host;
     private readonly TextFile _file;
@@ -58,10 +59,15 @@ internal sealed class TextEditorSession : IEditorSession, ILineNavigation, IEdit
     private long _revision;
     private bool _loading;
     private bool _dirty;
+    private sealed record ViewState(int Version, int Line, int Column, int X, int Y, int[]? Folds);
+    private ViewState? _pendingState;
+    private bool _active, _restoring;
     internal TextEditorSession(IEditorHost host, TextFile file, TextDisplayOptions display)
     {
         _host = host; _file = file; _format = file.Text; _baseline = file.Text.Text;
         _view = new TextEditorView(host, file.Path, file.Text, display);
+        _view.Area.CaretChanged += (_, _) => { if (!_restoring && !_loading) { _pendingState = null; Code?.CancelPendingFolds(); } };
+        _view.UserInput += () => { _pendingState = null; Code?.CancelPendingFolds(); };
         _view.Area.Document!.TextChanged += (_, _) => { if (!_loading) { _revision++; _dirty = _view.Area.Text != _baseline; Changed?.Invoke(); } };
     }
     internal TextEditorView Editor => _view;
@@ -73,6 +79,41 @@ internal sealed class TextEditorSession : IEditorSession, ILineNavigation, IEdit
     {
         if (_checking) _afterCheck = move;
         else move();
+    }
+
+    public string CaptureViewState()
+    {
+        if (_pendingState is { } pending) return JsonSerializer.Serialize(pending);
+        var area = _view.Area;
+        var location = area.Document!.GetLocation(area.CaretOffset);
+        return JsonSerializer.Serialize(new ViewState(1, location.Line, location.Column - 1,
+            area.SavedViewport.Left, area.SavedViewport.Top, Code?.CaptureFoldLines() ?? []));
+    }
+
+    public void RestoreViewState(string state)
+    {
+        try
+        {
+            var saved = JsonSerializer.Deserialize<ViewState>(state);
+            if (saved is not { Version: 1, Line: > 0, Column: >= 0, X: >= 0, Y: >= 0 } ||
+                saved.Folds is null || saved.Folds.Length > 100000 || saved.Folds.Any(x => x <= 0)) return;
+            _pendingState = saved;
+        }
+        catch (JsonException) { }
+    }
+
+    private void ApplyViewState()
+    {
+        if (!_active || _pendingState is not { } saved) return;
+        _restoring = true;
+        try
+        {
+            _view.GoToLine(saved.Line, saved.Column);
+            Code?.RestoreFoldLines(saved.Folds!);
+        }
+        finally { _restoring = false; }
+        _view.Area.RestoreViewport(saved.X, saved.Y);
+        _pendingState = null;
     }
 
     public Action CapturePosition()
@@ -96,6 +137,7 @@ internal sealed class TextEditorSession : IEditorSession, ILineNavigation, IEdit
     public bool PrepareToLeave() => true;
     public void Activate()
     {
+        _active = true;
         // Another tab may have changed the line numbers while this one was hidden.
         _view.ApplyLineNumbers();
         _view.ApplyWrap();
@@ -108,10 +150,11 @@ internal sealed class TextEditorSession : IEditorSession, ILineNavigation, IEdit
             _checking = false;
             Action? move = _afterCheck;
             _afterCheck = null;
-            move?.Invoke();
+            if (move != null) { _pendingState = null; move(); }
+            else ApplyViewState();
         });
     }
-    public void Deactivate() { _afterCheck = null; Code?.Cancel(); }
+    public void Deactivate() { _active = false; _afterCheck = null; Code?.Cancel(); }
 
     /// <summary>Goes to a line and a column, as Ctrl+G does (see <see cref="TextEditorView.GoToLine"/>).</summary>
     public void GoToLine(int line, int column) => _view.GoToLine(line, column);
@@ -291,7 +334,7 @@ internal sealed class TextEditorView : View
         _display = display;
         _path = path;
         CanFocus = true;
-        Area = new DocumentArea
+        Area = new DocumentArea(() => UserInput?.Invoke())
         {
             X = 0,
             Y = 0,
@@ -337,10 +380,13 @@ internal sealed class TextEditorView : View
         }
     }
 
-    private sealed class DocumentArea : TextArea
+    internal event Action? UserInput;
+
+    private sealed class DocumentArea(Action input) : TextArea
     {
         protected override bool OnKeyDown(Key key)
         {
+            input();
             if (key == Key.F10.WithShift)
             {
                 var point = Cursor.Position ?? ViewportToScreen(System.Drawing.Point.Empty);
@@ -354,6 +400,12 @@ internal sealed class TextEditorView : View
                 return true;
             }
             return base.OnKeyDown(key);
+        }
+
+        protected override bool OnMouseEvent(Mouse mouse)
+        {
+            if (mouse.IsPressed || mouse.Flags.HasFlag(MouseFlags.WheeledUp) || mouse.Flags.HasFlag(MouseFlags.WheeledDown)) input();
+            return base.OnMouseEvent(mouse);
         }
 
         protected override void Dispose(bool disposing)

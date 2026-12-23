@@ -36,7 +36,7 @@ namespace Cfgedit.Tui;
 /// A deleted file that the user closes stops the window.
 /// </para>
 /// </remarks>
-internal sealed class MainWindow : Window, ISearchHost
+internal sealed partial class MainWindow : Window, ISearchHost
 {
     /// <summary>How long a message stays on the detail line when no key clears it.</summary>
     internal static readonly TimeSpan MessageDuration = TimeSpan.FromSeconds(4);
@@ -1217,7 +1217,7 @@ internal sealed class MainWindow : Window, ISearchHost
     /// Shows the text in the text view, with the caret at an offset. The view's line break is the file's, so Enter and a paste write
     /// the same line breaks as the file has. The syntax highlighting is the one of the file's format.
     /// </summary>
-    private void ShowText(int offset)
+    private void ShowText(int offset, bool focus = true)
     {
         _search.Close();
         SourceText text = _controller.Text!;
@@ -1236,7 +1236,7 @@ internal sealed class MainWindow : Window, ISearchHost
 
         _tree.Visible = false;
         _textView.Visible = true;
-        _textView.SetFocus();
+        if (focus) _textView.SetFocus();
         UpdateTitle();
         ShowHints();
     }

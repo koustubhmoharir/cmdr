@@ -59,7 +59,7 @@ public sealed class CommandEditorFactory : IEditorFactory
 /// F4 opens the file's cfgedit editor in the same tab, in place of the window (see <see cref="TabConfigEditor"/>): while it is open, the session
 /// is the editor's, and the window is deactivated.
 /// </summary>
-internal sealed class CommandEditorSession : IEditorSession, IEditorRunningWork
+internal sealed class CommandEditorSession : IEditorSession, IEditorRunningWork, IEditorViewState
 {
     private readonly IEditorHost _host;
     private readonly View _view;
@@ -101,6 +101,19 @@ internal sealed class CommandEditorSession : IEditorSession, IEditorRunningWork
     public bool PrepareToLeave() => _editor.Session?.PrepareToLeave() ?? true;
 
     // While the editor is shown, the tab's activation is the editor's, and the window stays deactivated until the editor has gone.
+    public string CaptureViewState() => System.Text.Json.JsonSerializer.Serialize(_controller.CaptureVisualState());
+
+    public void RestoreViewState(string state)
+    {
+        try
+        {
+            var saved = System.Text.Json.JsonSerializer.Deserialize<MainController.VisualState>(state);
+            if (saved is not null) _controller.RestoreVisualState(saved);
+        }
+        catch (System.Text.Json.JsonException) { }
+        catch (ArgumentException) { }
+    }
+
     public void Activate()
     {
         if (_editor.Session is { } editor)
@@ -111,6 +124,7 @@ internal sealed class CommandEditorSession : IEditorSession, IEditorRunningWork
         }
 
         _controller.Activate();
+        if (_editor.Session is null) _controller.RestoreVisualFocus();
     }
 
     public void Deactivate()

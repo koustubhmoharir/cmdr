@@ -56,6 +56,11 @@
           Link="EverythingARM64.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.0" />
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.2" />
+  </ItemGroup>
+
   <!-- Framework-dependent single executable, with native dependencies extracted on first run. -->
   <PropertyGroup>
     <PublishSingleFile>true</PublishSingleFile>

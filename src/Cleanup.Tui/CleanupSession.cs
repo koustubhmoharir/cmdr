@@ -33,7 +33,7 @@ namespace Cleanup.Tui;
 /// follows the new setting, its own tick and the ticks of its items with it.
 /// </para>
 /// </remarks>
-internal sealed class CleanupSession : IEditorSession, IEditorRunningWork
+internal sealed class CleanupSession : IEditorSession, IEditorRunningWork, IEditorViewState
 {
     /// <summary>How often the header's count of the deletion is read while it runs.</summary>
     internal static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(250);
@@ -156,6 +156,22 @@ internal sealed class CleanupSession : IEditorSession, IEditorRunningWork
     public string? LossWarning => null;
     public event Action? Changed;
     public bool PrepareToLeave() => _editor.Session?.PrepareToLeave() ?? true;
+
+    public string CaptureViewState() => System.Text.Json.JsonSerializer.Serialize(_model.CaptureVisualState(_tab.VisualScroll));
+
+    public void RestoreViewState(string state)
+    {
+        try
+        {
+            var saved = System.Text.Json.JsonSerializer.Deserialize<CleanupModel.VisualState>(state);
+            if (saved is not null)
+            {
+                if (_model.RestoreVisualState(saved)) _tab.RestoreVisualScroll(saved.Scroll);
+            }
+        }
+        catch (System.Text.Json.JsonException) { }
+        catch (ArgumentException) { }
+    }
 
     // The check starts the first time the tab is shown. The editor, when it is open, is the one that is shown and gets the focus.
     public void Activate()

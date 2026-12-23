@@ -22,10 +22,11 @@ Markdown renderer, config diagnostics and CSV paging engine can stay in their ex
 
 | Invocation | Result |
 | --- | --- |
-| `termex` | Select the browser tab, showing the launch directory. |
-| `termex folder/` | Browse that directory. |
-| `termex file …` | Open in argument order, select the first successful tab and seed the browser at that file. |
-| `termex --as text file` | Explicitly select an editor for one file. Also accept `md`, `adoc`, `cfg`, `csv`, `cmdr` and `logvu`. |
+| `termex` | Start fresh and browse the launch directory. |
+| `termex --restore [directory]` | Restore and save the default workspace, or the workspace for the existing starting directory. |
+| `termex folder/` | Start fresh and browse that directory. `termex .` starts a fresh browser in the launch directory. |
+| `termex file …` | Start fresh, open in argument order, select the first successful tab and seed the browser at that file. |
+| `termex --as text file` | Start fresh and explicitly select an editor for one file. Also accept `md`, `adoc`, `cfg`, `csv`, `cmdr` and `logvu`. |
 
 Accept a directory only as the sole operand. Resolve relative command-line paths against the launch
 directory. Browsing never changes the process working directory. Report individual open failures and
@@ -86,7 +87,7 @@ neither is known. Keep divider colours independent of the hint buttons.
 
 | Action | Proposed binding or gesture |
 | --- | --- |
-| Select the browser tab | Ctrl+O |
+| Toggle the temporary browser or focus a permanent browser list | Ctrl+O |
 | Previous / next tab, wrapping | Ctrl+PgUp / Ctrl+PgDn |
 | Activate tab | Left-click its header or choose it in the tab list |
 | Close tab | Ctrl+F4 |
@@ -150,12 +151,29 @@ the user cancel the close. Never block the UI thread waiting for a CSV save.
    that stays open with its commands stopped. Every path that abandons the close releases each asked
    session exactly once, including Esc while the job stops.
 4. Prevent competing commands during this operation. Recheck that each approved document still has
-   the approved revision. Then detach and dispose the targets once.
+   the approved revision. On quit, capture the final workspace after all vetoes and before disposal. Then detach
+   and dispose the targets once.
 
 CSV formulas are [session-only](csvedit-formulas.md). Keep them across switches and terminal runs.
 They do not set the file's dirty flag. Warn before a close or reload would drop populated formula
 columns, even after Save. Include this warning in the close decision so that Save never promises
 to preserve formulas.
+
+### Restoring the workspace
+
+Only launches with `--restore` persist a workspace. Without a directory it selects the default workspace,
+independent of the current directory. With `.` or an existing directory it selects the independent workspace
+keyed by that normalized physical starting folder. Files and `--as` cannot be combined with `--restore`.
+A per-workspace lock prevents concurrent ownership, with an error on standard error and a nonzero exit.
+The F10 menu identifies the workspace.
+
+Store workspaces in SQLite `workspaces.db` beside settings and recent files. Queue a background save as soon as
+the set of tabs changes. Update only changed rows and coalesce position changes for up to five seconds.
+Flush pending changes on quit. A crash can lose recent changes. Restore browser folders, split sides and
+positions, existing file tabs with their chosen editors and supported view state, the selected tab and last used permanent browser. Save only permanent browsers. Use normal editor prompts and trust checks, avoid duplicate
+path aliases and leave recent files unchanged. Missing folders fall back to the launch directory. Missing files
+are skipped and a missing selected tab falls back to a surviving document or browser. Do not save unsaved
+content, closed file history, undo history, transient tools or running actions.
 
 ## Directory browser tab
 
@@ -173,11 +191,6 @@ the displayed folder with a trailing separator, such as `docs/`, so that it does
 Several browser tabs (decided 2026-12-19): Shift+F6 opens one before the others, so that a Find in files can stay open
 while the user browses or searches elsewhere. The new tab copies the folder, cursor, sort and file type, and no find.
 
-- **Origin:** a document keeps the browser tab it was opened from, and Ctrl+O, Ctrl+P, Reveal active file and the close of
-  the last document go there, or else to the browser tab used last. A linked document takes the origin of its source.
-- **A find is not lost silently:** Ctrl+P from a document and Reveal active file ask before they replace a find that has a
-  text, and offer a new browser tab. The question is app-modal, since it comes before the tab is chosen. An explicit close
-  of a browser tab, like F6 on a side, asks nothing.
 - **Closing:** the last browser tab stays. Close others from a document and Close all keep the first one.
 - **Jobs:** a file job belongs to the browser tab that started it, and its questions and problems show only there, so that no
   question is asked twice. When that tab is closed, the job goes to the browser tab used last.
@@ -186,11 +199,14 @@ while the user browses or searches elsewhere. The new tab copies the folder, cur
 
 | Action | Result |
 | --- | --- |
-| Ctrl+O, or click the tab | Select the browser as it was left. Ctrl+O goes to the document's own browser tab. |
+| Ctrl+O | Toggle an independent temporary browser above the document at the current file. In a permanent browser, focus its list. |
+| Ctrl+P | Open the temporary browser with recent files and name find, or open name find in the current permanent browser. |
+| Ctrl+T | Move the temporary pane to a new leftmost permanent browser tab, preserving its history, search, preview and other state. |
+| F6 or click | Move focus between the temporary browser and editor. Drag the divider to resize them, with its position remembered for the run. |
 | Shift+F6 | Open a new browser tab before the others, and go there. |
 | Ctrl+PgUp / Ctrl+PgDn | Cycle through all tabs, including the browser. |
 | Enter on a file | Open its tab, or select it when already open. |
-| Esc | Cancel the innermost state first (inline input, then search). Otherwise select the last active document. Do nothing when there is none. |
+| Esc | Cancel the innermost state first, then dismiss the temporary browser. An idle permanent browser does nothing. |
 | Ctrl+F4, Close others, Close all | Never close the last browser tab. Closing the last document selects a browser tab. |
 | Ctrl+Q | The regular quit path. Esc no longer exits termex. |
 | F10 | The workspace menu, as on every tab. |
@@ -199,10 +215,9 @@ while the user browses or searches elsewhere. The new tab copies the folder, cur
 | Right-click on the browser tab | Copy the folder's path, Refresh, Close, Close others, Close all. |
 | Shift+F1 | Copy a path of the selected entry. |
 
-After closing a document, select a neighbouring document while any remain, not the browser. Reveal active
-file means the last active document when the browser is selected. It selects the browser tab, goes to the
-document's folder and selects the file. Open shell here and Run command use the browser's folder when the
-browser is selected, otherwise the document's parent.
+After closing a document, select a neighbouring document while any remain. Closing the last document selects the last used permanent browser. Opening a file or switching tabs dismisses the temporary browser. It supports navigation, New file, New scratchpad and Open with. File management and browser splits belong to permanent browsers. Open shell here and Run command use the browser folder when the browser is selected, otherwise the document parent.
+
+The browser locator sits above the separator and shows the nearest Git branch or detached short commit ID, including for a submodule. Ctrl+G in browser and reference previews goes to an original file line within the 1 MB preview limit.
 
 There are no OK or Cancel buttons. The tab has a path row, a find row while finding (directly below the path row, above the list), the list, and a hints row. The name find and Find in files both sit there, at the top (decided 2026-12-18). Retain path entry with
 completion, search, sorting, file types, icons, modified times, and Left, Right, Alt+Left and Alt+Right.
@@ -210,7 +225,7 @@ completion, search, sorting, file types, icons, modified times, and Left, Right,
 With file operands the browser tab is present but not selected, and it lists its folder only when first
 selected. It then shows the first opened file's folder with that file selected.
 
-State lasts for the process and simply lives in the view. Re-read the folder when the tab is selected and
+Searches, marks and folder history live in the view for the current process. Re-read the folder when the tab is selected and
 after external commands, keeping the selection by name, then by nearest row. If the folder is gone, use the
 nearest readable ancestor, then the launch directory, and say so.
 
@@ -324,7 +339,7 @@ Modified, Type, Mode and Owner cells, and the rows take the full width and the h
 
 Decided 2026-12-18: the recent files are part of the name find, not a mode or a popup of their own. Ctrl+F with an empty
 field lists the recent files. With words it lists the recent files that match, then a `Found in <folder>` header and the
-results of the search. Ctrl+P opens the same find from anywhere, with an empty field when it comes from a document.
+results of the search. Ctrl+P opens the same find in the current permanent browser or in a temporary browser above a document, with an empty field when it comes from a document.
 
 **One meaning per key.** A key does the same on every row, whichever part the row is in: Space marks, Del moves to the
 Trash, Ctrl+R renames. Pinning has its own key, Ctrl+B (Alt+P is a Zellij key), and so has removing a file from the

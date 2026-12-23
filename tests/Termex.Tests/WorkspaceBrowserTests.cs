@@ -74,7 +74,7 @@ public sealed class WorkspaceBrowserTests
         public required string Root { get; init; }
         public List<string> Errors { get; } = [];
         public List<string> Written { get; } = [];
-        public BrowserView Browser => Descendants(Workspace).OfType<BrowserView>().Single();
+        public BrowserView Browser => Workspace.Browsers[0];
         public TabBar Bar => Descendants(Workspace).OfType<TabBar>().Single();
 
         private static IEnumerable<View> Descendants(View view) =>
@@ -177,40 +177,89 @@ public sealed class WorkspaceBrowserTests
     }
 
     [Fact]
-    public void Ctrl_O_and_Esc_keep_the_browser_state_and_give_the_document_its_focus_back()
+    public void Temporary_browser_unwinds_marks_then_Esc_dismisses_it_and_restores_document_focus()
     {
-        Run(root =>
+        RunSteps(root =>
         {
             Touch(System.IO.Path.Combine(root, "a.txt"));
             Touch(System.IO.Path.Combine(root, "b.txt"));
-            Touch(System.IO.Path.Combine(root, "c.txt"));
-        }, c =>
+        }, Steps);
+        IEnumerable<bool> Steps(Context c)
         {
             Assert.True(c.Workspace.Open(System.IO.Path.Combine(c.Root, "a.txt")));
             c.App.Keyboard.RaiseKeyDownEvent(Key.O.WithCtrl);
-            Assert.Null(c.Workspace.Active);
-            Assert.True(c.Browser.List.HasFocus);
-            c.App.Keyboard.RaiseKeyDownEvent(Key.CursorDown);
+            BrowserView browser = Assert.IsType<BrowserView>(c.Workspace.TemporaryBrowser);
+            foreach (bool tick in UiScenario.Until(() => !browser.List.IsLoading && browser.List.Current?.Name == "a.txt", "The current file")) yield return tick;
+            Assert.Same(c.Factory.Opened[0], c.Workspace.Active);
             c.App.Keyboard.RaiseKeyDownEvent(Key.Space);
-            Assert.Equal("b.txt", c.Browser.List.Current?.Name);
-
-            // Selecting the document keeps the browser as it was left.
-            c.App.Keyboard.RaiseKeyDownEvent(Key.PageDown.WithCtrl);
-            Assert.Same(c.Factory.Opened[0], c.Workspace.Active);
-            c.App.Keyboard.RaiseKeyDownEvent(Key.O.WithCtrl);
-            Assert.Equal("b.txt", c.Browser.List.Current?.Name);
-            Assert.Equal(1, c.Browser.List.MarkedCount);
-            Assert.Equal(c.Root, c.Browser.Folder);
-
-            // Esc clears the marks first; the next Esc leaves the browser and the document has its focus again.
+            Assert.Equal(1, browser.List.MarkedCount);
             c.App.Keyboard.RaiseKeyDownEvent(Key.Esc);
-            Assert.Equal(0, c.Browser.List.MarkedCount);
-            Assert.Null(c.Workspace.Active);
+            Assert.Equal(0, browser.List.MarkedCount);
+            Assert.Same(browser, c.Workspace.TemporaryBrowser);
             c.App.Keyboard.RaiseKeyDownEvent(Key.Esc);
-            Assert.Same(c.Factory.Opened[0], c.Workspace.Active);
+            Assert.Null(c.Workspace.TemporaryBrowser);
             Assert.True(c.Factory.Opened[0].View.HasFocus);
-            Assert.False(c.Browser.Visible);
-        });
+        }
+    }
+
+    [Fact]
+    public void F6_and_click_move_focus_between_document_and_temporary_browser_and_drag_resizes_it()
+    {
+        RunSteps(root => Touch(System.IO.Path.Combine(root, "a.txt")), Steps);
+        IEnumerable<bool> Steps(Context c)
+        {
+            Assert.True(c.Workspace.Open(System.IO.Path.Combine(c.Root, "a.txt")));
+            Session document = c.Factory.Opened.Single();
+            c.App.Keyboard.RaiseKeyDownEvent(Key.O.WithCtrl);
+            BrowserView browser = Assert.IsType<BrowserView>(c.Workspace.TemporaryBrowser);
+            foreach (bool tick in UiScenario.Until(() => !browser.List.IsLoading, "The browser")) yield return tick;
+            c.App.LayoutAndDraw();
+            Assert.True(browser.HasFocus);
+            c.App.Keyboard.RaiseKeyDownEvent(Key.F6);
+            Assert.True(document.View.HasFocus);
+            c.App.Keyboard.RaiseKeyDownEvent(Key.F6);
+            Assert.True(browser.HasFocus);
+            var documentPoint = document.View.ViewportToScreen(new System.Drawing.Point(1, 0));
+            c.App.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonClicked, ScreenPosition = documentPoint });
+            Assert.True(document.View.HasFocus);
+            var browserPoint = browser.List.ViewportToScreen(new System.Drawing.Point(1, 0));
+            c.App.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonClicked, ScreenPosition = browserPoint });
+            Assert.True(browser.HasFocus);
+            int height = browser.Frame.Height;
+            var rule = c.Workspace.ViewportToScreen(new System.Drawing.Point(2, browser.Frame.Bottom));
+            c.App.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonPressed, ScreenPosition = rule });
+            c.App.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonPressed | MouseFlags.PositionReport, ScreenPosition = new(rule.X, rule.Y + 2) });
+            c.App.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonReleased, ScreenPosition = new(rule.X, rule.Y + 2) });
+            c.App.LayoutAndDraw();
+            Assert.Equal(height + 2, browser.Frame.Height);
+        }
+    }
+
+    [Fact]
+    public void Temporary_browser_hints_focus_the_browser_before_dispatching_their_keys()
+    {
+        RunSteps(root => Touch(System.IO.Path.Combine(root, "a.txt")), Steps);
+        IEnumerable<bool> Steps(Context c)
+        {
+            Assert.True(c.Workspace.Open(System.IO.Path.Combine(c.Root, "a.txt")));
+            Session document = c.Factory.Opened.Single();
+            c.App.Keyboard.RaiseKeyDownEvent(Key.O.WithCtrl);
+            BrowserView browser = Assert.IsType<BrowserView>(c.Workspace.TemporaryBrowser);
+            foreach (bool tick in UiScenario.Until(() => !browser.List.IsLoading, "The browser")) yield return tick;
+            c.App.LayoutAndDraw();
+            c.App.Keyboard.RaiseKeyDownEvent(Key.F6);
+            Assert.True(document.View.HasFocus);
+            var origin = browser.Hints.ViewportToScreen(System.Drawing.Point.Empty);
+            c.App.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonClicked, ScreenPosition = origin });
+            Assert.True(document.View.HasFocus);
+            c.App.LayoutAndDraw();
+            string hints = Row(c.App, origin.Y);
+            int move = hints.IndexOf("Ctrl+T Move to tab", StringComparison.Ordinal);
+            Assert.True(move >= 0);
+            c.App.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonClicked, ScreenPosition = new(move, origin.Y) });
+            Assert.Null(c.Workspace.TemporaryBrowser);
+            Assert.Contains(browser, c.Workspace.Browsers);
+        }
     }
 
     [Fact]
@@ -343,24 +392,6 @@ public sealed class WorkspaceBrowserTests
     }
 
     [Fact]
-    public void The_first_document_opened_is_revealed_in_the_browser_on_its_first_visit()
-    {
-        Run(root =>
-        {
-            Directory.CreateDirectory(System.IO.Path.Combine(root, "sub"));
-            Touch(System.IO.Path.Combine(root, "sub", "x.txt"));
-            Touch(System.IO.Path.Combine(root, "sub", "y.txt"));
-        }, c =>
-        {
-            Assert.True(c.Workspace.Open(System.IO.Path.Combine(c.Root, "sub", "y.txt")));
-            c.Workspace.Browse();
-            c.App.LayoutAndDraw();
-            Assert.Equal(System.IO.Path.Combine(c.Root, "sub"), c.Browser.Folder);
-            Assert.Equal("y.txt", c.Browser.List.Current?.Name);
-        });
-    }
-
-    [Fact]
     public void Open_without_select_shows_nothing_and_keeps_the_browser_hidden()
     {
         Run(root => Touch(System.IO.Path.Combine(root, "a.txt")), c =>
@@ -370,25 +401,6 @@ public sealed class WorkspaceBrowserTests
             Assert.False(c.Browser.Visible);
             Assert.False(c.Factory.Opened[0].View.Visible);
             Assert.Single(c.Workspace.Sessions);
-        });
-    }
-
-    [Fact]
-    public void Reveal_active_file_selects_the_browser_at_the_document_folder_with_the_file_selected()
-    {
-        Run(root =>
-        {
-            Directory.CreateDirectory(System.IO.Path.Combine(root, "sub"));
-            Touch(System.IO.Path.Combine(root, "sub", "x.txt"));
-            Touch(System.IO.Path.Combine(root, "other.txt"));
-        }, c =>
-        {
-            c.Workspace.Open(System.IO.Path.Combine(c.Root, "sub", "x.txt"));
-            c.Workspace.RevealActive();
-            Assert.True(c.Browser.Visible);
-            Assert.Null(c.Workspace.Active);
-            Assert.Equal(System.IO.Path.Combine(c.Root, "sub"), c.Browser.Folder);
-            Assert.Equal("x.txt", c.Browser.List.Current?.Name);
         });
     }
 
@@ -506,7 +518,9 @@ public sealed class WorkspaceBrowserTests
             Assert.Contains("docs", text);
             Assert.Contains("Save", text);
             Assert.Contains("Copy file path", text);
-            Assert.Contains("Reveal active file", text);
+            Assert.Contains("Open file", text);
+            Assert.DoesNotContain("Reveal active file", text);
+            Assert.Contains("Find and recent files", text);
             Assert.Contains("Close others", text);
             Assert.Contains("Close all", text);
         });
@@ -535,21 +549,6 @@ public sealed class WorkspaceBrowserTests
 
             // The focus goes to the find's field, as Ctrl+F does, so that the recent files can be filtered at once.
             Assert.True(c.Browser.Active.FindField.HasFocus);
-        });
-    }
-
-    [Fact]
-    public void Ctrl_P_from_a_document_shows_the_recent_files_in_the_browser()
-    {
-        Run(root => Touch(System.IO.Path.Combine(root, "a.txt")), c =>
-        {
-            Assert.True(c.Workspace.Open(System.IO.Path.Combine(c.Root, "a.txt")));
-            c.App.Keyboard.RaiseKeyDownEvent(Key.P.WithCtrl);
-
-            // From a document the find starts empty and its field has the focus, with the browser shown.
-            Assert.True(c.Browser.Active.IsNameFind);
-            Assert.True(c.Browser.Active.FindField.HasFocus);
-            Assert.Equal(string.Empty, c.Browser.Active.FindField.Text);
         });
     }
 
@@ -726,27 +725,6 @@ public sealed class WorkspaceBrowserTests
     }
 
     [Fact]
-    public void Ctrl_P_from_a_document_starts_the_recent_files_again_with_the_filter_cleared()
-    {
-        Run(root => Touch(System.IO.Path.Combine(root, "a.txt")), c =>
-        {
-            c.Workspace.Browse();
-            c.App.Keyboard.RaiseKeyDownEvent(Key.P.WithCtrl);
-            c.App.Keyboard.RaiseKeyDownEvent((Key)'a');
-            Assert.True(c.Workspace.Open(System.IO.Path.Combine(c.Root, "a.txt")));
-
-            // The open find has the text "a", so Ctrl+P asks before it replaces the find: Replace is answered.
-            var asked = new List<string>();
-            c.Workspace.FindPrompt = (_, message, _) => { asked.Add(message); return 0; };
-            c.App.Keyboard.RaiseKeyDownEvent(Key.P.WithCtrl);
-
-            Assert.Single(asked);
-            Assert.True(c.Browser.Active.IsNameFind);
-            Assert.Equal(string.Empty, c.Browser.Active.FindField.Text);
-        });
-    }
-
-    [Fact]
     public void Terminal_actions_start_in_the_browser_folder_when_it_is_shown()
     {
         var started = new List<(TerminalAction Action, string Directory)>();
@@ -826,7 +804,8 @@ public sealed class WorkspaceBrowserTests
             c.Workspace.Browse();
             c.App.LayoutAndDraw();
             Assert.Contains("docs/", Row(c.App, 0));
-            Assert.Contains("1 item", Row(c.App, 2));
+            Assert.Contains("1 item", Row(c.App, 1));
+            Assert.Contains("─", Row(c.App, 2));
             Assert.Contains("a.txt", Row(c.App, 4));
             Assert.Contains("Space Mark", Row(c.App, 14));
             Assert.EndsWith("F10 Menu", Row(c.App, 14).TrimEnd());

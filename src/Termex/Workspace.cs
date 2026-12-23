@@ -25,9 +25,9 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
         public IEditorFactory? Factory = factory;
         public string Key = key;
         public View? Focus;
+        public string? WorkspaceId;
+        public string? SavedView;
 
-        // The browser the document was opened from. Ctrl+O, Ctrl+P and Reveal go to it while it is still open (see BrowserFor).
-        public BrowserView? Origin;
     }
     private readonly List<Tab> _tabs = [];
     private readonly IReadOnlyList<IEditorFactory> _factories;
@@ -48,15 +48,18 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
     private Action? _cancelClose;
     // The sessions with running work that said yes to the close in progress, and are not finished or released yet (see CloseSet).
     private readonly List<(Tab Tab, IEditorRunningWork Work)> _asked = [];
-    // The document shown. It is null while the browser is shown, and _last is the document that was shown before the last change.
+    // The shown document, or null while a permanent browser is shown.
     private Tab? _active;
-    private Tab? _last;
     private bool _closing;
     // The browser tabs, in the tab order, which is the order of the tab row. _browser is the one shown, or the one shown last.
     private readonly List<BrowserView> _browsers = [];
     private BrowserView _browser;
     private bool _browserShown;
     private bool _browserEverShown;
+    private BrowserView? _temporaryBrowser;
+    private ReferenceRule? _browserRule;
+    private int? _browserHeight;
+    private readonly List<BrowserView> _pendingBrowserDisposals = [];
     // The browser that started the file job, whose questions and report are shown there while it is shown (see JobBrowser).
     private BrowserView? _jobBrowser;
     private readonly string _launchDirectory;
@@ -88,6 +91,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
     public new IApplication App { get; }
     internal IReadOnlyList<IEditorSession> Sessions => _tabs.Select(t => t.Session).ToArray();
     internal IReadOnlyList<BrowserView> Browsers => _browsers;
+    internal BrowserView? TemporaryBrowser => _temporaryBrowser;
     internal IEditorSession? Active => _active?.Session;
     internal Func<IEditorSession, int?>? ClosePrompt { get; set; }
     internal Action<string>? ReportError { get; set; }
@@ -115,7 +119,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
     internal Func<string, string, string[], int?> StopPrompt { get; set; }
 
     /// <summary>
-    /// Asks, over the workspace, what to do with a find that is open in a browser, before a Ctrl+P or a Reveal replaces it: the answer is the index of the
+    /// Asks what to do with an open find before an explicit path reveal replaces it. The answer is the index of the
     /// button, or null when cancelled. Replaced by tests.
     /// </summary>
     internal Func<string, string, string[], int?> FindPrompt { get; set; }
@@ -197,6 +201,15 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
     private void OnMouse(object? sender, Mouse mouse)
     {
         if (mouse.IsPressed && App.TopRunnableView == this) ClearInfo();
+        if (_temporaryBrowser is not { } temporary || _active is not { } active || App.TopRunnableView != this
+            || App.Popovers?.GetActivePopover() is { Visible: true } || HasVisibleDialog()
+            || (mouse.Flags & (MouseFlags.LeftButtonPressed | MouseFlags.LeftButtonClicked | MouseFlags.LeftButtonDoubleClicked | MouseFlags.LeftButtonTripleClicked)) == 0) return;
+
+        // Hint clicks synthesize a key, so focus the pane owning the line before it dispatches that key.
+        if (mouse.View == temporary.Hints && temporary.Hints.FrameToScreen().Contains(mouse.ScreenPosition))
+            temporary.SetFocus();
+        else if (mouse.View is HintsLine && active.Session.View.FrameToScreen().Contains(mouse.ScreenPosition))
+            active.Session.View.SetFocus();
     }
 
     private void GlobalKey(object? sender, Key key)
@@ -204,36 +217,49 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
         if (App.TopRunnableView != this || App.Popovers?.GetActivePopover() is { Visible: true } || key.Handled) return;
         ClearInfo();
         if (_closing) { if (key == Key.Esc) _cancelClose?.Invoke(); key.Handled = true; return; }
-        if ((key == Key.L.WithCtrl.WithShift || (_browserShown && key == BrowserView.ServersKey))
-            && DialogScope.Of(_browserShown ? _browser : Active?.View)?.HasOpenDialog != true)
+        if ((key == Key.L.WithCtrl.WithShift || ((_browserShown || _temporaryBrowser?.HasFocus == true) && key == BrowserView.ServersKey))
+            && DialogScope.Of(_temporaryBrowser?.HasFocus == true ? _temporaryBrowser : _browserShown ? _browser : Active?.View)?.HasOpenDialog != true)
         {
             key.Handled = true;
             _languages.ShowServers();
             return;
         }
+        if ((key == Key.F6 || key == Key.O.WithCtrl || key == Key.P.WithCtrl) && HasVisibleDialog()) return;
         if (HandleReferencePreviewKey(key)) { key.Handled = true; return; }
-        if (key == Key.F6 && Active is TextEditorSession text && DockedReferences is { Visible: true } dock
-            && DialogScope.Of(text.View)?.HasOpenDialog != true)
+        if (key == Key.F6 && _temporaryBrowser is { } temporary && _active != null)
+        {
+            if (temporary.HasFocus) _active.Session.View.SetFocus();
+            else temporary.SetFocus();
+            key.Handled = true;
+            return;
+        }
+        if (key == Key.F6 && Active is TextEditorSession text && DockedReferences is { Visible: true } dock)
         {
             if (dock.HasFocus) text.Editor.Area.SetFocus();
             else dock.SetFocus();
             key.Handled = true;
             return;
         }
-        if (Active is TextEditorSession { Code: { } code } && code.HandleKey(key))
+        if (key == Key.T.WithCtrl && _temporaryBrowser is { HasFocus: true } temp && DialogScope.Of(temp)?.HasOpenDialog != true)
+        {
+            OpenBrowserTab(temp);
+            key.Handled = true;
+            return;
+        }
+        if (_temporaryBrowser?.HasFocus != true && Active is TextEditorSession { Code: { } code } && code.HandleKey(key))
         {
             key.Handled = true;
             return;
         }
         // Ctrl+P is free in every editor termex hosts (it is dbx's Open, but dbx is not hosted). It takes over the lists' emacs-style Ctrl+P (Up),
         // which the arrow keys cover.
-        if (key == Key.O.WithCtrl) Browse();
+        if (key == Key.O.WithCtrl) ToggleBrowser();
         else if (key == Key.P.WithCtrl) ShowRecent();
         else if (key == Key.Q.WithCtrl) Quit();
         else if (key == Key.F4.WithCtrl) CloseCurrent();
         else if (key == Key.PageUp.WithCtrl) Shift(-1);
         else if (key == Key.PageDown.WithCtrl) Shift(1);
-        else if (key == Key.S.WithCtrl && _active?.Factory != null) Save(_active);
+        else if (key == Key.S.WithCtrl && _temporaryBrowser?.HasFocus != true && _active?.Factory != null) Save(_active);
         else if (key == Key.F10) Menu();
         else return;
         key.Handled = true;
@@ -241,11 +267,9 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
 
     /// <summary>
     /// Opens a path in its editor, or selects the tab that has it. A missing file is created: with <paramref name="newFile"/> without a question,
-    /// since the user asked for a new file of that name, else after the editor asks. A file opened from a browser gives that browser as its origin,
-    /// also when its tab is selected rather than opened.
+    /// since the user asked for a new file of that name, else after the editor asks.
     /// </summary>
-    /// <param name="origin">The browser the file was opened from, or null for a file that was not opened from a browser.</param>
-    internal bool Open(string path, string? editor = null, bool select = true, bool newFile = false, BrowserView? origin = null, bool existingOnly = false)
+    internal bool Open(string path, string? editor = null, bool select = true, bool newFile = false, bool existingOnly = false)
     {
         if (_closing) return false;
         _openError = false;
@@ -260,10 +284,8 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
             if (existing != null)
             {
                 if (editor != null && !string.Equals(existing.Factory!.Id, editor, StringComparison.OrdinalIgnoreCase))
-                    Error($"{existing.Session.Path} is already open in {existing.Factory!.Name}. Close it before choosing another editor.");
-                bool selected = !select || Select(existing);
-                if (selected && origin != null) existing.Origin = origin;
-                return selected;
+                { Error($"{existing.Session.Path} is already open in {existing.Factory!.Name}. Close it before choosing another editor."); return false; }
+                return !select || Select(existing);
             }
             IEditorFactory? factory = editor == null ? DefaultEditor(full) : _factories.FirstOrDefault(f => string.Equals(f.Id, editor, StringComparison.OrdinalIgnoreCase));
             if (factory == null) { Error($"No editor is available for {full}."); return false; }
@@ -274,7 +296,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
             FileCreation creation = !create ? FileCreation.None : newFile ? FileCreation.Confirmed : FileCreation.Ask;
             IEditorSession? session = factory.Open(this, full, creation);
             if (session == null) return false;
-            var tab = new Tab(session, factory, key) { Origin = origin };
+            var tab = new Tab(session, factory, key);
             _tabs.Add(tab);
             session.Changed += Refresh;
             session.View.X = 0;
@@ -296,17 +318,18 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
                 return false;
             }
             // The browser lists the folder of the first document, with that file selected, when it is first shown.
-            if (!_browserEverShown && _tabs.Count == 1) _browser.StartAt(full);
-            if (!create) RecordRecent(full);
+            if (!_restoringSession && !_browserEverShown && _tabs.Count == 1) _browser.StartAt(full);
+            if (!create && !_restoringSession) RecordRecent(full);
             if (select && !create && editor == null && Refusal(factory, full) is { } refusal) ShowInfo(refusal);
             Refresh();
+            QueueSession(TimeSpan.Zero);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         { Error(ex.Message.Contains(path, StringComparison.Ordinal) ? ex.Message : $"{path}: {ex.Message}"); return false; }
     }
     private static StringComparer PathComparer => PathComparison.Comparer;
-    private void Error(string message) { _openError = true; ShowError(message); }
+    private void Error(string message) { _openError = true; if (!_restoringSession) ShowError(message); }
     private void ShowError(string message) { if (ReportError != null) ReportError(message); else Confirm.Error(App, null, "Termex", message); }
 
     // Shows a document: the browser is hidden first, and the document's focus is restored. A document that is shown is left first.
@@ -315,10 +338,12 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
         if (_closing) return false;
         if (_active == tab)
         {
+            CloseTemporaryBrowser();
             tab.Session.View.SetFocus();
             return true;
         }
         if (_active != null && !_active.Session.PrepareToLeave()) return false;
+        CloseTemporaryBrowser();
         HideBrowser();
         HideActiveDocument();
         _active = tab;
@@ -328,23 +353,25 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
         if (tab.Focus?.SetFocus() != true) tab.Session.View.SetFocus();
         UpdateReferencesLayout();
         Refresh();
+        QueueSession(TimeSpan.FromMilliseconds(300));
         return true;
     }
 
-    // Hides the shown document, keeping its focus for when it is shown again. It becomes the document that LeaveBrowser returns to.
+    // Hides the shown document, keeping its focus for when it is shown again.
     private void HideActiveDocument()
     {
         if (_active == null) return;
+        CacheView(_active);
         _active.Focus = _active.Session.View.MostFocused;
         _active.Session.Deactivate();
         _active.Session.View.Visible = false;
-        _last = _active;
         _active = null;
     }
 
     private void HideBrowser()
     {
         if (!_browserShown) return;
+        if (_sessionWriter != null) _browser.SavedView = _browser.CaptureSession();
         _browser.Deactivate();
         _browser.Visible = false;
         _browserShown = false;
@@ -471,15 +498,14 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
 
     public void Close(IEditorSession session) => CloseSet(_tabs.Where(t => t.Session == session).ToArray(), [], false);
 
-    // An editor whose file is no longer of its kind: the document is closed as by Close, and opened again in another editor, from the
-    // same browser. Nothing is opened when the close did not happen.
+    // Reopen a document in another editor only if the close completed.
     void IEditorHostReopen.Reopen(IEditorSession session, string editorId)
     {
         Tab? tab = _tabs.FirstOrDefault(t => t.Session == session);
         if (tab == null || _closing) return;
         string path = session.Path;
         Close(session);
-        if (!_tabs.Contains(tab)) Open(path, editorId, origin: tab.Origin);
+        if (!_tabs.Contains(tab)) Open(path, editorId);
     }
     public void Quit() => CloseSet(_tabs.ToArray(), _browsers.ToArray(), true);
 
@@ -515,6 +541,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
             _whenJobDone = null;
             _closing = false;
             _area.Enabled = true;
+            if (_temporaryBrowser != null) _temporaryBrowser.Enabled = true;
             if (_references != null) _references.Enabled = true;
             _bar.Enabled = true;
             _menu.Enabled = true;
@@ -550,6 +577,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
             if (!t.Session.PrepareToLeave()) { Abort(t); return; }
         }
         _area.Enabled = false;
+        if (_temporaryBrowser != null) _temporaryBrowser.Enabled = false;
         if (_references != null) _references.Enabled = false;
         _bar.Enabled = false;
         _menu.Enabled = false;
@@ -608,12 +636,12 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
                 if (!work.FinishClose()) { Abort(tab); return; }
             }
 
+            if (quit) QueueSession(TimeSpan.Zero, committing: true);
             settleServers?.Invoke();
             int oldIndex = _active == null ? 0 : _tabs.TakeWhile(t => t != _active).Count(t => !targets.Contains(t));
             bool activeClosed = _active != null && targets.Contains(_active);
 
-            // The browser of the closed document is the one shown when no document is left.
-            BrowserView? leaveFor = activeClosed ? _active!.Origin : null;
+            if (activeClosed) CloseTemporaryBrowser();
             if (activeClosed) { _active!.Session.Deactivate(); _active = null; previousFocus = null; }
             foreach (Tab t in targets)
             {
@@ -631,17 +659,17 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
 
             RestoreInput();
             PruneHistory();
-            if (_last != null && !_tabs.Contains(_last)) _last = null;
 
             // The neighbour of the closed document is shown while documents remain; when none remain, the browser is.
             if (activeClosed && _tabs.Count > 0) Select(_tabs[Math.Min(oldIndex, _tabs.Count - 1)]);
             Refresh();
+            if (!quit) QueueSession(TimeSpan.Zero, committing: true);
             if (quit)
             {
                 _quitting = true;
                 App.RequestStop(this);
             }
-            else if (_active == null && !_browserShown) ShowBrowser(BrowserFor(leaveFor));
+            else if (_active == null && !_browserShown) ShowBrowser(_browser);
             else ShowPending(); // The shown browser may have become the job's, whose own was closed.
         }
 
@@ -705,11 +733,67 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
         foreach ((_, IEditorRunningWork work) in pending) work.CancelClose();
     }
 
-    /// <summary>
-    /// Shows the browser that Ctrl+O goes to: the one the shown document was opened from, else the browser shown last. When a browser is shown, its list
-    /// takes the focus.
-    /// </summary>
-    public void Browse() => ShowBrowser(_active is { } shown ? BrowserFor(shown) : _browser);
+    public void Browse() => ShowBrowser(_browser);
+    void IEditorHost.Browse() => ToggleBrowser();
+
+    private bool HasVisibleDialog() =>
+        DialogScope.Of(_browserShown ? _browser : Active?.View)?.HasOpenDialog == true
+        || DialogScope.Of(_temporaryBrowser)?.HasOpenDialog == true
+        || (_references is { Visible: true } && DialogScope.Of(_references)?.HasOpenDialog == true);
+
+    private int BrowserHeight()
+    {
+        int max = Math.Max(1, Viewport.Height - 4);
+        int initial = Viewport.Height < 12 ? max : (Viewport.Height - 3) / 2;
+        return Math.Clamp(_browserHeight ?? initial, Math.Min(6, max), max);
+    }
+
+    private void ToggleBrowser()
+    {
+        if (_browserShown) { _browser.FocusList(); return; }
+        if (_temporaryBrowser != null) { CloseTemporaryBrowser(); return; }
+        OpenTemporaryBrowser();
+    }
+
+    private BrowserView? OpenTemporaryBrowser()
+    {
+        if (_closing || _active == null) return null;
+        if (_temporaryBrowser != null) return _temporaryBrowser;
+        string path = _active.Session.Path;
+        string folder = _active.Session is ToolSession ? _launchDirectory : Path.GetDirectoryName(path) ?? _launchDirectory;
+        var browser = new BrowserView(App, this, folder) { IsTemporary = true, X = 0, Y = 1, Width = Dim.Fill() };
+        DialogScope.Mark(browser);
+        _temporaryBrowser = browser;
+        browser.ShowServerCount(_languages.RunningCount);
+        _browserRule ??= new ReferenceRule(delta =>
+        {
+            int max = Math.Max(1, Viewport.Height - 4);
+            int current = BrowserHeight();
+            _browserHeight = Math.Clamp(current + delta, Math.Min(6, max), max);
+            UpdateReferencesLayout();
+        }) { X = 0, Width = Dim.Fill(), Height = 1 };
+        if (_browserRule.SuperView == null) Add(_browserRule);
+        Add(browser);
+        if (_active.Session is not ToolSession) browser.StartAt(path);
+        browser.Activate();
+        UpdateReferencesLayout();
+        browser.FocusList();
+        return browser;
+    }
+
+    private void CloseTemporaryBrowser()
+    {
+        if (_temporaryBrowser is not { } browser) return;
+        _temporaryBrowser = null;
+        if (_jobBrowser == browser) _jobBrowser = _browser;
+        DialogScope.Of(browser)?.CancelAll();
+        browser.Deactivate();
+        Remove(browser);
+        _pendingBrowserDisposals.Add(browser);
+        App.Invoke(() => { if (_pendingBrowserDisposals.Remove(browser)) browser.Dispose(); });
+        UpdateReferencesLayout();
+        _active?.Session.View.SetFocus();
+    }
 
     /// <summary>
     /// Shows a browser tab, leaving the shown document first and hiding the browser shown before. The browser's list takes the focus when it is already
@@ -725,6 +809,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
         }
 
         if (_active != null && !_active.Session.PrepareToLeave()) return false;
+        CloseTemporaryBrowser();
         HideActiveDocument();
         HideBrowser();
         _browser = browser;
@@ -739,14 +824,9 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
         _deferredQuestion = null;
         _deferredSetAside = null;
         ShowPending();
+        QueueSession(TimeSpan.FromMilliseconds(300));
         return true;
     }
-
-    /// <summary>The browser of a document's origin while it is still a browser tab, else the browser shown last.</summary>
-    private BrowserView BrowserFor(Tab document) => BrowserFor(document.Origin);
-
-    /// <summary>The browser given while it is still a browser tab, else the browser shown last.</summary>
-    private BrowserView BrowserFor(BrowserView? origin) => origin != null && _browsers.Contains(origin) ? origin : _browser;
 
     /// <summary>The browser that the file job's questions and report go to: the browser that started the job, or the one that took its place when it was closed (see RemoveBrowsers).</summary>
     private BrowserView JobBrowser => _jobBrowser ?? _browser;
@@ -767,6 +847,28 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
     private BrowserView? OpenBrowserTab(BrowserView source)
     {
         if (_closing) return null;
+        if (source == _temporaryBrowser)
+        {
+            if (_active != null && !_active.Session.PrepareToLeave()) return null;
+            View? focus = source.MostFocused;
+            _temporaryBrowser = null;
+            Remove(source);
+            HideActiveDocument();
+            HideBrowser();
+            source.IsTemporary = false;
+            source.Y = 0;
+            source.Height = Dim.Fill();
+            _area.Add(source);
+            _browsers.Insert(0, source);
+            _browser = source;
+            _browserShown = true;
+            _browserEverShown = true;
+            UpdateReferencesLayout();
+            if (focus?.SetFocus() != true) source.FocusList();
+            Refresh();
+            QueueSession(TimeSpan.Zero);
+            return source;
+        }
         BrowserView tab = AddBrowser(source.Folder, 0);
         tab.TakeStateFrom(source);
         if (ShowBrowser(tab)) return tab;
@@ -798,18 +900,9 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
         }
     }
 
-    /// <summary>Leaves the browser for the document that was shown last, else the last tab. Does nothing when there is none.</summary>
-    private void LeaveBrowser()
-    {
-        if (_closing || !_browserShown) return;
-        Tab? target = _last ?? _tabs.LastOrDefault();
-        if (target != null) Select(target);
-    }
-
-    // A file opened from the shown browser has that browser as its origin.
     private bool OpenFromBrowser(string path, string? editor = null, bool newFile = false)
     {
-        if (Open(path, editor, newFile: newFile, origin: _browser)) return true;
+        if (Open(path, editor, newFile: newFile)) return true;
         if (_openError && editor == null && File.Exists(path) && Confirm.Choose(App, "Open file", $"Could not open {path}. Choose another editor?", "Open _with", "_Cancel") == 0)
             return OpenWith(path, null);
         return false;
@@ -861,7 +954,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
         IEditorFactory? enter = DefaultEditor(path);
         IReadOnlyList<IEditorFactory> editors = enter is null ? _factories : [enter, .. _factories.Where(f => f != enter)];
         IEditorFactory? chosen = EditorPrompt(editors, anchor);
-        return chosen is not null && Open(path, chosen.Id, origin: _browser);
+        return chosen is not null && Open(path, chosen.Id);
     }
 
     // The menu of the editors: beside the anchor when there is one, else centred. Cancelling chooses nothing.
@@ -876,19 +969,13 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
 
     private void RecordRecent(string path) { _recent?.Add(path); _recent?.TrySave(); }
 
-    // Ctrl+P finds the recent files in the browser's active pane. In the browser it is the find of Ctrl+F. From a document the browser is shown, and its find
-    // starts empty, with the groups relative to the document's folder. That browser is the one the document was opened from (see BrowserFor).
     private void ShowRecent()
     {
-        if (_browserShown)
-        {
-            _browser.ShowRecentFind(context: null);
-            return;
-        }
-
-        BrowserView target = _active is { } shown ? BrowserFor(shown) : _browser;
-        string context = _active is { Session: not ToolSession } document ? Path.GetDirectoryName(document.Session.Path) ?? target.Folder : target.Folder;
-        GoToBrowser(target, browser => browser.ShowRecentFind(context));
+        if (_browserShown) { _browser.ShowRecentFind(context: null); return; }
+        if (_temporaryBrowser is { } existing) { existing.ShowRecentFind(context: null); return; }
+        if (OpenTemporaryBrowser() is not { } browser) return;
+        string context = _active is { Session: not ToolSession } document ? Path.GetDirectoryName(document.Session.Path) ?? browser.Folder : browser.Folder;
+        browser.ShowRecentFind(context);
     }
 
     /// <summary>
@@ -932,7 +1019,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
     private void RunTerminalAction(TerminalAction action, string directory)
     {
         // The action is for the shown tab: its questions and errors are shown over it.
-        if (TerminalActionRequested != null) TerminalActionRequested(action, directory, _browserShown ? _browser : _active?.Session.View);
+        if (TerminalActionRequested != null) TerminalActionRequested(action, directory, _temporaryBrowser?.HasFocus == true ? _temporaryBrowser : _browserShown ? _browser : _active?.Session.View);
         else Error("Terminal actions are unavailable in this session.");
     }
 
@@ -940,29 +1027,15 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
     internal void ResumeAfterTerminal()
     {
         if (_browserShown) _browser.Refresh();
-        else _active?.Session.Activate();
+        else { _active?.Session.Activate(); _temporaryBrowser?.Refresh(); }
     }
 
-    // Reveal the active file: the browser is selected at the folder of the last document shown, with the file selected.
-    // The reveal goes to the shown browser, or else to the browser of the document, which is the one it was opened from.
-    internal void RevealActive()
-    {
-        Tab? document = _active ?? _last;
-        if (document?.Factory is null) return;
-        BrowserView target = _browserShown ? _browser : BrowserFor(document);
-        string path = document.Session.Path;
-        GoToBrowser(target, browser => browser.Reveal(path));
-    }
-
-    /// <summary>The documents open in the document tabs, whatever their editor.</summary>
     IReadOnlyList<string> IEditorHostFiles.OpenFiles => _tabs.Where(tab => tab.Factory != null).Select(tab => tab.Session.Path).ToList();
 
-    /// <summary>Shows the path in the browser the shown document goes to, or the shown browser, as <see cref="RevealActive"/> does.</summary>
     void IEditorHostFiles.Reveal(string path)
     {
-        Tab? document = _active ?? _last;
-        BrowserView target = _browserShown || document is null ? _browser : BrowserFor(document);
-        GoToBrowser(target, browser => browser.Reveal(path));
+        if (_browserShown) GoToBrowser(_browser, browser => browser.Reveal(path));
+        else OpenTemporaryBrowser()?.Reveal(path);
     }
 
     internal string? GuardFileOperation(string operation, string path)
@@ -999,10 +1072,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
     private void Jump(string path, bool existingOnly, Action move)
     {
         var previous = Capture();
-        BrowserView? origin = _active?.Origin;
-        int opened = _tabs.Count;
         if (!Open(path, existingOnly: existingOnly)) return;
-        if (_tabs.Count > opened && _active is { } linked) linked.Origin = origin;
         AfterActivation(() =>
         {
             move();
@@ -1054,22 +1124,24 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
     private void Menu()
     {
         if (_closing) return;
-        _active?.Session.View.SetFocus();
-        string HereDirectory() => _browserShown || _active?.Session is ToolSession ? _browser.Folder : Path.GetDirectoryName(_active?.Session.Path) ?? _launchDirectory;
+        if (_temporaryBrowser?.HasFocus != true) _active?.Session.View.SetFocus();
+        string HereDirectory() => _temporaryBrowser is { HasFocus: true } pane ? pane.Folder
+            : _browserShown || _active?.Session is ToolSession ? _browser.Folder
+            : Path.GetDirectoryName(_active?.Session.Path) ?? _launchDirectory;
         Tab? active = _active;
 
-        // The browsers come first, in the tab order, with the search of their Find in files when there are several. Ctrl+O's browser has its key.
-        BrowserView ctrlO = active is null ? _browser : BrowserFor(active);
+        // The browsers come first, in tab order, with their Find in files text when there are several.
         var tabs = new List<PaletteCommand>();
         foreach (BrowserView browser in _browsers)
         {
             string search = _browsers.Count > 1 && browser.ContentSearchText is { } text ? $" \"{text}\"" : string.Empty;
-            tabs.Add(new PaletteCommand($"{(_browserShown && browser == _browser ? "●" : " ")} {browser.Folder}{search}", () => ShowBrowser(browser), browser == ctrlO ? "^O" : string.Empty));
+            tabs.Add(new PaletteCommand($"{(_browserShown && browser == _browser ? "●" : " ")} {browser.Folder}{search}", () => ShowBrowser(browser), string.Empty));
         }
 
         tabs.AddRange(_tabs.Select(t => new PaletteCommand($"{(t == active ? "●" : " ")} {(t.Session is ReferenceSession refs ? refs.Label : t.Session.Path)}", () => Select(t))));
         var files = new List<PaletteCommand>();
-        if ((_active ?? _last)?.Factory != null) files.Add(new PaletteCommand("Reveal active file", RevealActive));
+        if (_workspaceIdentity != null) files.Add(new PaletteCommand($"Workspace: {_workspaceIdentity}" + (_sessionWriter?.Error == null ? "" : " (save failed)"), () => ShowInfo(_workspaceIdentity)));
+        files.Add(new PaletteCommand("Open file…", ToggleBrowser, "^O"));
         files.Add(new PaletteCommand("Find and recent files", () => ShowRecent(), "^P"));
         files.Add(new PaletteCommand("Language servers", _languages.ShowServers, "^⇧L"));
         files.Add(new PaletteCommand("Manage trusted folders", _languages.ManageTrust));
@@ -1351,6 +1423,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
         ShowInfo(JobSummary(request, result));
         FollowRecent(request);
         if (_browserShown) _browser.Refresh();
+        _temporaryBrowser?.Refresh();
         Action? resume = _whenJobDone;
         _whenJobDone = null;
         resume?.Invoke();
@@ -1417,6 +1490,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
         _formats = formats;
         if (!_settings.Save(formats)) ShowInfo("Could not save the format to the settings file. It applies until termex closes.");
         foreach (BrowserView browser in _browsers) browser.ShowFormats();
+        _temporaryBrowser?.ShowFormats();
     }
 
     void IBrowserHost.RunTerminalAction(TerminalAction action, string directory) => RunTerminalAction(action, directory);
@@ -1427,11 +1501,11 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
         else Confirm.Error(App, browser, "Termex", message, closed);
     }
     void IBrowserHost.NewBrowserTab(BrowserView source) => OpenBrowserTab(source);
-    void IBrowserHost.LeaveBrowser() => LeaveBrowser();
+    void IBrowserHost.LeaveBrowser() => CloseTemporaryBrowser();
     IReadOnlyList<PaletteCommand> IBrowserHost.CopyPathItems(string path) =>
         FilePathMenu.Commands(App, path, sequence => WriteRaw(sequence), (text, _) => ShowInfo(text));
     string? IBrowserHost.GuardFileOperation(string operation, string path) => GuardFileOperation(operation, path);
-    void IBrowserHost.BrowserChanged() => Refresh();
+    void IBrowserHost.BrowserChanged() { Refresh(); QueueSession(TimeSpan.FromMilliseconds(300)); }
 
     RecentSession IBrowserHost.RecentFiles(string folder) => new(
         _recent,
@@ -1464,8 +1538,12 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
     {
         if (disposing)
         {
+            if (_sessionTimer != null) { App.RemoveTimeout(_sessionTimer); _sessionTimer = null; }
             // The job is stopped first. Its completion then changes nothing, since the workspace is going away.
             _disposed = true;
+            CloseTemporaryBrowser();
+            foreach (BrowserView pending in _pendingBrowserDisposals.ToArray()) pending.Dispose();
+            _pendingBrowserDisposals.Clear();
             CloseReferences(false);
             _languages.Dispose();
             _jobs.Dispose();

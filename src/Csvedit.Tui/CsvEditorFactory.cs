@@ -47,7 +47,7 @@ public sealed class CsvEditorFactory : IEditorFactory
     }
 }
 
-internal sealed class CsvEditorSession : IEditorSession
+internal sealed class CsvEditorSession : IEditorSession, IEditorViewState
 {
     private readonly MainWindow _window;
     internal CsvEditorSession(MainWindow window, string path)
@@ -69,5 +69,7 @@ internal sealed class CsvEditorSession : IEditorSession
     public void Activate() => _window.ActivateSession();
     public void Deactivate() => _window.DeactivateSession();
     public void Save(Action<bool> completed) => _window.SaveSession(completed);
+    public string CaptureViewState() => _window.CaptureViewState();
+    public void RestoreViewState(string state) => _window.RestoreViewState(state);
     public void Dispose() { _window.SessionChanged -= OnChanged; _window.Dispose(); }
 }

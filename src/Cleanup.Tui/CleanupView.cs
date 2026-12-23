@@ -81,6 +81,7 @@ public sealed partial class CleanupView : View
     private readonly HintsLine _hints = new();
     private CleanupState _state = new ReadyState();
     private int _top;
+    private int? _restoredTop;
     private HeaderText _header = new(string.Empty, false, string.Empty, string.Empty);
     private (string First, string Second) _shownExplanation = (string.Empty, string.Empty);
     private string _shownHints = string.Empty;
@@ -197,6 +198,7 @@ public sealed partial class CleanupView : View
             _hints.Show(hints, RightHints);
         }
 
+        ApplyRestoredScroll();
         EnsureCursorVisible();
     }
 
@@ -241,6 +243,7 @@ public sealed partial class CleanupView : View
     /// <param name="key">The key.</param>
     internal bool HandleKey(Key key)
     {
+        _restoredTop = null;
         _explanation.ClearMessage();
         if (key == CommandPalette.OpenKey)
         {
@@ -370,6 +373,8 @@ public sealed partial class CleanupView : View
     /// <param name="mouse">The mouse event.</param>
     internal bool HandleMouse(Mouse mouse)
     {
+        _restoredTop = null;
+        _model.CancelPendingVisualCursor();
         if (mouse.Flags.HasFlag(MouseFlags.WheeledUp))
         {
             return ScrollBy(-WheelRows);
@@ -464,6 +469,23 @@ public sealed partial class CleanupView : View
             int index = _model.CursorIndex;
             return index >= 0 ? _model.Rows[index] : null;
         }
+    }
+
+    internal int VisualScroll => _restoredTop ?? _top;
+
+    internal void RestoreVisualScroll(int top)
+    {
+        _restoredTop = Math.Max(0, top);
+        ApplyRestoredScroll();
+        EnsureCursorVisible();
+        SetNeedsDraw();
+    }
+
+    private void ApplyRestoredScroll()
+    {
+        if (_restoredTop is not int top || _model.IsChecking || _model.CursorIndex < 0) return;
+        _top = Math.Clamp(top, 0, Math.Max(0, _model.Rows.Count - Math.Max(1, VisibleRows)));
+        _restoredTop = null;
     }
 
     // The number of rows the list shows: the rows between the titles and the explanation.

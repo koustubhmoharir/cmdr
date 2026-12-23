@@ -68,15 +68,15 @@ public sealed partial class BrowserViewTests
             Assert.True(h.Browser.ContentFind.Visible);
             Assert.False(h.Browser.FindRow.Visible);
             Assert.True(h.Browser.ContentFind.TextField.HasFocus);
-            Assert.Equal(3, h.List.FrameToScreen().Y);
+            Assert.Equal(4, h.List.FrameToScreen().Y);
             Assert.Equal(last, h.List.FrameToScreen().Bottom);
-            Assert.Contains("Text: ", Row(h, 1));
-            Assert.Contains("Aa", Row(h, 1));
-            Assert.Contains("Word", Row(h, 1));
-            Assert.Contains(".*", Row(h, 1));
-            Assert.Contains("Files: ", Row(h, 2));
-            Assert.Contains(" Not: ", Row(h, 2));
-            Assert.Contains("Ignored", Row(h, 2));
+            Assert.Contains("Text: ", Row(h, 2));
+            Assert.Contains("Aa", Row(h, 2));
+            Assert.Contains("Word", Row(h, 2));
+            Assert.Contains(".*", Row(h, 2));
+            Assert.Contains("Files: ", Row(h, 3));
+            Assert.Contains(" Not: ", Row(h, 3));
+            Assert.Contains("Ignored", Row(h, 3));
         }
     }
 
@@ -115,7 +115,7 @@ public sealed partial class BrowserViewTests
             Assert.False(h.List.IsSearching);
             Assert.Null(h.List.ContentQuery);
             Assert.DoesNotContain("lines in", Row(h, 0));
-            Assert.Contains("Text: alpha", Row(h, 1));
+            Assert.Contains("Text: alpha", Row(h, 2));
 
             foreach (bool tick in Search(h, lines: 6)) yield return tick;
             Assert.Equal("alpha", h.List.SearchTerms);
@@ -624,7 +624,7 @@ public sealed partial class BrowserViewTests
             Assert.False(h.Browser.FindRow.Visible);
             Assert.False(h.List.IsSearching);
             Assert.DoesNotContain("Text: ", ScreenText(h));
-            Assert.Equal(1, h.List.FrameToScreen().Y);
+            Assert.Equal(2, h.List.FrameToScreen().Y);
         }
     }
 }

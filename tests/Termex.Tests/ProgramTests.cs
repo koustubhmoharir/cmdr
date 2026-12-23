@@ -51,4 +51,15 @@ public sealed class ProgramTests
         Assert.True(Program.IsEditorId(new CommandEditorFactory().Id));
         Assert.False(Program.IsEditorId("nope"));
     }
+    [Theory]
+    [InlineData("--restore", "--restore")]
+    [InlineData("--restore", "--as", "text", "file.txt")]
+    [InlineData("--restore", "file-that-does-not-exist")]
+    [InlineData("--restore", ".", ".")]
+    public void Restore_rejects_invalid_operands(params string[] args)
+    {
+        var stderr = new StringWriter();
+        Assert.Equal(2, Program.Run(args, new StringWriter(), stderr));
+        Assert.NotEmpty(stderr.ToString());
+    }
 }

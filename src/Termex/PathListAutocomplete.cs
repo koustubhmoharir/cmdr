@@ -110,7 +110,7 @@ internal sealed class PathListAutocomplete : AppendAutocomplete
 
     private void Layout()
     {
-        int count = Math.Min(Math.Min(8, Suggestions.Count), _pane.Viewport.Height - 2);
+        int count = Math.Min(Math.Min(8, Suggestions.Count), _pane.Viewport.Height - 3);
         if (count < 1 || _pane.Viewport.Width < 4 || !_field.HasFocus)
         {
             Popup.Visible = false;
@@ -123,7 +123,7 @@ internal sealed class PathListAutocomplete : AppendAutocomplete
         int width = Math.Min(_pane.Viewport.Width, Math.Max(24, rows.Max(row => TextWidth.Columns(row.Text)) + 2));
         int start = TextWidth.Columns(_field.Text[..^Suggestions[0].Remove]);
         int x = Math.Clamp(start - 1, 0, _pane.Viewport.Width - width);
-        Popup.Frame = new(x, 1, width, count + 1);
+        Popup.Frame = new(x, 2, width, count + 1);
         Popup.Rows = rows;
         Popup.Selected = SelectedIdx - _first;
         Popup.Previous = _first > 0;

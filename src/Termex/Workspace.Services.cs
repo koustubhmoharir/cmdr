@@ -40,7 +40,7 @@ public sealed partial class Workspace
 
     private void OpenTool(ToolSession session)
     {
-        var tab = new Tab(session, null, "") { Origin = _browserShown ? _browser : _active?.Origin };
+        var tab = new Tab(session, null, "");
         View view = session.View;
         view.Width = Dim.Fill();
         view.Height = Dim.Fill();

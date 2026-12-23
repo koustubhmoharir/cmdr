@@ -60,12 +60,12 @@ internal interface IBrowserHost
     void ShowError(BrowserView browser, string message, Action? closed = null);
 
     /// <summary>
-    /// Opens a new browser tab from the state of <paramref name="source"/>: its folder, cursor entry, sort and file type, and no find (see
-    /// <see cref="BrowserView.TakeStateFrom"/>). The new tab is shown, first in the tab row.
+    /// Moves a temporary browser intact to the first tab. For a permanent browser, opens a new first tab
+    /// with the folder, cursor entry, sort and file type of <paramref name="source"/> (see <see cref="BrowserView.TakeStateFrom"/>).
     /// </summary>
     void NewBrowserTab(BrowserView source);
 
-    /// <summary>Leaves the browser for the document that was active last, or the last tab.</summary>
+    /// <summary>Dismisses the temporary browser above a document.</summary>
     void LeaveBrowser();
 
     /// <summary>The commands that copy the path, as the context menus of tabs show them.</summary>
@@ -73,6 +73,9 @@ internal interface IBrowserHost
 
     /// <summary>Called when the folder shown changed, so that the tab label can follow.</summary>
     void BrowserChanged();
+
+    /// <summary>Called after adding or removing a browser pane.</summary>
+    void SplitChanged() { }
 
     /// <summary>The recent files of the name find, grouped relative to a folder (see <see cref="RecentSession"/>). Its collapsed rows are shared by the panes.</summary>
     /// <param name="folder">The folder the groups are relative to.</param>

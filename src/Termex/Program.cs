@@ -53,16 +53,19 @@ internal static class Program
         RuntimeHelpers.RunModuleConstructor(typeof(DisplayWidthSetup).Module.ModuleHandle);
 
         string? editor = null;
+        bool restore = false;
         var paths = new List<string>();
         for (int i = 0; i < args.Length; i++)
         {
-            if (args[i] == "--as" && i + 1 < args.Length && editor == null)
+            if (args[i] == "--restore" && !restore) restore = true;
+            else if (args[i] == "--as" && i + 1 < args.Length && editor == null)
             {
                 editor = args[++i];
             }
             else if (args[i].StartsWith('-'))
             {
                 stderr.WriteLine($"Usage: termex [--as {string.Join('|', EditorIds)}] [file ... | directory]");
+                stderr.WriteLine("       termex --restore [directory]");
                 stderr.WriteLine("       termex --version");
                 return 2;
             }
@@ -73,6 +76,11 @@ internal static class Program
             stderr.WriteLine("termex: --as requires an editor and one file");
             return 2;
         }
+        if (restore && (editor != null || paths.Count > 1 || (paths.Count == 1 && !Directory.Exists(paths[0]))))
+        {
+            stderr.WriteLine("termex: --restore accepts at most one existing directory and cannot be combined with --as");
+            return 2;
+        }
         string launch = Directory.GetCurrentDirectory();
         if (paths.Count > 1 && paths.Any(Directory.Exists))
         {
@@ -80,8 +88,27 @@ internal static class Program
             return 2;
         }
         string directory = paths.Count == 1 && Directory.Exists(paths[0]) ? Path.GetFullPath(paths[0]) : launch;
-        IApplication app = Application.Create();
+        WorkspaceStore? store = null;
+        WorkspaceSession? saved = null;
         try
+        {
+            if (restore)
+            {
+                store = WorkspaceStore.Open(paths.Count == 0 ? null : directory);
+                saved = store.Load();
+            }
+        }
+        catch (IOException ex)
+        {
+            store?.Dispose();
+            stderr.WriteLine("termex: " + ex.Message);
+            return 1;
+        }
+        // Release ownership only after the writer has flushed and the UI has restored the terminal.
+        using var ownership = store;
+        var writer = store == null ? null : new WorkspaceWriter(store);
+        using (writer)
+        using (IApplication app = Application.Create())
         {
             app.Init();
             AppLook.Apply();
@@ -94,6 +121,11 @@ internal static class Program
             workspace.Authenticate = foreground.Authenticate;
             app.AddTimeout(TimeSpan.FromMilliseconds(1), () =>
             {
+                if (writer != null)
+                {
+                    workspace.EnableSession(writer, saved, paths.Count == 0 ? "default" : directory);
+                    return false;
+                }
                 if (!(paths.Count == 1 && Directory.Exists(paths[0])))
                 {
                     bool first = true;
@@ -106,9 +138,10 @@ internal static class Program
                 return false;
             });
             app.Run(workspace);
-            return 0;
         }
-        finally { app.Dispose(); }
+        if (writer?.Error is not { } error) return 0;
+        stderr.WriteLine("termex: workspace save failed: " + error);
+        return 1;
     }
 
     // The version set in Directory.Build.props.

@@ -11,15 +11,24 @@ and [csvedit](csvedit.md). cmdr and logvu configurations open in tabs too, see
 ```sh
 termex
 termex folder/
+termex --restore
+termex --restore .
+termex --restore folder/
 termex README.md data.csv config.json
 termex --as text file.json
 termex --version
 ```
 
-`--version` prints `termex` and the version, and exits. With no arguments termex shows the browser tab in the current directory. A directory must be the only
-operand. Files open in argument order and the first successful open is selected. Relative paths are
+`--version` prints `termex` and the version, and exits. A plain launch starts a fresh workspace and does
+not save or restore it. With no arguments it shows the browser in the current directory. A directory must be
+the only operand. Files open in argument order and the first successful open is selected. Relative paths are
 resolved against the launch directory. `--as` takes `text`, `md`, `adoc`, `pad`, `cfg`, `csv`, `cmdr`, `logvu` or
 `cleanup` and exactly one file. A missing file in an existing directory offers to create a document in memory. Save writes it to disk.
+
+Use `--restore` to save and reopen the default workspace, independent of the current directory. Use
+`--restore .` or `--restore folder/` for a separate workspace keyed by the normalized physical starting folder.
+The folder must already exist. These forms do not accept files or `--as`. If another instance owns the same
+workspace, termex reports the error on standard error and exits with a nonzero status.
 
 By default `.md`, `.markdown`, `.mdown` and `.mkd` open in Markdown, `.adoc`, `.asciidoc` and `.asc` in AsciiDoc (a [scratchpad](#scratchpads) in its own editor), a cmdr or logvu configuration opens in its
 tab (see below), recognized configuration file names open in cfgedit, and `.csv`, `.tsv` and `.tab` open in csvedit. A Markdown
@@ -31,22 +40,38 @@ cfgedit. A file already open is focused instead of opened again. Close it first 
 
 ## Workspace
 
+Termex stores restorable workspaces in the SQLite database `workspaces.db` beside `settings.json` and `recent.json` (see
+[settings locations](#columns-and-formats)). Each workspace has its own lock, so different workspaces can be
+open together. The F10 menu shows the current workspace identity and reports save failures.
+
+Each permanent browser pane keeps its folder, selected entry, scroll position, sort order and file type filter.
+File tabs reopen in order with their chosen editors. Termex remembers the cursor and scroll position where
+available, along with view choices such as folded regions, frozen CSV columns and the Markdown source or
+rendered view. Word wrap, reading width and text line numbers are shared within the workspace. The selected tab and last used permanent browser are remembered. Temporary browsers are not saved. Restore uses normal editor prompts and trust checks,
+avoids duplicate file aliases and does not change recent files. Missing files are skipped, missing browser folders
+fall back to the launch directory, and a missing selected tab falls back to a surviving document or browser.
+
+Opening or closing a tab queues a background save immediately. Termex batches cursor and scroll changes for up
+to five seconds and finishes saving on quit. After a crash, the last few changes may be missing. Closing a tab
+removes its position from the workspace. Save your files as usual. The workspace does not store unsaved edits,
+undo history, running actions, or temporary tabs such as Services, journal and References.
+
 | Key or gesture | Action |
 |---|---|
-| Ctrl+O | Select the browser tab the document was opened from (see [Several browser tabs](#several-browser-tabs)) |
+| Ctrl+O | Toggle a temporary browser above the active document, or focus the list in a permanent browser (see [Browser](#browser)) |
 | Ctrl+PgUp / Ctrl+PgDn | Previous / next tab |
 | Click a tab | Select it |
 | Middle-click a tab | Close that tab. The last browser tab stays open |
-| Esc in the browser | Back to the last document |
+| Esc in the browser | Close the innermost state, then dismiss a temporary browser. An idle permanent browser stays open |
 | Right-click a tab | Copy a path of its file, close it, close the other tabs, or close all |
 | Shift+F1 | Copy a path of the active file, from a menu under its tab |
 | Ctrl+F4 | Close the active tab. The last browser tab stays |
 | Ctrl+S | Save the active document |
-| Ctrl+P | Find, starting with the files opened lately, in the browser (see [Find and recent files](#find-and-recent-files)) |
+| Ctrl+P | Open the name find and recent files in the temporary browser, or in the current permanent browser (see [Find and recent files](#find-and-recent-files)) |
 | F10 or the `termex ▾` title on the tab row | Open the workspace menu and searchable tab list |
 | Ctrl+Q | Quit |
 
-The menu lists the browser and the open documents, then Reveal active file, Find and recent files, [Clean up disk](cleanup.md), the tab commands (including Copy file path), the terminal actions and Quit. The copy items are `Copy name`, `Copy relative path` (to the repository, or the current directory) and `Copy full path`. A copy goes to the terminal and to the clipboard, and the last row says what was copied until the next key or click. Tab labels
+The menu lists the browser and the open documents, then Open file, Find and recent files, [Clean up disk](cleanup.md), the tab commands (including Copy file path), the terminal actions and Quit. The copy items are `Copy name`, `Copy relative path` (to the repository, or the current directory) and `Copy full path`. A copy goes to the terminal and to the clipboard, and the last row says what was copied until the next key or click. Tab labels
 show `*` for unsaved changes. Switching tabs keeps each document's state. Closing dirty documents asks
 whether to save, discard or cancel. CSV formula columns exist only for the session, so closing or
 reloading a grid with populated formulas warns even after a save. See [CSV formulas](csvedit-formulas.md).
@@ -60,8 +85,11 @@ On Windows and Linux, **F10 → [Services](services.md)** opens the local servic
 ## Browser
 
 The first tab is the browser. It is labelled with its folder, such as `docs/`. It keeps its folder, cursor, marks and
-history while you work in documents. Closing the last document selects it. Shift+F6 opens more browser tabs, and the last
-one cannot be closed.
+history while you work in documents. Closing the last document selects the last used permanent browser. Shift+F6 opens more browser tabs, and the last one cannot be closed.
+
+In a document, Ctrl+O toggles an independent temporary browser above the editor, starting at the current file. Ctrl+P opens it with the name find and recent files. F6 or a click moves focus between the browser and editor. Drag the divider to resize them. Its position is remembered for the current run. Opening a file or switching tabs dismisses the temporary browser. Esc closes the innermost state first, then dismisses it. Ctrl+T moves the same pane into a new leftmost permanent browser tab, keeping its history, search, preview and other state.
+
+The temporary browser supports navigation, New file, New scratchpad and Open with. File management and browser splits are available in permanent browsers. The browser locator sits above the separator and shows the nearest Git branch or detached short commit ID, including for a submodule.
 
 | Key or gesture | Action |
 |---|---|
@@ -72,6 +100,7 @@ one cannot be closed.
 | Space, while a preview shows | Show or hide the cursor in the preview |
 | Up / Down, PgUp, PgDn, Home, End, wheel | Scroll the preview; with the cursor, move it |
 | Ctrl+F, F3, Shift+F3 | Find in the previewed text |
+| Ctrl+G, in a preview | Go to an original file line within the preview |
 | Ctrl+C, while the cursor shows in a preview | Copy the selection |
 | Enter, while a preview shows | Close the preview and open the file |
 | Esc, while a preview shows | Close its find bar, then the preview |
@@ -105,7 +134,8 @@ one cannot be closed.
 | Delete | Move the marked entries, or the one under the cursor, to the Trash (Recycle Bin on Windows), or delete them permanently |
 | Shift+Delete | The same, with Delete permanently as the default |
 | Alt+C / Alt+M | Copy / move them: to the other side of a split, or else to a folder you type |
-| F6 | Split the browser in two and go to the new side, or close the side you are in |
+| F6 | In a permanent browser, split it and go to the new side, or close the side you are in. In a temporary browser, move focus between browser and editor |
+| Ctrl+T | Move the temporary browser into a new leftmost permanent browser tab |
 | Shift+F6 | Open a new browser tab before the others, and go there |
 | Tab, in a split's list | Go to the other side |
 | F5 | Refresh |
@@ -114,13 +144,14 @@ one cannot be closed.
 | Right-click or Shift+F10 | Open the context menu for the selected item |
 | Ctrl+F1 | Open the browser command palette |
 | Shift+F1 | Copy a path of the entry under the cursor |
-| Esc | Stop or close a search, then clear the marks, then return to the last document |
+| Esc | Close the innermost browser state, then dismiss a temporary browser. An idle permanent browser stays open |
 
 When entries are marked, commands act on the marked entries only. Marks end when you go to another folder or
 start a search. The menu also has Open with, New file, New folder, File types, the format items and the terminal actions. A typed path may be
 relative to the folder shown, or start with `~`. Deleting a link deletes only the link. Entries open in a tab,
 and folders that contain one, cannot be renamed, moved, deleted or overwritten. On a narrow terminal the columns at the right are
-left out. The browser's state lasts for the current process. Recent files are stored separately for termex.
+left out. See [Workspace](#workspace) for the browser settings saved with `--restore`. Searches, marks and folder history
+last for the current process. Recent files are stored separately for termex.
 
 On Linux the list shows the mode and the owner of each entry. In the owner, the user and the group are coloured apart:
 your own user and the groups you are in are in the normal colour, another user or group is orange, and root is red.
@@ -137,11 +168,6 @@ a new one. Each tab has its own sides, folders, finds and history.
 
 - With more than one browser tab, a tab with a Find in files has its text in the label, such as `docs/ "parseLine"`, and
   tabs whose folders have the same name show the folder above too.
-- A document remembers the browser tab it was opened from. Ctrl+O, Ctrl+P and Reveal active file go there, and so does
-  closing the last document. When that tab is closed, or the file came from the command line, they go to the browser tab
-  you used last. A document opened by a link belongs to the same browser tab as the document with the link.
-- Ctrl+P from a document, and Reveal active file, replace the find of the browser tab they go to. When that find has a
-  text, termex asks first: Replace, New browser tab, which does it in a new tab and keeps the find, or Cancel.
 - Ctrl+F4, or Close in the tab's menu, closes a browser tab while there is another one. Close others, from a document,
   closes the other documents and all browser tabs but the first. From a browser tab, it closes every other tab. Close all
   leaves only the first browser tab. Closing a browser tab ends its find without a question.
@@ -151,8 +177,7 @@ a new one. Each tab has its own sides, folders, finds and history.
 Ctrl+F opens the find, with the focus in its `Find:` field. With nothing typed it lists the files opened lately. With a
 text it lists the recent files that match, and below them, under a `Found in` row, the other matches in the folder and
 below it. A file that is listed as recent is not listed again as found. Ctrl+P, or Find and recent files in the F10
-menu, does the same from anywhere; from a document it opens the browser's tab, and the find starts empty. If that tab has
-a find with a text, termex asks before it is replaced.
+menu, does the same from anywhere. From a document it opens the temporary browser with an empty find. In a permanent browser it opens the name find there.
 
 | Key | In the field | In the list |
 | --- | --- | --- |
@@ -295,7 +320,7 @@ when the browser is shown, and a file that is gone closes the preview.
 Only a regular file that is text can be previewed: UTF-8, or UTF-8 or UTF-16 with a byte order mark, and without NUL
 characters. Other files are refused with the reason on the message line, as the text editor refuses them. A file larger
 than 1 MB shows its first complete lines inside 1 MB, and its status says `first 1 MB`. A line over 4,000 characters is
-shown in pieces of at most 4,000 characters, and the status counts the lines of the file. Devices and pipes are not read. The commands that change the list do not act while a preview shows.
+shown in pieces of at most 4,000 characters, and the status counts the lines of the file. Ctrl+G goes to an original file line in browser and reference previews, within the 1 MB preview limit. Devices and pipes are not read. The commands that change the list do not act while a preview shows.
 
 ### Columns and formats
 

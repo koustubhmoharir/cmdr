@@ -14,6 +14,7 @@ internal sealed class CodeFolds : IDisposable, IVisualLineTransformer
     private readonly FoldingManager _manager;
     private readonly EventHandler _editorChanged;
     private bool _batchChanged;
+    private readonly HashSet<int> _pendingLines = [];
 
     public CodeFolds(TextArea area)
     {
@@ -131,10 +132,37 @@ internal sealed class CodeFolds : IDisposable, IVisualLineTransformer
                 fold.IsFolded = found && old.IsFolded;
             }
         });
+        ApplyPending();
+    }
+
+    internal int[] CaptureLines() => _manager.AllFoldings.Where(f => f.IsFolded && f.Tag is ITextAnchor { IsDeleted: false })
+        .Select(f => _area.Document!.GetLineByOffset(((ITextAnchor)f.Tag!).Offset).LineNumber)
+        .Concat(_pendingLines).Distinct().Order().ToArray();
+
+    internal void CancelPending() => _pendingLines.Clear();
+
+    internal void RestoreLines(IEnumerable<int> lines)
+    {
+        ExpandAll();
+        foreach (int line in lines) if (line > 0 && line <= _area.Document!.LineCount) _pendingLines.Add(line);
+        ApplyPending();
+    }
+
+    private void ApplyPending()
+    {
+        if (_pendingLines.Count == 0) return;
+        Batch(() => { foreach (var fold in _manager.AllFoldings)
+        {
+            if (fold.Tag is not ITextAnchor { IsDeleted: false } anchor) continue;
+            int line = _area.Document!.GetLineByOffset(anchor.Offset).LineNumber;
+            if (_pendingLines.Remove(line) && !(_area.CaretOffset > fold.StartOffset && _area.CaretOffset <= fold.EndOffset))
+                fold.IsFolded = true;
+        } });
     }
 
     public bool Toggle()
     {
+        _pendingLines.Clear();
         int caret = _area.CaretOffset;
         var target = _manager.GetFoldingAtLine(_area.Document!.GetLocation(caret).Line)
             ?? _manager.GetFoldingsContaining(caret).OrderByDescending(f => f.StartOffset).ThenBy(f => f.EndOffset).FirstOrDefault();
@@ -146,13 +174,14 @@ internal sealed class CodeFolds : IDisposable, IVisualLineTransformer
     }
     public void ToggleAll()
     {
+        _pendingLines.Clear();
         if (_manager.AllFoldings.Any(f => f.IsFolded)) { ExpandAll(); return; }
         var outer = _manager.GetFoldingsContaining(_area.CaretOffset).MinBy(f => f.StartOffset);
         if (outer != null) _area.CaretOffset = outer.StartOffset;
         Batch(() => { foreach (var f in _manager.AllFoldings) f.IsFolded = true; });
     }
 
-    public void ExpandAll() => Batch(() => { foreach (var f in _manager.AllFoldings) f.IsFolded = false; });
+    public void ExpandAll() { _pendingLines.Clear(); Batch(() => { foreach (var f in _manager.AllFoldings) f.IsFolded = false; }); }
     public void Reveal(int line)
     {
         if (line < 1 || line > _area.Document!.LineCount) return;

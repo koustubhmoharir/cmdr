@@ -55,6 +55,18 @@ public class TextArea : Terminal.Gui.Editor.Editor
 
     // The caret offset that CenterCaretRow asked to centre, until the next draw with a height (see OnDrawingContent). Null when none waits.
     private int? _centreCaret;
+    private (int Left, int Top)? _pendingViewport;
+
+    /// <summary>The viewport position requested for the next draw, or the current position.</summary>
+    public (int Left, int Top) SavedViewport => _pendingViewport ?? (Viewport.X, Viewport.Y);
+
+    /// <summary>Restores a viewport position once the editor has a layout.</summary>
+    public void RestoreViewport(int left, int top)
+    {
+        _centreCaret = null;
+        _pendingViewport = (Math.Max(0, left), Math.Max(0, top));
+        SetNeedsDraw();
+    }
 
     /// <summary>
     /// Writes a raw control sequence to the terminal, which is how a copy reaches the system clipboard. When null, the application driver's
@@ -73,6 +85,7 @@ public class TextArea : Terminal.Gui.Editor.Editor
     /// </summary>
     public TextArea()
     {
+        CaretChanged += (_, _) => _pendingViewport = null;
         IndentationStrategy = null;
         ConvertTabsToSpaces = false;
 
@@ -268,6 +281,7 @@ public class TextArea : Terminal.Gui.Editor.Editor
         ClearSelection();
         CaretOffset = 0;
         _centreCaret = null;
+        _pendingViewport = null;
         if (Viewport.X != 0 || Viewport.Y != 0)
         {
             Viewport = Viewport with { X = 0, Y = 0 };
@@ -299,6 +313,7 @@ public class TextArea : Terminal.Gui.Editor.Editor
     /// </summary>
     public void CenterCaretRow()
     {
+        _pendingViewport = null;
         _centreCaret = CaretOffset;
         SetNeedsDraw();
     }
@@ -307,6 +322,16 @@ public class TextArea : Terminal.Gui.Editor.Editor
     /// <inheritdoc/>
     protected override bool OnDrawingContent(DrawContext? context)
     {
+        if (_pendingViewport is { } saved && Viewport.Height > 0 && Viewport.Width > 0)
+        {
+            _pendingViewport = null;
+            Viewport = Viewport with
+            {
+                X = WordWrap ? 0 : Math.Clamp(saved.Left, 0, Math.Max(0, GetContentWidth() - Viewport.Width)),
+                Y = Math.Clamp(saved.Top, 0, Math.Max(0, GetContentHeight() - Viewport.Height))
+            };
+        }
+
         if (_centreCaret is { } caret && Viewport.Height > 0)
         {
             _centreCaret = null;
@@ -448,6 +473,7 @@ public class TextArea : Terminal.Gui.Editor.Editor
     /// <param name="delta">The rows to scroll: 1 moves the top row down (the content up), -1 moves it up.</param>
     public void ScrollRow(int delta)
     {
+        _pendingViewport = null;
         int target = Viewport.Y + delta;
         int maxTop = Math.Max(0, GetContentHeight() - Viewport.Height);
         if (target < 0 || target > maxTop)

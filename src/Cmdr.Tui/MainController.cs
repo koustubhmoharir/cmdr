@@ -225,6 +225,39 @@ internal sealed class MainController : IDisposable, IListSearchHost
         }
     }
 
+    internal sealed record VisualState(int Version, RowPath? Selected, RowPath[]? Collapsed, int Scroll, bool Maximized, string? Panel = null);
+
+    internal VisualState CaptureVisualState() => new(1, RowPath.Of(FocusedRow),
+        _session.BuildRows().Where(row => row is FileRow or GroupRow)
+            .Where(row => _collapsed.Contains(TreeRows.KeyOf(row)))
+            .Select(row => RowPath.Of(row)!).ToArray(), _list.Viewport.Y, _maximized, _details.HasFocus ? "details" : _output.HasFocus ? "output" : "list");
+
+    private string? _restoredPanel;
+
+    internal void RestoreVisualState(VisualState state)
+    {
+        if (state.Version != 1 || state.Collapsed is null || state.Collapsed.Any(p => p is null || p.Names is null)) return;
+        _restoredPanel = state.Panel;
+        _maximized = state.Maximized && !IsEditMode;
+        ApplyLayout();
+        _collapsed.Clear();
+        foreach (ListRow row in _session.BuildRows())
+            if (row is FileRow or GroupRow && RowPath.Of(row) is { } path && state.Collapsed.Any(path.Matches))
+                _collapsed.Add(TreeRows.KeyOf(row));
+        RebuildRows();
+        if (state.Selected is { Names: not null } selected) SelectPath(selected);
+        int top = Math.Clamp(state.Scroll, 0, Math.Max(0, _source.Lines.Count - Math.Max(1, _list.Viewport.Height)));
+        _list.ScrollVertical(top - _list.Viewport.Y);
+    }
+
+    internal void RestoreVisualFocus()
+    {
+        string? panel = _restoredPanel;
+        _restoredPanel = null;
+        if (panel == "details" && !_maximized) _details.SetFocus();
+        else if (panel == "output" && !IsEditMode) _output.SetFocus();
+    }
+
     /// <summary>Creates the views, subscribes to the session and builds the rows.</summary>
     public void Build()
     {

@@ -14,6 +14,7 @@ internal sealed partial class LanguageController
         if (_disposed) return;
         int count = RunningCount;
         foreach (var browser in workspace.Browsers) browser.ShowServerCount(count);
+        workspace.TemporaryBrowser?.ShowServerCount(count);
     }
 
     private static string Language(ServerProfile profile) =>

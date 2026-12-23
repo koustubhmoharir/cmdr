@@ -1,3 +1,4 @@
+using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
 using Termex.Lsp;
@@ -6,6 +7,48 @@ namespace Termex.Tests;
 
 public sealed class ReferencePreviewTests
 {
+    [Fact]
+    public void Go_to_line_from_reference_preview_and_find_bar()
+    {
+        string folder = Directory.CreateTempSubdirectory("termex-reference-goto").FullName;
+        string file = Path.Combine(folder, "source.txt");
+        File.WriteAllText(file, new string('x', 5000) + "\nsecond\nthird\n");
+        try
+        {
+            using IApplication app = Application.Create();
+            app.Init("ansi");
+            app.Driver!.SetScreenSize(80, 25);
+            using var workspace = new Workspace(app, [new TextEditorFactory()], folder, null);
+            UiScenario.Run(app, workspace, Steps);
+            IEnumerable<bool> Steps()
+            {
+                Assert.True(workspace.Open(file));
+                var references = new ReferenceView(folder, [new CodeLocation(file, new Position(0, 0))], ["x"]) { Symbol = "x" };
+                workspace.ShowReferences(references, file, 1, new CancellationTokenSource());
+                yield return true;
+                app.Keyboard.RaiseKeyDownEvent(Key.CursorRight);
+                var preview = references.SubViews.OfType<FilePreview>().Single();
+                foreach (bool tick in UiScenario.Until(() => preview.IsShown, "Reference preview")) yield return tick;
+                app.Keyboard.RaiseKeyDownEvent(Key.G.WithCtrl);
+                yield return true;
+                Assert.IsType<TextInputDialog>(DialogScope.Of(preview)!.TopDialog);
+                app.Keyboard.RaiseKeyDownEvent(Key.D2);
+                app.Keyboard.RaiseKeyDownEvent(Key.Enter);
+                foreach (bool tick in UiScenario.Until(() => DialogScope.Of(preview)!.TopDialog == null, "Go to line")) yield return tick;
+                Assert.Contains("2:1", preview.StatusText());
+                app.Keyboard.RaiseKeyDownEvent(Key.F.WithCtrl);
+                yield return true;
+                app.Keyboard.RaiseKeyDownEvent(Key.G.WithCtrl);
+                yield return true;
+                Assert.IsType<TextInputDialog>(DialogScope.Of(preview)!.TopDialog);
+                app.Keyboard.RaiseKeyDownEvent(Key.Esc);
+                foreach (bool tick in UiScenario.Until(() => DialogScope.Of(preview)!.TopDialog == null, "Cancelled go to line")) yield return tick;
+                Assert.Contains("2:1", preview.StatusText());
+            }
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
     [Fact]
     public void Preview_returns_to_references_jumps_and_survives_detaching()
     {

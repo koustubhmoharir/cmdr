@@ -281,38 +281,12 @@ public sealed class BrowserTabsTests
     }
 
     [Fact]
-    public void Ctrl_O_from_a_document_returns_to_the_browser_it_was_opened_from_and_opening_it_from_the_other_browser_changes_that()
-    {
-        RunSteps(root => Touch(System.IO.Path.Combine(root, "a.txt")), Steps);
-
-        IEnumerable<bool> Steps(Context c)
-        {
-            c.Workspace.Browse();
-            BrowserView first = c.Shown;
-            foreach (bool tick in Loaded(c, first)) yield return tick;
-            string file = System.IO.Path.Combine(c.Root, "a.txt");
-            Assert.True(((IBrowserHost)c.Workspace).OpenFile(file));
-
-            Press(c, Key.O.WithCtrl);
-            Assert.Same(first, c.Shown);
-
-            foreach (bool tick in NewTab(c)) yield return tick;
-            BrowserView added = c.Shown;
-
-            // The file is open already, so opening it from the other browser selects it and changes its origin.
-            Assert.True(((IBrowserHost)c.Workspace).OpenFile(file));
-            Press(c, Key.O.WithCtrl);
-            Assert.Same(added, c.Shown);
-        }
-    }
-
-    [Fact]
-    public void Ctrl_O_goes_to_the_browser_last_used_when_the_browser_the_document_came_from_is_closed()
+    public void Document_browser_is_temporary_and_preserves_each_permanent_search()
     {
         RunSteps(root =>
         {
             Touch(System.IO.Path.Combine(root, "a.txt"));
-            Touch(System.IO.Path.Combine(root, "b.txt"));
+            File.WriteAllText(System.IO.Path.Combine(root, "b.txt"), "beta\n");
         }, Steps);
 
         IEnumerable<bool> Steps(Context c)
@@ -320,162 +294,137 @@ public sealed class BrowserTabsTests
             c.Workspace.Browse();
             BrowserView first = c.Shown;
             foreach (bool tick in Loaded(c, first)) yield return tick;
-            Assert.True(((IBrowserHost)c.Workspace).OpenFile(System.IO.Path.Combine(c.Root, "a.txt")));
-
-            Press(c, Key.O.WithCtrl);
-            foreach (bool tick in NewTab(c)) yield return tick;
-            BrowserView added = c.Shown;
-            Assert.True(((IBrowserHost)c.Workspace).OpenFile(System.IO.Path.Combine(c.Root, "b.txt")));
-
-            // a.txt came from the first browser, which is not the first tab any more. Close others, from a.txt, closes that browser and b.txt, and a.txt
-            // stays shown with its origin gone, so Ctrl+O goes to the browser shown last.
-            Assert.True(c.Workspace.Open(System.IO.Path.Combine(c.Root, "a.txt")));
-            ChooseInMenu(c, "Close others");
-            Assert.Single(c.Workspace.Browsers);
-            Assert.Same(added, c.Workspace.Browsers[0]);
-
-            Press(c, Key.O.WithCtrl);
-            Assert.Same(added, c.Shown);
-        }
-    }
-
-    [Fact]
-    public void A_document_linked_from_another_takes_the_origin_of_the_document_it_was_opened_from()
-    {
-        RunSteps(root =>
-        {
-            Touch(System.IO.Path.Combine(root, "a.txt"));
-            Touch(System.IO.Path.Combine(root, "d.txt"));
-        }, Steps);
-
-        IEnumerable<bool> Steps(Context c)
-        {
-            c.Workspace.Browse();
-            BrowserView first = c.Shown;
-            foreach (bool tick in Loaded(c, first)) yield return tick;
-            Assert.True(((IBrowserHost)c.Workspace).OpenFile(System.IO.Path.Combine(c.Root, "a.txt")));
-
-            Press(c, Key.O.WithCtrl);
-            foreach (bool tick in NewTab(c)) yield return tick;
-            Assert.True(c.Workspace.Open(System.IO.Path.Combine(c.Root, "a.txt")));
-
-            // A link to a document that is not open yet: it takes the origin of a.txt, which is the first browser, not the browser shown last.
-            c.Workspace.Navigate(System.IO.Path.Combine(c.Root, "d.txt"), null);
-            Press(c, Key.O.WithCtrl);
-            Assert.Same(first, c.Shown);
-        }
-    }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(2)]
-    public void Ctrl_P_from_a_document_asks_about_an_open_name_find_and_each_answer_does_what_it_says(int answer)
-    {
-        RunSteps(root =>
-        {
-            Touch(System.IO.Path.Combine(root, "a.txt"));
-            Touch(System.IO.Path.Combine(root, "b.txt"));
-        }, Steps);
-
-        IEnumerable<bool> Steps(Context c)
-        {
-            c.Workspace.Browse();
-            BrowserView first = c.Shown;
-            foreach (bool tick in Loaded(c, first)) yield return tick;
-            foreach (bool tick in Find(c, "a")) yield return tick;
-            Assert.True(c.Workspace.Open(System.IO.Path.Combine(c.Root, "b.txt")));
-            Session document = c.Factory.Opened[0];
-            var asked = new List<(string Title, string Message, string[] Choices)>();
-            c.Workspace.FindPrompt = (title, message, choices) => { asked.Add((title, message, choices)); return answer; };
-
-            Press(c, Key.P.WithCtrl);
-
-            Assert.Single(asked);
-            Assert.Equal("Find open", asked[0].Title);
-            Assert.Equal("docs/ has an open find for \"a\". Replace it?", asked[0].Message);
-            Assert.Equal(new[] { "_Replace", "_New browser tab", "_Cancel" }, asked[0].Choices);
-            switch (answer)
-            {
-                case 0:
-                    Assert.Same(first, c.Shown);
-                    Assert.Single(c.Workspace.Browsers);
-                    Assert.True(first.Active.IsNameFind);
-                    Assert.Equal(string.Empty, first.Active.FindField.Text);
-                    Assert.False(document.View.Visible);
-                    break;
-                case 1:
-                    foreach (bool tick in Loaded(c, c.Shown)) yield return tick;
-                    Assert.Equal(2, c.Workspace.Browsers.Count);
-                    Assert.NotSame(first, c.Shown);
-                    Assert.True(c.Shown.Active.IsNameFind);
-                    Assert.Equal(string.Empty, c.Shown.Active.FindField.Text);
-                    Assert.Equal("a", first.Active.FindField.Text);
-                    break;
-                default:
-                    Assert.Same(c.Workspace.Browsers[0], first);
-                    Assert.Single(c.Workspace.Browsers);
-                    Assert.True(document.View.Visible);
-                    Assert.Equal("a", first.Active.FindField.Text);
-                    break;
-            }
-        }
-    }
-
-    [Fact]
-    public void Reveal_active_file_asks_about_an_open_find_and_its_new_tab_starts_at_the_file()
-    {
-        RunSteps(root =>
-        {
-            Touch(System.IO.Path.Combine(root, "a.txt"));
-            Touch(System.IO.Path.Combine(root, "b.txt"));
-        }, Steps);
-
-        IEnumerable<bool> Steps(Context c)
-        {
-            c.Workspace.Browse();
-            BrowserView first = c.Shown;
-            foreach (bool tick in Loaded(c, first)) yield return tick;
-            foreach (bool tick in Find(c, "a")) yield return tick;
-            Assert.True(c.Workspace.Open(System.IO.Path.Combine(c.Root, "b.txt")));
-            var asked = new List<string>();
-            c.Workspace.FindPrompt = (_, message, _) => { asked.Add(message); return 1; };
-
-            c.Workspace.RevealActive();
-
-            Assert.Single(asked);
-            Assert.Equal(2, c.Workspace.Browsers.Count);
-            foreach (bool tick in Loaded(c, c.Shown)) yield return tick;
-            Assert.Equal("b.txt", c.Shown.List.Current?.Name);
-            Assert.Equal("a", first.Active.FindField.Text);
-        }
-    }
-
-    [Fact]
-    public void Ctrl_P_with_an_empty_name_find_or_none_asks_nothing_and_a_find_in_files_asks_with_its_own_words()
-    {
-        RunSteps(root => Touch(System.IO.Path.Combine(root, "a.txt")), Steps);
-
-        IEnumerable<bool> Steps(Context c)
-        {
-            var asked = new List<string>();
-            c.Workspace.FindPrompt = (_, message, _) => { asked.Add(message); return 0; };
-            c.Workspace.Browse();
-            BrowserView first = c.Shown;
-            foreach (bool tick in Loaded(c, first)) yield return tick;
-            Assert.True(c.Workspace.Open(System.IO.Path.Combine(c.Root, "a.txt")));
-            Press(c, Key.P.WithCtrl);
-            Assert.Empty(asked);
-            Assert.Same(first, c.Shown);
-
-            // A Find in files with words in it asks, and the question names it.
-            Assert.True(c.Workspace.Open(System.IO.Path.Combine(c.Root, "a.txt")));
-            c.Workspace.Browse();
             foreach (bool tick in FindInFiles(c, "text", 1)) yield return tick;
+            foreach (bool tick in NewTab(c)) yield return tick;
+            BrowserView second = c.Shown;
+            foreach (bool tick in Find(c, "b")) yield return tick;
+            Assert.True(c.Workspace.Open(System.IO.Path.Combine(c.Root, "a.txt")));
+            Session document = c.Factory.Opened.Single();
+
+            Press(c, Key.O.WithCtrl);
+            BrowserView temporary = Assert.IsType<BrowserView>(c.Workspace.TemporaryBrowser);
+            foreach (bool tick in Loaded(c, temporary)) yield return tick;
+            Assert.Equal("a.txt", temporary.List.Current?.Name);
+            Assert.Same(document, c.Workspace.Active);
+            Assert.True(document.View.Visible);
+            Assert.Equal(2, c.Workspace.Browsers.Count);
+            Assert.DoesNotContain(temporary, c.Workspace.Browsers);
+            Assert.Equal("text", first.List.SearchTerms);
+            Assert.Equal("b", second.Active.FindField.Text);
+
+            Press(c, Key.O.WithCtrl);
+            Assert.Null(c.Workspace.TemporaryBrowser);
+            Assert.True(document.View.HasFocus);
+            Press(c, Key.P.WithCtrl);
+            temporary = Assert.IsType<BrowserView>(c.Workspace.TemporaryBrowser);
+            foreach (bool tick in UiScenario.Until(() => temporary.Active.IsNameFind, "The recent files")) yield return tick;
+            Assert.True(temporary.Active.FindField.HasFocus);
+            Assert.Equal(string.Empty, temporary.Active.FindField.Text);
+            Assert.Equal("text", first.List.SearchTerms);
+            Assert.Equal("b", second.Active.FindField.Text);
+            Assert.Equal(2, c.Workspace.Browsers.Count);
+        }
+    }
+
+    [Fact]
+    public void Promoting_the_temporary_browser_keeps_its_find_and_allows_a_split()
+    {
+        RunSteps(root => Touch(System.IO.Path.Combine(root, "a.txt")), Steps);
+        IEnumerable<bool> Steps(Context c)
+        {
+            c.Workspace.Browse();
+            BrowserView permanent = c.Shown;
+            foreach (bool tick in Loaded(c, permanent)) yield return tick;
             Assert.True(c.Workspace.Open(System.IO.Path.Combine(c.Root, "a.txt")));
             Press(c, Key.P.WithCtrl);
-            Assert.Single(asked);
-            Assert.Equal("docs/ has an open Find in files for \"text\". Replace it?", asked[0]);
+            BrowserView temporary = Assert.IsType<BrowserView>(c.Workspace.TemporaryBrowser);
+            foreach (bool tick in UiScenario.Until(() => temporary.Active.IsNameFind, "The recent find")) yield return tick;
+            Type(c, "a");
+            Press(c, Key.T.WithCtrl);
+            Assert.Null(c.Workspace.TemporaryBrowser);
+            Assert.Same(temporary, c.Shown);
+            Assert.Contains(temporary, c.Workspace.Browsers);
+            Assert.True(temporary.Active.IsNameFind);
+            Assert.Equal("a", temporary.Active.FindField.Text);
+            Press(c, Key.Esc);
+            Press(c, Key.F6);
+            Assert.True(temporary.Divider.Visible);
+        }
+    }
+
+    [Fact]
+    public void Promotion_preserves_preview_and_its_scroll_position()
+    {
+        RunSteps(root => File.WriteAllLines(System.IO.Path.Combine(root, "a.txt"), Enumerable.Range(0, 100).Select(i => $"line {i}")), Steps);
+        IEnumerable<bool> Steps(Context c)
+        {
+            Assert.True(c.Workspace.Open(System.IO.Path.Combine(c.Root, "a.txt")));
+            Press(c, Key.O.WithCtrl);
+            BrowserView browser = Assert.IsType<BrowserView>(c.Workspace.TemporaryBrowser);
+            foreach (bool tick in Loaded(c, browser)) yield return tick;
+            Press(c, Key.CursorRight);
+            foreach (bool tick in UiScenario.Until(() => browser.Active.IsPreviewing, "The preview")) yield return tick;
+            Press(c, Key.PageDown);
+            int top = browser.Active.Preview.Area.Viewport.Y;
+            Assert.True(top > 0);
+            Press(c, Key.T.WithCtrl);
+            Assert.Same(browser, c.Shown);
+            Assert.True(browser.Active.IsPreviewing);
+            Assert.Equal(top, browser.Active.Preview.Area.Viewport.Y);
+        }
+    }
+
+    [Fact]
+    public void Opening_same_or_another_file_dismisses_temporary_browser_and_idle_permanent_escape_keeps_it_shown()
+    {
+        RunSteps(root =>
+        {
+            Touch(System.IO.Path.Combine(root, "a.txt"));
+            Touch(System.IO.Path.Combine(root, "b.txt"));
+        }, Steps);
+        IEnumerable<bool> Steps(Context c)
+        {
+            string a = System.IO.Path.Combine(c.Root, "a.txt");
+            string b = System.IO.Path.Combine(c.Root, "b.txt");
+            Assert.True(c.Workspace.Open(a));
+            Press(c, Key.O.WithCtrl);
+            BrowserView temporary = Assert.IsType<BrowserView>(c.Workspace.TemporaryBrowser);
+            foreach (bool tick in Loaded(c, temporary)) yield return tick;
+            Press(c, Key.Enter);
+            Assert.Null(c.Workspace.TemporaryBrowser);
+            Assert.Single(c.Factory.Opened);
+            Press(c, Key.O.WithCtrl);
+            temporary = Assert.IsType<BrowserView>(c.Workspace.TemporaryBrowser);
+            foreach (bool tick in Loaded(c, temporary)) yield return tick;
+            foreach (bool tick in CursorTo(c, temporary, "b.txt")) yield return tick;
+            Press(c, Key.Enter);
+            Assert.Null(c.Workspace.TemporaryBrowser);
+            Assert.Equal(b, c.Workspace.Active?.Path);
+            c.Workspace.Browse();
+            BrowserView permanent = c.Shown;
+            Press(c, Key.Esc);
+            Assert.Same(permanent, c.Shown);
+            Assert.Null(c.Workspace.Active);
+            Assert.Equal(2, c.Workspace.Sessions.Count);
+        }
+    }
+
+    [Fact]
+    public void Last_document_closes_to_the_last_used_permanent_browser()
+    {
+        RunSteps(root => Touch(System.IO.Path.Combine(root, "a.txt")), Steps);
+        IEnumerable<bool> Steps(Context c)
+        {
+            c.Workspace.Browse();
+            foreach (bool tick in Loaded(c, c.Shown)) yield return tick;
+            foreach (bool tick in NewTab(c)) yield return tick;
+            BrowserView last = c.Shown;
+            Assert.True(c.Workspace.Open(System.IO.Path.Combine(c.Root, "a.txt")));
+            Press(c, Key.O.WithCtrl);
+            Assert.NotNull(c.Workspace.TemporaryBrowser);
+            c.Workspace.Close(c.Factory.Opened.Single());
+            Assert.Null(c.Workspace.TemporaryBrowser);
+            Assert.Same(last, c.Shown);
         }
     }
 
@@ -568,7 +517,7 @@ public sealed class BrowserTabsTests
             foreach (bool tick in NewTab(c)) yield return tick;
             BrowserView added = c.Shown;
             Assert.True(c.Workspace.Open(System.IO.Path.Combine(c.Root, "a.txt")));
-            Press(c, Key.O.WithCtrl);
+            c.Workspace.Browse();
             Assert.Same(added, c.Shown);
 
             ChooseInMenu(c, "Close others");
@@ -821,7 +770,7 @@ public sealed class BrowserTabsTests
             // The document is opened before the browser is ever shown, so the browser has no folder yet when the find is asked for.
             Assert.True(c.Workspace.Open(System.IO.Path.Combine(c.Root, "a.txt")));
             Press(c, Key.P.WithCtrl);
-            BrowserView browser = c.Shown;
+            BrowserView browser = Assert.IsType<BrowserView>(c.Workspace.TemporaryBrowser);
             foreach (bool tick in UiScenario.Until(() => browser.Active.IsNameFind && !browser.List.IsLoading, "The find of the first folder")) yield return tick;
             Assert.True(browser.Active.FindField.HasFocus);
             Assert.Equal(string.Empty, browser.Active.FindField.Text);

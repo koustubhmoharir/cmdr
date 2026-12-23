@@ -11,13 +11,13 @@ using Attribute = Terminal.Gui.Drawing.Attribute;
 namespace Termex;
 
 /// <summary>
-/// The browser tab of the workspace: one folder pane, or two side by side, and the hints. Each pane has its path, its list and its find row. The
+/// A browser tab or a temporary browser above a document. Each pane has its path, its list and its find row. The
 /// commands, the menus and the file operations act on the active pane, which is the one that last had the focus. Files are opened and tabs
 /// selected through the host, which owns the documents.
 /// </summary>
 /// <remarks>
 /// A pane handles the keys of its own parts. This view handles the keys the parts leave to it: the split, the switch between the lists, and the
-/// commands. The split lasts for the process, like the folders of the panes.
+/// commands. Only permanent tabs support splits and file management.
 /// </remarks>
 internal sealed partial class BrowserView : View
 {
@@ -30,6 +30,17 @@ internal sealed partial class BrowserView : View
     private readonly HintsLine _hints;
     internal static readonly Key ServersKey = Key.F12.WithShift;
     private Hint? _serversHint;
+    private bool _isTemporary;
+
+    internal bool IsTemporary
+    {
+        get => _isTemporary;
+        set
+        {
+            _isTemporary = value;
+            ShowHints();
+        }
+    }
 
     internal void ShowServerCount(int count)
     {
@@ -161,7 +172,8 @@ internal sealed partial class BrowserView : View
         if (!_activated)
         {
             _activated = true;
-            if (_startFile is { } file)
+            if (_pendingSession is { } session) ActivateSession(session);
+            else if (_startFile is { } file)
             {
                 _startFile = null;
                 _active.List.Reveal(file);
@@ -256,13 +268,17 @@ internal sealed partial class BrowserView : View
             return true;
         }
 
+        if (key == Key.T.WithCtrl && IsTemporary) return Run(() => _host.NewBrowserTab(this));
+
+        if (key == Key.F6 && IsTemporary) return false;
+
         if (key == Key.F6)
         {
             ToggleSplit();
             return true;
         }
 
-        if (key == Key.F6.WithShift)
+        if (key == Key.F6.WithShift && !IsTemporary)
         {
             _host.NewBrowserTab(this);
             return true;
@@ -345,13 +361,15 @@ internal sealed partial class BrowserView : View
         if (_active.IsPreviewing) return false;
         if (_active.IsNameFind && NameFindKey(key)) return true;
         if (key == Key.N.WithCtrl) return Run(() => NewItem(FileButton));
+        if (IsTemporary) return key == Key.F5 ? Run(RefreshActive)
+            : key == Key.Enter.WithCtrl && Run(OpenWithSelected);
         if (key == Key.N.WithCtrl.WithShift) return Run(() => NewItem(FolderButton));
         if (key == Key.R.WithCtrl || key == Key.F2) return Run(Rename);
         if (key == Key.Delete) return Run(() => Delete(permanent: false));
         if (key == Key.Delete.WithShift) return Run(() => Delete(permanent: true));
         if (key == Key.C.WithAlt) return Run(() => CopyOrMove(FileJobKind.Copy));
         if (key == Key.M.WithAlt) return Run(() => CopyOrMove(FileJobKind.Move));
-        if (key == Key.F5) return Run(_active.List.Refresh);
+        if (key == Key.F5) return Run(RefreshActive);
         if (key == Key.Enter.WithCtrl) return Run(OpenWithSelected);
         return false;
     }
@@ -362,10 +380,10 @@ internal sealed partial class BrowserView : View
         return true;
     }
 
-    // Esc, one step per press in the active pane; then the browser is left.
+    // Esc unwinds one step at a time. Only a temporary browser closes at the end.
     private bool Escape()
     {
-        if (!_active.EscapeStep()) _host.LeaveBrowser();
+        if (!_active.EscapeStep() && IsTemporary) _host.LeaveBrowser();
         return true;
     }
 
@@ -486,8 +504,10 @@ internal sealed partial class BrowserView : View
     /// </summary>
     internal void ToggleSplit()
     {
+        if (IsTemporary) return;
         if (_panes.Count > 1) CloseSplit();
         else OpenSplit();
+        _host.SplitChanged();
     }
 
     // The other pane opens the active pane's folder, with the same sort and file type. The cursor goes to the same entry when it is in the folder.
@@ -580,10 +600,16 @@ internal sealed partial class BrowserView : View
         foreach (BrowserPane pane in _panes) pane.Reread();
     }
 
+    private void RefreshActive()
+    {
+        _active.List.Refresh();
+        _active.RefreshGit();
+    }
+
     // The other pane's list, read again after a file operation. The active pane is read by the operation itself.
     private void RefreshOther()
     {
-        Other?.List.Refresh();
+        if (Other is { } other) { other.List.Refresh(); other.RefreshGit(); }
     }
 
     // Reserve the menu and find keys first. In a split, keep Copy and Move ahead of Context.
@@ -604,6 +630,11 @@ internal sealed partial class BrowserView : View
             else left.Add(hint);
         }
 
+        if (IsTemporary)
+        {
+            Offer(KeyHints.Bound(Key.F6, "F6 Editor"));
+            Offer(KeyHints.Bound(Key.T.WithCtrl, "Ctrl+T Move to tab"));
+        }
         Offer(KeyHints.Bound(Key.F10, "F10 Menu"), onRight: true);
         if (!_active.IsPreviewing && !_active.IsNameFind) Offer(KeyHints.Bound(Key.F.WithCtrl, "^F Find"), onRight: true);
 
@@ -623,16 +654,17 @@ internal sealed partial class BrowserView : View
             Offer(KeyHints.Bound(Key.F10.WithShift, "⇧F10 Context"), onRight: true);
 
         Hint[] actions = _active.IsPreviewing ? FilePreview.HintItems(_active.Preview.ShowsCursor)
-            : _active.IsNameFind ? (_active.FindField.HasFocus ? NameFieldHints : NameListHints)
+            : _active.IsNameFind ? (_active.FindField.HasFocus ? NameFieldHints : NameListHintsFor(IsTemporary))
             : _active.ContentFind.HasFieldFocus ? ContentFieldHints
             : _active.List.IsSearching ?
             [
                 KeyHints.Bound(Key.CursorLeft, "← → Tree"),
                 KeyHints.Bound(Key.D.WithCtrl, "^D Hide"),
                 KeyHints.Bound(Key.CursorLeft.WithAlt, "Alt+← → Scope"),
-                KeyHints.Bound(Key.Delete, "Del Delete"),
+                .. (IsTemporary ? Array.Empty<Hint>() : new[] { KeyHints.Bound(Key.Delete, "Del Delete") }),
                 KeyHints.Bound(Key.D0.WithAlt, "Alt+0 Fold")
             ] :
+            IsTemporary ? [] :
             [
                 KeyHints.Bound(Key.R.WithCtrl, "^R Rename"),
                 KeyHints.Bound(Key.Delete, "Del Delete")
@@ -655,7 +687,7 @@ internal sealed partial class BrowserView : View
             {
                 Move(0, y);
                 SetAttribute(bar);
-                AddStr("│");
+                AddStr(y == 1 ? "┼" : "│");
             }
 
             return true;

@@ -180,6 +180,9 @@ internal sealed class CodeDocument : IDisposable
     }
 
     internal void Reveal(int line) => _folds.Reveal(line);
+    internal void CancelPendingFolds() => _folds.CancelPending();
+    internal int[] CaptureFoldLines() => _folds.CaptureLines();
+    internal void RestoreFoldLines(int[] lines) => _folds.RestoreLines(lines);
 
     internal IReadOnlyList<PaletteCommand> Commands =>
     [

@@ -174,11 +174,11 @@ public sealed partial class BrowserViewTests
         {
             int last = h.App.Screen.Height - 1;
             Assert.Equal(0, h.Path.FrameToScreen().Y);
-            Assert.Equal(1, h.List.FrameToScreen().Y);
+            Assert.Equal(2, h.List.FrameToScreen().Y);
             Assert.Equal(last, h.List.FrameToScreen().Bottom);
             Assert.False(h.Browser.FindRow.Visible);
             Assert.Contains("› " + System.IO.Path.GetFileName(h.Root), Row(h, 0));
-            Assert.Contains("a.txt", Row(h, 2));
+            Assert.Contains("a.txt", Row(h, 3));
             Assert.DoesNotContain("Enter Open", Row(h, last));
             Assert.DoesNotContain("← Up", Row(h, last));
             Assert.Contains("^F Find", Row(h, last));
@@ -201,6 +201,40 @@ public sealed partial class BrowserViewTests
             Assert.EndsWith("⇧F10 Context  ^F Find  F10 Menu", Row(h, last).TrimEnd());
             Assert.Contains(PaletteOf(h), command => command.Name == "Context menu" && command.Key == Key.F10.WithShift);
             yield return true;
+        }
+    }
+
+    [Fact]
+    public void Temporary_browser_offers_promotion_and_omits_file_management()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body, width: 150,
+            prepare: h => h.Browser.IsTemporary = true);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            string hints = Row(h, h.App.Screen.Height - 1);
+            Assert.Contains("F6 Editor", hints);
+            Assert.Contains("Ctrl+T Move to tab", hints);
+            Assert.DoesNotContain("Del Delete", hints);
+            var commands = PaletteOf(h).Select(command => command.Name).ToArray();
+            Assert.Contains("Move to tab", commands);
+            Assert.Contains("New file…", commands);
+            Assert.DoesNotContain("New folder…", commands);
+            Assert.DoesNotContain("Rename…", commands);
+            Assert.DoesNotContain("Delete", commands);
+            Assert.DoesNotContain("Split", commands);
+            Press(h, Key.R.WithCtrl);
+            Press(h, Key.Delete);
+            Press(h, Key.F6.WithShift);
+            yield return true;
+            Assert.Empty(h.Host.Jobs);
+            Assert.Empty(h.Host.NewTabs);
+            Press(h, Key.T.WithCtrl);
+            yield return true;
+            Assert.Same(h.Browser, Assert.Single(h.Host.NewTabs));
+            Press(h, Key.Esc);
+            yield return true;
+            Assert.Equal(1, h.Host.LeaveCount);
         }
     }
 
@@ -244,7 +278,7 @@ public sealed partial class BrowserViewTests
                     Assert.Equal(Color.None, cells[0, x].Attribute!.Value.Background);
                 }
 
-                Assert.Equal(AppLook.HeaderBackground, cells[1, 0].Attribute!.Value.Background);
+                if (!h.Path.HasFocus) Assert.Equal(AppLook.HeaderBackground, cells[2, 0].Attribute!.Value.Background);
             }
 
             CheckBackgrounds();
@@ -340,7 +374,7 @@ public sealed partial class BrowserViewTests
             Row(h, 0);
             Row(h, 8);
             Row(h, 9);
-            Assert.Contains("Find: ", Row(h, 1));
+            Assert.Contains("Find: ", Row(h, 2));
         }
     }
 
@@ -376,7 +410,7 @@ public sealed partial class BrowserViewTests
             Type(h, "al");
             foreach (bool tick in WaitFor(() => h.Browser.Active.PathPopup.Visible && h.Browser.Active.PathPopup.Rows.Length >= 2, "The path completions")) yield return tick;
             Assert.Equal(-1, h.Browser.Active.PathPopup.Selected);
-            Assert.Contains("│alpha" + System.IO.Path.DirectorySeparatorChar, Row(h, 1));
+            Assert.Contains("│alpha" + System.IO.Path.DirectorySeparatorChar, Row(h, 2));
             Press(h, Key.CursorDown);
             Assert.Equal(0, h.Browser.Active.PathPopup.Selected);
             Press(h, Key.CursorDown);
@@ -756,8 +790,8 @@ public sealed partial class BrowserViewTests
             yield return true;
             Assert.True(h.Browser.FindRow.Visible);
             Assert.True(h.Find.HasFocus);
-            Assert.Contains("Find: ", Row(h, 1));
-            Assert.Equal(2, h.List.FrameToScreen().Y);
+            Assert.Contains("Find: ", Row(h, 2));
+            Assert.Equal(3, h.List.FrameToScreen().Y);
             Type(h, "alp");
             foreach (bool tick in WaitFor(() => h.List.FoundEntries.Count == 1, "The search")) yield return tick;
             // The "Found in" header is the owner's row of the find, so the results are the files below it.
@@ -951,7 +985,7 @@ public sealed partial class BrowserViewTests
     }
 
     [Fact]
-    public void Escape_clears_marks_and_then_leaves_the_browser_one_step_per_press()
+    public void Escape_clears_marks_and_then_stays_in_the_permanent_browser()
     {
         Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
 
@@ -966,7 +1000,7 @@ public sealed partial class BrowserViewTests
             Assert.Equal(0, h.Host.LeaveCount);
             Press(h, Key.Esc);
             yield return true;
-            Assert.Equal(1, h.Host.LeaveCount);
+            Assert.Equal(0, h.Host.LeaveCount);
         }
     }
 
@@ -1824,7 +1858,7 @@ public sealed partial class BrowserViewTests
             menu.Single(command => command.Name == "  KB").Execute!();
             yield return true;
             Assert.Equal(SizeFormat.Kilobytes, h.Host.Formats.Size);
-            Assert.Contains("Size KB", Row(h, 1));
+            Assert.Contains("Size KB", Row(h, 2));
         }
     }
 

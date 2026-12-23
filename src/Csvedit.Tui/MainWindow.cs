@@ -173,14 +173,16 @@ internal sealed partial class MainWindow : Window
         // The grid takes the focus back from the search bar's field when Enter or Tab hands it over; the window's keys still come through the window.
         _grid = new DataGrid { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill(2), AllowsRangeSelection = true, AreaFreezeControls = true, CanFocus = true };
         _grid.Show(_model);
+        _grid.KeyDown += (_, _) => CancelRestoredPosition();
         _grid.Clicked += () =>
         {
+            CancelRestoredPosition();
             RefreshBars();
             SaveFrozen();
         };
         _grid.CellActivated += (row, column) => EditCell(row, column, multiline: false);
         _grid.CellRightClicked += (row, column) => ShowContextCommands(row, column);
-        _grid.Scrolled += FollowField;
+        _grid.Scrolled += () => { CancelRestoredPosition(); FollowField(); };
         _grid.ColumnRightClicked += column => ShowContextCommands(null, column);
         _grid.FreezeRefused += message => ShowMessage(message, error: true);
         _grid.PasteRequested += text =>
@@ -212,6 +214,7 @@ internal sealed partial class MainWindow : Window
         WriteRaw = sequence => App?.Driver?.WriteRaw(sequence);
 
         ApplyPending();
+        ApplyViewState();
         _formulaEngine.Update(_model.Map);
         _hints.Show(CsveditHints.Grid, CsveditHints.Right);
         RefreshBars();
@@ -259,6 +262,7 @@ internal sealed partial class MainWindow : Window
         GridLayout previousLayout = _model.Layout;
         _model.Refresh();
         ApplyPending();
+        ApplyViewState();
         _formulaEngine.Update(_model.Map);
         FinishFormulaCopy();
         if (!ReferenceEquals(previousLayout, _model.Layout))

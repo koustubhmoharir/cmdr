@@ -68,6 +68,9 @@ internal sealed partial class RenderedView
         return wrapped ? LinkMove.Wrapped : LinkMove.Moved;
     }
 
+    /// <summary>The position waiting for the first layout, if any.</summary>
+    internal (int Caret, int Top)? PendingPosition { get; private set; }
+
     /// <summary>
     /// Places the caret at a source offset and the top line at the line of another offset, as an anchor link and a Back do. A unit that hides
     /// the caret is unfolded (see <see cref="UnfoldHiding"/>), the top line is the line of <paramref name="topOffset"/> as far as the end of the
@@ -76,7 +79,10 @@ internal sealed partial class RenderedView
     /// </summary>
     /// <param name="caretOffset">The caret's absolute source offset.</param>
     /// <param name="topOffset">The absolute source offset whose line is the top line.</param>
-    public void GoTo(int caretOffset, int topOffset) => WhenLaidOut(() => ApplyGoTo(caretOffset, topOffset));
+    public void GoTo(int caretOffset, int topOffset)
+    {
+        WhenLaidOut(() => ApplyGoTo(caretOffset, topOffset), (caretOffset, topOffset));
+    }
 
     /// <summary>
     /// Places the caret at a source offset, as <see cref="GoTo"/> does, and shows the caret's row in the middle of the rows, as far as the document
@@ -104,11 +110,14 @@ internal sealed partial class RenderedView
     });
 
     // Runs a go-to now when the view has a layout, and otherwise keeps it for the first layout (see TakePendingGoTo).
-    private void WhenLaidOut(Action goTo)
+    private void WhenLaidOut(Action goTo, (int Caret, int Top)? position = null)
     {
+        PendingPosition = null;
+        _pendingGoTo = null;
         if (!SyncLayout())
         {
             _pendingGoTo = goTo;
+            PendingPosition = position;
             return;
         }
 
@@ -172,6 +181,7 @@ internal sealed partial class RenderedView
         }
 
         _pendingGoTo = null;
+        PendingPosition = null;
         goTo();
         return true;
     }

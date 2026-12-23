@@ -635,7 +635,7 @@ public sealed class BrowserSplitTests
             Assert.Equal(40, divider);
             for (int row = 0; row < 11; row++)
             {
-                Assert.Equal("│", CellAt(h, row, divider).Grapheme);
+                Assert.Equal(row == 1 ? "┼" : "│", CellAt(h, row, divider).Grapheme);
             }
 
             // The divider stops above the hints, which are drawn across it.
@@ -678,7 +678,7 @@ public sealed class BrowserSplitTests
 
         IEnumerable<bool> Body(Harness h)
         {
-            header = Row(h, 1);
+            header = Row(h, 2);
             yield return true;
         }
 
@@ -724,17 +724,17 @@ public sealed class BrowserSplitTests
             yield return true;
             ChooseSize(h, "  KB");
             yield return true;
-            Assert.Equal(1, Row(h, 1).Split("Size KB").Length - 1);
+            Assert.Equal(1, Row(h, 2).Split("Size KB").Length - 1);
 
             foreach (bool tick in Split(h)) yield return tick;
             yield return true;
-            Assert.Equal(2, Row(h, 1).Split("Size KB").Length - 1);
+            Assert.Equal(2, Row(h, 2).Split("Size KB").Length - 1);
 
             ChooseSize(h, "  MB");
             yield return true;
             Assert.Equal(SizeFormat.Megabytes, h.Host.Formats.Size);
-            Assert.Equal(2, Row(h, 1).Split("Size MB").Length - 1);
-            Assert.DoesNotContain("Size KB", Row(h, 1));
+            Assert.Equal(2, Row(h, 2).Split("Size MB").Length - 1);
+            Assert.DoesNotContain("Size KB", Row(h, 2));
         }
     }
 
@@ -759,7 +759,8 @@ public sealed class BrowserSplitTests
             h.App.LayoutAndDraw();
 
             Assert.Equal(20, Row(h, 0).Length);
-            Assert.Equal(11, Enumerable.Range(0, 11).Count(row => Row(h, row).Contains('│')));
+            Assert.Equal(10, Enumerable.Range(0, 11).Count(row => Row(h, row).Contains('│')));
+            Assert.Contains('┼', Row(h, 1));
         }
     }
 }

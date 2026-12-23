@@ -127,7 +127,7 @@ public sealed class ScratchpadEditorFactory : IEditorFactory, IEditorFactoryRefu
     }
 }
 
-internal sealed class PadSession : IEditorSession, IEditorHistory
+internal sealed class PadSession : IEditorSession, IEditorHistory, IEditorViewState
 {
     private readonly PadWindow _window;
     private readonly PadSaver _saver;
@@ -159,6 +159,8 @@ internal sealed class PadSession : IEditorSession, IEditorHistory
     public void Deactivate() => _window.DeactivateSession();
     public void Save(Action<bool> completed) => _window.SaveSession(completed);
     public Action CapturePosition() => _window.CapturePosition();
+    public string CaptureViewState() => _window.CaptureViewState();
+    public void RestoreViewState(string state) => _window.RestoreViewState(state);
 
     public void Dispose()
     {

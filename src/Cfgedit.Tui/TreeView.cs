@@ -77,6 +77,56 @@ internal sealed class TreeView : View, IMenuAnchor
         CanFocus = true;
     }
 
+    private int[][]? _savedCollapsed;
+
+    internal sealed record SavedTree(int[] Selected, bool End, int Part, int Top, int[][] Collapsed);
+
+    private static int[] Indices(DocNode node)
+    {
+        var result = new List<int>();
+        while (node.Parent is { } parent)
+        {
+            int index = 0;
+            while (index < parent.Children.Count && parent.Children[index] != node) index++;
+            result.Add(index);
+            node = parent;
+        }
+        result.Reverse();
+        return result.ToArray();
+    }
+
+    private DocNode NodeAt(int[] indices)
+    {
+        DocNode node = _document!.Root;
+        foreach (int index in indices)
+        {
+            if (index < 0 || index >= node.Children.Count) break;
+            node = node.Children[index];
+        }
+        return node;
+    }
+
+    internal SavedTree CaptureViewState() => new(
+        CursorNode is { } node ? Indices(node) : [], CursorIsEnd, _part, _top,
+        _document is null ? [] : _savedCollapsed ??= _collapsed.Select(path => _document.Resolve(path)).OfType<DocNode>().Select(Indices).ToArray());
+
+    internal void RestoreViewState(SavedTree saved)
+    {
+        if (_document is null || saved.Selected is null || saved.Collapsed is null) return;
+        _collapsed = saved.Collapsed.Where(path => path is not null).Select(path => NodeAt(path).Path).ToHashSet();
+        Rebuild();
+        DocNode wanted = NodeAt(saved.Selected);
+        int row = VisibleRowOf(wanted) ?? 0;
+        int endRow = saved.End ? IndexOf(wanted.Path, true) : -1;
+        _row = endRow >= 0 ? endRow : row;
+        _part = ClampPart(_row, Math.Max(0, saved.Part));
+        _preferred = _part;
+        _top = Math.Max(0, saved.Top);
+        ClampTop();
+        SetNeedsDraw();
+        Notify();
+    }
+
     /// <summary>Raised after the cursor moves, or the document or the collapsed set changes, so that the detail line can follow.</summary>
     public event Action? CursorChanged;
 
@@ -571,6 +621,7 @@ internal sealed class TreeView : View, IMenuAnchor
     /// <summary>Flattens the document into rows, and drops everything derived from the old rows.</summary>
     private void Rebuild()
     {
+        _savedCollapsed = null;
         _rows = _document is null ? [] : DocRows.Visible(_document, _collapsed);
         _indexOf.Clear();
         for (int i = 0; i < _rows.Count; i++)

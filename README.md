@@ -62,7 +62,7 @@ folder. `./publish.ps1` (PowerShell) publishes dbx and termex for the current pl
 them: on Windows it adds that folder to the user PATH, on Linux it links `~/.local/bin/dbx` and `~/.local/bin/termex` to
 the executables. It also removes the executables that earlier versions published for cmdr, logvu, cfgedit, mdedit and csvedit
 from `publish/<rid>/`, and the links to them in `~/.local/bin`. `-All` also publishes for `win-x64` and `linux-x64`; `-NoInstall` skips the install; `-NoRestore` skips the NuGet restore, which is usually unnecessary once a run has restored the same RIDs. It publishes all of
-them in one MSBuild run (`publish.proj`, which lists the applications), so shared projects are restored and built once. On first run a published executable unpacks one small native library of a dependency under `%TEMP%\.net\` on
+them in one MSBuild run (`publish.proj`, which lists the applications), so shared projects are restored and built once. On first run a published executable unpacks native libraries of dependencies under `%TEMP%\.net\` on
 Windows or `~/.net/` on Linux (override with `DOTNET_BUNDLE_EXTRACT_BASE_DIR`).
 
 Run the tests with `dotnet test`.
@@ -72,10 +72,14 @@ The version is set by hand in `Directory.Build.props`.
 ## Usage
 
 ```sh
+termex --restore
+termex --restore .
 termex <config.json>
 termex --as cmdr <config.json>
 termex --version
 ```
+
+A plain launch starts fresh. `termex --restore` saves and reopens the default workspace, while `termex --restore .` uses a separate workspace for the current physical folder. See [workspace restoration](docs/termex.md#workspace).
 
 termex opens a cmdr config in a tab in run mode: commands can be started, stopped and restarted, and the tree
 cannot be edited. Alt+E switches the tab between the two modes, and edit mode lets groups and
@@ -86,7 +90,7 @@ them (Ctrl+C) and try again.
 If the config file does not exist, termex asks whether to create it. Yes opens an empty list in edit
 mode, and the first save (Ctrl+S) creates the file. No opens nothing.
 
-termex keeps the list of recently used files, for all its editors. In a cmdr tab, Ctrl+O shows the browser tab, where another
+termex keeps the list of recently used files, for all its editors. In a cmdr tab, Ctrl+O toggles a temporary browser above the editor, where another
 file can be opened; see [docs/termex.md](docs/termex.md).
 
 Commands and groups can be added and edited in the UI (in edit mode) or in the file.
@@ -536,7 +540,7 @@ Both modes:
 | F3 / Shift+F3, or n / N in a pane | Next / previous match |
 | Ctrl+S | Save |
 | Ctrl+F1 | Open the command palette: the commands of the focused pane and row (as the bottom row shows them, and more), with their keys, under a filter field. Typing filters (every word typed must occur in a name or key), Enter or a double-click runs the selected command as its key would, Esc, Ctrl+F1 or a click on X beside the filter closes it. Opened from the search field, it lists the commands of the pane the search acts on and runs the chosen one there; Esc gives the focus back to the field. The `^F1 Commands` button at the right of the bottom row opens it too |
-| Ctrl+O | Show the browser tab, to open another file (see [docs/termex.md](docs/termex.md#browser)) |
+| Ctrl+O | Toggle the temporary browser above the editor, to open another file (see [docs/termex.md](docs/termex.md#browser)) |
 | Ctrl+Q | Quit |
 
 Run mode:

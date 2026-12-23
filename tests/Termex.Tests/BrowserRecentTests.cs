@@ -879,7 +879,7 @@ public sealed partial class BrowserViewTests
     }
 
     [Fact]
-    public void Esc_twice_from_a_typed_find_ends_it_and_a_third_Esc_leaves_the_browser()
+    public void Esc_twice_from_a_typed_find_ends_it_and_a_third_Esc_stays_in_the_browser()
     {
         RecentScenario(Body);
 
@@ -903,7 +903,7 @@ public sealed partial class BrowserViewTests
             Press(h, Key.Esc);
             yield return true;
 
-            Assert.Equal(1, h.Host.LeaveCount);
+            Assert.Equal(0, h.Host.LeaveCount);
         }
     }
 

@@ -57,9 +57,10 @@ internal sealed partial class BrowserView
         if (any) open.Add(new PaletteCommand("Open", OpenSelected, "Enter"));
         if (single && !targets[0].IsFolder) open.Add(new PaletteCommand("Open with…", OpenWithSelected, "^Enter"));
 
-        var change = new List<PaletteCommand> { new("New file…", () => NewItem(FileButton), "^N"), new("New scratchpad…", NewScratchpad), new("New folder…", () => NewItem(FolderButton), "^Shift+N") };
-        if (single) change.Add(new PaletteCommand("Rename…", Rename, "^R"));
-        if (any)
+        var change = new List<PaletteCommand> { new("New file…", () => NewItem(FileButton), "^N"), new("New scratchpad…", NewScratchpad) };
+        if (!IsTemporary) change.Add(new("New folder…", () => NewItem(FolderButton), "^Shift+N"));
+        if (!IsTemporary && single) change.Add(new PaletteCommand("Rename…", Rename, "^R"));
+        if (!IsTemporary && any)
         {
             string copyText = Other is null ? "Copy…" : "Copy to other side";
             string moveText = Other is null ? "Move…" : "Move to other side";
@@ -77,10 +78,14 @@ internal sealed partial class BrowserView
             new("Find in files", ShowContentFind, "Alt+F"),
             new("File types…", ChooseFileType),
             .. FormatCommands(),
-            new("Refresh", list.Refresh, "F5"),
-            _panes.Count > 1 ? new PaletteCommand("Close this side", ToggleSplit, "F6") : new PaletteCommand("Split", ToggleSplit, "F6"),
-            new("New browser tab", () => _host.NewBrowserTab(this), "⇧F6"),
+            new("Refresh", RefreshActive, "F5"),
         ];
+        if (IsTemporary) view.Add(new PaletteCommand("Move to tab", () => _host.NewBrowserTab(this), "^T"));
+        else
+        {
+            view.Add(_panes.Count > 1 ? new PaletteCommand("Close this side", ToggleSplit, "F6") : new PaletteCommand("Split", ToggleSplit, "F6"));
+            view.Add(new PaletteCommand("New browser tab", () => _host.NewBrowserTab(this), "⇧F6"));
+        }
         if (list.IsSearching) view.AddRange(FindCommands(list));
         if (Other is { } other) view.Add(new PaletteCommand("Other side to this folder", () => other.List.Open(_active.Folder)));
         var terminal = new List<PaletteCommand>
@@ -124,6 +129,7 @@ internal sealed partial class BrowserView
         var view = new List<PaletteCommand>
         {
             new("Find", FilePreview.FindKey, "^F"),
+            new("Go to line…", () => _active.Preview.GoToLine(), "^G"),
             new("Find next", Key.F3, "F3"),
             new("Find previous", Key.F3.WithShift, "⇧F3"),
             new("Word wrap", Key.W.WithAlt, "Alt+W"),
@@ -134,6 +140,7 @@ internal sealed partial class BrowserView
         view.Add(new PaletteCommand("Close", Key.Esc, "Esc"));
         view.Add(new PaletteCommand("Refresh", Key.F5, "F5"));
         view.Add(new PaletteCommand("Path", Key.L.WithCtrl, "Alt+D / ^L"));
+        if (IsTemporary) view.Add(new PaletteCommand("Move to tab", () => _host.NewBrowserTab(this), "^T"));
         IReadOnlyList<PaletteCommand> copy = _host.CopyPathItems(_active.PreviewPath!);
         IReadOnlyList<PaletteCommand>[] groups = [view, copy];
         return groups.Where(group => group.Count > 0).ToArray();
@@ -393,7 +400,12 @@ internal sealed partial class BrowserView
         BrowserPane pane = _active;
         string parent = pane.List.Folder;
         string? created = null;
-        AskUntil(AskNewItem, string.Empty, defaultButton, answer =>
+        void Ask(string initial, int button, Action<TextInputDialog.Answer?> done)
+        {
+            if (IsTemporary) AskName("New file", initial, name => done(name is null ? null : new TextInputDialog.Answer(name, FileButton)));
+            else AskNewItem(initial, button, done);
+        }
+        AskUntil(Ask, string.Empty, defaultButton, answer =>
         {
             string name = answer.Text;
             string? problem = FileOperations.CheckName(name);

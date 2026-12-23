@@ -52,6 +52,15 @@ internal sealed class TableView : View, IMenuAnchor
     /// <summary>Raised after the cursor moves or the table is set, so that the detail line can follow.</summary>
     public event Action? CursorChanged;
 
+    internal (int Top, int Left) SavedScroll => (_top, _left);
+    internal void RestoreScroll(int top, int left)
+    {
+        if (_model is null) return;
+        _top = Math.Clamp(top, 0, Math.Max(0, _model.Rows.Count - 1));
+        _left = Math.Clamp(left, 0, Math.Max(0, _model.Columns.Count - 1));
+        SetNeedsDraw();
+    }
+
     /// <summary>The index of the cursor's row.</summary>
     internal int CursorRow => _row;
 

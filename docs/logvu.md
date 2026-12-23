@@ -149,7 +149,7 @@ Ctrl+F1 (or a click on `^F1 Commands`) opens the command palette: the commands o
 | `-` or `_` / `=` or `+` | Lower / raise the minimum level (any → Debug → Info → Warn → Error → Fatal), keeping the rest of the filter |
 | Mouse | Wheel scrolls; a click selects (and pauses); dragging selects text within that row; a double-click opens the event's detail |
 | `c` | Copy the selected text, or without a selection the whole event as its detail shows it with everything expanded, with the indentation the lines share removed |
-| Ctrl+O | Show the browser tab, to open another file (see [termex](termex.md#browser)) |
+| Ctrl+O | Toggle the temporary browser above the editor, to open another file (see [termex](termex.md#browser)) |
 | F4 | Edit the config in cfgedit; after a save, reopen the set with the active filter (see Editing the config) |
 | Esc | Clears a selection; without one, cancels a running scan |
 | Ctrl+F1 | Open the command palette |

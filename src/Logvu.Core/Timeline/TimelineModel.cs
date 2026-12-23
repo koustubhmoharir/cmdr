@@ -111,6 +111,9 @@ public sealed partial class TimelineModel
     /// <summary>The selected row, or <c>null</c> when there are no rows.</summary>
     public EventRow? SelectedRow => _rows.Count == 0 ? null : _rows[_selected];
 
+    /// <summary>The target and screen row of an outstanding positioned reload, if any.</summary>
+    public (RowKey Key, int ScreenRow)? PendingPosition => _pivot is { } key ? (key, _pivotScreenRow) : null;
+
     /// <summary>
     /// The rows the owner shows: the page held while a reload is outstanding (see <see cref="IsHolding"/>), otherwise
     /// <see cref="VisibleRows"/>.
@@ -284,7 +287,9 @@ public sealed partial class TimelineModel
     /// jump, a reset or a resume supersedes an outstanding jump.
     /// </summary>
     /// <param name="key">The row to show. Its generation must be in the timeline.</param>
-    public void JumpTo(RowKey key)
+    /// <param name="screenRow">The preferred viewport row, clamped to the viewport; null keeps the normal jump placement.</param>
+    /// <param name="screenRow">Preferred row in the viewport when restoring a saved position.</param>
+    public void JumpTo(RowKey key, int? screenRow = null)
     {
         int index = LoadedIndex(key);
         SetPaused();
@@ -293,7 +298,11 @@ public sealed partial class TimelineModel
             // The selection the caller made supersedes queued navigation and any pivot of an earlier reload.
             _queue.Clear();
             _pivot = null;
-            if (index < _top || index >= _top + _height)
+            if (screenRow is int requested)
+            {
+                _top = index - Math.Clamp(requested, 0, Math.Max(0, _height - 1));
+            }
+            else if (index < _top || index >= _top + _height)
             {
                 _top = index - _height / 2;
             }
@@ -304,7 +313,7 @@ public sealed partial class TimelineModel
         {
             BeginReload();
             _pivot = key;
-            _pivotScreenRow = _height / 2;
+            _pivotScreenRow = screenRow is int requested ? Math.Clamp(requested, 0, Math.Max(0, _height - 1)) : _height / 2;
             Request(LoadKind.Newer, key, inclusive: true);
         }
 
