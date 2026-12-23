@@ -86,7 +86,7 @@ public class CanvasPropertyTests
             case 23:
                 return $"Redo {editor.Redo()}";
             case 24:
-                return $"Insert {editor.Insert()}";
+                return $"Insert {editor.Insert(above: flag)} {flag}";
             case 25:
                 int kind = random.Next(3);
                 return $"New {kind} {(kind == 0 ? editor.NewText() : kind == 1 ? editor.NewList() : editor.NewGrid())}";

@@ -19,12 +19,12 @@ public sealed partial class PadEditor
         return NewBlock(grid, TextPlace.Cell(0, 0));
     }
 
-    /// <summary>A new item below the cursor's, or a new row, also from inside a cell.</summary>
-    public bool Insert() => Cursor switch
+    /// <summary>A new item or grid row below the cursor's, or above it; a row also from inside a cell.</summary>
+    public bool Insert(bool above = false) => Cursor switch
     {
-        ItemCursor item => Command(Run.None, () => InsertItem(item)),
+        ItemCursor item => Command(Run.None, () => InsertItem(item, above)),
         GridCursor or TextCursor { Place.Kind: TextPlaceKind.Cell } => OnCell((grid, cell) =>
-            InsertRow(grid, cell.Row + 1, cell.Column, cell.Entry)),
+            InsertRow(grid, above ? cell.Row : cell.Row + 1, cell.Column, cell.Entry)),
 
         // A grid without rows has no cell to add one from.
         OnBlockCursor on when Find(on.Block) is GridBlock { Rows.Length: 0 } grid =>

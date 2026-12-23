@@ -60,7 +60,7 @@ internal sealed partial class PadWindow
                 Add("Move block down", () => _editor.Move(PadDirection.Down, true), "⇧↓");
                 if (block is GridBlock { Rows.Length: 0 })
                 {
-                    Add("New row", () => _editor.Insert(), "^N");
+                    Add("New row", () => _editor.Insert(), "Alt+I");
                 }
 
                 Add("Remove block", () => _editor.Delete(), "Del");
@@ -68,7 +68,8 @@ internal sealed partial class PadWindow
 
             case ItemCursor:
                 Add("Edit item", () => _editor.Enter(), "Enter");
-                Add("New item below", () => _editor.Insert(), "^N");
+                Add("New item below", () => _editor.Insert(), "Alt+I");
+                Add("New item above", () => _editor.Insert(above: true), "Alt+⇧I");
                 Add("Remove item", () => _editor.Delete(), "Del");
                 Add("Move item up", () => _editor.Rearrange(PadDirection.Up), "Alt+↑");
                 Add("Move item down", () => _editor.Rearrange(PadDirection.Down), "Alt+↓");
@@ -79,7 +80,6 @@ internal sealed partial class PadWindow
             case GridCursor:
                 Add("Edit cell", () => _editor.Enter(), "Enter");
                 Add("Clear cells", () => _editor.Delete(), "Del");
-                Add("New row below", () => _editor.Insert(), "^N");
                 Add("Move row up", () => _editor.Rearrange(PadDirection.Up), "Alt+↑");
                 Add("Move row down", () => _editor.Rearrange(PadDirection.Down), "Alt+↓");
                 Add("Move column left", () => _editor.Rearrange(PadDirection.Left), "Alt+←");
@@ -102,7 +102,6 @@ internal sealed partial class PadWindow
             Add("New line in cell", () => _editor.NewLine(), "⇧Enter");
             Add("Next cell", () => _editor.Tab(), "Tab");
             Add("Previous cell", () => _editor.Tab(back: true), "⇧Tab");
-            Add("New row below", () => _editor.Insert(), "^N");
         }
         else if (text is not null)
         {
@@ -114,9 +113,12 @@ internal sealed partial class PadWindow
         if (cursor is GridCursor || inCell)
         {
             Add("Column width…", EditColumnWidth);
-            Add("New column", () => _editor.InsertColumn(), "^⇧N");
-            Add("Remove row", () => _editor.RemoveRow(), inCell ? "" : "^Del");
-            Add("Remove column", () => _editor.RemoveColumn(), inCell ? "" : "^⇧Del");
+            Add("New row below", () => _editor.Insert(), "Alt+I");
+            Add("New row above", () => _editor.Insert(above: true), "Alt+⇧I");
+            Add("New column right", () => _editor.InsertColumn(), "^I");
+            Add("New column left", () => _editor.InsertColumn(left: true), "^⇧I");
+            Add("Remove row", () => _editor.RemoveRow(), inCell ? "" : "Alt+Del");
+            Add("Remove column", () => _editor.RemoveColumn(), inCell ? "" : "^Del");
             Add("Header row", () => _editor.ToggleHeader());
         }
 

@@ -102,10 +102,10 @@ public sealed partial class PadEditor
         return SetItems(list, items, cursor with { Place = TextPlace.Item(first), Offset = caret, Anchor = caret, Wanted = null });
     }
 
-    private bool InsertItem(ItemCursor cursor)
+    private bool InsertItem(ItemCursor cursor, bool above)
     {
         var list = (ListBlock)Find(cursor.Block)!;
-        int at = SubtreeEnd(list.Items, cursor.Item);
+        int at = above ? cursor.Item : SubtreeEnd(list.Items, cursor.Item);
         ImmutableArray<ListItem> items = list.Items.Insert(at, new ListItem(list.Items[cursor.Item].Level, string.Empty));
         return SetItems(list, items, new TextCursor(list.Id, TextPlace.Item(at), 0, 0, null) { Entry = cursor.Entry });
     }

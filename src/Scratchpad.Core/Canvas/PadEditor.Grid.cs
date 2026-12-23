@@ -8,15 +8,15 @@ public sealed partial class PadEditor
     /// <summary>The width of a new grid's columns.</summary>
     private const int NewColumnWidth = 10;
 
-    /// <summary>Adds an empty column right of the cursor's, as wide as that one.</summary>
-    public bool InsertColumn() => OnCell((grid, cursor) =>
+    /// <summary>Adds an empty column right or left of the cursor's, as wide as that one.</summary>
+    public bool InsertColumn(bool left = false) => OnCell((grid, cursor) =>
     {
         if (grid.ColumnWidths.Length >= PadLimits.MaxColumns)
         {
             return false;
         }
 
-        int at = cursor.Column + 1;
+        int at = left ? cursor.Column : cursor.Column + 1;
         GridBlock changed = grid with
         {
             ColumnWidths = grid.ColumnWidths.Insert(at, grid.ColumnWidths[cursor.Column]),

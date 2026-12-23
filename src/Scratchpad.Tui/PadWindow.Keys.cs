@@ -13,15 +13,18 @@ internal sealed partial class PadWindow
 {
     internal static readonly Key OutlineKey = Key.O.WithAlt;
 
-    /// <summary>A new block, item or grid row.</summary>
-    internal static readonly Key NewKey = Key.N.WithCtrl;
+    /// <summary>A new block, or an item or grid row below; Ctrl+N does the same. In a grid Alt is for rows and Ctrl for columns.</summary>
+    internal static readonly Key NewKey = Key.I.WithAlt;
 
-    internal static readonly Key NewColumnKey = Key.N.WithCtrl.WithShift;
+    /// <summary>A new item or grid row above.</summary>
+    internal static readonly Key NewAboveKey = Key.I.WithAlt.WithShift;
 
-    /// <summary>Removes the selected rows on a grid cell; inside a text it deletes a word.</summary>
-    internal static readonly Key RemoveRowKey = Key.Delete.WithCtrl;
+    internal static readonly Key NewColumnKey = Key.I.WithCtrl;
+    internal static readonly Key NewColumnLeftKey = Key.I.WithCtrl.WithShift;
+    internal static readonly Key RemoveRowKey = Key.Delete.WithAlt;
 
-    internal static readonly Key RemoveColumnKey = Key.Delete.WithCtrl.WithShift;
+    /// <summary>Removes the selected columns on a grid cell; inside a text it deletes a word.</summary>
+    internal static readonly Key RemoveColumnKey = Key.Delete.WithCtrl;
 
     /// <summary>The message when a new block is asked for where there is something.</summary>
     internal const string NotEmptyPlace = "Not on an empty place";
@@ -169,13 +172,17 @@ internal sealed partial class PadWindow
         {
             _editor.Esc();
         }
-        else if (key == NewKey)
+        else if (key == NewKey || key == Key.N.WithCtrl)
         {
             Insert();
         }
-        else if (key == NewColumnKey)
+        else if (key == NewAboveKey)
         {
-            _editor.InsertColumn();
+            _editor.Insert(above: true);
+        }
+        else if (key == NewColumnKey || key == NewColumnLeftKey)
+        {
+            _editor.InsertColumn(left: key == NewColumnLeftKey);
         }
         else if (key == Key.Delete)
         {
@@ -189,20 +196,20 @@ internal sealed partial class PadWindow
         {
             _editor.DeleteWordLeft();
         }
-        else if (key == RemoveRowKey && _editor.Cursor is GridCursor)
+        else if (key == RemoveColumnKey && _editor.Cursor is GridCursor)
         {
-            _editor.RemoveRow();
+            _editor.RemoveColumn();
         }
         else if (key == Key.Delete.WithCtrl)
         {
             _editor.DeleteWordRight();
         }
-        else if (key == RemoveColumnKey)
+        else if (key == RemoveRowKey)
         {
             // Not from inside a text, where Ctrl+Delete is about a word.
             if (_editor.Cursor is GridCursor)
             {
-                _editor.RemoveColumn();
+                _editor.RemoveRow();
             }
         }
         else if (key == Key.A.WithCtrl)
