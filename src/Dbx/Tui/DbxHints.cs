@@ -9,6 +9,7 @@ namespace Dbx.Tui;
 internal enum DbxAction
 {
     Connections,
+    ConnectionMenu,
     NewQuery,
     CloseQuery,
     Run,
@@ -156,6 +157,7 @@ internal static class DbxHints
     /// <summary>The window's commands, in the order the hints row and the palette show them.</summary>
     public static IReadOnlyList<DbxCommand> Commands { get; } =
     [
+        new(DbxAction.ConnectionMenu, "Connection menu", Key.F10, "F10", null, _ => true),
         new(DbxAction.Connections, "Connections", Key.O.WithCtrl, "^O", "^O Connections", _ => true),
         new(DbxAction.NewQuery, "New query", Key.N.WithCtrl, "^N", "^N New", state => state.Connection),
         new(DbxAction.CloseQuery, "Close tab", Key.F4.WithCtrl, "^F4", null, state => state.Tab),
@@ -163,10 +165,10 @@ internal static class DbxHints
         new(DbxAction.OpenQuery, "Open…", Key.P.WithCtrl, "^P", "^P Open", state => state.Connection),
         new(DbxAction.Save, "Save query", Key.S.WithCtrl, "^S", "^S Save", state => state.Query && state.Savable),
         new(DbxAction.SaveAs, "Save as…", Key.S.WithAlt, "Alt+S", null, state => state.Query && state.HasText),
-        new(DbxAction.PreviousQuery, "Previous tab", PreviousQueryKey, "^[", null, state => state.MoreTabs, Alternates: [Key.PageUp.WithCtrl]),
-        new(DbxAction.NextQuery, "Next tab", NextQueryKey, "^]", null, state => state.MoreTabs, Alternates: [Key.PageDown.WithCtrl]),
-        new(DbxAction.PreviousConnection, "Previous connection", PreviousConnectionKey, "^Shift+[", null, state => state.MoreConnections, Alternates: [Key.PageUp.WithAlt]),
-        new(DbxAction.NextConnection, "Next connection", NextConnectionKey, "^Shift+]", null, state => state.MoreConnections, Alternates: [Key.PageDown.WithAlt]),
+        new(DbxAction.PreviousQuery, "Previous tab", Key.PageUp.WithCtrl, "^PgUp", null, state => state.MoreTabs, Alternates: [PreviousQueryKey]),
+        new(DbxAction.NextQuery, "Next tab", Key.PageDown.WithCtrl, "^PgDn", null, state => state.MoreTabs, Alternates: [NextQueryKey]),
+        new(DbxAction.PreviousConnection, "Previous connection", Key.PageUp.WithAlt, "Alt+PgUp", null, state => state.MoreConnections, Alternates: [PreviousConnectionKey, Key.PageUp.WithCtrl.WithShift]),
+        new(DbxAction.NextConnection, "Next connection", Key.PageDown.WithAlt, "Alt+PgDn", null, state => state.MoreConnections, Alternates: [NextConnectionKey, Key.PageDown.WithCtrl.WithShift]),
         .. NumberedTabs(),
         new(DbxAction.SwitchPane, "Switch pane", Key.F6, "F6", null, state => state.Connection && !state.BuiltIn),
         new(DbxAction.EditConfig, "Edit config", Key.F4, "F4", null, _ => true),

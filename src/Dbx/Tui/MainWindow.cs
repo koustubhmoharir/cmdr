@@ -373,6 +373,12 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
             RefreshHints();
         }
 
+        if (key == Key.I.WithCtrl && _results.HasFocus && Workspace.SelectedQueryTab is not null && _results.ShownSet is not null)
+        {
+            OpenResultDraft();
+            return true;
+        }
+
         // Esc in the results pane closes an open search. In the bar, Esc is the bar's own: it clears the field, and then closes the bar.
         if (key == Key.Esc && _search.IsOpen && _results.HasFocus)
         {
@@ -394,21 +400,21 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
             return true;
         }
 
-        if (key == CommandPalette.OpenKey)
+        if (key == CommandPalette.OpenKey || key == Key.F10.WithShift)
         {
             // From a search bar the palette's commands are those of the content it searches, and the chosen key goes to that content (the field would
             // type it): the results pane for the grid's bar, the query editor for the text's.
             if (_search.Bar.HasFieldFocus)
             {
-                CommandPalette.Show(_app, _search.Bar, () => _results.SetFocus(), WindowPaletteCommands);
+                CommandPalette.Show(_app, _search.Bar, () => _results.SetFocus(), WindowPaletteCommands, dismissOutside: true);
             }
             else if (_textSearch.Bar.HasFieldFocus)
             {
-                CommandPalette.Show(_app, _textSearch.Bar, () => _shown?.SetFocus(), WindowPaletteCommands);
+                CommandPalette.Show(_app, _textSearch.Bar, () => _shown?.SetFocus(), WindowPaletteCommands, dismissOutside: true);
             }
             else
             {
-                CommandPalette.Show(_app, WindowPaletteCommands());
+                CommandPalette.Show(_app, WindowPaletteCommands(), dismissOutside: true);
             }
 
             return true;
@@ -456,6 +462,9 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
     {
         switch (action)
         {
+            case DbxAction.ConnectionMenu:
+                ShowConnectionMenu();
+                break;
             case DbxAction.Connections:
                 ShowConnections();
                 break;
@@ -547,7 +556,7 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         Refresh();
     }
 
-    // Ctrl+F4: the selected tab closes. A built-in tab closes without a question, as it is never modified. A query tab is confirmed first when
+    // Ctrl+F4: the selected tab closes. A modified table draft asks before discarding changes. A query tab is confirmed first when
     // it has a running query or changes that are not saved, with Close as the default.
     private void CloseTab()
     {
@@ -564,6 +573,8 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         {
             return;
         }
+
+        if (connection.Tabs[index] is TableDraftTab draft && !CanCloseDrafts([draft])) return;
 
         if (connection.Tabs[index] is QueryTab query)
         {
@@ -605,7 +616,9 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
             return;
         }
 
-        var affected = connection.Tabs.Where((_, index) => index != retainedIndex).OfType<QueryTab>().ToList();
+        var affectedTabs = connection.Tabs.Where((_, index) => index != retainedIndex).ToList();
+        if (!CanCloseDrafts(affectedTabs.OfType<TableDraftTab>())) return;
+        var affected = affectedTabs.OfType<QueryTab>().ToList();
         int running = affected.Count(HasRunningQuery);
         int modified = affected.Count(query => query.IsModified);
         if (running > 0 || modified > 0)
@@ -631,6 +644,19 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         Refresh();
     }
 
+    private bool CanCloseDrafts(IEnumerable<TableDraftTab> drafts)
+    {
+        var list = drafts.ToList();
+        if (list.Any(draft => draft.Busy))
+        {
+            ShowMessage("Wait for the table operation to finish before closing.");
+            return false;
+        }
+
+        return !list.Any(draft => draft.IsModified) ||
+            Confirm.Choose(_app, "Discard table draft", "Discard unsaved table drafts?", "Keep", "Discard") == 1;
+    }
+
     // Alt+R: the selected built-in tab loads its data again; with a query tab, or none, the schema of the connection is refreshed.
     private void RefreshSelectedData()
     {
@@ -654,6 +680,7 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
             return;
         }
 
+        if (!CanCloseDrafts(connection.Tabs.OfType<TableDraftTab>())) return;
         int running = connection.QueryTabs.Count(HasRunningQuery);
         int modified = connection.QueryTabs.Count(query => query.IsModified);
         if (running > 0 || modified > 0)
@@ -695,6 +722,7 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
     private void Quit()
     {
         SyncEditors();
+        if (!CanCloseDrafts(Workspace.ConnectionTabs.SelectMany(c => c.Tabs).OfType<TableDraftTab>())) return;
         int modified = Workspace.ModifiedQueries.Count;
         int running = RunningQueries().Count;
         if (modified > 0 || running > 0)
@@ -1050,7 +1078,7 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         }
 
         ConnectionTab? selectedConnection = Workspace.SelectedConnectionTab;
-        _selector.Show(selectedConnection?.Title, selectedConnection?.QueryTabs.Any(query => query.IsModified) ?? false);
+        _selector.Show(selectedConnection?.Title, selectedConnection?.Tabs.Any(tab => tab.IsModified) ?? false);
         _queryBar.Show(
             selectedConnection?.Tabs.Select(tab => new TabBarItem(tab.Title, tab.IsModified)).ToList() ?? [],
             selectedConnection?.SelectedIndex ?? -1);
@@ -1080,6 +1108,9 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         {
             commands.AddRange(view.PaletteCommands);
         }
+
+        if (Workspace.SelectedQueryTab is not null && _results.ShownSet is not null)
+            commands.Add(new PaletteCommand("New table from result", OpenResultDraft, "Ctrl+I"));
 
         // A window command whose key the view's commands already list is left out: the view names what the key does in the tab (Alt+R is the
         // tab's Refresh there, not Refresh schema).
@@ -1132,8 +1163,15 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
     // selected. A tab is opened only from the definitions of its connection's provider, so the definition is there.
     private void AddBuiltInView(BuiltInTab tab, ConnectionTab connection)
     {
-        BuiltInTabDefinition definition = _builtInTabs(connection.Spec.ProviderInfo).First(candidate => candidate.Kind == tab.Kind);
-        BuiltInTabView view = definition.Create(TabContext(connection));
+        BuiltInTabView view = tab is TableDraftTab draft
+            ? new TableDesignerView(TabContext(connection), draft, Refresh, () =>
+            {
+                if (Workspace.SelectedConnectionTab == connection) RefreshSchema();
+                foreach (var entry in _builtInViews)
+                    if (connection.Tabs.Contains(entry.Key) && entry.Key.Kind == BuiltInTabs.TablesAndViews)
+                        entry.Value.RefreshData();
+            })
+            : _builtInTabs(connection.Spec.ProviderInfo).First(candidate => candidate.Kind == tab.Kind).Create(TabContext(connection));
         view.X = 0;
         view.Y = 0;
         view.Width = Dim.Fill();
@@ -1156,7 +1194,17 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         OpenGeneratedQuery,
         _activityLoader,
         session => FindSessionTab(connection, session),
-        GoToTab);
+        GoToTab,
+        OpenerFor(Config),
+        draft =>
+        {
+            if (Workspace.SelectedConnectionTab == connection && Workspace.OpenDraft(draft) is not null)
+                Refresh();
+        },
+        () => connection.Tabs.OfType<BuiltInTab>()
+            .Select(tab => _builtInViews.GetValueOrDefault(tab))
+            .OfType<TablesAndViewsView>()
+            .SelectMany(view => view.LoadedTables()).ToArray());
 
     // A built-in tab's request for a query tab with generated text: the tab opens after the selected one, unmodified, and the editor shows it
     // with the focus, as a new query does.

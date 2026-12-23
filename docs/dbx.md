@@ -147,6 +147,7 @@ any tabs. Click outside the menu, click **X** or press **Esc** to dismiss it wit
 
 | Key | Action |
 |---|---|
+| F10 | Open the connection selector menu. |
 | Ctrl+O | Connections: open, add, edit, remove, test |
 | Ctrl+N | New query tab |
 | Ctrl+P | Open a built-in tab, a saved query or a built-in query of the connection |
@@ -159,19 +160,20 @@ any tabs. Click outside the menu, click **X** or press **Esc** to dismiss it wit
 | Alt+S | Save as… |
 | Ctrl+F4 | Close the tab |
 | Ctrl+Shift+F4 | Close the connection |
-| Ctrl+[ / Ctrl+] | Previous / next tab (Ctrl+PgUp / Ctrl+PgDn work too) |
+| Ctrl+PgUp / Ctrl+PgDn | Previous / next tab (Ctrl+[ / Ctrl+] also work) |
 | Alt+1 … Alt+9 | Select tab 1 … 9 of the connection (the number the Sessions tab shows) |
-| Ctrl+Shift+[ / Ctrl+Shift+] | Previous / next connection (Alt+PgUp / Alt+PgDn work too) |
+| Alt+PgUp / Alt+PgDn | Previous / next connection (Ctrl+Shift+PgUp / Ctrl+Shift+PgDn and Ctrl+Shift+[ / Ctrl+Shift+] also work) |
 | Tab / Shift+Tab | Move between the editor, results, Messages and Definitions |
 | F6 | Switch between the editor and the results |
 | F4 | Edit the config file in cfgedit |
-| Ctrl+F1 | Open the command palette near the current selection. Click X or press Esc to close it. |
+| Ctrl+F1 | Open the command palette near the current selection. Click outside, click X or press Esc to close it. |
 | Ctrl+Q | Quit (asks when queries are modified or running) |
 
 The tab keys need a terminal that sends them distinctly: Ctrl+[ and Ctrl+Shift+[ need a terminal with the kitty keyboard
 protocol, or Windows. A legacy terminal sends Ctrl+[ as the Escape key, which never switches tabs, and sends Ctrl+] and
-Ctrl+Shift+] as the same key, so there Ctrl+] moves to the next query tab and Ctrl+Shift+[ is not available. The PgUp and
-PgDn keys always work.
+Ctrl+Shift+] as the same key, so there Ctrl+] moves to the next query tab and Ctrl+Shift+[ is not available.
+[Kitty’s default bindings](https://sw.kovidgoyal.net/kitty/conf/) intercept Ctrl+Shift+[ / Ctrl+Shift+] and Ctrl+Shift+PgUp / Ctrl+Shift+PgDn.
+Use Alt+PgUp / Alt+PgDn or F10 to switch connections.
 
 **Definitions.** Press F12 on a table or view name in the SQL editor, or right-click the name and choose
 **Show definition**. Its columns open in the Definitions tab below. The menu uses the name you clicked
@@ -221,7 +223,7 @@ ends the session (an open transaction is rolled back). Errors appear in Messages
 ### Connections
 
 The connections dialog lists name, provider and the connection string with passwords as `********`. Enter opens the
-selected connection (it is tested first; a failure stays in the dialog), Ctrl+T tests it, Ins adds one, F2 edits, Del
+selected connection (it is tested first; a failure stays in the dialog), Ctrl+T tests it, Ctrl+I or Ctrl+N adds one, F2 or Ctrl+R edits, Del
 removes (with its saved queries), Esc closes. In the edit dialog the connection string is shown masked; leaving
 `********` keeps the stored password. The Password field sets a new password, or, as a secret reference, a placeholder
 (`dev/db#password` becomes `${aws-secret:dev/db#password}`). `^T Test` tries the connection without saving; Ctrl+T does the
@@ -247,17 +249,45 @@ and the result of the attempt in its status row. Cancelling the dialog leaves db
 
 ### Queries
 
-Ctrl+P lists the connection's built-in tabs first (marked `tab`, see [Tables and views](#tables-and-views) and [Sessions](#sessions)), then its saved
+Ctrl+P lists the connection's built-in tabs first (marked `tab`, see [Tables and views](#tables-and-views), [Accounts](#accounts) and [Sessions](#sessions)), then its saved
 queries and the provider's built-in ones (tables, views, columns and indexes of a table, routines, sizes or row counts).
-Type to filter; Enter opens the entry in a new tab, or selects its tab when it is open; F2 renames and Del
+Type to filter; Enter opens the entry in a new tab, or selects its tab when it is open; F2 or Ctrl+R renames and Del
 removes a saved query. A query with `{{@p}}` parameters asks for their values before each run, prefilled with the last
 value used in the tab or the declared default.
 
 ### Tables and views
 
 The **Tables and views** tab (Ctrl+P, first entry) lists the tables and views of the connection's database and shows each
-one's details in place. It is read-only. It works on every provider; SQL Server and PostgreSQL show the most. A connection
+one's details in place. It works on every provider; SQL Server and PostgreSQL show the most. A connection
 opens on this tab, alone and selected, when its provider offers it; otherwise it opens with `Query 1`. Ctrl+N adds a query tab.
+
+Press Ctrl+I or choose **Create table…** from the command palette to open a table designer tab. Enter the exact table
+name and optional schema, then edit the column grid (name, type, nullability, key and default). Press Enter from the table name to start entering columns. Type to replace a cell or press F2 to edit it.
+Enter commits and moves down, Tab moves across and Esc cancels the edit. Shift+arrows selects a block.
+Ctrl+I inserts a row, Ctrl+Shift+I inserts above, Alt+Del removes rows, and Alt+Up / Alt+Down moves a row. Space
+toggles nullability or primary key membership. Key positions such as `PK 1` order a composite key; key columns are
+not null, and setting a column nullable removes it from the key. Ctrl+Space offers type suggestions, including matches
+from loaded tables (including on Oracle), other draft columns and provider types. F8 / Shift+F8 visit problems.
+Right-click or press Shift+F10 for the column menu. After pasting a list of names, choose **Fill missing types…**
+from Ctrl+F1 to review matching definitions in loaded tables and repeated suffixes in the draft. This leaves
+explicit types and ambiguous matches alone.
+
+F6 previews SQL, Ctrl+Enter opens it in a query tab for editing and execution, and F5 reviews the SQL and connection
+before creating the table directly. A successful direct creation refreshes the catalog. Ctrl+Z / Ctrl+Y undo and redo.
+Closing a modified draft asks before discarding it.
+
+Select cells to copy or cut with Ctrl+C / Ctrl+X; Ctrl+V pastes tabular data at the current cell, and Delete clears
+selected cells. Choose **Paste sample** from Ctrl+F1 (Ctrl+Shift+V if the terminal passes it through) to infer columns. Choose whether the first row contains
+headings, review the inferred types and evidence, and confirm before replacing existing definitions. Samples cannot
+establish all database constraints or guarantee types for unseen values; review the result. Ctrl+S exports the draft
+as UTF-8 CSV with headers `Schema,Table,Name,Type,Nulls,Key,Default`, one row per column. Existing files require
+overwrite confirmation.
+
+From a table's statement menu, **New table from this table…** copies column definitions and primary key order. Rows,
+identity and generated expressions, indexes, non-primary constraints, collations and other table options are omitted;
+unsupported defaults are omitted and unknown nullability becomes nullable. **New table from result** creates a draft
+from result column names and provider types, without copying rows. Press Ctrl+I in the results grid to open it. Ctrl+I can also mean Tab on some terminals; use the
+command palette if the shortcut is ambiguous.
 
 ```
  Filter: ord▏                                                        37 of 412
@@ -306,6 +336,8 @@ opens on this tab, alone and selected, when its provider offers it; otherwise it
 
 | Key | Action |
 |---|---|
+| Ctrl+I | Open the table designer. |
+| Shift+F10 | Open the selected table’s context menu. |
 | Down / Tab | From the filter to the list (Up on the first line, or Tab, goes back; typing in the list goes to the filter) |
 | Right / Left | Expand / collapse; Left on a line inside goes to its object or section |
 | Shift+Right | Expand the object with all its sections |
@@ -317,6 +349,39 @@ opens on this tab, alone and selected, when its provider offers it; otherwise it
 | Alt+R | Load the list again (expanded objects load their details again) |
 | Alt+S | Open the table statement menu (CRUD and supported DDL) or generate a select for a view |
 | Esc | In the filter: clear it |
+
+### Accounts
+
+Open **Ctrl+P** and type `users` to find the account tab for the selected connection. **Ctrl+F** filters the
+list. Move through the rows to see details, press **Enter** for actions on the selected row, **Ctrl+I** to
+create an account or **Alt+R** to reload. The database determines which accounts you can see and change.
+
+Changes use a separate connection with your current credentials. Check the account and action before
+choosing **Yes**. **No** is the default. Passwords are entered twice in masked fields and never put in a
+query tab. If you change a password used by a saved connection, update the connection or its secret
+separately before reconnecting.
+
+#### SQL Server — Logins and users
+
+Select a server login to see its default database, server roles and matching database users. You can
+create a SQL login, change its password, enable or disable it, set its default database and edit server
+role membership. To map a login, select **Create database user** on the login, choose a database and
+enter a user name. Select a database user to remap it to a different login or change its database roles.
+A missing mapping can mean the login is hidden from your account. Inaccessible databases are marked.
+
+#### PostgreSQL — Roles and users
+
+Ctrl+I creates a role with a password and LOGIN or a group role with NOLOGIN. Enter lets you switch
+LOGIN on or off, change a password, grant or revoke membership and edit direct CONNECT grants for a
+database. A role can retain effective CONNECT after a direct grant is revoked, for example through PUBLIC
+or an inherited role. LOGIN and the server's authentication rules still apply.
+
+#### Oracle — Users and roles
+
+The tab shows the current container, account status, direct roles and system privileges. With access
+to the DBA catalog you can create users and roles, change passwords, lock or unlock accounts and manage
+role grants and CREATE SESSION. A new user needs CREATE SESSION to sign in. Enter names in the exact case
+you want Oracle to store. With limited dictionary access the tab shows your own account and its grants.
 
 ### Sessions
 

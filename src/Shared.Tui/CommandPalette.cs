@@ -51,8 +51,9 @@ public static class CommandPalette
     /// <param name="app">The application.</param>
     /// <param name="commands">The commands, in the order they are shown.</param>
     /// <param name="singleClickAccepts">Whether a single mouse click accepts a command.</param>
+    /// <param name="dismissOutside">Whether an outside click cancels the palette.</param>
     /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
-    public static bool Show(IApplication app, IReadOnlyList<PaletteCommand> commands, bool singleClickAccepts = false)
+    public static bool Show(IApplication app, IReadOnlyList<PaletteCommand> commands, bool singleClickAccepts = false, bool dismissOutside = false)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(commands);
@@ -61,7 +62,7 @@ public static class CommandPalette
             return false;
         }
 
-        return Run(app, commands, new CommandPaletteDialog(app, commands, singleClickAccepts));
+        return Run(app, commands, new CommandPaletteDialog(app, commands, singleClickAccepts), dismissOutside);
     }
 
     /// <summary>Shows grouped commands beside a screen cell or header.</summary>
@@ -83,9 +84,10 @@ public static class CommandPalette
     /// <param name="searchBar">The window's search bar.</param>
     /// <param name="focusContent">Gives the focus to the content the search acts on.</param>
     /// <param name="commands">Makes the commands of the focused content, in the order they are shown.</param>
+    /// <param name="dismissOutside">Whether an outside click cancels the palette.</param>
     /// <returns>True when a command was chosen and its key raised.</returns>
     /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
-    public static bool Show(IApplication app, SearchBar searchBar, Action focusContent, Func<IReadOnlyList<PaletteCommand>> commands)
+    public static bool Show(IApplication app, SearchBar searchBar, Action focusContent, Func<IReadOnlyList<PaletteCommand>> commands, bool dismissOutside = false)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(searchBar);
@@ -98,7 +100,7 @@ public static class CommandPalette
             focusContent();
         }
 
-        bool chosen = Show(app, commands());
+        bool chosen = Show(app, commands(), dismissOutside: dismissOutside);
         if (!chosen && fromField)
         {
             searchBar.FocusField(selectAll: false);

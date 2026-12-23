@@ -3,10 +3,10 @@ using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
 using Terminal.Gui.Views;
 
-namespace Csvedit.Tui;
+namespace Shared.Tui.Grid;
 
 /// <summary>What a cell's inline field asks the window for: a commit (and the move after it), a cancel, or the multi-line editor.</summary>
-internal enum CellFieldAction
+public enum CellFieldAction
 {
     /// <summary>Enter: the value is written, and the cursor moves down.</summary>
     Commit,
@@ -35,7 +35,7 @@ internal enum CellFieldAction
 /// The field is as wide as its text plus two columns (the cursor and one spare), never narrower than the cell it covers, and at most the columns left
 /// in the grid from its X, as the table editor's inline field is (see <c>InlineEditor</c> in cfgedit).
 /// </remarks>
-internal sealed class CellField : TextField
+public sealed class CellField : TextField
 {
     private readonly int _minWidth;
 
@@ -49,6 +49,12 @@ internal sealed class CellField : TextField
         Height = 1;
         Width = Dim.Func(_ => WidthForText());
     }
+
+    /// <summary>Whether F2 and Shift+F2 request the multiline editor.</summary>
+    public bool EnableMultiline { get; set; }
+
+    /// <summary>Optional key that requests a save.</summary>
+    public Key? SaveKey { get; set; }
 
     /// <summary>Optional key handler for specialized cell editors.</summary>
     public Func<Key, bool>? KeyHandler { get; set; }
@@ -81,11 +87,11 @@ internal sealed class CellField : TextField
         {
             action = CellFieldAction.Cancel;
         }
-        else if (key == Key.F2 || key == Key.F2.WithShift)
+        else if (EnableMultiline && (key == Key.F2 || key == Key.F2.WithShift))
         {
             action = CellFieldAction.Multiline;
         }
-        else if (key == MainWindow.SaveKey)
+        else if (SaveKey is not null && key == SaveKey)
         {
             action = CellFieldAction.Save;
         }

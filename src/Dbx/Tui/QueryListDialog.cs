@@ -39,7 +39,7 @@ internal sealed record QueryListChoice(QueryListAction Action, int Entry);
 internal sealed class QueryListDialog : Dialog<QueryListChoice?>
 {
     /// <summary>The hints row of the list.</summary>
-    internal const string HintsText = "Enter Open  F2 Rename  Del Remove  Esc Close";
+    internal const string HintsText = "Enter Open  F2/^R Rename  Del Remove  Esc Close";
 
     // The width limit in columns, and the rows the dialog takes beyond its entries: the filter, the hints row, and the two borders.
     private const int MaxWidth = 72;
@@ -141,7 +141,7 @@ internal sealed class QueryListDialog : Dialog<QueryListChoice?>
         {
             Choose(QueryListAction.Open);
         }
-        else if (key == Key.F2)
+        else if (key == Key.F2 || key == Key.R.WithCtrl)
         {
             Choose(QueryListAction.Rename);
         }
@@ -160,7 +160,7 @@ internal sealed class QueryListDialog : Dialog<QueryListChoice?>
     // The keys the filter field passes to the list, or handles itself. Returns true for a key it handled.
     private bool OnFieldKey(Key key)
     {
-        if (key == Key.Enter || key == Key.Esc || key == Key.F2 || key == Key.Delete)
+        if (key == Key.Enter || key == Key.Esc || key == Key.F2 || key == Key.R.WithCtrl || key == Key.Delete)
         {
             return HandleKey(key);
         }

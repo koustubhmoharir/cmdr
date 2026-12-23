@@ -320,8 +320,9 @@ public sealed class ActivityViewTests : IDisposable
     {
         var other = new ProviderInfo("Example.Other", "Other", [], null, KnownProviders.SqlServer.Factory);
 
-        Assert.Equal(["Tables and views", "Sessions"], BuiltInTabs.For(KnownProviders.PostgreSql).Select(definition => definition.Kind.Name));
-        Assert.Equal(["Tables and views", "Sessions"], BuiltInTabs.For(KnownProviders.SqlServer).Select(definition => definition.Kind.Name));
+        Assert.Equal(["Tables and views", "Sessions", "Roles and users"], BuiltInTabs.For(KnownProviders.PostgreSql).Select(definition => definition.Kind.Name));
+        Assert.Equal(["Tables and views", "Sessions", "Logins and users"], BuiltInTabs.For(KnownProviders.SqlServer).Select(definition => definition.Kind.Name));
+        Assert.Equal(["Tables and views", "Users and roles"], BuiltInTabs.For(KnownProviders.Oracle).Select(definition => definition.Kind.Name));
         Assert.Equal(["Tables and views"], BuiltInTabs.For(other).Select(definition => definition.Kind.Name));
         Assert.Equal("activity", BuiltInTabs.Activity.Id);
     }
@@ -378,6 +379,30 @@ public sealed class ActivityViewTests : IDisposable
         Assert.Equal("reports", View.DatabaseBox.Label);
         Assert.Equal([102], View.Rows.Select(row => row.Session.SessionId));
         Assert.StartsWith("1 of 4 sessions", screens[^1].Text(StatusRow), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Outside_click_closes_database_picker_without_changing_selection()
+    {
+        Run([
+            .. OpenActivityOf("alpha"),
+            () => _loader.Loads[0].Complete(Four()),
+            () => View.DatabaseBox.SetFocus(),
+            () => Press(Key.CursorDown),
+            () =>
+            {
+                Assert.True(View.DatabaseBox.Picker!.IsOpen);
+                var point = new System.Drawing.Point(View.FrameToScreen().Right - 1, View.FrameToScreen().Bottom - 1);
+                foreach (var flag in new[] { MouseFlags.LeftButtonPressed, MouseFlags.LeftButtonReleased, MouseFlags.LeftButtonClicked })
+                {
+                    var mouse = new Mouse { Flags = flag, ScreenPosition = point };
+                    _app.Mouse.RaiseMouseEvent(mouse);
+                    Assert.True(mouse.Handled);
+                }
+                Assert.False(View.DatabaseBox.Picker.IsOpen);
+                Assert.Equal(0, View.DatabaseBox.Index);
+            },
+        ]);
     }
 
     [Fact]

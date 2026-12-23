@@ -15,7 +15,7 @@ namespace Dbx.Tui;
 /// and stays with the error otherwise. A connection that needs a password its string does not give asks for it first, in the password prompt
 /// (Cancel there is reported in the status row and starts no test); the spec the dialog closes with carries the typed password for the session.
 /// A password is asked for once: one typed in the prompt, or in an add or edit that does not save it, is used by the next Enter and Ctrl+T while
-/// the connection string is unchanged, and forgotten when an attempt with it fails. Ctrl+T tests it, with the same prompt. Ins adds a connection and F2 edits the selected one (<see cref="ConnectionEditDialog"/>),
+/// the connection string is unchanged, and forgotten when an attempt with it fails. Ctrl+T tests it, with the same prompt. Ctrl+I adds a connection and F2 edits the selected one (<see cref="ConnectionEditDialog"/>),
 /// Del removes it after a confirmation. Esc closes without a result.
 /// </summary>
 /// <remarks>
@@ -26,7 +26,7 @@ namespace Dbx.Tui;
 internal sealed class ConnectionsDialog : Dialog<ConnectionSpec?>
 {
     /// <summary>The hints row of the dialog.</summary>
-    internal const string HintsText = "Enter Open  F2 Edit  Ins Add  Del Remove  ^T Test  Esc Close";
+    internal const string HintsText = "Enter Open  F2/^R Edit  ^I/^N Add  Del Remove  ^T Test  Esc Close";
 
     // The margin around the dialog in columns on each side, and in rows on each side.
     private const int HorizontalMargin = 2;
@@ -141,11 +141,11 @@ internal sealed class ConnectionsDialog : Dialog<ConnectionSpec?>
         {
             Open();
         }
-        else if (key == Key.F2)
+        else if (key == Key.F2 || key == Key.R.WithCtrl)
         {
             Edit();
         }
-        else if (key == Key.InsertChar)
+        else if (key == Key.I.WithCtrl || key == Key.N.WithCtrl)
         {
             Add();
         }
@@ -263,7 +263,7 @@ internal sealed class ConnectionsDialog : Dialog<ConnectionSpec?>
         Saved(saved);
     }
 
-    // Ins: adds a connection; a saved add replaces the configuration and selects the new row.
+    // Ctrl+I: adds a connection; a saved add replaces the configuration and selects the new row.
     private void Add()
     {
         ConnectionEditResult? saved = ConnectionEditDialog.Ask(_app, _config, null, _tester);
@@ -414,7 +414,7 @@ internal sealed class ConnectionsDialog : Dialog<ConnectionSpec?>
         _app.RequestStop(this);
     }
 
-    // The list, which passes its keys to the dialog first, so that Enter, F2, Ins, Del, Ctrl+T and Esc are the dialog's whatever the list does with them.
+    // The list, which passes its keys to the dialog first, so that Enter, F2, Ctrl+I, Del, Ctrl+T and Esc are the dialog's whatever the list does with them.
     private sealed class ConnectionList : ListView
     {
         private readonly Func<Key, bool> _onKey;

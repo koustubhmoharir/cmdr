@@ -150,6 +150,7 @@ internal sealed class ConnectionEditDialog : Dialog<ConnectionEditResult?>
 
         // Attached last, so that the provider's drop-down is drawn over the rows below it.
         _provider.Attach(this);
+        _outsideClick = new PickerOutsideClick(_app, this, _provider, _provider.Picker!);
 
         TabRing.Attach(this);
     }
@@ -190,6 +191,14 @@ internal sealed class ConnectionEditDialog : Dialog<ConnectionEditResult?>
         using var dialog = new ConnectionEditDialog(app, config, existing, tester);
         app.Run(dialog);
         return dialog.Result;
+    }
+
+    private readonly PickerOutsideClick _outsideClick;
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _outsideClick.Dispose();
+        base.Dispose(disposing);
     }
 
     /// <summary>

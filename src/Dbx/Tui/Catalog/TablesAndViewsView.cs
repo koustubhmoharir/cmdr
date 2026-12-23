@@ -44,6 +44,7 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
 
     private static readonly IReadOnlyList<PaletteCommand> Commands =
     [
+        new PaletteCommand("Create table…", Key.I.WithCtrl, "Ctrl+I"),
         new PaletteCommand("Expand all", Key.CursorRight.WithShift, "⇧→"),
         new PaletteCommand("Copy line", Key.C.WithCtrl, "^C"),
         new PaletteCommand("Refresh", Key.R.WithAlt, "Alt+R"),
@@ -65,6 +66,7 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
     private readonly Action<string> _copy;
     private readonly Action<string> _showMessage;
     private readonly Action<string, string> _openQuery;
+    private readonly Action<TableDraft>? _openDraft;
     private readonly CatalogOutline _outline;
     private readonly bool _definitionsOnly;
     private readonly Label _label;
@@ -100,6 +102,7 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
         _copy = context.Copy;
         _showMessage = context.ShowMessage;
         _openQuery = context.OpenQuery;
+        _openDraft = context.OpenDraft;
         _outline = new CatalogOutline(_catalog.CapabilitiesOf(_connection.Spec));
 
         _label = new Label { X = 0, Y = 0, Text = FilterLabel };
@@ -137,7 +140,9 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
     }
 
     /// <inheritdoc/>
-    public override Hint? Hints => KeyHints.Join(
+    public override Hint? Hints => _definitionsOnly ? CommonHints : KeyHints.Join(KeyHints.Bound(Key.I.WithCtrl, "^I Create"), CommonHints);
+
+    private static Hint CommonHints => KeyHints.Join(
         KeyHints.Bound(Key.Enter, "Enter Open"),
         KeyHints.Bound(Key.F.WithCtrl, "^F Find"),
         KeyHints.Bound(Key.CursorRight, "←→ Fold"),
@@ -147,7 +152,7 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
 
     /// <inheritdoc/>
     public override IReadOnlyList<PaletteCommand> PaletteCommands =>
-        _definitionsOnly ? Commands.Where(command => command.Key != Key.Tab).ToArray() :
+        _definitionsOnly ? Commands.Where(command => command.Key != Key.Tab && command.Key != Key.I.WithCtrl).ToArray() :
         _outline.Capabilities.HasFlag(CatalogCapabilities.ColumnSearch) ? CommandsWithColumnSearch : Commands;
 
     /// <summary>The line the cursor is on, for the tests and the outline's drawing.</summary>
@@ -531,7 +536,7 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
     // focus; Esc clears the text when it has some. Returns true for a key it handled.
     private bool OnFilterKey(Key key)
     {
-        if (OnColumnKey(key) || OnSearchKey(key) || OnStatementKey(key))
+        if (CreateTable(key) || OnColumnKey(key) || OnSearchKey(key) || OnStatementKey(key))
         {
             return true;
         }
@@ -563,7 +568,7 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
     /// <returns><c>true</c> when the key is handled; a key that is declined goes to the window.</returns>
     internal bool OnOutlineKey(Key key)
     {
-        if ((!_definitionsOnly && OnColumnKey(key)) || OnSearchKey(key) || OnStatementKey(key))
+        if ((!_definitionsOnly && (CreateTable(key) || OnColumnKey(key))) || OnSearchKey(key) || OnStatementKey(key))
         {
             return true;
         }
@@ -646,6 +651,23 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
         }
 
         return false;
+    }
+
+    internal IEnumerable<CatalogDetails> LoadedTables() =>
+        (_outline.Listing?.Objects ?? []).Select(item => _outline.DetailsOf(item.Ref).Details).OfType<CatalogDetails>();
+
+    private bool CreateTable(Key key)
+    {
+        if (key != Key.I.WithCtrl)
+        {
+            return false;
+        }
+
+        var lines = Lines();
+        string schema = _cursor >= 0 && _cursor < lines.Count ? lines[_cursor].Object?.Schema ?? "" : "";
+        _openDraft?.Invoke(new TableDraft(schema, "", []));
+
+        return true;
     }
 
     // The cursor moves by the keys of navigation. Returns true for a key of navigation.

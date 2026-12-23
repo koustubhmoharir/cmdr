@@ -79,7 +79,7 @@ public sealed class SavedQueryTests : IDisposable
             clock: () => TimeSpan.Zero,
             writeRaw: _ => { },
             // The Activity tab is left out: these tests are about the saved queries of the Open list, whose rows they count and position.
-            builtInTabs: provider => _offersBuiltIns ? BuiltInTabs.For(provider).Where(definition => definition.Kind != BuiltInTabs.Activity).ToList() : []);
+            builtInTabs: provider => _offersBuiltIns ? BuiltInTabs.For(provider).Where(definition => definition.Kind == BuiltInTabs.TablesAndViews).ToList() : []);
     }
 
     [Fact]
@@ -165,8 +165,10 @@ public sealed class SavedQueryTests : IDisposable
         Assert.False(selected.IsModified);
     }
 
-    [Fact]
-    public void F2_renames_the_saved_query_in_the_file_and_the_open_tab_of_it_follows()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void F2_or_Ctrl_R_renames_the_saved_query_in_the_file_and_the_open_tab_of_it_follows(bool control)
     {
         Run(
             () => Open("alpha"),
@@ -177,7 +179,7 @@ public sealed class SavedQueryTests : IDisposable
                     Press(Key.CursorDown);
                     Press(Key.CursorDown);
                     Press(Key.CursorDown);
-                    Press(Key.F2);
+                    Press(control ? Key.R.WithCtrl : Key.F2);
                 }),
                 PlayerStep.On<NamePromptDialog>(prompt =>
                 {

@@ -69,6 +69,59 @@ public sealed class MainWindowTests : IDisposable
     }
 
     [Fact]
+    public void Terminal_mouse_click_dismisses_command_palette()
+    {
+        bool injected = false, timedOut = false, dismissed = false;
+        Run(() =>
+        {
+            _app.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
+            {
+                if (_app.TopRunnableView is not CommandPaletteDialog) return true;
+                var injector = _app.GetInputInjector();
+                var options = new InputInjectionOptions { Mode = InputInjectionMode.Pipeline };
+                var point = new System.Drawing.Point(Width - 1, Height - 1);
+                injector.InjectMouse(new Mouse { Flags = MouseFlags.LeftButtonPressed, ScreenPosition = point }, options);
+                injector.InjectMouse(new Mouse { Flags = MouseFlags.LeftButtonReleased, ScreenPosition = point }, options);
+                injected = true;
+                return false;
+            });
+            _app.AddTimeout(TimeSpan.FromSeconds(2), () => { timedOut = true; Press(Key.Esc); return false; });
+            Press(CommandPalette.OpenKey);
+            dismissed = ReferenceEquals(_app.TopRunnableView, _window);
+        });
+        Assert.True(injected);
+        Assert.False(timedOut);
+        Assert.True(dismissed);
+    }
+
+    [Fact]
+    public void Outside_click_dismisses_command_palette_and_keeps_window_open()
+    {
+        bool dismissed = false, clicked = false, timedOut = false;
+        Run(() =>
+        {
+            _app.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
+            {
+                if (_app.TopRunnableView is not CommandPaletteDialog) return true;
+                foreach (var flag in new[] { MouseFlags.LeftButtonPressed, MouseFlags.LeftButtonReleased, MouseFlags.LeftButtonClicked })
+                {
+                    var mouse = new Mouse { Flags = flag, ScreenPosition = new System.Drawing.Point(Width - 1, Height - 1) };
+                    _app.Mouse.RaiseMouseEvent(mouse);
+                    Assert.True(mouse.Handled);
+                }
+                clicked = true;
+                return false;
+            });
+            _app.AddTimeout(TimeSpan.FromSeconds(2), () => { timedOut = true; Press(Key.Esc); return false; });
+            Press(CommandPalette.OpenKey);
+            dismissed = ReferenceEquals(_app.TopRunnableView, _window);
+        });
+        Assert.True(clicked);
+        Assert.False(timedOut);
+        Assert.True(dismissed);
+    }
+
+    [Fact]
     public void With_no_connection_the_top_row_is_empty_and_the_centred_text_is_in_the_area_below_it()
     {
         TerminalScreen screen = Run()[0];
@@ -365,15 +418,18 @@ public sealed class MainWindowTests : IDisposable
         Assert.Equal(" alpha ▾ ┃ Query 1 │ Query 2 │ Query 3 │", screens[^1].Text(0));
     }
 
-    [Fact]
-    public void Alt_PageDown_and_Alt_PageUp_move_between_connections_and_wrap()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Page_shortcuts_move_between_connections_and_wrap(bool ctrlShift)
     {
         Run(
             () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
             () => _window.OpenConnection(WorkspaceTests.Spec("beta")),
-            () => Press(Key.PageDown.WithAlt),
+            () => Assert.True(_window.EditorFor(_window.Workspace.SelectedQueryTab!)!.HasFocus),
+            () => Press(ctrlShift ? Key.PageDown.WithCtrl.WithShift : Key.PageDown.WithAlt),
             () => Assert.Equal("alpha", _window.Workspace.SelectedConnectionTab!.Title),
-            () => Press(Key.PageUp.WithAlt),
+            () => Press(ctrlShift ? Key.PageUp.WithCtrl.WithShift : Key.PageUp.WithAlt),
             () => Assert.Equal("beta", _window.Workspace.SelectedConnectionTab!.Title));
     }
 
@@ -779,14 +835,16 @@ public sealed class MainWindowTests : IDisposable
         Assert.True(_window.QuitRequested);
     }
 
-    [Fact]
-    public void Ctrl_F1_opens_the_palette_with_the_commands_of_the_state_and_no_others()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Ctrl_F1_or_Shift_F10_opens_the_palette_with_the_commands_of_the_state_and_no_others(bool shifted)
     {
         string drawn = string.Empty;
         Run(() =>
         {
             using var watch = new PaletteWatch(_app, (_, text) => drawn = text());
-            Press(CommandPalette.OpenKey);
+            Press(shifted ? Key.F10.WithShift : CommandPalette.OpenKey);
             watch.Finish();
         });
 
@@ -815,7 +873,7 @@ public sealed class MainWindowTests : IDisposable
 
         // Beta is selected, with one query tab: its Tab 1 is listed, and no other numbered tab.
         IReadOnlyList<string> expected = DbxHints.PaletteCommands(new CommandState(true, true, true, false, true, false, TabCount: 1)).Select(command => command.Name).ToList();
-        Assert.Equal(["Connections", "New query", "Close tab", "Close connection", "Open…", "Previous connection", "Next connection", "Tab 1", "Switch pane", "Edit config", "Run", "Find", "Find next", "Find previous", "Complete", "Show definition", "Toggle comment", "Refresh schema", "Quit"], expected);
+        Assert.Equal(["Connection menu", "Connections", "New query", "Close tab", "Close connection", "Open…", "Previous connection", "Next connection", "Tab 1", "Switch pane", "Edit config", "Run", "Find", "Find next", "Find previous", "Complete", "Show definition", "Toggle comment", "Refresh schema", "Quit"], expected);
         foreach (string name in expected)
         {
             Assert.Contains(name, drawn, StringComparison.Ordinal);
@@ -901,8 +959,10 @@ public sealed class MainWindowTests : IDisposable
             });
     }
 
-    [Fact]
-    public void A_click_on_the_selector_opens_the_connections_menu_and_a_choice_selects_that_connection()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Clicking_selector_or_F10_opens_the_connections_menu_and_a_choice_selects_that_connection(bool keyboard)
     {
         using var player = new DialogPlayer(_app, null,
         [
@@ -921,7 +981,7 @@ public sealed class MainWindowTests : IDisposable
         List<TerminalScreen> screens = Run(
             () => _window.OpenConnection(WorkspaceTests.Spec("alpha_one")),
             () => _window.OpenConnection(WorkspaceTests.Spec("beta")),
-            () => Click(1, 0));
+            () => { if (keyboard) Press(Key.F10); else Click(1, 0); });
         player.Finish();
         Assert.Equal("alpha_one", _window.Workspace.SelectedConnectionTab!.Title);
         Assert.Equal(" alpha_one ▾ ┃ Query 1 │", screens[^1].Text(0));
