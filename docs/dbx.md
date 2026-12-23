@@ -276,7 +276,7 @@ F6 previews SQL, Ctrl+Enter opens it in a query tab for editing and execution, a
 before creating the table directly. A successful direct creation refreshes the catalog. Ctrl+Z / Ctrl+Y undo and redo.
 Closing a modified draft asks before discarding it.
 
-Select cells to copy or cut with Ctrl+C / Ctrl+X; Ctrl+V pastes tabular data at the current cell, and Delete clears
+Select cells to copy or cut with Ctrl+C / Ctrl+X; Ctrl+V pastes tabular data at the top left of the selected cells, and Delete clears
 selected cells. Choose **Paste sample** from Ctrl+F1 (Ctrl+Shift+V if the terminal passes it through) to infer columns. Choose whether the first row contains
 headings, review the inferred types and evidence, and confirm before replacing existing definitions. Samples cannot
 establish all database constraints or guarantee types for unseen values; review the result. Ctrl+S exports the draft

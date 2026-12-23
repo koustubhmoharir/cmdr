@@ -142,7 +142,7 @@ Nothing changes until you commit an edit:
   line, Ctrl+Enter or Ctrl+S commits, Esc cancels.
 - **Ctrl+F2** renames the cursor's column (the header cell), when the file has a header.
 - **Del** clears the selected cells, **Ctrl+X** copies and clears them, **Ctrl+V** (or pasting in the terminal) pastes a block
-  at the cursor: tab-separated text as spreadsheets copy it, or text in the file's own delimiter. Rows past the last one
+  at the top left cell of the selection, or at the cursor, and makes that cell current: tab-separated text as spreadsheets copy it, or text in the file's own delimiter. Rows past the last one
   are added, and columns past the widest row appear in the grid.
 - Right-click a cell for cell, column and row commands, or a header for column commands. Opening the menu
   leaves your selection in place. Cell actions apply to the clicked cell. Row and column operations use the

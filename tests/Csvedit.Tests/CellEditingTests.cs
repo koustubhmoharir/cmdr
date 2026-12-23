@@ -390,6 +390,50 @@ public sealed class CellEditingTests : IDisposable
     }
 
     [Fact]
+    public void A_paste_starts_at_the_top_left_cell_of_a_selection_that_was_made_upwards_and_makes_it_current()
+    {
+        OpenedCsv file = Opened("data.csv", Small);
+        var clipboard = new FakeClipboard();
+        clipboard.SetClipboardData("a\tb");
+
+        Session session = Run(
+            file,
+            clipboard,
+            (app, window) =>
+            {
+                window.NewKeyDownEvent(Key.End.WithCtrl);
+                window.NewKeyDownEvent(Key.CursorRight);
+                window.NewKeyDownEvent(Key.CursorUp.WithShift);
+                window.NewKeyDownEvent(Key.CursorLeft.WithShift);
+                app.Keyboard.RaiseKeyDownEvent(MainWindow.PasteKey);
+            });
+
+        Assert.Equal(new[] { "a", "b" }, session.Window.Document.Rows.Fields(1).Take(2).ToArray());
+        Assert.Equal("3", session.Window.Document.Rows.Fields(2)[0]);
+        Assert.Equal((1, 0), (session.Window.Model.Position.Row, session.Window.Model.Position.Column));
+        Assert.Null(session.Window.Model.Position.AnchorRow);
+    }
+
+    [Fact]
+    public void A_paste_after_select_all_starts_at_the_first_cell()
+    {
+        OpenedCsv file = Opened("data.csv", Small);
+
+        Session session = Run(
+            file,
+            null,
+            (app, window) =>
+            {
+                window.NewKeyDownEvent(Key.End.WithCtrl);
+                window.NewKeyDownEvent(MainWindow.SelectAllKey);
+                app.RaisePasteEvent("a\tb");
+            });
+
+        Assert.Equal(new[] { "a", "b" }, session.Window.Document.Rows.Fields(0).Take(2).ToArray());
+        Assert.Equal((0, 0), (session.Window.Model.Position.Row, session.Window.Model.Position.Column));
+    }
+
+    [Fact]
     public void A_paste_past_the_last_row_appends_inserted_rows_which_show_the_plus_mark()
     {
         OpenedCsv file = Opened("data.csv", Small);

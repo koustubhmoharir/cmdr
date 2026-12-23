@@ -638,7 +638,7 @@ internal sealed partial class MainWindow
     }
 
     /// <summary>
-    /// Pastes text as a block at the cursor, as one edit. The text is parsed by <see cref="CsvPaste"/>; rows past the last row are added. A refused
+    /// Pastes text as a block at the top left cell of the selection, or at the cursor, as one edit. That cell is then the current one. The text is parsed by <see cref="CsvPaste"/>; rows past the last row are added. A refused
     /// paste says why and changes nothing.
     /// </summary>
     /// <param name="text">The text pasted.</param>
@@ -658,6 +658,11 @@ internal sealed partial class MainWindow
         }
 
         CursorCell(out int row, out int column);
+        if (_grid.SelectedRange is { } selected)
+        {
+            (row, column) = (selected.FirstRow, selected.FirstColumn);
+        }
+
         int existingWidth = Math.Min(rows.Max(cells => cells.Count), _model.Map.Count - column);
         if (Enumerable.Range(column, existingWidth).Any(view => _model.Map[view].IsFormula))
         {
@@ -678,6 +683,10 @@ internal sealed partial class MainWindow
             return;
         }
 
+        // The cells pasted are in view, also where the selection reached from far away.
+        _model.Position.ClearRange();
+        _model.Position.Row = row;
+        _model.Position.Column = column;
         DocumentChanged();
         long cells = rows.Sum(cellsOfRow => (long)cellsOfRow.Count);
         ShowMessage(cells == 1 ? "Pasted 1 cell" : FormattableString.Invariant($"Pasted {cells:N0} cells"), error: false);
