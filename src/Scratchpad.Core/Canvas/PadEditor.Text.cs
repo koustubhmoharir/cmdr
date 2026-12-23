@@ -12,9 +12,13 @@ public sealed partial class PadEditor
     public bool Type(string text) => Write(text, Run.Typing);
 
     /// <summary>
-    /// Pasted text, which goes where typed text goes, as a step of its own. With several cells selected it goes into the first of them.
+    /// Pasted text, which goes where typed text goes, as a step of its own. On grid cells it is a block of values, as spreadsheets
+    /// copy them: it starts at the top left selected cell, which is then the current one, and the grid grows where it is too small.
+    /// A single value fills the selected cells.
     /// </summary>
-    public bool Paste(string text) => Write(text, Run.None, first: true);
+    public bool Paste(string text) => Cursor is GridCursor cell
+        ? Clean(text) is { Length: > 0 } clean && Command(Run.None, () => PasteCells(cell, clean))
+        : Write(text, Run.None);
 
     /// <summary>Deletes the selection or what is before the caret, or the text of grid cells.</summary>
     public bool Backspace() => Cursor switch
@@ -166,7 +170,7 @@ public sealed partial class PadEditor
         return clean.ToString();
     }
 
-    private bool Write(string text, Run run, bool first = false)
+    private bool Write(string text, Run run)
     {
         ArgumentNullException.ThrowIfNull(text);
 
@@ -181,7 +185,7 @@ public sealed partial class PadEditor
             TextCursor inside => Command(run, () => Splice(
                 inside, Math.Min(inside.Offset, inside.Anchor), Math.Max(inside.Offset, inside.Anchor), clean)),
             CanvasCursor canvas => Command(run, () => AddBlock(canvas, new TextBlock { Content = clean }, TextPlace.Whole)),
-            GridCursor cell => Command(run, () => ReplaceCell(first ? FirstOf(cell) : cell, clean)),
+            GridCursor cell => Command(run, () => ReplaceCell(cell, clean)),
             _ => false,
         };
     }

@@ -89,7 +89,10 @@ The cursor is always at one of these places. Enter goes one level in and Esc one
 - **Inside** a list or grid, moving past the start or end of an item or cell goes on in the next one, still inside. Up and Down
   do so from the first and last line, and keep the column. A selection of text stays within one item or cell.
 - **Selecting cells** keeps the cell where it started as the current one: Shift and a drag move the opposite corner, typing goes
-  into the start (a paste into the top left cell, as in Excel), and the next arrow without Shift goes on from there, as in csvedit. Ctrl+A keeps the current cell too.
+  into the start, and the next arrow without Shift goes on from there, as in csvedit. Ctrl+A keeps the current cell too.
+- **Pasting on cells** takes the text as a block of values with tabs and line breaks, as spreadsheets copy it. It starts at the top
+  left selected cell, which becomes the current one, and adds the rows and columns that the grid lacks. A single value fills the
+  selected cells. csvedit and dbx's table designer do the same. Inside a cell a paste is text.
 - **Leaving.** From inside, and at the first and last item or cell, arrows do not leave the block.
 - **Nearest block.** Of the blocks that lie in the direction, those that overlap the current row or column range come before
   others; the distance counts a row as two columns. The cursor lands on the block. The opposite arrow leads back.
@@ -173,7 +176,7 @@ The cursor is always at one of these places. Enter goes one level in and Esc one
 
 - **On an item** its bullet is highlighted, and those of all selected items.
 - **On a grid**, on a cell and inside one, all lines of the grid are coloured. Those around the current cell are thick up to
-  the junctions. The rest of the outline of a selection is thick too, in green.
+  the junctions. The rest of the outline of a selection is thick too, in green, and also without the junctions.
 
   ```
   ╭────┬───╮

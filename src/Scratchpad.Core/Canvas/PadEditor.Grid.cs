@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Shared.Core;
 
 namespace Scratchpad.Core.Canvas;
 
@@ -142,11 +143,63 @@ public sealed partial class PadEditor
         return Apply(Pad.With(changed), cursor with { Column = cursor.Column + step, EndColumn = cursor.EndColumn + step });
     }
 
-    // The cursor on the top left cell of the selection.
-    private GridCursor FirstOf(GridCursor cursor)
+    private bool PasteCells(GridCursor cursor, string text)
     {
-        (int top, _, int left, _) = Selected((GridBlock)Find(cursor.Block)!, cursor);
-        return At(cursor, top, left);
+        var grid = (GridBlock)Find(cursor.Block)!;
+        (int top, int bottom, int left, int right) = Selected(grid, cursor);
+        IReadOnlyList<IReadOnlyList<string>> values = Values(text);
+        if (values is [[var value]])
+        {
+            values = [.. Enumerable.Repeat<IReadOnlyList<string>>([.. Enumerable.Repeat(value, right - left + 1)], bottom - top + 1)];
+            if ((long)value.Length * (right - left + 1) * (bottom - top + 1) > PadLimits.MaxBytes)
+            {
+                return false;
+            }
+        }
+
+        // A cell takes at least a byte, so that a grid with more of them is too large before it is built.
+        int height = Math.Max(grid.Rows.Length, top + values.Count);
+        int width = Math.Max(grid.ColumnWidths.Length, left + values.Max(row => row.Count));
+        if (width > PadLimits.MaxColumns || (height > grid.Rows.Length || width > grid.ColumnWidths.Length) && (long)height * width > PadLimits.MaxBytes)
+        {
+            return false;
+        }
+
+        ImmutableArray<string> added = [.. Enumerable.Repeat(string.Empty, width - grid.ColumnWidths.Length)];
+        ImmutableArray<string> empty = [.. Enumerable.Repeat(string.Empty, width)];
+        var rows = ImmutableArray.CreateBuilder<ImmutableArray<string>>(height);
+        for (int row = 0; row < height; row++)
+        {
+            ImmutableArray<string> cells = row < grid.Rows.Length ? grid.Rows[row].AddRange(added) : empty;
+            if (row >= top && row < top + values.Count)
+            {
+                IReadOnlyList<string> pasted = values[row - top];
+                cells = [.. cells.Take(left), .. pasted, .. cells.Skip(left + pasted.Count)];
+            }
+
+            rows.Add(cells);
+        }
+
+        GridBlock changed = grid with
+        {
+            ColumnWidths = grid.ColumnWidths.AddRange(Enumerable.Repeat(grid.ColumnWidths[^1], added.Length)),
+            Rows = rows.MoveToImmutable(),
+        };
+        return Apply(Pad.With(changed), At(cursor, top, left));
+    }
+
+    // The values of a text with tabs and line breaks. Quotes that are not those of a spreadsheet are plain characters.
+    private static IReadOnlyList<IReadOnlyList<string>> Values(string text)
+    {
+        try
+        {
+            return DelimitedText.Parse(text, '\t');
+        }
+        catch (FormatException)
+        {
+            string lines = text.EndsWith('\n') ? text[..^1] : text;
+            return [.. lines.Split('\n').Select(line => line.Split('\t'))];
+        }
     }
 
     private bool ReplaceCell(GridCursor cursor, string text)

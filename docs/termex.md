@@ -367,7 +367,7 @@ The last but one row shows the keys that matter where it is, and Ctrl+F1 lists e
 | Edge | Shift+arrows move the edge (resize). Enter goes onto the block |
 | Block | Enter goes in. Shift+arrows move the block. Delete removes it. Tab and Shift+Tab go to the next and previous block |
 | Item | Enter edits. Alt+I adds an item below, Alt+Shift+I above. Delete removes. Alt+Up/Down move, Alt+Left/Right or Shift+Tab/Tab change the level. Esc goes out |
-| Cell | Enter edits. Alt+I adds a row below, Alt+Shift+I above. Ctrl+I adds a column right, Ctrl+Shift+I left. Delete clears. Alt+Delete removes the row, Ctrl+Delete the column. Alt+arrows move the row or column. Tab goes to the next cell. Esc goes out |
+| Cell | Enter edits. A pasted block starts at the top left selected cell and adds the rows and columns it needs; a single value fills the selected cells. Alt+I adds a row below, Alt+Shift+I above. Ctrl+I adds a column right, Ctrl+Shift+I left. Delete clears. Alt+Delete removes the row, Ctrl+Delete the column. Alt+arrows move the row or column. Tab goes to the next cell. Esc goes out |
 | Inside a text | Esc goes out. Shift+Enter starts a new line. In an item, Enter adds an item; in a cell, Enter goes to the cell below, and Alt+I and Ctrl+I add a row or column. Tab indents, changes the level or goes to the next cell |
 
 Everywhere: arrows move (with Shift to select, with Ctrl to jump), Home, End, Ctrl+Home, Ctrl+End, PageUp and PageDown

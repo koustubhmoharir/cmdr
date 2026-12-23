@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Scratchpad.Core.Canvas;
 using static Scratchpad.Core.Tests.Canvas.Pads;
 
@@ -264,7 +265,7 @@ public class EditTests
     }
 
     [Fact]
-    public void A_paste_on_selected_cells_goes_into_the_top_left_one_and_typing_into_the_current_one()
+    public void A_block_is_pasted_from_the_top_left_selected_cell_and_typing_goes_into_the_current_one()
     {
         PadEditor editor = SmallGrid().Into();
         editor.Move(PadDirection.Right);
@@ -272,13 +273,59 @@ public class EditTests
         editor.Move(PadDirection.Up, extend: true);
         editor.Move(PadDirection.Left, extend: true);
 
-        editor.Paste("x");
-        Assert.Equal("x,b;c,d;e,f", Cells(editor));
-        Assert.Equal(TextPlace.Cell(0, 0), Caret(editor).Place);
+        editor.Paste("x\ty\r\n");
+        Assert.Equal("x,y;c,d;e,f", Cells(editor));
+        Assert.True(editor.Cursor is GridCursor { All: false, Row: 0, Column: 0, EndRow: 0, EndColumn: 0 });
 
         editor.Undo();
         editor.Type("y");
         Assert.Equal("a,b;c,y;e,f", Cells(editor));
+    }
+
+    [Fact]
+    public void A_single_pasted_value_fills_the_selected_cells()
+    {
+        PadEditor editor = SmallGrid().Into();
+        editor.Move(PadDirection.Down, extend: true);
+        editor.Paste("x");
+        Assert.Equal("x,b;x,d;e,f", Cells(editor));
+
+        editor.SelectAll();
+        editor.Paste("z");
+        Assert.Equal("z,z;z,z;z,z", Cells(editor));
+        editor.Undo();
+        Assert.Equal("x,b;x,d;e,f", Cells(editor));
+    }
+
+    [Fact]
+    public void A_pasted_block_adds_the_rows_and_columns_that_the_grid_lacks()
+    {
+        PadEditor editor = SmallGrid().Into();
+        editor.Move(PadDirection.Down);
+        editor.Move(PadDirection.Down);
+        editor.Move(PadDirection.Right);
+
+        editor.Paste("1\t2\n3");
+        Assert.Equal("a,b,;c,d,;e,1,2;,3,", Cells(editor));
+        Assert.Equal(3, ((GridBlock)editor.Pad.Blocks[0]).ColumnWidths.Length);
+
+        Assert.False(editor.Paste(new string('\t', PadLimits.MaxColumns)));
+        Assert.Equal("a,b,;c,d,;e,1,2;,3,", Cells(editor));
+    }
+
+    [Fact]
+    public void Copied_cells_with_tabs_quotes_and_line_breaks_are_pasted_as_they_were_and_stray_quotes_are_kept()
+    {
+        PadEditor editor = Open(Grid(0, 0, [null, null], false, ["a\nb", "say \"x\""], ["", ""])).Into();
+        editor.Move(PadDirection.Right, extend: true);
+        string copied = editor.Copy()!;
+        editor.Move(PadDirection.Down);
+        editor.Paste(copied);
+        ImmutableArray<ImmutableArray<string>> rows = ((GridBlock)editor.Pad.Blocks[0]).Rows;
+        Assert.Equal(rows[0].AsEnumerable(), rows[1].AsEnumerable());
+
+        editor.Paste("5\" pipe\tx");
+        Assert.Equal(["5\" pipe", "x"], ((GridBlock)editor.Pad.Blocks[0]).Rows[1].AsEnumerable());
     }
 
     [Fact]

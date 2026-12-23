@@ -75,9 +75,9 @@ public sealed class PadBlockView
                 bool junction = IsJunction(column + _scrollX);
                 // Next to the selected cells, also where the border cuts them.
                 int beside = top ? _scrollY : _scrollY + Rect.Height - 3;
-                bool heavy = IsWithin(SelectedCells, column + _scrollX, beside);
-                bool current = IsWithin(CurrentCell, column + _scrollX, beside);
-                string line = heavy ? junction ? top ? "┯" : "┷" : "━" : junction ? top ? "┬" : "┴" : "─";
+                bool heavy = !junction && IsWithin(SelectedCells, column + _scrollX, beside);
+                bool current = heavy && IsWithin(CurrentCell, column + _scrollX, beside);
+                string line = heavy ? "━" : junction ? top ? "┬" : "┴" : "─";
                 columns[column] = current
                     ? Strong(line)
                     : heavy ? Outline(line)
@@ -115,7 +115,7 @@ public sealed class PadBlockView
 
         PadCell Side(int column, string text, PadEdges side) =>
             IsWithin(CurrentCell, column, row - 1 + _scrollY) ? Strong("┃")
-                : IsWithin(SelectedCells, column, row - 1 + _scrollY) ? Outline(!rule ? "┃" : side == PadEdges.Left ? "┠" : "┨")
+                : !rule && IsWithin(SelectedCells, column, row - 1 + _scrollY) ? Outline("┃")
                 : Border(text, side);
     }
 
@@ -143,16 +143,16 @@ public sealed class PadBlockView
     }
 
     // A line between the cells of a grid, at a column and row of the content: thick around the current cell, and around the
-    // rest of the selection in a colour of its own. It is on no side of the block, so it has the colour of the cursor when all four sides have it.
+    // rest of the selection in a colour of its own, always without the junctions. It is on no side of the block, so it has the colour of the cursor when all four sides have it.
     private PadCell InnerLine(string text, int column, int row)
     {
         bool current = IsOutline(CurrentCell, column, row);
-        if (!current && !IsOutline(SelectedCells, column, row))
+        if (text is not ("─" or "│") || (!current && !IsOutline(SelectedCells, column, row)))
         {
             return Border(text, PadEdges.None);
         }
 
-        string heavy = text == "─" ? "━" : text == "│" ? "┃" : IsWithinColumns(SelectedCells, column) ? "┿" : "╂";
+        string heavy = text == "─" ? "━" : "┃";
         return current ? Strong(heavy) : Outline(heavy);
     }
 

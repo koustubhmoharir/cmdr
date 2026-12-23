@@ -171,9 +171,9 @@ public sealed class DrawingTests
             screen = rig.Screen();
             Assert.Equal(before.At("Name").Background, screen.At("Name").Background);
             Assert.Equal(before.At("Qty").Background, screen.At("Qty").Background);
-            Assert.Equal("╭━━━━━━┯━━━╮", screen.Text(2)[34..46]);
+            Assert.Equal("╭━━━━━━┬━━━╮", screen.Text(2)[34..46]);
             Assert.Equal("┃Name  ┃Qty┃", screen.Text(3)[34..46]);
-            Assert.Equal("├━━━━━━┿━━━┤", screen.Text(4)[34..46]);
+            Assert.Equal("├━━━━━━┼━━━┤", screen.Text(4)[34..46]);
             Assert.Equal(MdColors.Accent, screen.Cells[3][34].Attribute.Foreground);
             Assert.Equal(MdColors.Accent, screen.Cells[3][41].Attribute.Foreground);
             Assert.Equal(PadColors.SelectionLine, screen.Cells[3][45].Attribute.Foreground);
