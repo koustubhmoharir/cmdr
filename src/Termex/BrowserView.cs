@@ -102,6 +102,7 @@ internal sealed partial class BrowserView : View
         first.SetPathText(_startFolder);
 
         _divider = new BrowserDivider { X = Pos.Right(first), Y = 0, Width = 1, Height = Dim.Fill(1), Visible = false };
+        _hints.ViewportChanged += (_, _) => ShowHints();
         ShowHints();
 
         Add(first, _divider, _hints);
@@ -225,7 +226,7 @@ internal sealed partial class BrowserView : View
             return true;
         }
 
-        if (key == Key.L.WithCtrl)
+        if (key == Key.L.WithCtrl || key == Key.D.WithAlt)
         {
             _active.FocusPath();
             return true;
@@ -585,52 +586,59 @@ internal sealed partial class BrowserView : View
         Other?.List.Refresh();
     }
 
-    // The hints are cut at their right end when the row is narrower, as a find's list hint is at 80 columns. The other keys are in the menu. A split has the
-    // copy and move keys in place of the mark key. The find key is at the right, but not in a preview, whose hints have it already, nor in the name find,
-    // which it opens. While the active pane shows a file, the hints are the preview's, with the cursor or without it.
+    // Reserve the menu and find keys first. In a split, keep Copy and Move ahead of Context.
+    // Build both sides from the hints that fit so the click targets move with their labels.
     private void ShowHints()
     {
-        Hint right = KeyHints.Join(KeyHints.Bound(Key.F10, "F10 Menu"), KeyHints.Bound(Key.Q.WithCtrl, "^Q Quit"));
-        if (_active.IsPreviewing)
+        int remaining = _hints.Viewport.Width;
+        var left = new List<Hint>();
+        var right = new List<Hint>();
+
+        void Offer(Hint hint, bool onRight = false)
         {
-            _hints.Show(FilePreview.Hints(_active.Preview.ShowsCursor), right);
-            return;
+            int width = TextWidth.Columns(hint.Text);
+            if (left.Count + right.Count > 0) width += KeyHints.Separator.Length;
+            if (width > remaining) return;
+            remaining -= width;
+            if (onRight) right.Insert(0, hint);
+            else left.Add(hint);
         }
 
-        if (!_active.IsNameFind) right = KeyHints.Join(KeyHints.Bound(Key.F.WithCtrl, "^F Find"), right);
-        if (!_active.ContentFind.HasFieldFocus) right = KeyHints.Join(KeyHints.Bound(Key.F10.WithShift, "⇧F10 Context"), right);
-        if (_active.IsNameFind)
+        Offer(KeyHints.Bound(Key.F10, "F10 Menu"), onRight: true);
+        if (!_active.IsPreviewing && !_active.IsNameFind) Offer(KeyHints.Bound(Key.F.WithCtrl, "^F Find"), onRight: true);
+
+        bool listing = !_active.IsPreviewing && !_active.IsNameFind && !_active.ContentFind.HasFieldFocus;
+        if (listing && !_active.List.IsSearching)
         {
-            _hints.Show(_active.FindField.HasFocus ? NameFieldHints : NameListHints, right);
-            return;
+            if (_panes.Count > 1)
+            {
+                Offer(KeyHints.Bound(Key.C.WithAlt, "Alt+C Copy"));
+                Offer(KeyHints.Bound(Key.M.WithAlt, "Alt+M Move"));
+            }
+            else Offer(KeyHints.Bound(Key.Space, "Space Mark"));
         }
 
-        // The keys of the content find's fields are the toggles and the search, which the list does not have.
-        if (_active.ContentFind.HasFieldFocus)
-        {
-            _hints.Show(ContentFieldHints, right);
-            return;
-        }
+        if (listing && _serversHint != null) Offer(_serversHint, onRight: true);
+        if (!_active.IsPreviewing && !_active.ContentFind.HasFieldFocus)
+            Offer(KeyHints.Bound(Key.F10.WithShift, "⇧F10 Context"), onRight: true);
 
-        if (_serversHint != null) right = KeyHints.Join(_serversHint, right);
-        Hint middle = _panes.Count > 1
-            ? KeyHints.Join(KeyHints.Bound(Key.C.WithAlt, "Alt+C Copy"), KeyHints.Bound(Key.M.WithAlt, "Alt+M Move"))
-            : KeyHints.Bound(Key.Space, "Space Mark");
-        Hint left = _active.List.IsSearching
-            ? KeyHints.Join(
-                KeyHints.Bound(Key.Enter, "Enter Open"),
+        Hint[] actions = _active.IsPreviewing ? FilePreview.HintItems(_active.Preview.ShowsCursor)
+            : _active.IsNameFind ? (_active.FindField.HasFocus ? NameFieldHints : NameListHints)
+            : _active.ContentFind.HasFieldFocus ? ContentFieldHints
+            : _active.List.IsSearching ?
+            [
                 KeyHints.Bound(Key.CursorLeft, "← → Tree"),
                 KeyHints.Bound(Key.D.WithCtrl, "^D Hide"),
                 KeyHints.Bound(Key.CursorLeft.WithAlt, "Alt+← → Scope"),
                 KeyHints.Bound(Key.Delete, "Del Delete"),
-                KeyHints.Bound(Key.D0.WithAlt, "Alt+0 Fold"))
-            : KeyHints.Join(
-                KeyHints.Bound(Key.Enter, "Enter Open"),
-                KeyHints.Bound(Key.CursorLeft, "← Up"),
-                middle,
+                KeyHints.Bound(Key.D0.WithAlt, "Alt+0 Fold")
+            ] :
+            [
                 KeyHints.Bound(Key.R.WithCtrl, "^R Rename"),
-                KeyHints.Bound(Key.Delete, "Del Delete"));
-        _hints.Show(left, right);
+                KeyHints.Bound(Key.Delete, "Del Delete")
+            ];
+        foreach (Hint action in actions) Offer(action);
+        _hints.Show(KeyHints.Join([.. left]), KeyHints.Join([.. right]));
     }
 
     // The line between the two panes of a split: a dim bar in each row above the hints.

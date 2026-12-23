@@ -156,7 +156,8 @@ public sealed class WorkspaceJobTests
     [Fact]
     public void Copy_asks_for_a_folder_from_the_browser_copies_the_entry_and_reports_it_on_the_info_line()
     {
-        Run(root => Touch(System.IO.Path.Combine(root, "a.txt")), Steps, null);
+        // The line holds the whole path of the folder, which is as long as the temporary folder's: the window is wide enough for it.
+        Run(root => Touch(System.IO.Path.Combine(root, "a.txt")), Steps, null, width: 240);
 
         IEnumerable<bool> Steps(Context c)
         {

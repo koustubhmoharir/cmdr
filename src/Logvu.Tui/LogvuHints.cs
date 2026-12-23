@@ -85,6 +85,19 @@ internal static class LogvuHints
         new("Quit", Key.Q.WithCtrl, "^Q"),
     ];
 
+    public static Hint JournalTimeline(bool selection) => KeyHints.Join(
+        KeyHints.Bound(Key.F5, "F5 Load older"),
+        KeyHints.Bound('f', "f Filter"),
+        KeyHints.Concat(KeyHints.Bound('-', "-"), KeyHints.Plain("/"), KeyHints.Bound('+', "+"), KeyHints.Plain(" Level")),
+        KeyHints.Bound(Key.Space, "Space Pause/follow"),
+        KeyHints.Bound('c', selection ? "c Copy selection" : "c Copy event"),
+        KeyHints.Bound(Key.End, "End Newest"));
+
+    public static Hint JournalDetail(bool selection) => KeyHints.Join(
+        KeyHints.Bound('f', "f Filter on value"), KeyHints.Bound(Key.Enter, "Enter Toggle"),
+        KeyHints.Bound('z', "z Fold"), KeyHints.Bound('r', "r Raw"),
+        KeyHints.Bound('c', selection ? "c Copy selection" : "c Copy line"), KeyHints.Bound(Key.Esc, "←/Esc Back"));
+
     private static Hint TimelineWith(string copy) => KeyHints.Join(
         KeyHints.Bound('f', "f Filter"),
         KeyHints.Concat(KeyHints.Bound('-', "-"), KeyHints.Plain("/"), KeyHints.Bound('+', "+"), KeyHints.Plain(" Level")),

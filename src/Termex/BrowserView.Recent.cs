@@ -1,7 +1,5 @@
-using System.Text;
 using Shared.Tui;
 using Terminal.Gui.Input;
-using Terminal.Gui.Views;
 
 namespace Termex;
 
@@ -12,21 +10,23 @@ namespace Termex;
 internal sealed partial class BrowserView
 {
     // The hints of the name find's field, at the left: the list is one Down away, and the find's own keys are the field's.
-    private static Hint NameFieldHints => KeyHints.Join(
-        KeyHints.Bound(Key.Enter, "Enter Open"),
+    private static Hint[] NameFieldHints =>
+    [
         KeyHints.Bound(Key.CursorDown, "↓ List"),
         KeyHints.Bound(Key.B.WithCtrl, "^B Pin"),
-        KeyHints.Bound(Key.D0.WithAlt, "Alt+0 Fold"));
+        KeyHints.Bound(Key.D0.WithAlt, "Alt+0 Fold")
+    ];
 
     // The hints of the name find's list, at the left. Each key does what it does in a listing, on any row, and the header rows refuse the file commands.
-    private static Hint NameListHints => KeyHints.Join(
-        KeyHints.Bound(Key.Enter, "Enter Open"),
+    private static Hint[] NameListHints =>
+    [
         KeyHints.Bound(Key.CursorLeft, "← → Tree"),
         KeyHints.Bound(Key.Space, "Space Mark"),
         KeyHints.Bound(Key.B.WithCtrl, "^B Pin"),
         KeyHints.Bound(Key.X.WithCtrl, "^X Unlist"),
         KeyHints.Bound(Key.Delete, "Del Delete"),
-        KeyHints.Bound(Key.D0.WithAlt, "Alt+0 Fold"));
+        KeyHints.Bound(Key.D0.WithAlt, "Alt+0 Fold")
+    ];
 
     // The keys of the name find's list that the list does not have: Ctrl+B pins the cursor's row, Ctrl+X removes it from the recent files, and the printable
     // keys and Backspace go to the find's field. A printable key goes to the end of the field and takes the focus, as the field would take it typed; Backspace
@@ -46,25 +46,8 @@ internal sealed partial class BrowserView
             return true;
         }
 
-        if (key == Key.Backspace || key == Key.Backspace.WithShift)
-        {
-            _active.FindField.Text = WithoutLastCharacter(_active.FindField.Text);
-            return true;
-        }
-
-        Rune rune = key.AsRune;
-        if (key.IsCtrl || key.IsAlt || rune == default || Rune.IsControl(rune) || rune == new Rune(' ')) return false;
-
-        TextField field = _active.FindField;
-        field.SetFocus();
-        field.Text += rune.ToString();
-        field.MoveEnd();
-        return true;
+        return _active.FindRow.EditFromList(key);
     }
-
-    // The text without its last character, which is two UTF-16 units when that character is the low half of a surrogate pair.
-    private static string WithoutLastCharacter(string text) =>
-        text.Length == 0 ? text : text[..^(text.Length > 1 && char.IsLowSurrogate(text[^1]) ? 2 : 1)];
 
     // Ctrl+B for the pane's cursor, and then every pane that shows the name find is read again, since the recent files changed.
     private void PinCursorOfActive()

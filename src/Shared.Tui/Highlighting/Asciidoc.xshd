@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The lexical rules of AsciiDoc (the Asciidoctor dialect) for the viewers and editors of the applications (SyntaxHighlighting.cs).
+
+  Everything that is bound to the start of a line (titles, delimiters, markers, block macros) is a span, not a rule. The engine
+  searches a span begin in the whole line, but a rule, once an earlier match has passed its cached one, only in the rest of the line:
+  there ^ matches in mid line and a look-behind sees nothing before it. So the rules are for inline markup only.
+
+  Inline markup is one rule per construct, matching the opening and the closing mark together, so that an unclosed mark colours
+  nothing. The constrained forms (one mark) follow Asciidoctor: no word character before the opening mark or after the closing one,
+  and no white space inside them. Their content holds no mark that could itself open (the scan stops there), which keeps a line of
+  many unclosed marks linear; the price is that in "*a *b*" only *b* is bold, where Asciidoctor takes all of it. The unconstrained
+  forms (doubled marks) may stand anywhere. The repeats of the macros are bounded or stop at the next bracket, for the same reason.
+
+  A delimited block ends at a line of the same delimiter. The engine cannot repeat the begin in the end (no back-reference between
+  the two), so the lengths 4, 5 and 6 are spans of their own, and a delimiter of 7 or more characters ends at the first line of 7 or
+  more. As in Asciidoctor, an unclosed block runs to the end of the text.
+
+  Listing (dashes), literal (dots), fenced and passthrough blocks hold one colour and no markup; comment blocks are comments. The
+  other delimiters (= * _ - and the table) colour their own line only, as their content is ordinary AsciiDoc.
+
+  Known limitations: markup inside other markup, a title, a block title or a description term is not coloured separately; a mark that
+  is closed on another line is not coloured; cell bars are coloured only between |=== lines.
+
+  Headings, emphasis, code, links and images look as in Markdown.xshd. Code has one quiet colour there and here, as a document may be
+  full of it. The colours name their Terminal.Gui roles with category=; the foreground is the fallback for a theme without them.
+  The regular expressions that are element text are compiled with IgnorePatternWhitespace, so # is written as \#.
+-->
+<SyntaxDefinition name="Asciidoc" xmlns="http://icsharpcode.net/sharpdevelop/syntaxdefinition/2008">
+  <Color name="Heading" foreground="#569cd6" category="CodeKeyword" />
+  <Color name="BlockTitle" foreground="#dcdcaa" category="CodeFunctionName" />
+  <Color name="Attribute" foreground="#9cdcfe" category="CodeAttribute" />
+  <Color name="Directive" foreground="#c586c0" category="CodePreprocessor" />
+  <Color name="Comment" foreground="#6a9955" category="CodeComment" />
+  <Color name="Block" foreground="#b5cea8" category="CodeNumber" />
+  <Color name="Delimiter" foreground="#d4d4d4" category="CodePunctuation" />
+  <Color name="ListMarker" foreground="#b5cea8" category="CodeNumber" />
+  <Color name="Admonition" foreground="#569cd6" category="CodeKeyword" fontWeight="bold" />
+  <Color name="Emphasis" fontStyle="italic" />
+  <Color name="StrongEmphasis" fontWeight="bold" />
+  <Color name="Code" foreground="#b5cea8" category="CodeNumber" />
+  <Color name="Mark" foreground="#569cd6" category="CodeConstant" />
+  <Color name="Link" foreground="#9cdcfe" category="CodeIdentifier" />
+  <Color name="Image" foreground="#4ec9b0" category="CodeType" />
+
+  <!-- The references that are replaced everywhere, also in the value of an attribute entry. -->
+  <RuleSet name="References">
+    <Rule color="Attribute">(?&lt;!\\)\{(?:\w[\w-]*|(?:set|counter2?):[^{}]*)\}</Rule>
+    <!-- A URL, without the punctuation that ends a sentence, with its link text if it has one. -->
+    <Rule color="Link">(?&lt;![\w\\])(?:https?|ftp|irc|file)://[^\s\[\]&lt;&gt;]*[^\s\[\]&lt;&gt;.,;:!?()'"*_\x60\#](?:\[(?:[^\[\]]|\[[^\[\]]*\])*\])?</Rule>
+  </RuleSet>
+
+  <RuleSet name="Inline">
+    <Import ruleSet="References" />
+
+    <Rule color="Image">(?&lt;![\w\\])image:(?!:)[^\s\[\]]{1,2048}(?:[ ][^\s\[\]]{1,256}){0,8}\[(?:[^\[\]]|\[[^\[\]]*\])*\]</Rule>
+    <Rule color="Link">(?&lt;![\w\\])(?:xref|link|mailto):(?!:)[^\s\[\]]{1,2048}\[(?:[^\[\]]|\[[^\[\]]*\])*\]</Rule>
+    <Rule color="Link">(?&lt;!\\)&lt;&lt;[\w\#/.:{](?&gt;[^&lt;&gt;]*)&gt;&gt;</Rule>
+
+    <!-- Unconstrained forms, listed before the constrained ones. -->
+    <Rule color="StrongEmphasis">(?&lt;!\\)\*\*(?&gt;(?:[^*]|\*(?!\*))+)\*\*</Rule>
+    <Rule color="Emphasis">(?&lt;!\\)__(?&gt;(?:[^_]|_(?!_))+)__</Rule>
+    <Rule color="Code">(?&lt;!\\)\x60\x60(?&gt;(?:[^\x60]|\x60(?!\x60))+)\x60\x60</Rule>
+    <Rule color="Mark">(?&lt;!\\)\#\#(?&gt;(?:[^\#]|\#(?!\#))+)\#\#</Rule>
+
+    <!--
+      Constrained forms: the opening mark, content without a mark that could open (after a non-word character and before a
+      non-space), and the closing mark. A mark of the content is one that cannot open for one of two reasons, and the two
+      alternatives for it must not both take the same mark: they would be tried in every combination on a line that has no
+      closing mark.
+    -->
+    <Rule color="StrongEmphasis">(?&lt;![\w;:}\\*])\*(?![\s*])(?:[^*]|(?&lt;=[\w;:}\\*])\*|(?&lt;![\w;:}\\*])\*(?=\s))*?(?&lt;![\s*])\*(?![\w*])</Rule>
+    <Rule color="Emphasis">(?&lt;![\w;:}\\])_(?![\s_])(?:[^_]|(?&lt;=[\w;:}\\])_|(?&lt;![\w;:}\\])_(?=\s))*?(?&lt;![\s_])_(?!\w)</Rule>
+    <Rule color="Code">(?&lt;![\w;:"'\x60}\\])\x60(?![\s\x60])(?:[^\x60]|(?&lt;=[\w;:"'\x60}\\])\x60|(?&lt;![\w;:"'\x60}\\])\x60(?=\s))*?(?&lt;![\s\x60])\x60(?![\w"'\x60])</Rule>
+    <Rule color="Mark">(?&lt;![\w&amp;;:}\\\#])\#(?![\s\#])(?:[^\#]|(?&lt;=[\w&amp;;:}\\\#])\#|(?&lt;![\w&amp;;:}\\\#])\#(?=\s))*?(?&lt;![\s\#])\#(?![\w\#])</Rule>
+  </RuleSet>
+
+  <RuleSet name="Blocks">
+    <!-- Comment blocks and line comments. /// is neither. -->
+    <Span color="Comment" multiline="true"><Begin>^////[ \t]*$</Begin><End>^////[ \t]*$</End></Span>
+    <Span color="Comment" multiline="true"><Begin>^/{5}[ \t]*$</Begin><End>^/{5}[ \t]*$</End></Span>
+    <Span color="Comment" multiline="true"><Begin>^/{6}[ \t]*$</Begin><End>^/{6}[ \t]*$</End></Span>
+    <Span color="Comment" multiline="true"><Begin>^/{7,}[ \t]*$</Begin><End>^/{7,}[ \t]*$</End></Span>
+    <Span color="Comment"><Begin>^//(?!/)</Begin><End>$</End></Span>
+
+    <!-- Listing blocks. -->
+    <Span color="Block" multiline="true"><Begin color="Delimiter">^-{4}[ \t]*$</Begin><End color="Delimiter">^-{4}[ \t]*$</End></Span>
+    <Span color="Block" multiline="true"><Begin color="Delimiter">^-{5}[ \t]*$</Begin><End color="Delimiter">^-{5}[ \t]*$</End></Span>
+    <Span color="Block" multiline="true"><Begin color="Delimiter">^-{6}[ \t]*$</Begin><End color="Delimiter">^-{6}[ \t]*$</End></Span>
+    <Span color="Block" multiline="true"><Begin color="Delimiter">^-{7,}[ \t]*$</Begin><End color="Delimiter">^-{7,}[ \t]*$</End></Span>
+    <!-- Literal blocks. -->
+    <Span color="Block" multiline="true"><Begin color="Delimiter">^\.{4}[ \t]*$</Begin><End color="Delimiter">^\.{4}[ \t]*$</End></Span>
+    <Span color="Block" multiline="true"><Begin color="Delimiter">^\.{5}[ \t]*$</Begin><End color="Delimiter">^\.{5}[ \t]*$</End></Span>
+    <Span color="Block" multiline="true"><Begin color="Delimiter">^\.{6}[ \t]*$</Begin><End color="Delimiter">^\.{6}[ \t]*$</End></Span>
+    <Span color="Block" multiline="true"><Begin color="Delimiter">^\.{7,}[ \t]*$</Begin><End color="Delimiter">^\.{7,}[ \t]*$</End></Span>
+    <!-- Passthrough blocks. -->
+    <Span color="Block" multiline="true"><Begin color="Delimiter">^\+{4}[ \t]*$</Begin><End color="Delimiter">^\+{4}[ \t]*$</End></Span>
+    <Span color="Block" multiline="true"><Begin color="Delimiter">^\+{5}[ \t]*$</Begin><End color="Delimiter">^\+{5}[ \t]*$</End></Span>
+    <Span color="Block" multiline="true"><Begin color="Delimiter">^\+{6}[ \t]*$</Begin><End color="Delimiter">^\+{6}[ \t]*$</End></Span>
+    <Span color="Block" multiline="true"><Begin color="Delimiter">^\+{7,}[ \t]*$</Begin><End color="Delimiter">^\+{7,}[ \t]*$</End></Span>
+    <!-- Fenced blocks, with their language. -->
+    <Span color="Block" multiline="true"><Begin color="Delimiter">^\x60{3}(?!\x60)[^\x60]*$</Begin><End color="Delimiter">^\x60{3}[ \t]*$</End></Span>
+
+    <!-- The delimiters of the blocks with ordinary content: example, sidebar, quote and open block. -->
+    <Span color="Delimiter"><Begin>^(?:={4,}|\*{4,}|_{4,}|--)[ \t]*$</Begin><End>$</End></Span>
+
+    <!-- Section titles, = to ======. -->
+    <Span color="Heading"><Begin>^={1,6}(?=[ \t]+\S)</Begin><End>$</End></Span>
+
+    <!-- An attribute entry: the name is coloured, and the value takes the references. -->
+    <Span ruleSet="References"><Begin color="Attribute">^:!?\w[^:]*:(?=[ \t]|$)</Begin><End>$</End></Span>
+
+    <!-- A block anchor [[id]] or a block attribute line [...], the whole line. -->
+    <Span color="Directive"><Begin>^\[(?:[\w.\#%{,"'\[].*)?\][ \t]*$</Begin><End>$</End></Span>
+
+    <!-- A block title: a dot and then no space (". x" is a list item) and no third dot. -->
+    <Span color="BlockTitle"><Begin>^\.\.?(?=[^ \t.])</Begin><End>$</End></Span>
+
+    <!-- Block macros and preprocessor directives, the whole line. -->
+    <Span color="Image"><Begin>^(?:image|video|audio)::[^\[]*\[.*\][ \t]*$</Begin><End>$</End></Span>
+    <Span color="Directive"><Begin>^(?:include|toc|ifdef|ifndef|ifeval|endif)::[^\[]*\[.*\][ \t]*$</Begin><End>$</End></Span>
+
+    <!-- Admonition labels. -->
+    <Span color="Admonition"><Begin>^(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION):(?=[ \t])</Begin><End>(?=[ \t])</End></Span>
+
+    <!-- List markers: bullets, ordered, callouts; then description terms with their :: or ;;. -->
+    <Span color="ListMarker"><Begin>^[ \t]*(?:-|\*+|\.+|\d+\.|&lt;(?:\d+|\.)&gt;)(?=[ \t]+\S)</Begin><End>(?=[ \t])</End></Span>
+    <Span color="ListMarker"><Begin>^(?!//|\|)[ \t]*[^ \t].*?(?:::(?::{0,2})|;;)(?=[ \t]|$)</Begin><End>(?=[ \t])|$</End></Span>
+
+    <Import ruleSet="Inline" />
+  </RuleSet>
+
+  <RuleSet name="Table">
+    <Rule color="Delimiter">(?&lt;!\\)\|</Rule>
+    <Import ruleSet="Blocks" />
+  </RuleSet>
+
+  <RuleSet>
+    <!--
+      A table: the cell bars are coloured inside it only. The span is here and not among the blocks, because in a table it would
+      win over the end of the table at the same place, and open a table in the table instead of closing it.
+    -->
+    <Span multiline="true" ruleSet="Table"><Begin color="Delimiter">^\|===[ \t]*$</Begin><End color="Delimiter">^\|===[ \t]*$</End></Span>
+    <Import ruleSet="Blocks" />
+  </RuleSet>
+</SyntaxDefinition>

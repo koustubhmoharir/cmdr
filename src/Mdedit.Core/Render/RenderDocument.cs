@@ -25,7 +25,14 @@ public sealed record RenderDocument(string Text, ImmutableArray<RenderBlock> Blo
         Text = original.Text;
         Blocks = original.Blocks;
         ReferenceKey = original.ReferenceKey;
+        Anchors = original.Anchors;
     }
+
+    /// <summary>
+    /// The anchors the parser found, in document order, for a syntax whose anchors are written in the source or depend on its attributes. Empty
+    /// for Markdown, whose anchors <see cref="HeadingAnchors.Of"/> computes from the headings.
+    /// </summary>
+    public ImmutableArray<HeadingAnchor> Anchors { get; init; } = ImmutableArray<HeadingAnchor>.Empty;
 
     /// <summary>
     /// The fold units of the document in order of their head blocks: a section for each container-free heading and a code unit

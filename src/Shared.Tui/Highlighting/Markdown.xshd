@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The lexical rules of Markdown for the viewers and editors of the applications (SyntaxHighlighting.cs). It replaces the built-in
+  definition of the editor, which matches from the first mark of a line to the last one: with inline code coloured, the text between
+  two code spans would be coloured as code too. It also reads a nested list as C#, and the content of a fenced block as Markdown.
+
+  Inline code has one quiet colour, near that of the text, as a document may be full of it; code blocks share it. The other constructs
+  look as in the built-in definition. Asciidoc.xshd uses the same colours for the same constructs.
+
+  What is bound to the start of a line is a span, not a rule, for the reason given in Asciidoc.xshd. An inline rule matches both marks
+  together, so that an unclosed mark colours nothing. A code span closes at a run of backticks as long as its opening one.
+
+  Known limitations: a mark that is closed on another line is not coloured; markup inside other markup, a title or a quote is not coloured
+  separately; a fenced block ends at any fence, as the engine cannot compare the end of a span with its begin; indented code is known by
+  its four blanks alone, so a paragraph of a nested item is taken for it; a fence may be indented by any number of blanks, as one
+  indented by four or more is nearly always in a nested list, so that an indented code block that starts with a fence opens one.
+  The regular expressions that are element text are compiled with IgnorePatternWhitespace, so # is written as \# and a blank as [ ].
+-->
+<SyntaxDefinition name="Markdown" xmlns="http://icsharpcode.net/sharpdevelop/syntaxdefinition/2008">
+  <Color name="Heading" foreground="#569cd6" category="CodeKeyword" />
+  <Color name="Emphasis" fontStyle="italic" />
+  <Color name="StrongEmphasis" fontWeight="bold" />
+  <Color name="Code" foreground="#b5cea8" category="CodeNumber" />
+  <Color name="BlockQuote" foreground="#6a9955" category="CodeComment" />
+  <Color name="Link" foreground="#9cdcfe" category="CodeIdentifier" />
+  <Color name="Image" foreground="#4ec9b0" category="CodeType" />
+
+  <RuleSet>
+    <Span color="Code" multiline="true"><Begin>^[ \t]*(?:\x60{3,}[^\x60]*|~{3,}.*)$</Begin><End>^[ \t]*(?:\x60{3,}|~{3,})[ \t]*$</End></Span>
+    <Span color="Heading"><Begin>^[ ]{0,3}\#{1,6}(?=[ \t]|$)</Begin><End>$</End></Span>
+    <Span color="BlockQuote" multiline="true"><Begin>^[ ]{0,3}&gt;</Begin><End>^(?![ ]{0,3}&gt;)</End></Span>
+    <!-- Indented code, but not the items of a nested list. -->
+    <Span color="Code" multiline="true">
+      <Begin>^(?:\t|[ ]{4})(?![ \t]*(?:[-*+]|\d+[.)])[ \t])(?=[ \t]*\S)</Begin>
+      <End>^(?!\t|[ ]{4})|^(?=[ \t]*(?:[-*+]|\d+[.)])[ \t])</End>
+    </Span>
+
+    <Rule color="Code">(?&lt;![\\\x60])(?&lt;mark&gt;\x60+)(?!\x60).*?(?&lt;!\x60)\k&lt;mark&gt;(?!\x60)</Rule>
+    <Rule color="Image">(?&lt;!\\)!\[(?:[^\[\]]|\[[^\[\]]*\])*\](?:\((?:[^()]|\([^()]*\))*\)|\[[^\[\]]*\])</Rule>
+    <Rule color="Link">(?&lt;!\\)\[(?:[^\[\]]|\[[^\[\]]*\])*\](?:\((?:[^()]|\([^()]*\))*\)|\[[^\[\]]*\])</Rule>
+    <Rule color="StrongEmphasis">(?&lt;![\\*])\*\*(?![\s*])(?&gt;(?:[^*\x60]|\x60[^\x60]*\x60|\*(?!\*))+)\*\*</Rule>
+    <Rule color="StrongEmphasis">(?&lt;![\w\\])__(?![\s_])(?&gt;(?:[^_\x60]|\x60[^\x60]*\x60|_(?!_))+)__(?!\w)</Rule>
+    <Rule color="Emphasis">(?&lt;![\\*])\*(?![\s*])(?&gt;(?:[^*\x60]|\x60[^\x60]*\x60|\*\*[^*]+\*\*)+)(?&lt;!\s)\*(?!\*)</Rule>
+    <Rule color="Emphasis">(?&lt;![\w\\])_(?![\s_])(?&gt;(?:[^_\x60]|\x60[^\x60]*\x60|(?&lt;=\w)_(?=\w))+)(?&lt;!\s)_(?!\w)</Rule>
+  </RuleSet>
+</SyntaxDefinition>

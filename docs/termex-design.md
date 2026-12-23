@@ -25,7 +25,7 @@ Markdown renderer, config diagnostics and CSV paging engine can stay in their ex
 | `termex` | Select the browser tab, showing the launch directory. |
 | `termex folder/` | Browse that directory. |
 | `termex file …` | Open in argument order, select the first successful tab and seed the browser at that file. |
-| `termex --as text file` | Explicitly select an editor for one file. Also accept `md`, `cfg`, `csv`, `cmdr` and `logvu`. |
+| `termex --as text file` | Explicitly select an editor for one file. Also accept `md`, `adoc`, `cfg`, `csv`, `cmdr` and `logvu`. |
 
 Accept a directory only as the sole operand. Resolve relative command-line paths against the launch
 directory. Browsing never changes the process working directory. Report individual open failures and
@@ -35,7 +35,7 @@ document and write only on explicit save. If the target appears meanwhile, check
 
 ### Choosing an editor
 
-Register built-in editors at startup, in this order: Markdown, cmdr, logvu, the configuration editor (cfgedit),
+Register built-in editors at startup, in this order: Markdown, AsciiDoc, cmdr, logvu, the configuration editor (cfgedit),
 csvedit and Text. Give each a stable ID, display name, filename matcher and open/create factory. The browser's
 **Open with** and the command line use the same registry. Match filenames without regard to case. Apply explicit
 choices first, then these defaults.
@@ -51,7 +51,8 @@ failed open of the file.
 
 | Match | Editor |
 | --- | --- |
-| `.md`, `.markdown`, `.mdown`, `.mkd` | mdedit |
+| `.md`, `.markdown`, `.mdown`, `.mkd` | mdedit (Markdown) |
+| `.adoc`, `.asciidoc`, `.asc` | mdedit (AsciiDoc) |
 | A JSON file whose `$schema` names cmdr's schema, in its first 4 KB | cmdr (Commands) |
 | A JSON file whose `$schema` names logvu's schema, in its first 4 KB | logvu (Logs) |
 | A match from `Cfgedit.Core.Model.Formats.ForPath`, including `.env.local` and XML project files | cfgedit |
@@ -78,6 +79,10 @@ Use a single dbx-style tab row with a full-width rule under it (row 1, shared wi
 Show the full path and editor mode in the active document's detail area. The window has no frame, and hosted editors have no title bar: the tab shows the name and the star, and the editor's status line shows the rest at its right. Use the basename on tabs,
 adding the shortest distinguishing parent suffix for duplicates. Show `*` for unsaved file changes.
 Keep the selected tab visible on resize. A searchable tab list shows full paths even when labels truncate.
+
+Use regular-weight keys and labels on subtle hint buttons. Choose the light or dark palette against the
+view background, using the terminal background when the view inherits it. Use the dark palette when
+neither is known. Keep divider colours independent of the hint buttons.
 
 | Action | Proposed binding or gesture |
 | --- | --- |

@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.Reflection;
+using Mdedit.Core;
 using Mdedit.Core.Render;
 using Mdedit.Tui;
 using Terminal.Gui.Editor;
@@ -492,7 +493,7 @@ public sealed partial class MainWindowTests
     {
         var editor = new SourceEditor();
         editor.Text = Sections(50);
-        var folds = new EditorFolds(editor, new RenderedView(RenderDocument.Parse(editor.Text)));
+        var folds = new EditorFolds(editor, new RenderedView(RenderDocument.Parse(editor.Text)), MarkdownSyntax.Instance);
 
         AssertBulkChangeDetachesEditor(editor, folds.Update);
     }
@@ -503,7 +504,7 @@ public sealed partial class MainWindowTests
         var editor = new SourceEditor();
         editor.Text = Sections(50);
         var view = new RenderedView(RenderDocument.Parse(editor.Text));
-        var folds = new EditorFolds(editor, view);
+        var folds = new EditorFolds(editor, view, MarkdownSyntax.Instance);
         folds.Update();
 
         // The view folds every section, by the offset of each heading (the unit's start), so taking its state folds each folding: each one

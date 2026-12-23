@@ -540,19 +540,19 @@ public sealed partial class BrowserViewTests
             int last = h.App.Screen.Height - 1;
             Press(h, Key.F.WithAlt);
             yield return true;
-            Assert.Contains("Alt+C Case  Alt+W Word  Alt+R Regex  Alt+I Ignored  Enter Search  ↓ Results", Row(h, last));
+            Assert.Contains("Alt+C Case  Alt+W Word  Alt+R Regex  Alt+I Ignored  ↓ Results", Row(h, last));
 
             foreach (bool tick in TypeContent(h, "alpha", lines: 6)) yield return tick;
             Press(h, Key.CursorDown);
             yield return true;
             Assert.True(h.List.HasFocus);
-            Assert.Contains("Enter Open  ← → Tree  ^D Hide  Alt+← → Scope  Del Delete  Alt+0 Fold", Row(h, last));
+            Assert.Contains("← → Tree  ^D Hide  Alt+← → Scope  Del Delete  Alt+0 Fold", Row(h, last));
 
             Press(h, Key.Home);
             Press(h, Key.CursorUp);
             yield return true;
             Assert.True(h.Browser.ContentFind.TextField.HasFocus);
-            Assert.Contains("Alt+C Case  Alt+W Word  Alt+R Regex  Alt+I Ignored  Enter Search  ↓ Results", Row(h, last));
+            Assert.Contains("Alt+C Case  Alt+W Word  Alt+R Regex  Alt+I Ignored  ↓ Results", Row(h, last));
         }
     }
 

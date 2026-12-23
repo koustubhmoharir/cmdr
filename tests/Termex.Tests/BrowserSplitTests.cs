@@ -21,6 +21,8 @@ public sealed class BrowserSplitTests
         public bool OpenFile(string path) { Opened.Add(path); return true; }
         public List<string> OpenedNew { get; } = [];
         public bool OpenNewFile(string path) { OpenedNew.Add(path); return true; }
+        public bool OpenNewScratchpad(string path) { Scratchpads.Add(path); return true; }
+        public List<string> Scratchpads { get; } = [];
         public bool OpenFileAt(string path, SearchQuery query, int line, int column) { OpenedAt.Add((path, query, line, column)); return true; }
         public List<(string Path, SearchQuery Query, int Line, int Column)> OpenedAt { get; } = [];
         public bool OpenWith(string path, System.Drawing.Rectangle? anchor) => true;
@@ -325,7 +327,7 @@ public sealed class BrowserSplitTests
                 h.App.Mouse.RaiseMouseEvent(new Terminal.Gui.Input.Mouse { Flags = MouseFlags.LeftButtonClicked, ScreenPosition = point });
                 yield return true;
                 Assert.True(h.Browser.Active == other, $"part {part}");
-                Assert.True(other.List.HasFocus, $"part {part}");
+                Assert.True(part == 1 ? other.PathBox.HasFocus : other.List.HasFocus, $"part {part}");
             }
         }
     }
@@ -476,7 +478,7 @@ public sealed class BrowserSplitTests
             string hints = Row(h, 11);
             Assert.Contains("Alt+C Copy  Alt+M Move", hints);
             Assert.Equal(1, hints.Split("^F Find").Length - 1);
-            Assert.Contains("^F Find  F10 Menu  ^Q Quit", hints);
+            Assert.Contains("^F Find  F10 Menu", hints);
             Assert.Equal(80, hints.Length);
 
             List<string> names = PaletteNames(h);
@@ -487,6 +489,35 @@ public sealed class BrowserSplitTests
             Press(h, Key.F6);
             yield return true;
             Assert.Contains("^F Find", Row(h, 11));
+        }
+    }
+
+    [Fact]
+    public void Resizing_keeps_whole_split_hints_and_moves_their_click_targets()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
+
+        static IEnumerable<bool> Body(Harness h)
+        {
+            foreach (bool tick in Split(h)) yield return tick;
+            Assert.Contains("⇧F10 Context", Row(h, 11));
+
+            h.Browser.Width = 41;
+            yield return true;
+            Assert.Equal("Alt+C Copy  Alt+M Move  ^F Find  F10 Menu", Row(h, 11).TrimEnd());
+            h.App.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonClicked, ScreenPosition = new(25, 11) });
+            yield return true;
+            Assert.True(h.Active.FindRow.Visible);
+            Press(h, Key.Esc);
+            h.Browser.Width = 40;
+            yield return true;
+            // Rename is one column shorter than Move and still fits.
+            Assert.Equal("Alt+C Copy  ^R Rename  ^F Find  F10 Menu", Row(h, 11).TrimEnd());
+
+            h.Browser.Width = Dim.Fill();
+            yield return true;
+            Assert.Contains("Alt+C Copy  Alt+M Move", Row(h, 11));
+            Assert.Contains("⇧F10 Context", Row(h, 11));
         }
     }
 

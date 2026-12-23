@@ -1,6 +1,7 @@
 using Cleanup.Core.Scan;
 using Cleanup.Tui;
 using Shared.Tui;
+using Shared.Tui.Files;
 using Terminal.Gui.App;
 using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
@@ -18,6 +19,59 @@ public sealed class CleanupViewTests
     private const string Go = "goBuildTemp";
     private const string Vitest = "vitestCaches";
     private const long Megabyte = 1024 * 1024;
+
+    [Fact]
+    public void Last_used_colors_dates_by_utc_age_and_times_on_each_row_band()
+    {
+        DateTime now = new(2026, 12, 19, 12, 0, 0, DateTimeKind.Utc);
+        DateTime[] dates = [now.AddHours(-1), now.AddDays(-3), now.AddDays(-20), now.AddDays(-100), now.AddDays(-400)];
+        var category = CleanupFixtures.Category(Go, "Go temp", false) with
+        {
+            Items = dates.Select((date, i) => new ScanItem($"/work/item{i}", Go, 10 - i, 1, date)).ToArray(),
+        };
+        var model = new CleanupModel();
+        model.SetResult(CleanupFixtures.Scan([category]));
+        model.ExpandAll();
+        Screen screen = new Fixture(model, now: now).Run(100, 16);
+        int x = CleanupColumns.For(100).LastUsedX;
+
+        foreach (DateTime date in dates)
+        {
+            string formatted = date.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+            int y = screen.RowOf(formatted);
+            Assert.Equal(FileListColumns.AgeColor(date, now), screen.Cells[y][x].Attribute.Foreground);
+            Assert.Equal(FileListColumns.TimeColor, screen.Cells[y][x + 11].Attribute.Foreground);
+            Assert.Equal(screen.Cells[y][0].Attribute.Background, screen.Cells[y][x].Attribute.Background);
+            Assert.Equal(screen.Cells[y][0].Attribute.Background, screen.Cells[y][x + 10].Attribute.Background);
+            Assert.Equal(screen.Cells[y][0].Attribute.Background, screen.Cells[y][x + 11].Attribute.Background);
+        }
+        Assert.NotEqual(screen.At(dates[0].ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)).Foreground,
+            screen.At(dates[1].ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)).Foreground);
+        Assert.NotEqual(screen.Cells[screen.RowOf("item0")][x].Attribute.Background, screen.Cells[screen.RowOf("item1")][x].Attribute.Background);
+    }
+
+    [Fact]
+    public void Last_used_colors_refused_items_and_leaves_missing_and_narrow_columns_blank()
+    {
+        DateTime now = CleanupFixtures.CheckedUtc;
+        DateTime used = now.AddDays(-40);
+        var category = CleanupFixtures.Refusing(Vitest, "Vitest caches", "/work/refused", "/work/missing");
+        category = category with { Refused = [category.Refused[0] with { LastUsedUtc = used }, category.Refused[1]] };
+        var model = new CleanupModel();
+        model.SetResult(CleanupFixtures.Scan([category]));
+        model.ExpandAll();
+        Screen screen = new Fixture(model, now: now).Run(100, 16);
+        int x = CleanupColumns.For(100).LastUsedX;
+        int refused = screen.RowOf("/work/refused");
+        int missing = screen.RowOf("/work/missing");
+        Assert.Contains("2026-11-09 12:00", screen.Text(refused));
+        Assert.Equal(FileListColumns.AgeColor(used, now), screen.Cells[refused][x].Attribute.Foreground);
+        Assert.Equal(FileListColumns.TimeColor, screen.Cells[refused][x + 11].Attribute.Foreground);
+        Assert.Equal(new string(' ', 16), string.Concat(screen.Cells[missing].Skip(x).Take(16).Select(cell => cell.Grapheme)));
+
+        Screen narrow = new Fixture(model, now: now).Run(40, 16);
+        Assert.DoesNotContain("2026-11-09", narrow.Text(narrow.RowOf("/work/refused")));
+    }
 
     [Fact]
     public void The_header_the_titles_and_the_categories_by_size_are_drawn()

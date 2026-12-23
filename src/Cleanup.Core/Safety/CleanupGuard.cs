@@ -24,6 +24,14 @@ internal static class CleanupGuard
         measure = null;
         ICleanupPlatform platform = environment.Platform;
         string path = candidate.Path;
+        // A managed disk can be measurable even when its owner cannot be read. Never request delete access.
+        if (candidate.Category.ProtectionReason is { } reason)
+        {
+            TreeUsageReport usage = platform.Measure(path, null, cancellation);
+            if (usage.Kind == TreeKind.File && !usage.Unreadable) measure = usage;
+            return Refuse(RefusalKind.Protected, reason);
+        }
+
         locations ??= CleanupLocations.For(settings, environment);
 
         // Rule 1: strictly inside an allowed folder by its physical path, of the current user, on the device of its folder.
@@ -90,10 +98,7 @@ internal static class CleanupGuard
         }
 
         // Rule 5: no process has it, or anything in it, open, mapped, as its program or as its folder. Unknown refuses too.
-        InUseAnswer use = platform.InUse(physicalItem);
-        CleanupRefusal? soft = use == InUseAnswer.No ? null : Refuse(
-            RefusalKind.InUse,
-            use == InUseAnswer.Yes ? "a process uses it, or something in it" : "the processes cannot be checked for it");
+        InUseAnswer use = platform.CheckUsePerEntry ? InUseAnswer.No : platform.InUse(physicalItem);
 
         // The walk: links are not followed, and it does not leave the device. Excluded entries inside it stop the walk.
         string? excludedFound = null;
@@ -105,6 +110,11 @@ internal static class CleanupGuard
                 entry =>
                 {
                     excludedFound = ExcludedIn(entry, locations);
+                    if (excludedFound is null && platform.CheckUsePerEntry && use != InUseAnswer.Yes)
+                    {
+                        InUseAnswer entryUse = platform.InUse(entry);
+                        if (entryUse != InUseAnswer.No) use = entryUse;
+                    }
                     return excludedFound is null;
                 },
                 cancellation);
@@ -141,6 +151,9 @@ internal static class CleanupGuard
         }
 
         // Rule 6: nothing in it changed within the idle time, and no time lies in the future.
+        CleanupRefusal? soft = use == InUseAnswer.No ? null : Refuse(
+            RefusalKind.InUse,
+            use == InUseAnswer.Yes ? "a process uses it, or something in it" : "the processes cannot be checked for it");
         DateTime now = environment.UtcNow();
         DateTime? newest = candidate.Category.Clock switch
         {

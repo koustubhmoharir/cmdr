@@ -12,8 +12,9 @@ public sealed class ModifiedColumnWidthTests
     [Fact]
     public void The_width_is_the_length_of_the_longest_sample_in_en_US()
     {
-        // "12/28/2026 11:59 PM": two-digit month, AM/PM and a two-digit hour.
-        Assert.Equal(19, ModifiedText.Width(null, new CultureInfo("en-US")));
+        // "12/28/2026 11:59 PM": two-digit month, AM/PM and a two-digit hour. The user overrides are not used, because a Windows user can change
+        // the short date of en-US (this machine uses "dd-MMM-yyyy"), and the width of the sample would then not be the one this test expects.
+        Assert.Equal(19, ModifiedText.Width(null, new CultureInfo("en-US", useUserOverride: false)));
     }
 
     [Fact]

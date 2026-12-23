@@ -36,6 +36,11 @@
       "additionalProperties": false,
       "description": "The settings of each category, by its id. A category that the configuration does not mention keeps its defaults.",
       "properties": {
+        "windowsSwap": { "$ref": "#/definitions/categoryNoIdle", "description": "Virtual machine swap disks in Windows temporary folders. Shown for information only and always protected, even if selected is true." },
+        "visualStudioInstaller": { "$ref": "#/definitions/categoryIdle", "description": "Extracted Visual Studio installers in Windows temporary folders. Unticked by default. Wait until installation and updates finish." },
+        "visualStudioPackages": { "$ref": "#/definitions/categoryIdle", "description": "Visual Studio and Windows SDK setup packages in temporary download folders. Unticked by default." },
+        "windowsInstallerDownloads": { "$ref": "#/definitions/categoryIdle", "description": "Visual Studio setup bootstrapper and VS Code update downloads. Unticked by default." },
+        "windowsDiagnosticLogs": { "$ref": "#/definitions/categoryIdle", "description": "Excel and Remote Desktop diagnostic logs. Lost permanently if deleted. Unticked by default." },
         "goBuildCache": { "$ref": "#/definitions/categoryBuildCache", "description": "Go's build cache: entries xx/<hex>-a and -d in GOCACHE, or ~/.cache/go-build. Entries over largeSize are kept for largeIdle, the others for idle." },
         "goBuildTemp": { "$ref": "#/definitions/categoryIdle", "description": "Go build work folders (go-build<digits>) in the temporary folder, of builds that have ended." },
         "msbuildTemp": { "$ref": "#/definitions/categoryIdle", "description": "MSBuild temporary folders: MSBuildTemp<name>, and MSBuild<pid> of a process that has ended." },

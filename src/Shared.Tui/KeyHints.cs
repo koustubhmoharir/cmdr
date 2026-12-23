@@ -32,6 +32,36 @@ public static class KeyHints
     /// <param name="text">The text of the hint.</param>
     public static Hint Bound(Key key, string text) => new(text, [new HintTarget(0, text.Length, key)]);
 
+    // Recognize key notation at the start of a target, including spaced arrow combinations.
+    internal static int KeyTextLength(ReadOnlySpan<char> label)
+    {
+        int end = label.IndexOf(' ');
+        if (end < 0) end = label.Length;
+        ReadOnlySpan<char> first = label[..end];
+        bool arrow = first.IndexOfAny("←→↑↓") >= 0;
+        bool functionKey = first.Length > 1 && (first[0] == 'F' || first[0] == 'f');
+        for (int i = 1; functionKey && i < first.Length; i++) functionKey = char.IsAsciiDigit(first[i]);
+        bool key = arrow || first.Length == 1 || first.StartsWith("^", StringComparison.Ordinal)
+            || first.StartsWith("Alt+", StringComparison.OrdinalIgnoreCase) || first.StartsWith("Ctrl+", StringComparison.OrdinalIgnoreCase)
+            || first.StartsWith("⇧", StringComparison.Ordinal) || functionKey || IsNamedKey(first);
+        if (!key) return 0;
+        while (arrow && end + 1 < label.Length && label[end] == ' ' && "←→↑↓".Contains(label[end + 1]))
+        {
+            end++;
+            while (end < label.Length && "←→↑↓".Contains(label[end])) end++;
+        }
+        return end;
+    }
+
+    private static bool IsNamedKey(ReadOnlySpan<char> text) =>
+        text.Equals("Enter", StringComparison.OrdinalIgnoreCase) || text.Equals("Esc", StringComparison.OrdinalIgnoreCase)
+        || text.Equals("Escape", StringComparison.OrdinalIgnoreCase) || text.Equals("Space", StringComparison.OrdinalIgnoreCase)
+        || text.Equals("Ins", StringComparison.OrdinalIgnoreCase) || text.Equals("Insert", StringComparison.OrdinalIgnoreCase)
+        || text.Equals("Del", StringComparison.OrdinalIgnoreCase) || text.Equals("Delete", StringComparison.OrdinalIgnoreCase)
+        || text.Equals("Tab", StringComparison.OrdinalIgnoreCase) || text.Equals("Backspace", StringComparison.OrdinalIgnoreCase)
+        || text.Equals("Home", StringComparison.OrdinalIgnoreCase) || text.Equals("End", StringComparison.OrdinalIgnoreCase)
+        || text.Equals("PageUp", StringComparison.OrdinalIgnoreCase) || text.Equals("PageDown", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>A hint with no targets: text that a click does nothing for.</summary>
     /// <param name="text">The text of the hint.</param>
     public static Hint Plain(string text) => new(text, []);

@@ -70,8 +70,10 @@ internal static class PlainTextCopy
             bool lineBased = block.Kind is BlockKind.Code or BlockKind.Html or BlockKind.Raw;
             foreach (Run run in block.Runs)
             {
-                (string text, bool selected) = SelectedText(run, block.Start, start, end);
-                bool emptyLineInRange = lineBased && run.Cells.IsEmpty && InRange(block.Start + run.Start, start, end);
+                (string text, bool selected) = run.IncludeOffset is { } include
+                    ? IncludedText(run, block.Start + include, start, end)
+                    : SelectedText(run, block.Start, start, end);
+                bool emptyLineInRange = lineBased && run.Cells.IsEmpty && run.IncludeOffset is null && InRange(block.Start + run.Start, start, end);
                 if (selected || emptyLineInRange)
                 {
                     lines.Add(text);
@@ -107,6 +109,7 @@ internal static class PlainTextCopy
             {
                 ContainerKind.BulletItem => "- ",
                 ContainerKind.OrderedItem => container.Marker + " ",
+                ContainerKind.Indent => "    ",
                 _ => null,
             };
             if (marker is not null)
@@ -168,6 +171,10 @@ internal static class PlainTextCopy
 
         return (text.ToString(), any);
     }
+
+    /// <summary>A line of an included file is selected as a whole when the range takes its include line.</summary>
+    private static (string Text, bool Selected) IncludedText(Run run, int includeLine, int start, int end) =>
+        InRange(includeLine, start, end) ? (string.Concat(run.Cells.Select(cell => cell.Text)), true) : (string.Empty, false);
 
     /// <summary>Whether an absolute offset is in <c>[start, end)</c>.</summary>
     private static bool InRange(int offset, int start, int end) => offset >= start && offset < end;

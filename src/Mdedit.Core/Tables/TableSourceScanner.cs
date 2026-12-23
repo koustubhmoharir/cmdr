@@ -121,13 +121,16 @@ internal static class TableSourceScanner
     }
 
     /// <summary>
-    /// The pipes of a row that are not escaped: a pipe preceded by an odd number of backslashes is escaped. The pipes split the
-    /// row into cells, code spans included.
+    /// The pipes of a row that are not escaped: a pipe preceded by an odd number of backslashes is escaped, and so is one preceded by
+    /// any backslash inside a code span, where a backslash escapes no other backslash. The pipes split the row into cells, those of
+    /// code spans that have no backslash included.
     /// </summary>
-    private static ImmutableArray<int> UnescapedPipes(string text, int start, int end)
+    internal static ImmutableArray<int> UnescapedPipes(string text, int start, int end)
     {
         var pipes = ImmutableArray.CreateBuilder<int>();
         int backslashes = 0;
+        int codeEnd = start;
+        BacktickRuns? runs = null;
         for (int index = start; index < end; index++)
         {
             char c = text[index];
@@ -137,7 +140,14 @@ internal static class TableSourceScanner
                 continue;
             }
 
-            if (c == '|' && backslashes % 2 == 0)
+            if (c == '`' && index >= codeEnd && backslashes % 2 == 0)
+            {
+                int run = BacktickRun(text, index, end);
+                runs ??= new BacktickRuns(text, start, end);
+                codeEnd = runs.ClosingRunEnd(index + run, run);
+                index += run - 1;
+            }
+            else if (c == '|' && (index < codeEnd ? backslashes == 0 : backslashes % 2 == 0))
             {
                 pipes.Add(index);
             }
@@ -146,6 +156,65 @@ internal static class TableSourceScanner
         }
 
         return pipes.ToImmutable();
+    }
+
+    private static int BacktickRun(string text, int start, int end)
+    {
+        int index = start;
+        while (index < end && text[index] == '`')
+        {
+            index++;
+        }
+
+        return index - start;
+    }
+
+    /// <summary>
+    /// The runs of backticks of a row by their length, read once, so that opening runs that nothing closes cost no more than
+    /// closed ones. Questions come in the order of the row.
+    /// </summary>
+    private sealed class BacktickRuns
+    {
+        private readonly Dictionary<int, Queue<int>> _starts = [];
+
+        public BacktickRuns(string text, int start, int end)
+        {
+            for (int index = start; index < end; index++)
+            {
+                int run = BacktickRun(text, index, end);
+                if (run == 0)
+                {
+                    continue;
+                }
+
+                if (!_starts.TryGetValue(run, out Queue<int>? starts))
+                {
+                    _starts[run] = starts = new Queue<int>();
+                }
+
+                starts.Enqueue(index);
+                index += run - 1;
+            }
+        }
+
+        /// <summary>
+        /// The end of the next run of exactly <paramref name="length"/> backticks at or after <paramref name="from"/>, or
+        /// <paramref name="from"/> when there is none.
+        /// </summary>
+        public int ClosingRunEnd(int from, int length)
+        {
+            if (!_starts.TryGetValue(length, out Queue<int>? starts))
+            {
+                return from;
+            }
+
+            while (starts.TryPeek(out int start) && start < from)
+            {
+                starts.Dequeue();
+            }
+
+            return starts.TryPeek(out int next) ? next + length : from;
+        }
     }
 
     /// <summary>The text between the row's start and each pipe, and the text after the last pipe.</summary>

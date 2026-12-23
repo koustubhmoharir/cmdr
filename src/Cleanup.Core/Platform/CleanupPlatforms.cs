@@ -14,9 +14,10 @@ public static class CleanupPlatforms
                 procRoot: "/proc");
         }
 
-        return new UnsupportedCleanupPlatform(
-            OperatingSystem.IsWindows() ? PlatformKind.Windows : PlatformKind.Other,
-            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-            Path.GetTempPath());
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        string temp = Path.TrimEndingDirectorySeparator(Path.GetTempPath());
+        return OperatingSystem.IsWindows()
+            ? new WindowsCleanupPlatform(home, temp)
+            : new UnsupportedCleanupPlatform(PlatformKind.Other, home, temp);
     }
 }

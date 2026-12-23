@@ -1,0 +1,213 @@
+using System.Globalization;
+using Mdedit.Core.Render;
+using Shared.Core;
+
+namespace Scratchpad.Core.Canvas;
+
+/// <summary>A piece of a shown row: a grapheme cluster, or the blanks of a tab.</summary>
+/// <param name="Text">What is drawn; a blank for a tab.</param>
+/// <param name="Width">The columns it takes.</param>
+/// <param name="Style">The look.</param>
+/// <param name="Offset">In source rows, the offset of the source character; else -1.</param>
+internal readonly record struct Glyph(string Text, int Width, CellStyle Style, int Offset);
+
+/// <summary>One shown row of a text. A source row has one glyph for every place the caret can be on it.</summary>
+/// <param name="Glyphs">The glyphs from the left.</param>
+/// <param name="Width">The sum of their widths.</param>
+/// <param name="IsRule">Whether the row is a thematic break, which is as wide as the block.</param>
+internal sealed record TextRow(Glyph[] Glyphs, int Width, bool IsRule = false)
+{
+    public static TextRow Empty { get; } = new([], 0);
+}
+
+/// <summary>The shown rows of one text.</summary>
+internal sealed class TextRows
+{
+    private readonly int[] _firstOffsets;
+
+    public TextRows(TextRow[] rows)
+    {
+        Rows = rows;
+        foreach (TextRow row in rows)
+        {
+            Width = Math.Max(Width, row.IsRule ? 0 : row.Width);
+        }
+
+        _firstOffsets = [.. rows.Select(row => row.Glyphs.Length > 0 ? row.Glyphs[0].Offset : -1)];
+    }
+
+    public TextRow[] Rows { get; }
+
+    /// <summary>The width of the widest row, rules left out.</summary>
+    public int Width { get; }
+
+    public int Count => Rows.Length;
+
+    /// <summary>The row and column of the caret at an offset of source rows.</summary>
+    public (int Row, int Column) PositionOf(int offset)
+    {
+        int row = Array.BinarySearch(_firstOffsets, offset);
+        row = row >= 0 ? row : Math.Max(0, ~row - 1);
+        int column = 0;
+        foreach (Glyph glyph in Rows[row].Glyphs)
+        {
+            if (glyph.Offset >= offset)
+            {
+                break;
+            }
+
+            column += glyph.Width;
+        }
+
+        return (row, column);
+    }
+
+    /// <summary>The offset of the caret on a row at a column, or before it: the last glyph that starts at or before it.</summary>
+    public int OffsetAt(int row, int column)
+    {
+        int offset = _firstOffsets[row];
+        int at = 0;
+        foreach (Glyph glyph in Rows[row].Glyphs)
+        {
+            if (at > column)
+            {
+                break;
+            }
+
+            offset = glyph.Offset;
+            at += glyph.Width;
+        }
+
+        return offset;
+    }
+
+    public int FirstOffset(int row) => _firstOffsets[row];
+
+    public int LastOffset(int row) => Rows[row].Glyphs[^1].Offset;
+
+    /// <summary>
+    /// The source of a text in rows of at most a width: words stay whole where they can, with the blank after them. Every
+    /// line ends with a blank glyph, the place of the caret after its last character.
+    /// </summary>
+    public static TextRows Source(string text, int width)
+    {
+        var style = new CellStyle(StyleRole.Body);
+        var rows = new List<TextRow>();
+        var row = new List<Glyph>();
+        int column = 0;
+
+        void Break()
+        {
+            rows.Add(new TextRow([.. row], column));
+            row.Clear();
+            column = 0;
+        }
+
+        // A tab is as wide as the way to the next multiple of 4, which depends on where it is put.
+        void Place(int offset, string grapheme)
+        {
+            (string shown, int size) = Shown(grapheme);
+            if (grapheme == "\t")
+            {
+                size = 4 - (column % 4);
+            }
+
+            if (column > 0 && column + size > width)
+            {
+                Break();
+                if (grapheme == "\t")
+                {
+                    size = 4;
+                }
+            }
+
+            if (grapheme == "\t")
+            {
+                size = Math.Min(size, Math.Max(1, width - column));
+            }
+
+            row.Add(new Glyph(shown, size, style, offset));
+            column += size;
+        }
+
+        var word = new List<(int Offset, string Grapheme)>();
+        int wordWidth = 0;
+        int index = 0;
+        while (true)
+        {
+            bool atEnd = index >= text.Length;
+            bool lineEnd = atEnd || text[index] == '\n';
+            int length = lineEnd ? 1 : StringInfo.GetNextTextElementLength(text.AsSpan(index));
+            string grapheme = lineEnd ? " " : text.Substring(index, length);
+            bool blank = lineEnd || grapheme is " " or "\t";
+            if (!blank)
+            {
+                word.Add((index, grapheme));
+                wordWidth += Shown(grapheme).Width;
+                index += length;
+                continue;
+            }
+
+            // The word and the blank after it go to the next row together.
+            if (column > 0 && column + wordWidth + 1 > width)
+            {
+                Break();
+            }
+
+            foreach ((int offset, string part) in word)
+            {
+                Place(offset, part);
+            }
+
+            Place(index, grapheme);
+            word.Clear();
+            wordWidth = 0;
+            if (lineEnd)
+            {
+                Break();
+            }
+
+            if (atEnd)
+            {
+                return new TextRows([.. rows]);
+            }
+
+            index += length;
+        }
+    }
+
+    /// <summary>What is drawn for a grapheme of a text, and how wide it is.</summary>
+    public static (string Text, int Width) Shown(string grapheme)
+    {
+        char first = grapheme[0];
+        if (first == '\t')
+        {
+            return (" ", 1);
+        }
+
+        if (first < ' ')
+        {
+            return (((char)(0x2400 + first)).ToString(), 1);
+        }
+
+        if (first == '\u007f')
+        {
+            return ("\u2421", 1);
+        }
+
+        if (first is >= '\u0080' and <= '\u009f')
+        {
+            return ("\u2426", 1);
+        }
+
+        if (first is '\u2028' or '\u2029')
+        {
+            return ("\u2424", 1);
+        }
+
+        int width = DisplayWidth.OfGrapheme(grapheme);
+
+        // A character without width gets a column, so that the caret can stand on both sides of it.
+        return width == 0 ? (" " + grapheme, 1) : (grapheme, width);
+    }
+}

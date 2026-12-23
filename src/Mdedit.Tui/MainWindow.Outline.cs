@@ -77,7 +77,7 @@ internal sealed partial class MainWindow
             return Outline.Of(_view.Document);
         }
 
-        return Outline.Of(RenderDocument.Parse(_editor.Buffer.Text));
+        return Outline.Of(_syntax.Parse(_editor.Buffer.Text));
     }
 
     /// <summary>

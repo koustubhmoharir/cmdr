@@ -46,6 +46,9 @@ public abstract class CleanupCategory
     /// <summary>Whether the category's items are ticked when the tab opens.</summary>
     public virtual bool DefaultSelected => false;
 
+    /// <summary>For items shown only to explain disk usage, the reason they can never be selected.</summary>
+    internal virtual string? ProtectionReason => null;
+
     /// <summary>Whether the category takes the <c>idle</c> setting.</summary>
     public virtual bool TakesIdle => true;
 

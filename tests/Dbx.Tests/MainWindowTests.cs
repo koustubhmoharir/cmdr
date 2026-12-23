@@ -141,6 +141,8 @@ public sealed class MainWindowTests : IDisposable
 
         string hints = screen.Text(HintsRow);
         Assert.Equal("^O Connections", hints.Substring(0, "^O Connections".Length));
+        Assert.Equal(HintColors.Dark.Key, screen.Cells[HintsRow][0].Attribute.Foreground);
+        Assert.Equal(HintColors.Dark.Text, screen.Cells[HintsRow][3].Attribute.Foreground);
         Assert.DoesNotContain("F4 Config", hints, StringComparison.Ordinal);
         Assert.EndsWith("^F1 Commands  ^Q Quit", hints, StringComparison.Ordinal);
     }
@@ -303,8 +305,10 @@ public sealed class MainWindowTests : IDisposable
         Assert.Equal("Query 3", _window.Workspace.SelectedQueryTab!.Title);
     }
 
-    [Fact]
-    public void Ctrl_F4_on_a_modified_query_asks_with_its_title_and_Cancel_keeps_it()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Closing_a_modified_query_asks_with_its_title_and_Cancel_keeps_it(bool middleClick)
     {
         string? message = null;
         string? defaultButton = null;
@@ -314,7 +318,8 @@ public sealed class MainWindowTests : IDisposable
             () =>
             {
                 using var watch = new DialogWatch(_app, "Close query", "Cancel");
-                Press(Key.F4.WithCtrl);
+                if (middleClick) MiddleClickTab("Query 1");
+                else Press(Key.F4.WithCtrl);
                 watch.Finish();
                 message = watch.Message;
                 defaultButton = watch.DefaultButton;
@@ -1047,6 +1052,20 @@ public sealed class MainWindowTests : IDisposable
     }
 
     [Fact]
+    public void Middle_click_on_background_query_closes_it_without_selecting_it()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => MiddleClickTab("Query 1"),
+            () =>
+            {
+                Assert.Equal(["Query 2"], Titles());
+                Assert.Equal("Query 2", _window.Workspace.SelectedQueryTab!.Title);
+            });
+    }
+
+    [Fact]
     public void Right_click_on_background_tab_closes_it_without_selecting_it()
     {
         using var player = new DialogPlayer(_app, null,
@@ -1724,6 +1743,13 @@ public sealed class MainWindowTests : IDisposable
     private List<string> Titles() => _window.Workspace.SelectedConnectionTab!.QueryTabs.Select(query => query.Title).ToList();
 
     /// <summary>Clicks a column of a row of the screen with the real input pipeline.</summary>
+    private void MiddleClickTab(string title)
+    {
+        int column = DrawnRowText(0).IndexOf(title, StringComparison.Ordinal);
+        Assert.True(column >= 0);
+        _app.InjectSequence([new MouseInjectionEvent(new Mouse { Flags = MouseFlags.MiddleButtonClicked, ScreenPosition = new(column + 1, 0) })]);
+    }
+
     private void RightClick(int column, int row) => _app.InjectSequence([new MouseInjectionEvent(new Mouse { Flags = MouseFlags.RightButtonClicked, ScreenPosition = new(column, row) })]);
 
     private void Click(int column, int row) => _app.InjectSequence(InputInjectionExtensions.LeftButtonClick(new(column, row)));

@@ -30,6 +30,8 @@ public sealed partial class BrowserViewTests
         public Func<string, string, string?> Guard { get; set; } = (_, _) => null;
         public bool OpenFile(string path) { Opened.Add(path); return true; }
         public bool OpenNewFile(string path) { OpenedNew.Add(path); return true; }
+        public bool OpenNewScratchpad(string path) { Scratchpads.Add(path); return true; }
+        public List<string> Scratchpads { get; } = [];
         public List<(string Path, SearchQuery Query, int Line, int Column)> OpenedAt { get; } = [];
         public bool OpenFileAt(string path, SearchQuery query, int line, int column) { OpenedAt.Add((path, query, line, column)); return true; }
         public bool OpenWith(string path, System.Drawing.Rectangle? anchor) { OpenedWith.Add((path, anchor)); return true; }
@@ -175,28 +177,28 @@ public sealed partial class BrowserViewTests
             Assert.Equal(1, h.List.FrameToScreen().Y);
             Assert.Equal(last, h.List.FrameToScreen().Bottom);
             Assert.False(h.Browser.FindRow.Visible);
-            Assert.Contains(h.Root, Row(h, 0));
+            Assert.Contains("› " + System.IO.Path.GetFileName(h.Root), Row(h, 0));
             Assert.Contains("a.txt", Row(h, 2));
-            Assert.Contains("Enter Open", Row(h, last));
-            Assert.Contains("← Up", Row(h, last));
+            Assert.DoesNotContain("Enter Open", Row(h, last));
+            Assert.DoesNotContain("← Up", Row(h, last));
             Assert.Contains("^F Find", Row(h, last));
             Assert.Contains("⇧F10 Context", Row(h, last));
             Assert.Contains("F10 Menu", Row(h, last));
-            Assert.Contains("^Q Quit", Row(h, last));
+            Assert.DoesNotContain("^Q Quit", Row(h, last));
             yield return true;
         }
     }
 
     [Fact]
-    public void Hints_show_every_key_on_a_wide_row_and_the_right_part_first_on_a_narrow_one()
+    public void Hints_show_all_browser_actions_on_a_wide_row()
     {
         Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Wide, width: 110);
 
         IEnumerable<bool> Wide(Harness h)
         {
             int last = h.App.Screen.Height - 1;
-            Assert.Contains("Enter Open  ← Up  Space Mark  ^R Rename  Del Delete", Row(h, last));
-            Assert.EndsWith("⇧F10 Context  ^F Find  F10 Menu  ^Q Quit", Row(h, last).TrimEnd());
+            Assert.Contains("Space Mark  ^R Rename  Del Delete", Row(h, last));
+            Assert.EndsWith("⇧F10 Context  ^F Find  F10 Menu", Row(h, last).TrimEnd());
             Assert.Contains(PaletteOf(h), command => command.Name == "Context menu" && command.Key == Key.F10.WithShift);
             yield return true;
         }
@@ -224,12 +226,48 @@ public sealed partial class BrowserViewTests
     }
 
     [Fact]
+    public void Location_row_uses_terminal_background_when_browsing_and_editing()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body, width: 110);
+
+        static IEnumerable<bool> Body(Harness h)
+        {
+            void CheckBackgrounds()
+            {
+                string row = Row(h, 0);
+                Assert.Contains(h.Path.HasFocus ? h.Root : "› " + System.IO.Path.GetFileName(h.Root), row);
+                Assert.Contains("1 item", row);
+
+                var cells = h.App.Driver!.Contents!;
+                for (int x = 0; x < h.Browser.Viewport.Width; x++)
+                {
+                    Assert.Equal(Color.None, cells[0, x].Attribute!.Value.Background);
+                }
+
+                Assert.Equal(AppLook.HeaderBackground, cells[1, 0].Attribute!.Value.Background);
+            }
+
+            CheckBackgrounds();
+            Press(h, Key.L.WithCtrl);
+            // Collapse the selection away from the end, where completion can highlight a suggested separator.
+            Press(h, Key.Home);
+            yield return true;
+            Assert.True(h.Path.HasFocus);
+            Assert.True(string.IsNullOrEmpty(h.Path.SelectedText));
+            CheckBackgrounds();
+        }
+    }
+
+    [Fact]
     public void File_types_filter_the_list_and_the_status_names_the_type()
     {
         Scenario(root =>
         {
             Touch(System.IO.Path.Combine(root, "a.md"));
             Touch(System.IO.Path.Combine(root, "b.txt"));
+            Touch(System.IO.Path.Combine(root, "c.adoc"));
+            Touch(System.IO.Path.Combine(root, "d.ASCIIDOC"));
+            Touch(System.IO.Path.Combine(root, "e.asc"));
             Directory.CreateDirectory(System.IO.Path.Combine(root, "sub"));
         }, Body);
 
@@ -240,11 +278,16 @@ public sealed partial class BrowserViewTests
             Assert.Equal(new[] { "sub", "a.md" }, Names(h.List));
             Assert.Equal("2 items, Markdown files", h.Browser.StatusLabel.Text);
 
+            PickFileType(h, "  AsciiDoc files");
+            yield return true;
+            Assert.Equal(new[] { "sub", "c.adoc", "d.ASCIIDOC", "e.asc" }, Names(h.List));
+            Assert.Equal("4 items, AsciiDoc files", h.Browser.StatusLabel.Text);
+
             // Every file type, and the folders are always shown.
             PickFileType(h, "  All files");
             yield return true;
-            Assert.Equal(new[] { "sub", "a.md", "b.txt" }, Names(h.List));
-            Assert.Equal("3 items", h.Browser.StatusLabel.Text);
+            Assert.Equal(new[] { "sub", "a.md", "b.txt", "c.adoc", "d.ASCIIDOC", "e.asc" }, Names(h.List));
+            Assert.Equal("6 items", h.Browser.StatusLabel.Text);
         }
     }
 
@@ -280,8 +323,7 @@ public sealed partial class BrowserViewTests
 
         static IEnumerable<bool> Body(Harness h)
         {
-            // The left part is cut at the width; the right part stays at the edge.
-            Assert.Matches(@"\^F Find  F10 Menu  \^Q Quit$", Row(h, h.App.Screen.Height - 1).TrimEnd());
+            Assert.Matches(@"\^F Find  F10 Menu$", Row(h, h.App.Screen.Height - 1).TrimEnd());
             yield return true;
         }
     }
@@ -313,6 +355,141 @@ public sealed partial class BrowserViewTests
             yield return true;
             Assert.True(h.Path.HasFocus);
             Assert.Equal(h.Root, h.Path.SelectedText);
+        }
+    }
+
+    [Fact]
+    public void Alt_D_completion_can_be_chosen_with_tab_or_mouse_and_escape_restores_folder()
+    {
+        Scenario(root =>
+        {
+            Directory.CreateDirectory(System.IO.Path.Combine(root, "alpha"));
+            Directory.CreateDirectory(System.IO.Path.Combine(root, "alpine"));
+        }, Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            Press(h, Key.D.WithAlt);
+            yield return true;
+            Assert.True(h.Path.HasFocus);
+            Assert.Equal(h.Root, h.Path.SelectedText);
+            Type(h, "al");
+            foreach (bool tick in WaitFor(() => h.Browser.Active.PathPopup.Visible && h.Browser.Active.PathPopup.Rows.Length >= 2, "The path completions")) yield return tick;
+            Assert.Equal(-1, h.Browser.Active.PathPopup.Selected);
+            Assert.Contains("│alpha" + System.IO.Path.DirectorySeparatorChar, Row(h, 1));
+            Press(h, Key.CursorDown);
+            Assert.Equal(0, h.Browser.Active.PathPopup.Selected);
+            Press(h, Key.CursorDown);
+            Press(h, Key.Tab);
+            yield return true;
+            Assert.Equal("alpine" + System.IO.Path.DirectorySeparatorChar, h.Path.Text);
+            Press(h, Key.Esc);
+            yield return true;
+            Assert.Equal(h.Root, h.Path.Text);
+            Assert.True(h.List.HasFocus);
+
+            Press(h, Key.D.WithAlt);
+            Type(h, "al");
+            foreach (bool tick in WaitFor(() => h.Browser.Active.PathPopup.Visible && h.Browser.Active.PathPopup.Rows.Length >= 2, "The path completions")) yield return tick;
+            var popup = h.Browser.Active.PathPopup;
+            var point = popup.ViewportToScreen(new System.Drawing.Point(2, 1));
+            h.App.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonClicked, ScreenPosition = point });
+            yield return true;
+            Assert.Equal("alpine" + System.IO.Path.DirectorySeparatorChar, h.Path.Text);
+            Assert.True(h.Path.HasFocus);
+            Press(h, Key.Esc);
+            yield return true;
+            Assert.Equal(h.Root, h.Path.Text);
+            Assert.True(h.List.HasFocus);
+        }
+    }
+
+    [Fact]
+    public void Enter_accepts_an_explicit_completion_then_opens_that_folder_even_with_children_listed()
+    {
+        Scenario(root =>
+        {
+            Directory.CreateDirectory(System.IO.Path.Combine(root, "alpha"));
+            Directory.CreateDirectory(System.IO.Path.Combine(root, "alpine", "child"));
+        }, Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            Press(h, Key.D.WithAlt);
+            Type(h, "al");
+            var popup = h.Browser.Active.PathPopup;
+            foreach (bool tick in WaitFor(() => popup.Rows.Length == 2, "Two matches")) yield return tick;
+            Press(h, Key.CursorDown);
+            Press(h, Key.CursorDown);
+            Press(h, Key.Enter);
+            foreach (bool tick in WaitFor(() => h.List.Folder == System.IO.Path.Combine(h.Root, "alpine"), "The completed folder")) yield return tick;
+            Assert.False(popup.Visible);
+            Assert.True(h.List.HasFocus);
+        }
+    }
+
+    [Fact]
+    public void Tab_lists_children_without_selecting_one_and_enter_opens_the_completed_folder()
+    {
+        Scenario(root => Directory.CreateDirectory(System.IO.Path.Combine(root, "alpha", "child")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            Press(h, Key.D.WithAlt);
+            Type(h, "al");
+            var popup = h.Browser.Active.PathPopup;
+            foreach (bool tick in WaitFor(() => popup.Visible, "The parent folder")) yield return tick;
+            Assert.Equal(-1, popup.Selected);
+            Press(h, Key.Tab);
+            foreach (bool tick in WaitFor(() => popup.Visible && popup.Rows[0].Text.StartsWith("child", StringComparison.Ordinal), "The child folder")) yield return tick;
+            Assert.Equal(-1, popup.Selected);
+            Assert.Equal("alpha" + System.IO.Path.DirectorySeparatorChar, h.Path.Text);
+            Assert.True(h.Path.HasFocus);
+            Press(h, Key.Enter);
+            foreach (bool tick in WaitFor(() => h.List.Folder == System.IO.Path.Combine(h.Root, "alpha"), "The completed folder")) yield return tick;
+            Assert.False(popup.Visible);
+            Assert.True(h.List.HasFocus);
+        }
+    }
+
+    [Fact]
+    public void Clicking_blank_path_margins_focuses_and_selects_the_path()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body, width: 120);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            foreach (int x in new[] { 0, h.Path.Viewport.Width - 1 })
+            {
+                h.List.SetFocus();
+                yield return true;
+                var point = h.Path.ViewportToScreen(new System.Drawing.Point(x, 0));
+                h.App.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonClicked, ScreenPosition = point });
+                yield return true;
+                Assert.True(h.Path.HasFocus);
+                Assert.Equal(h.Root, h.Path.SelectedText);
+            }
+        }
+    }
+
+    [Fact]
+    public void Clicking_an_ancestor_in_the_path_navigates_there()
+    {
+        Scenario(root => Directory.CreateDirectory(System.IO.Path.Combine(root, "a", "b")), Body, width: 120);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            string ancestor = System.IO.Path.Combine(h.Root, "a");
+            h.Path.SetFocus();
+            h.Path.Text = System.IO.Path.Combine(ancestor, "b");
+            Press(h, Key.Enter);
+            foreach (bool tick in WaitFor(() => h.List.Folder == System.IO.Path.Combine(ancestor, "b") && !h.List.IsLoading, "The nested folder")) yield return tick;
+            int column = Row(h, 0).IndexOf("a › b", StringComparison.Ordinal);
+            Assert.True(column >= 0);
+            var point = h.Path.ViewportToScreen(new System.Drawing.Point(column, 0));
+            h.App.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonClicked, ScreenPosition = point });
+            foreach (bool tick in WaitFor(() => h.List.Folder == ancestor && !h.List.IsLoading, "The ancestor folder")) yield return tick;
+            Assert.True(h.List.HasFocus);
         }
     }
 
@@ -416,16 +593,24 @@ public sealed partial class BrowserViewTests
     }
 
     [Fact]
-    public void One_escape_leaves_the_path_also_when_a_completion_is_suggested()
+    public void Escape_dismisses_child_suggestions_before_leaving_the_path()
     {
-        Scenario(root => Directory.CreateDirectory(System.IO.Path.Combine(root, "subfolder")), Body);
+        Scenario(root => Directory.CreateDirectory(System.IO.Path.Combine(root, "subfolder", "child")), Body);
 
         static IEnumerable<bool> Body(Harness h)
         {
             Press(h, Key.L.WithCtrl);
-            foreach (char c in "subf") h.App.Keyboard.RaiseKeyDownEvent((Key)c);
+            Type(h, "subf");
+            var popup = h.Browser.Active.PathPopup;
+            foreach (bool tick in WaitFor(() => popup.Visible, "The folder")) yield return tick;
+            Press(h, Key.Tab);
+            foreach (bool tick in WaitFor(() => popup.Visible && popup.Rows[0].Text.StartsWith("child", StringComparison.Ordinal), "The child folder")) yield return tick;
+            Press(h, Key.CursorDown);
+            Press(h, Key.Esc);
             yield return true;
-            Assert.NotEmpty(h.Path.Autocomplete!.Suggestions);
+            Assert.False(popup.Visible);
+            Assert.True(h.Path.HasFocus);
+            Assert.Equal("subfolder" + System.IO.Path.DirectorySeparatorChar, h.Path.Text);
             Press(h, Key.Esc);
             Assert.True(h.List.HasFocus);
             Assert.Equal(h.Root, h.Path.Text);
@@ -483,7 +668,7 @@ public sealed partial class BrowserViewTests
     }
 
     [Fact]
-    public void Completion_suggests_nothing_for_an_empty_last_part_or_a_file_typed_in_full()
+    public void Completion_suggests_nothing_for_empty_input_or_a_file_typed_in_full()
     {
         Scenario(root =>
         {
@@ -970,6 +1155,25 @@ public sealed partial class BrowserViewTests
     }
 
     [Fact]
+    public void New_scratchpad_from_the_menu_adds_adoc_to_a_name_without_an_extension_and_refuses_an_existing_name()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "taken.adoc")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            var names = new Queue<string>(["taken", "plan"]);
+            var errors = new List<string>();
+            h.Browser.AskName = (_, _, done) => done(names.Dequeue());
+            RunCommand(h, "New scratchpad…");
+            yield return true;
+
+            // The refusal is shown, and the name is asked for again once it is dismissed, here at once.
+            Assert.Contains("already exists", Assert.Single(h.Host.Errors));
+            Assert.Equal(new[] { System.IO.Path.Combine(h.Root, "plan.adoc") }, h.Host.Scratchpads);
+        }
+    }
+
+    [Fact]
     public void New_folder_from_the_menu_asks_with_Folder_as_the_default_and_creates_the_folder()
     {
         Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
@@ -1322,7 +1526,7 @@ public sealed partial class BrowserViewTests
         {
             List<string> names = MenuNames(h);
             yield return true;
-            Assert.Equal(["New file…", "New folder…", "Find", "Find in files", "File types…", .. FormatItemNames(), "Refresh", "Split", "New browser tab", "Open shell here", "Run command…"], names);
+            Assert.Equal(["New file…", "New scratchpad…", "New folder…", "Path", "Find", "Find in files", "File types…", .. FormatItemNames(), "Refresh", "Split", "New browser tab", "Open shell here", "Run command…"], names);
         }
     }
 
@@ -1335,7 +1539,7 @@ public sealed partial class BrowserViewTests
         {
             List<string> names = MenuNames(h);
             yield return true;
-            Assert.Equal(["Open", "Open with…", "New file…", "New folder…", "Rename…", "Copy…", "Move…", "Delete", "Delete permanently", "Copy b.txt", "Find", "Find in files", "File types…", .. FormatItemNames(), "Refresh", "Split", "New browser tab", "Open shell here", "Run command…"], names);
+            Assert.Equal(["Open", "Open with…", "New file…", "New scratchpad…", "New folder…", "Rename…", "Copy…", "Move…", "Delete", "Delete permanently", "Copy b.txt", "Path", "Find", "Find in files", "File types…", .. FormatItemNames(), "Refresh", "Split", "New browser tab", "Open shell here", "Run command…"], names);
         }
     }
 
@@ -1362,7 +1566,7 @@ public sealed partial class BrowserViewTests
             yield return true;
             List<string> several = MenuNames(h);
             yield return true;
-            Assert.Equal(["Open", "New file…", "New folder…", "Copy…", "Move…", "Delete", "Delete permanently", "Find", "Find in files", "File types…", .. FormatItemNames(), "Refresh", "Split", "New browser tab", "Open shell here", "Run command…"], several);
+            Assert.Equal(["Open", "New file…", "New scratchpad…", "New folder…", "Copy…", "Move…", "Delete", "Delete permanently", "Path", "Find", "Find in files", "File types…", .. FormatItemNames(), "Refresh", "Split", "New browser tab", "Open shell here", "Run command…"], several);
         }
     }
 

@@ -319,7 +319,7 @@ public sealed class FileListViewSearchTests
             () => queue.WaitForPost(),
             () => queue.Drain());
 
-        Assert.Contains(Path.Combine("sub", "x.txt"), screens[^1].Text(1));
+        Assert.Contains("sub/x.txt", screens[^1].Text(1));
     }
 
     [Fact]

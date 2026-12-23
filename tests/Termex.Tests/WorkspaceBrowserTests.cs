@@ -828,8 +828,8 @@ public sealed class WorkspaceBrowserTests
             Assert.Contains("docs/", Row(c.App, 0));
             Assert.Contains("1 item", Row(c.App, 2));
             Assert.Contains("a.txt", Row(c.App, 4));
-            Assert.Contains("Enter Open", Row(c.App, 14));
-            Assert.Contains("^Q Quit", Row(c.App, 14));
+            Assert.Contains("Space Mark", Row(c.App, 14));
+            Assert.EndsWith("F10 Menu", Row(c.App, 14).TrimEnd());
         }, width: 80, height: 15);
     }
 

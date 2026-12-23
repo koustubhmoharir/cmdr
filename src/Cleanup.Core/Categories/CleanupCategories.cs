@@ -9,6 +9,11 @@ public static class CleanupCategories
     /// <summary>Every category the cleanup knows, on every system. A category that does not exist on the running system is not scanned.</summary>
     public static IReadOnlyList<CleanupCategory> All { get; } =
     [
+        new WindowsSwapCategory(),
+        new VisualStudioInstallerCategory(),
+        new VisualStudioPackagesCategory(),
+        new WindowsInstallerDownloadsCategory(),
+        new WindowsDiagnosticLogsCategory(),
         new GoBuildCacheCategory(),
         new GoBuildTempCategory(),
         new MSBuildTempCategory(),

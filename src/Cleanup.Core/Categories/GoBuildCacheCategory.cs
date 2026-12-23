@@ -19,7 +19,7 @@ public sealed class GoBuildCacheCategory : CleanupCategory
 
     public override bool Rebuildable => true;
 
-    public override IReadOnlyList<PlatformKind> Platforms => [PlatformKind.Linux];
+    public override IReadOnlyList<PlatformKind> Platforms => [PlatformKind.Linux, PlatformKind.Windows];
 
     public override bool DefaultSelected => true;
 
@@ -32,7 +32,7 @@ public sealed class GoBuildCacheCategory : CleanupCategory
     public override long DefaultLargeSize => 20L * 1024 * 1024;
 
     public override IReadOnlyList<string> DefaultFolders(CleanupEnvironment environment) =>
-        [environment.GoCacheFolder ?? Path.Join(environment.Platform.HomeFolder, ".cache", "go-build")];
+        [environment.GoCacheFolder ?? (environment.Platform.Kind == PlatformKind.Windows ? Path.Join(environment.LocalAppData, "go-build") : Path.Join(environment.Platform.HomeFolder, ".cache", "go-build"))];
 
     internal override IEnumerable<string> Candidates(IReadOnlyList<string> folders, CleanupEnvironment environment) =>
         folders

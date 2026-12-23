@@ -1,3 +1,4 @@
+using Mdedit.Core;
 using Terminal.Gui.Input;
 
 namespace Mdedit.Tui;
@@ -21,16 +22,26 @@ namespace Mdedit.Tui;
 internal static class ReadKeys
 {
     /// <summary>
-    /// The entries, in the order of the palette. The hints are the entries with a hint text, in this order, so the most important comes first.
+    /// The entries of Markdown (see <see cref="For"/>). The hints are built from them: the keys and their hint words are the same for every
+    /// syntax.
     /// </summary>
-    public static IReadOnlyList<ReadKey> All { get; } =
+    public static IReadOnlyList<ReadKey> All { get; } = For(MarkdownSyntax.Instance);
+
+    /// <summary>
+    /// The entries for a syntax, in the order of the palette. The hints are the entries with a hint text, in this order, so the most important comes
+    /// first. e shows the editable view, or goes to the source when the syntax cannot edit the view.
+    /// </summary>
+    /// <param name="syntax">The syntax of the document.</param>
+    public static IReadOnlyList<ReadKey> For(IDocumentSyntax syntax) =>
     [
-        new(Key.E, "e", "Editable view", ReadAction.EditableView, Hint: "Edit"),
+        syntax.CanEditView
+            ? new(Key.E, "e", "Editable view", ReadAction.EditableView, Hint: "Edit")
+            : new(Key.E, "e", "Edit source", Mapped: MainWindow.ModeKey, Hint: "Edit"),
         new(new Key('/'), "/", "Find", Mapped: Key.F.WithCtrl, Hint: "Find"),
         new(Key.N, "n", "Find next", Mapped: Key.F3),
         new(Key.N.WithShift, "N", "Find previous", Mapped: Key.F3.WithShift),
         new(Key.C, "c", "Copy text", Mapped: Key.C.WithCtrl, Hint: "Copy"),
-        new(Key.C.WithShift, "C", "Copy Markdown", Mapped: Key.C.WithAlt),
+        new(Key.C.WithShift, "C", DocumentLanguage.CopySourceName(syntax), Mapped: Key.C.WithAlt),
         new(Key.Z, "z", "Toggle fold", Mapped: RenderedView.ToggleFoldKey, Hint: "Fold"),
         new(Key.D0, "0", "Toggle all folds", Mapped: RenderedView.ToggleAllFoldsKey),
         .. Enumerable.Range(1, RenderedView.LevelKeys.Length).Select(level => new ReadKey(
@@ -65,8 +76,9 @@ internal static class ReadKeys
     ];
 
     /// <summary>The entry of a bare key or of its alias, or null when the key is not one of read mode's.</summary>
+    /// <param name="entries">The entries of the document's syntax (see <see cref="For"/>).</param>
     /// <param name="key">The key typed.</param>
-    public static ReadKey? Find(Key key) => All.FirstOrDefault(entry => entry.Bare == key || (entry.Aliases?.Contains(key) ?? false));
+    public static ReadKey? Find(IReadOnlyList<ReadKey> entries, Key key) => entries.FirstOrDefault(entry => entry.Bare == key || (entry.Aliases?.Contains(key) ?? false));
 }
 
 /// <summary>What a read-mode key does: the key it stands for, or a command of its own that has no key.</summary>

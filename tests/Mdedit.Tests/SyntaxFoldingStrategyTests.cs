@@ -1,3 +1,4 @@
+using Mdedit.Core;
 using Mdedit.Tui;
 using Terminal.Gui.Editor.Document;
 using Terminal.Gui.Editor.Document.Folding;
@@ -9,7 +10,7 @@ namespace Mdedit.Tests;
 /// line to the end of its last block, a code block from the end of its fence line to the end of its closing fence line), the state kept across
 /// an update while the unit's start survives, and the change that may affect the foldings.
 /// </summary>
-public sealed class MarkdownFoldingStrategyTests
+public sealed class SyntaxFoldingStrategyTests
 {
     // A section that holds a sub-section, and a list at the end of the document.
     private const string Sections = "# Install\n\nIntro text.\n\n## Linux\n\n- step one\n- step two\n";
@@ -50,7 +51,7 @@ public sealed class MarkdownFoldingStrategyTests
     {
         var document = new TextDocument(Sections);
         var manager = new FoldingManager(document);
-        var strategy = new MarkdownFoldingStrategy();
+        var strategy = new SyntaxFoldingStrategy(MarkdownSyntax.Instance);
         strategy.UpdateFoldings(manager, document);
         manager.AllFoldings.First().IsFolded = true;
 
@@ -67,17 +68,17 @@ public sealed class MarkdownFoldingStrategyTests
     [Fact]
     public void Letters_do_not_affect_the_foldings_and_structural_characters_do()
     {
-        Assert.False(MarkdownFoldingStrategy.MayChangeStructure("word", string.Empty));
-        Assert.True(MarkdownFoldingStrategy.MayChangeStructure(" ", string.Empty));
-        Assert.True(MarkdownFoldingStrategy.MayChangeStructure(string.Empty, "#"));
-        Assert.True(MarkdownFoldingStrategy.MayChangeStructure("\n", string.Empty));
+        Assert.False(SyntaxFoldingStrategy.MayChangeStructure("word", string.Empty));
+        Assert.True(SyntaxFoldingStrategy.MayChangeStructure(" ", string.Empty));
+        Assert.True(SyntaxFoldingStrategy.MayChangeStructure(string.Empty, "#"));
+        Assert.True(SyntaxFoldingStrategy.MayChangeStructure("\n", string.Empty));
     }
 
     private static List<(int Start, int End)> Foldings(string text)
     {
         var document = new TextDocument(text);
         var manager = new FoldingManager(document);
-        new MarkdownFoldingStrategy().UpdateFoldings(manager, document);
+        new SyntaxFoldingStrategy(MarkdownSyntax.Instance).UpdateFoldings(manager, document);
         return manager.AllFoldings.Select(folding => (folding.StartOffset, folding.EndOffset)).ToList();
     }
 }

@@ -15,8 +15,8 @@ using CmdrSession = Cmdr.Core.Session.Session;
 namespace Cmdr.Tests;
 
 /// <summary>
-/// Starting commands whose group has an environment script, in the main window: Enter and F5 run the script in the background first
-/// (the row reads "preparing env…" meanwhile), Enter or F5 again says they are already running, Ctrl+C cancels the start, Alt+E is
+/// Starting commands whose group has an environment script, in the main window: Enter and Ctrl+R run the script in the background first
+/// (the row reads "preparing env…" meanwhile), Enter or Ctrl+R again says they are already running, Ctrl+C cancels the start, Alt+E is
 /// refused, and a refused start runs no script. The scripts are real <c>sh</c> scripts, so these tests run on Linux only.
 /// </summary>
 /// <remarks>
@@ -109,7 +109,7 @@ public sealed class EnvScriptStartTests
     }
 
     [Fact]
-    public void While_the_script_runs_the_row_reads_preparing_env_and_Enter_and_F5_say_so_and_start_nothing()
+    public void While_the_script_runs_the_row_reads_preparing_env_and_Enter_and_Ctrl_R_say_so_and_start_nothing()
     {
         if (!OperatingSystem.IsLinux()) return;
 
@@ -133,7 +133,7 @@ public sealed class EnvScriptStartTests
         Assert.True(controller.OnListKey(Key.Enter));
         Assert.Equal(AlreadyPreparing, Message(controller));
         ClearMessage(controller);
-        Assert.True(controller.OnListKey(Key.F5));
+        Assert.True(controller.OnListKey(Key.R.WithCtrl));
         Assert.Equal(AlreadyPreparing, Message(controller));
         Assert.Equal(1, Preparing(controller));
         Drain(app, controller, f);
@@ -275,7 +275,7 @@ public sealed class EnvScriptStartTests
     }
 
     [Fact]
-    public void F5_runs_the_script_before_the_stop_and_restarts_the_command_when_it_succeeds()
+    public void Ctrl_R_runs_the_script_before_the_stop_and_restarts_the_command_when_it_succeeds()
     {
         if (!OperatingSystem.IsLinux()) return;
 
@@ -292,7 +292,7 @@ public sealed class EnvScriptStartTests
         Field<CommandListView>(controller, "_list").SetFocus();
 
         AnswerConfirmations(app, controller);
-        Assert.True(controller.OnListKey(Key.F5));
+        Assert.True(controller.OnListKey(Key.R.WithCtrl));
         RunLoop(app, controller, () =>
         {
             if (Preparing(controller) == 1)
@@ -311,7 +311,7 @@ public sealed class EnvScriptStartTests
     }
 
     [Fact]
-    public void F5_with_a_failing_script_leaves_the_running_command_running()
+    public void Ctrl_R_with_a_failing_script_leaves_the_running_command_running()
     {
         if (!OperatingSystem.IsLinux()) return;
 
@@ -341,7 +341,7 @@ public sealed class EnvScriptStartTests
         Field<CommandListView>(controller, "_list").SetFocus();
 
         AnswerConfirmations(app, controller);
-        Assert.True(controller.OnListKey(Key.F5));
+        Assert.True(controller.OnListKey(Key.R.WithCtrl));
         RunLoop(app, controller, () => Preparing(controller) == 0, "the failed preparation to complete");
 
         Assert.StartsWith("env script of group 'g' failed: ", Message(controller), StringComparison.Ordinal);
@@ -457,7 +457,7 @@ public sealed class EnvScriptStartTests
 
     /// <summary>
     /// Answers, with Enter (its default, Yes), the confirmation that a call shows while it runs: the call blocks in the dialog's own loop, which
-    /// runs this timer. Used for F5 pressed outside <see cref="RunLoop"/>. The timer stays until the application is disposed.
+    /// runs this timer. Used for Ctrl+R pressed outside <see cref="RunLoop"/>. The timer stays until the application is disposed.
     /// </summary>
     private static void AnswerConfirmations(IApplication app, MainController controller) =>
         app.AddTimeout(TimeSpan.FromMilliseconds(20), () =>

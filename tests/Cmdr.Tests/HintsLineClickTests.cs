@@ -137,6 +137,7 @@ public sealed class HintsLineClickTests
         bool timedOut = false;
         app.AddTimeout(TimeSpan.FromMilliseconds(100), () =>
         {
+            app.Driver!.SetScreenSize(Width, Height);
             app.LayoutAndDraw();
             Click(app, controller, "^Q Quit");
             app.RequestStop(controller.Window);
@@ -209,10 +210,11 @@ public sealed class HintsLineClickTests
             var labelColumns = new HashSet<int>();
             foreach (HintTarget target in shown.Targets)
             {
+                int space = shown.Text.IndexOf(' ', target.Start, target.Length);
                 for (int i = target.Start; i < target.Start + target.Length; i++)
                 {
                     labelColumns.Add(i);
-                    AssertButton(app, row, i);
+                    AssertButton(app, row, i, key: space < 0 || i < space);
                 }
             }
 
@@ -229,7 +231,7 @@ public sealed class HintsLineClickTests
                 bar ??= cell;
                 Assert.Equal(bar.Value.Background, cell.Background);
                 Assert.Equal(bar.Value.Foreground, cell.Foreground);
-                Assert.False(cell.Background.Equals(BarColors.TargetBackground), $"column {i} is drawn as a button");
+                Assert.False(cell.Background.Equals(HintColors.Dark.Background), $"column {i} is drawn as a button");
             }
         });
     }
@@ -247,7 +249,7 @@ public sealed class HintsLineClickTests
             Assert.Equal("^Q Quit", ScreenRow(app, row, Width).Substring(Width - 7, 7));
             for (int column = Width - 7; column < Width; column++)
             {
-                AssertButton(app, row, column);
+                AssertButton(app, row, column, key: column < Width - 5);
             }
         });
     }
@@ -285,7 +287,7 @@ public sealed class HintsLineClickTests
             {
                 Attribute cell = CellAt(app, row, column);
                 Assert.Equal(TextStyle.Bold, cell.Style);
-                Assert.False(cell.Background.Equals(BarColors.TargetBackground));
+                Assert.False(cell.Background.Equals(HintColors.Dark.Background));
             }
 
             // The hints stay on the last row, where the message does not take their labels.
@@ -355,11 +357,11 @@ public sealed class HintsLineClickTests
         typeof(MainController).GetMethod("OnFastTick", Members)!.Invoke(controller, null);
 
     /// <summary>Asserts that the cell of the bottom row is drawn on the target colours.</summary>
-    private static void AssertButton(IApplication app, int row, int column)
+    private static void AssertButton(IApplication app, int row, int column, bool key = false)
     {
         Attribute cell = CellAt(app, row, column);
-        Assert.True(cell.Background.Equals(BarColors.TargetBackground), $"column {column} background");
-        Assert.True(cell.Foreground.Equals(BarColors.TargetText), $"column {column} text");
+        Assert.True(cell.Background.Equals(HintColors.Dark.Background), $"column {column} background");
+        Assert.True(cell.Foreground.Equals(key ? HintColors.Dark.Key : HintColors.Dark.Text), $"column {column} text");
     }
 
     /// <summary>The attribute of a cell of the screen.</summary>
@@ -400,6 +402,8 @@ public sealed class HintsLineClickTests
         {
             try
             {
+                // On Windows the ANSI driver can report the host size during startup.
+                app.Driver!.SetScreenSize(width, height);
                 app.LayoutAndDraw();
                 check(app, controller);
             }

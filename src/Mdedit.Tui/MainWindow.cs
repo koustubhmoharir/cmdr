@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mdedit.Core;
 using Mdedit.Core.Editing;
 using Mdedit.Core.Render;
 using Shared.Tui;
@@ -13,7 +14,7 @@ using Point = System.Drawing.Point;
 namespace Mdedit.Tui;
 
 /// <summary>
-/// The borderless main window of a Markdown document, shown in a tab of the workspace: the document on the first row, the message line (the
+/// The borderless main window of a document, shown in a tab of the workspace: the document on the first row, the message line (the
 /// heading path, or a message in its place, with the mode and the position at its right), and the key hints on the last row. The document area
 /// holds the rendered view, or the source editor in edit mode; both show the one source buffer.
 /// </summary>
@@ -44,12 +45,21 @@ namespace Mdedit.Tui;
 /// a new or large file, which starts in edit mode.
 /// </para>
 /// <para>
+/// <b>Syntax.</b> The document's markup is its <see cref="IDocumentSyntax"/>; the description here is that of Markdown, whose view can be edited.
+/// When the syntax cannot edit the view (<see cref="IDocumentSyntax.CanEditView"/> is false), there are read mode and edit mode only: every
+/// path that shows the view shows it in read mode, e in read mode goes to edit mode as Alt+E does, and no hint or command offers view mode.
+/// The view is parsed with the files that the source includes (see <see cref="FileIncludeSource"/>).
+/// </para>
+/// <para>
 /// <b>Line numbers.</b> Both modes show the source line numbers at the left of the document: the view has a gutter
 /// (<see cref="LineNumberGutter"/>), and the editor its own line-number gutter (<see cref="SourceEditor.ShowLineNumbers"/>). Alt+L shows or
 /// hides them in either mode, and the choice is kept for the run in the <see cref="DisplayOptions"/> that the factory gives every window of its tabs.
 /// </para>
 /// <para>
 /// <b>Go to line.</b> Ctrl+G asks for a line number in both modes (see <c>MainWindow.GoToLine.cs</c>) and goes to that line's start.
+/// </para>
+/// <para>
+/// <b>Inline code.</b> Ctrl+' writes inline code in view mode and edit mode (see <c>MainWindow.InlineCode.cs</c>).
 /// </para>
 /// <para>
 /// <b>Messages.</b> A message stays for <see cref="MessageDuration"/> or until the next key, whichever is first. The delay runs through
@@ -77,8 +87,9 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// <summary>The message after the plain text of a selection or block was copied.</summary>
     internal const string CopiedText = "Copied text";
 
-    /// <summary>The message after the Markdown of a selection or block was copied.</summary>
-    internal const string CopiedMarkdown = "Copied Markdown";
+    /// <summary>The message after the source of a selection or block was copied.</summary>
+    /// <param name="syntax">The syntax of the source.</param>
+    internal static string CopiedSource(IDocumentSyntax syntax) => $"Copied {syntax.Name}";
 
     /// <summary>The message of a copy whose text is over <see cref="Osc52.MaxBytes"/>, which is not copied.</summary>
     internal const string TooLargeToCopy = "Too large to copy";
@@ -143,6 +154,11 @@ internal sealed partial class MainWindow : Window, ISearchHost
     private readonly DocumentController _controller;
     private readonly long _largeFileBytes;
     private readonly DisplayOptions _display;
+    private readonly IDocumentSyntax _syntax;
+    private readonly IIncludeSource _includes;
+
+    // The read-mode keys of the syntax.
+    private readonly IReadOnlyList<ReadKey> _readKeys;
     private readonly View _content;
     private readonly LineNumberGutter _gutter;
     private readonly RenderedView _view;
@@ -202,13 +218,15 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// The display choices of the run (see <see cref="DisplayOptions"/>), shared with the other windows of the factory's tabs. Null gives the
     /// window choices of its own, with the line numbers on.
     /// </param>
+    /// <param name="language">The markup language of the file. Null is Markdown.</param>
     /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
     public MainWindow(
         OpenedFile file,
         IEditorHost host,
         Func<TimeSpan, Action, Action>? schedule = null,
         long largeFileBytes = LargeFileBytes,
-        DisplayOptions? display = null)
+        DisplayOptions? display = null,
+        DocumentLanguage? language = null)
     {
         ArgumentNullException.ThrowIfNull(file);
         ArgumentNullException.ThrowIfNull(host);
@@ -219,17 +237,21 @@ internal sealed partial class MainWindow : Window, ISearchHost
         _schedule = schedule ?? ScheduleOnApp;
         _largeFileBytes = largeFileBytes;
         _display = display ?? new DisplayOptions();
+        language ??= DocumentLanguage.Markdown;
+        _syntax = language.Syntax;
+        _includes = new FileIncludeSource(file.Path);
+        _readKeys = ReadKeys.For(_syntax);
 
         // No border: the document area, the message line and the hints fill the window.
         BorderStyle = LineStyle.None;
 
         // The buffer holds the text from the start. A large file's view is rendered only when the view is first shown.
-        _editor = new SourceEditor { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill(), Visible = false, LineBreak = file.File.Text.Newline };
+        _editor = new SourceEditor(language.Highlighting) { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill(), Visible = false, LineBreak = file.File.Text.Newline };
         _editor.Text = file.File.Text.Text;
         _editor.Buffer.UndoStack.ClearAll();
         bool large = IsLarge;
 
-        RenderDocument document = large ? RenderDocument.Parse(string.Empty) : RenderDocument.Parse(file.File.Text.Text, TextMateColorizer.Shared);
+        RenderDocument document = large ? _syntax.Parse(string.Empty) : ParseView(file.File.Text.Text);
         _outline = Outline.Of(document);
         // The line-number gutter is at the left of the view, and the view starts after it (zero columns while the gutter is hidden).
         // The numbers are drawn as the folds' glyphs are, which is the dim style of the view.
@@ -243,7 +265,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
 
         _message = new MessageLine { X = 0, Y = Pos.AnchorEnd(2), Width = Dim.Fill(), Height = 1 };
         _hints = new HintsLine { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1 };
-        _folds = new EditorFolds(_editor, _view);
+        _folds = new EditorFolds(_editor, _view, _syntax);
         _folds.UpdateRequested += ScheduleFoldUpdate;
         _search = new DocumentSearch(this, new ModeSearchTarget(_view, _editor, _folds, () => _editing));
         _hints.Follow(_search.Bar);
@@ -346,6 +368,13 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// <summary>The name of the file, without its folder.</summary>
     private string FileName => Path.GetFileName(_opened.Path);
 
+    /// <summary>
+    /// A file error as the message line shows it: the path of the document is replaced by its name, so that a long path does not push the reason
+    /// off the line.
+    /// </summary>
+    /// <param name="error">The error, which may hold the full path.</param>
+    private string FileError(string error) => error.Replace(CurrentPath, FileName, StringComparison.Ordinal);
+
     /// <summary>The application, for the questions of edit mode. Only used while the window runs.</summary>
     private IApplication Ui => App ?? throw new InvalidOperationException("The window is not running in an application.");
 
@@ -435,6 +464,18 @@ internal sealed partial class MainWindow : Window, ISearchHost
         if (key == LineNumbersKey)
         {
             ToggleLineNumbers();
+            return true;
+        }
+
+        if (key == InlineCodeKey && _search.Bar.HasFocus)
+        {
+            return true;
+        }
+
+        // In read mode the key goes on to be refused with the other editing keys.
+        if (key == InlineCodeKey && !_reading)
+        {
+            WriteInlineCode();
             return true;
         }
 
@@ -625,11 +666,11 @@ internal sealed partial class MainWindow : Window, ISearchHost
 
     /// <summary>
     /// Leaves read mode for view mode, where the text can be edited again: the view stays, with its caret. Does
-    /// nothing outside read mode.
+    /// nothing outside read mode, or when the syntax cannot edit the view.
     /// </summary>
     internal void ShowEditableView()
     {
-        if (_reading)
+        if (_reading && _syntax.CanEditView)
         {
             SetReading(false);
         }
@@ -655,15 +696,17 @@ internal sealed partial class MainWindow : Window, ISearchHost
     }
 
     /// <summary>
-    /// The keys that change the text in view mode, which read mode refuses: a typed character, Enter, Backspace, Delete, Ctrl+V, Ctrl+X, Ctrl+Z
-    /// and Ctrl+Y. F2 and the table keys are refused where they edit a table (see <c>MainWindow.Tables.cs</c>).
+    /// The keys that change the text in view mode, which read mode refuses: a typed character, Enter, Backspace, Delete, Ctrl+', Ctrl+V, Ctrl+X,
+    /// Ctrl+Z and Ctrl+Y. F2 and the table keys are refused where they edit a table (see <c>MainWindow.Tables.cs</c>).
     /// </summary>
     private static bool IsTextChangingKey(Key key) =>
-        RenderedView.IsEditKey(key) || key == Key.V.WithCtrl || key == Key.X.WithCtrl || key == Key.Z.WithCtrl || key == Key.Y.WithCtrl;
+        RenderedView.IsEditKey(key) || key == InlineCodeKey || key == Key.V.WithCtrl || key == Key.X.WithCtrl || key == Key.Z.WithCtrl
+        || key == Key.Y.WithCtrl;
 
     /// <summary>
     /// Shows the view, rendered from the buffer when its text moved since the last render, with the cursor at the editor's caret and the
-    /// selection carried over. The editor's folds are given to the view first, so the view shows the folds the editor has. A large file that
+    /// selection carried over. The view is in view mode, or in read mode when the syntax cannot edit the view. The editor's folds are given to the
+    /// view first, so the view shows the folds the editor has. A large file that
     /// needs a render asks first, and stays in edit mode when the answer is no. The view keeps the caret visible; it does not keep the
     /// caret's screen row, which the editor does not report.
     /// </summary>
@@ -712,7 +755,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
         }
 
         _editing = false;
-        _reading = false;
+        _reading = !_syntax.CanEditView;
         _editor.Visible = false;
         _view.Visible = true;
         _view.SetFocus();
@@ -729,12 +772,15 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// </summary>
     private void RenderBuffer()
     {
-        RenderDocument document = RenderDocument.Parse(_editor.Buffer.Text, TextMateColorizer.Shared);
+        RenderDocument document = ParseView(_editor.Buffer.Text);
         _outline = Outline.Of(document);
         _view.SetDocument(document);
         _search.Refresh();
         _renderedVersion = _editor.Version;
     }
+
+    /// <summary>Parses a text as the view shows it: with coloured code blocks and the included files.</summary>
+    private RenderDocument ParseView(string text) => _syntax.Parse(text, TextMateColorizer.Shared, _includes);
 
     /// <summary>
     /// Makes the editor's foldings those of the buffer's current text, with the view's folded units folded (see <see cref="EditorFolds"/>).
@@ -899,17 +945,17 @@ internal sealed partial class MainWindow : Window, ISearchHost
 
     /// <summary>
     /// The keys of the view's search and copy: Ctrl+F opens the bar, F3 goes to the next match and Shift+F3 to the previous one, Ctrl+C copies
-    /// the selection (or the block under the cursor) as plain text, and Alt+C as Markdown. Returns false for a key they do not bind.
+    /// the selection (or the block under the cursor) as plain text, and Alt+C as source. Returns false for a key they do not bind.
     /// </summary>
     private bool HandleSearchKey(Key key)
     {
         if (key == Key.C.WithCtrl)
         {
-            CopyView(markdown: false);
+            CopyView(source: false);
         }
         else if (key == Key.C.WithAlt)
         {
-            CopyView(markdown: true);
+            CopyView(source: true);
         }
         else if (key == Key.F.WithCtrl)
         {
@@ -932,12 +978,12 @@ internal sealed partial class MainWindow : Window, ISearchHost
     }
 
     /// <summary>
-    /// Writes the selection (or the block under the cursor) to the clipboard with OSC 52, as plain text or as Markdown, and to the application
+    /// Writes the selection (or the block under the cursor) to the clipboard with OSC 52, as plain text or as source, and to the application
     /// clipboard when there is one (so that Ctrl+V pastes it back in this session), and says what was copied. A copy with nothing in it does
     /// nothing; a text over <see cref="Osc52.MaxBytes"/> is not copied.
     /// </summary>
-    /// <param name="markdown">True for the Markdown of the source, false for the plain rendered text.</param>
-    internal void CopyView(bool markdown)
+    /// <param name="source">True for the source, false for the plain rendered text.</param>
+    internal void CopyView(bool source)
     {
         RenderDocument document = _view.Document;
         if (ViewCopy.RangeOf(document, _view.SelectionRange, _view.CursorOffset) is not { } range)
@@ -945,8 +991,8 @@ internal sealed partial class MainWindow : Window, ISearchHost
             return;
         }
 
-        string text = markdown
-            ? TextExtraction.Markdown(document, range.Start, range.End)
+        string text = source
+            ? _syntax.CopySource(document, range.Start, range.End)
             : TextExtraction.PlainText(document, range.Start, range.End);
         if (text.Length == 0)
         {
@@ -961,13 +1007,12 @@ internal sealed partial class MainWindow : Window, ISearchHost
 
         WriteRaw(Osc52.Build(text));
         WriteApplicationClipboard(text);
-        ShowMessage(markdown ? CopiedMarkdown : CopiedText, error: false);
+        ShowMessage(source ? CopiedSource(_syntax) : CopiedText, error: false);
     }
 
     /// <summary>
-    /// <summary>
     /// Opens the context menu at a screen position, the mouse's for a right-click and the cursor's for the menu key. The entries are Copy
-    /// text and Copy Markdown; Cut when there is a selection, and Paste when the application clipboard holds text; Fold or Unfold (labelled by
+    /// text and the copy of the source (see <see cref="DocumentLanguage.CopySourceName"/>); Cut when there is a selection, and Paste when the application clipboard holds text; Fold or Unfold (labelled by
     /// the state of the unit at that position), Unfold all inside, and Fold section (the section around the caret) when they apply; and the
     /// table items (see <see cref="TableItems"/>) when the caret is in a table cell. Read mode has none of the editing entries (Cut, Paste and the
     /// table items). The menu is built for each opening, since its entries depend on the position.
@@ -977,8 +1022,8 @@ internal sealed partial class MainWindow : Window, ISearchHost
     {
         var items = new List<PaletteCommand>
         {
-            new PaletteCommand("Copy text", () => CopyView(markdown: false)),
-            new PaletteCommand("Copy Markdown", () => CopyView(markdown: true)),
+            new PaletteCommand("Copy text", () => CopyView(source: false)),
+            new PaletteCommand(DocumentLanguage.CopySourceName(_syntax), () => CopyView(source: true)),
         };
         // Read mode has no edits, so its menu has no Cut, Paste or table items (see MainWindow.Tables.cs), which are the edits of the menu.
         if (!_reading && _view.SelectionRange is not null)
@@ -1196,7 +1241,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
                     ShowMessage(Reloaded, error: false);
                     break;
                 case SaveOutcome.Failed:
-                    ShowMessage(result.Error ?? "the file cannot be saved", error: true);
+                    ShowMessage(FileError(result.Error ?? "the file cannot be saved"), error: true);
                     break;
             }
 
@@ -1343,7 +1388,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
                 break;
             case ExternalOutcome.Failed:
                 RefreshDirty();
-                ShowMessage(result.Error ?? "the file cannot be read", error: true);
+                ShowMessage(FileError(result.Error ?? "the file cannot be read"), error: true);
                 break;
         }
     }

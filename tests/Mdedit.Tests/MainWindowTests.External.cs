@@ -252,7 +252,7 @@ public sealed partial class MainWindowTests
         app.Init("ansi");
         app.Driver!.SetScreenSize(100, 12);
         var host = new FakeEditorHost(app);
-        using var editor = new MarkdownEditorSession(host, file, NoLineNumbers());
+        using var editor = new DocumentEditorSession(host, file, NoLineNumbers(), DocumentLanguage.Markdown);
         var window = (MainWindow)editor.View;
         host.Window = window;
         editor.Activate();
@@ -458,7 +458,7 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.CursorDown),
             (_, window) => window.CheckExternalChange());
 
-        Assert.Contains("is a folder, not a file", session.Screens[1].Text(MessageRow), StringComparison.Ordinal);
+        Assert.Contains("'notes.md' is a folder, not a file", session.Screens[1].Text(MessageRow), StringComparison.Ordinal);
         Assert.DoesNotContain("folder", session.Screens[^1].Text(MessageRow), StringComparison.Ordinal);
         Assert.Equal(0, session.Host.QuitCount);
     }

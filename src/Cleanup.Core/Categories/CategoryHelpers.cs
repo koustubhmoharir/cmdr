@@ -32,10 +32,29 @@ internal static class CategoryHelpers
     public static IEnumerable<string> Folders(string folder) => Entries(folder).Where(IsFolder);
 
     /// <summary>Whether the path is a folder, not a link to one.</summary>
-    public static bool IsFolder(string path) => Directory.Exists(path) && new DirectoryInfo(path).LinkTarget is null;
+    public static bool IsFolder(string path) => Directory.Exists(path) &&
+        (new DirectoryInfo(path).Attributes & (FileAttributes.ReparsePoint | FileAttributes.Offline)) == 0;
 
     /// <summary>Whether the path is a file, not a link to one.</summary>
     public static bool IsFile(string path) => File.Exists(path) && new FileInfo(path).LinkTarget is null;
+
+    /// <summary>Installer and log markers must be ordinary local files or directories, never placeholders or links.</summary>
+    internal static bool PlainFile(string path) => HasAttributes(path, 0);
+
+    internal static bool PlainDirectory(string path) => HasAttributes(path, FileAttributes.Directory);
+
+    private static bool HasAttributes(string path, FileAttributes required)
+    {
+        try
+        {
+            FileAttributes attributes = File.GetAttributes(path);
+            return (attributes & (FileAttributes.ReparsePoint | FileAttributes.Offline | FileAttributes.Directory)) == required;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>Every file below a folder, at any depth, without entering a link to a folder.</summary>
     public static IEnumerable<string> FilesBelow(string folder)

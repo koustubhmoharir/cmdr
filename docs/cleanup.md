@@ -1,7 +1,7 @@
 # Clean up disk
 
 A tab of termex that shows what can be deleted to free disk space, and how much each part would free, and deletes what you
-tick. It works on Linux. On Windows it only says that it is not supported yet. The design is in
+tick. It works on Linux and Windows as a non-elevated user. The design is in
 [cleanup-design.md](cleanup-design.md).
 
 Open it with **Clean up disk** in the F10 menu, or by opening a [config](#config). Opening it only checks; nothing is deleted
@@ -32,6 +32,8 @@ the hints show the full path and warning for an item, or explain what deleting a
 | Esc | Stop the check or the deletion |
 | Ctrl+F1, or right-click | All commands |
 
+- **Last used** colors dates like the directory browser, with separate colors for the last day, week, 30 days,
+  365 days and older entries. The time of day keeps its own color.
 - **The header** shows when the check was made, the size of what is ticked, and the free space before and after.
 - **`cannot be rebuilt`** marks the categories whose items do not come back, such as logs. They start unticked.
 - **`Paths not found`** lists the paths of the config that are not on this computer. Look at it after editing `excluded`: a path
@@ -40,6 +42,41 @@ the hints show the full path and warning for an item, or explain what deleting a
 **Deleting is permanent.** Nothing goes to the Trash, as that would free no space. The items are not checked again when you
 press Del, so look at the time of the check. When it is more than an hour old, the question says so and offers to check again.
 An item that is, or holds, a file open in a tab is kept. Links are deleted as links; what they point to is not touched.
+
+## Windows
+
+Windows scans the following locations by default. The installer and log categories start unticked.
+Visual Studio can extract a fresh copy of its installer during a scheduled background check, even when
+you have not started an update. Wait for setup and downloads to finish before removing these files. Removing diagnostic logs
+permanently loses their troubleshooting history.
+
+| Category | Windows location |
+|---|---|
+| `visualStudioInstaller` | Extracted Visual Studio installers in random 8.3 folders with matching setup executables, version metadata and resources. Idle for 3 days |
+| `visualStudioPackages` | Individual Visual Studio and Windows SDK packages in a temporary setup cache identified by multiple Diagnostics Hub and Visual Studio packages. Idle for 7 days |
+| `windowsInstallerDownloads` | Visual Studio bootstrapper files under `VS\Setup\<GUID>` and VS Code update executables beside update metadata in `vscode-stable-system-x64`. Idle for 7 days |
+| `windowsDiagnosticLogs` | Excel primary logs in `Diagnostics\EXCEL` and Remote Desktop traces in `DiagOutputDir\RdClientAutoTrace`. Idle for 7 days |
+| `windowsSwap` | `%TEMP%\<GUID>\swap.vhdx` appears under **Not safe to delete** for information only. No override is available |
+| `goBuildTemp`, `msbuildTemp` | `go-build<digits>` and `MSBuildTemp<letters or digits>` under the Windows temporary folder |
+| `dotnetBundles` | Unpacked versions under `%TEMP%\.net` |
+| `goBuildCache` | `%LOCALAPPDATA%\go-build` or a configured `GOCACHE` folder named `go-build` |
+| `nugetHttpCache` | Files under `%LOCALAPPDATA%\NuGet\v3-cache` |
+| `npmCache` | `%LOCALAPPDATA%\npm-cache\_cacache` |
+
+Disabling `windowsSwap` hides the size. Windows cleanup still protects every file named `swap.vhdx`
+and any candidate folder that contains one.
+
+Windows also supports configured `testOutput` and `dotnetBuildOutput` folders. For example, with
+`"allowed": ["C:/work"]` and `"dotnetBuildOutput": { "folders": ["C:/work/artifacts/bin"] }` under
+`categories`, the scanner looks for paths such as `C:/work/artifacts/bin/MyApp/Debug`. Other categories in
+the table below are Linux-only.
+
+The scanner compares the owner SID with the current user and refuses trees containing reparse points
+(including junctions) or offline entries. It briefly requests exclusive delete access on each entry and
+closes the handle without deleting anything. A sharing conflict triggers an in-use warning. Other failures
+to establish exclusive access trigger an unknown-use warning. This check may briefly block a competing open.
+It can miss activity such as mapped images without an open handle and use from another system. Stop builds
+and applications that use the selected folders and refresh with F5 before deleting.
 
 ## What it finds
 

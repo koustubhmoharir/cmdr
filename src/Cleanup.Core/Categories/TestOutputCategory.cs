@@ -16,7 +16,7 @@ public sealed class TestOutputCategory : CleanupCategory
     private static readonly Regex DebugBinary = new(@"^__debug_bin[0-9]+(\.exe)?\z", RegexOptions.CultureInvariant);
     private static readonly Regex Log = new(@"^.+\.log\z", RegexOptions.CultureInvariant);
     private static readonly string LazygitResults = Path.Join("lazygitk", "test", "_results");
-    private static readonly HashSet<string> NotEntered = new(StringComparer.Ordinal) { ".git", "node_modules", "artifacts", "NativeDeps" };
+    private static readonly HashSet<string> NotEntered = new(Shared.Core.PathComparison.Comparer) { ".git", "node_modules", "artifacts", "NativeDeps" };
 
     public override string Id => "testOutput";
 
@@ -28,7 +28,7 @@ public sealed class TestOutputCategory : CleanupCategory
 
     public override bool Rebuildable => true;
 
-    public override IReadOnlyList<PlatformKind> Platforms => [PlatformKind.Linux];
+    public override IReadOnlyList<PlatformKind> Platforms => [PlatformKind.Linux, PlatformKind.Windows];
 
     public override bool DefaultSelected => true;
 

@@ -15,14 +15,14 @@ public sealed class DotnetBundlesCategory : CleanupCategory
 
     public override bool Rebuildable => true;
 
-    public override IReadOnlyList<PlatformKind> Platforms => [PlatformKind.Linux];
+    public override IReadOnlyList<PlatformKind> Platforms => [PlatformKind.Linux, PlatformKind.Windows];
 
     public override bool DefaultSelected => true;
 
     public override TimeSpan DefaultIdle => TimeSpan.FromDays(3);
 
     public override IReadOnlyList<string> DefaultFolders(CleanupEnvironment environment) =>
-        [Path.Join(environment.Platform.HomeFolder, ".net")];
+        [Path.Join(environment.Platform.Kind == PlatformKind.Windows ? environment.Platform.TempFolder : environment.Platform.HomeFolder, ".net")];
 
     internal override bool AcceptsFolder(string folder) => CategoryHelpers.NameOf(folder) == ".net";
 

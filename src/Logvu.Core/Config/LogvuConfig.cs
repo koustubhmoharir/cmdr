@@ -78,6 +78,11 @@ public sealed class LogvuConfig
         FrameworkPrefixes = frameworkPrefixes;
     }
 
+    /// <summary>Default display settings for a live journal with no configuration file.</summary>
+    public static LogvuConfig ForJournal(string label) => new(
+        label, "", "", new Regex(".*", RegexOptions.CultureInvariant), null, null, [],
+        TimeZoneInfo.Local, 10000, null, [], [], new Dictionary<string, StyleSpec>(), DefaultFrameworkPrefixes);
+
     /// <summary>The full path of the configuration file.</summary>
     public string ConfigPath { get; }
 

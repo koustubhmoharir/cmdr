@@ -166,7 +166,7 @@ public sealed class CopyHintTests
         Field<CommandListView>(controller, "_list").SetFocus();
         string text = HintLeft(controller);
         Assert.DoesNotContain("c Copy", text);
-        Assert.Contains("F5 Restart  ^A All  Del Clear  z Fold  + Max  Alt+E Edit", text);
+        Assert.Contains("^R Restart  ^A All  Del Clear  z Fold  + Max  Alt+E Edit", text);
     }
 
     private static CommandRow FirstCommandRow(TempSession temp) => temp.Session.BuildRows().OfType<CommandRow>().First();

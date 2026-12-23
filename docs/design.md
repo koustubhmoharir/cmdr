@@ -166,9 +166,9 @@ stopped again (a graceful stop is sent in the background, never waited for) and 
 the caller's token in force until the sequence's first command launches: the run's own launch decision (taken under its
 lock, right before the command starts) ends that watch, and the restart waits for that decision before it returns, so a
 cancellation before the launch throws and starts nothing. After the first launch, stopping the sequence is Stop's or
-ForceKill's job, and the caller's token no longer reaches it. F5 registers its restart on
+ForceKill's job, and the caller's token no longer reaches it. Ctrl+R registers its restart on
 the UI thread (`Session.PrepareRestart`) and only then runs it in the background (`RunRestartAsync`), so a Stop or quit
-that comes first revokes it. F5 on commands a pending restart covers (`Session.PendingRestartsOf`) does not start
+that comes first revokes it. Ctrl+R on commands a pending restart covers (`Session.PendingRestartsOf`) does not start
 another restart: it asks "Keep waiting" (default) or "Force kill now", which kills them without revoking the restart
 (`ForceKillForPendingRestart`). Each answer of `PendingRestartsOf` names the run the restart waits for, and the kill
 applies only to that run while the restart is still pending, so a dialog left open never kills the replacement run.
@@ -287,7 +287,7 @@ and branches included. A command whose owner has no values fails to start (`env 
   the other refusals and with the restart's view). Enter on a group leaves out every command below an exclusive group
   at or under the target, so Enter on an exclusive group starts nothing (it says so) and enclosing plans skip it; the
   kill step still applies. A group restart covers `RestartSet`: for an exclusive group only its active child (a group
-  child as its own restart set), so F5 restarts what was running there. In a restart plan an exclusive group with its
+  child as its own restart set), so Ctrl+R restarts what was running there. In a restart plan an exclusive group with its
   single child runs like a parallel group.
 - The config format: `CmdrConfig.FormatVersion` is the newest format cmdr reads (2: exclusive groups). `ConfigStore`
   refuses a newer `version` before deserializing (`FormatVersion.TooNew` in Shared.Core, shared with logvu), so values
@@ -312,7 +312,7 @@ and branches included. A command whose owner has no values fails to start (`env 
   On a command, it cancels the innermost run containing it (which then fails upward) and stops the
   command if it is running; on a queued command, whatever that run is currently running keeps going.
   A run cancelled while a command is being started stops that command only if the cancellation was aimed at it or at the whole run.
-  F5 on a group stops everything below, waits for leaders, then runs the group.
+  Ctrl+R on a group stops everything below, waits for leaders, then runs the group.
 - Two modes (`SessionMode`), set by `Session.Load(path, mode)`. Run mode: start, restart, log toggle; the tree
   cannot be edited. Edit mode: groups and commands can be added, changed, moved and removed; nothing can be started.
   Stop, ForceKill, StopAll, ForceKillAll, Save, Validate, BuildConfig, Dispose and queries work in both. Each operation

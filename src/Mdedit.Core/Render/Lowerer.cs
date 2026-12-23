@@ -5,6 +5,8 @@ using Markdig.Helpers;
 using Markdig.Syntax;
 using Markdig.Syntax.Inlines;
 
+using Mdedit.Core.Tables;
+
 namespace Mdedit.Core.Render;
 
 /// <summary>
@@ -21,9 +23,8 @@ internal sealed class Lowerer
     private readonly string _text;
     private readonly ICodeColorizer? _colorizer;
     private readonly List<RenderBlock> _blocks = [];
-    private readonly List<Frame> _frames = [];
+    private readonly ContainerStack _containers = new();
     private readonly SortedSet<string> _labels = new(StringComparer.Ordinal);
-    private int _leafCount;
 
     /// <summary>Starts lowering the document with the given source text.</summary>
     /// <param name="text">The source text the AST was parsed from.</param>
@@ -47,9 +48,6 @@ internal sealed class Lowerer
     /// are none. Valid after <see cref="Lower"/>.
     /// </summary>
     public string ReferenceKey => string.Join('\n', _labels);
-
-    /// <summary>One open container on the walk: its entry, how many leaves had been emitted when it opened, and for a list item whether its list is loose.</summary>
-    private readonly record struct Frame(Container Entry, int LeavesAtEntry, bool ListIsLoose);
 
     private void Children(ContainerBlock container)
     {
@@ -79,24 +77,24 @@ internal sealed class Lowerer
         switch (block)
         {
             case AlertBlock alert when AlertKindOf(alert.Kind.ToString()) is { } kind:
-                Open(Container.ForAlert(kind, isFirstLeaf: false), listIsLoose: false);
+                _containers.Open(Container.ForAlert(kind, isFirstLeaf: false), listIsLoose: false);
                 Children(alert);
-                Close();
+                _containers.Close();
                 break;
 
             case AlertBlock alert:
                 // A kind mdedit does not know: Markdig has removed the marker from the content, so the marker line is
                 // shown as a leaf of its own, as written, before the content.
-                Open(Container.Quote(isFirstLeaf: false), listIsLoose: false);
+                _containers.Open(Container.Quote(isFirstLeaf: false), listIsLoose: false);
                 MarkerLine(alert);
                 Children(alert);
-                Close();
+                _containers.Close();
                 break;
 
             case QuoteBlock quote:
-                Open(Container.Quote(isFirstLeaf: false), listIsLoose: false);
+                _containers.Open(Container.Quote(isFirstLeaf: false), listIsLoose: false);
                 Children(quote);
-                Close();
+                _containers.Close();
                 break;
 
             case ListBlock list:
@@ -121,7 +119,7 @@ internal sealed class Lowerer
             case FencedCodeBlock fenced:
                 string? language = CodeLanguages.FirstWord(fenced.Info);
                 string? languageId = CodeLanguages.Normalize(language);
-                Add(BlockKind.Code, start, end, ColoredLines(CodeLines(fenced, start), languageId), language: language, languageId: languageId);
+                Add(BlockKind.Code, start, end, CodeColoring.Apply(_colorizer, CodeLines(fenced, start), languageId), language: language, languageId: languageId);
                 break;
 
             case CodeBlock code:
@@ -157,20 +155,20 @@ internal sealed class Lowerer
         }
         else
         {
-            entry = Container.Bullet(BulletDepth(), isFirstLeaf: false);
+            entry = Container.Bullet(_containers.BulletDepth, isFirstLeaf: false);
         }
 
-        Open(entry, list.IsLoose);
-        int leavesBefore = _leafCount;
+        _containers.Open(entry, list.IsLoose);
+        int leavesBefore = _containers.LeafCount;
         Children(item);
-        if (_leafCount == leavesBefore)
+        if (_containers.LeafCount == leavesBefore)
         {
             // An empty item has no leaf to carry its marker, so it gets an empty paragraph just after the marker.
             int afterMarker = item.Span.Start + (list.IsOrdered ? entry.Marker!.Length : 1);
             Add(BlockKind.Paragraph, afterMarker, afterMarker, ImmutableArray.Create(new Run(ImmutableArray<Cell>.Empty, 0)));
         }
 
-        Close();
+        _containers.Close();
     }
 
     /// <summary>Adds the marker line of an alert whose kind is unknown, as written, as a leaf paragraph of body cells.</summary>
@@ -185,30 +183,6 @@ internal sealed class Lowerer
 
         int end = close + 1;
         Add(BlockKind.Paragraph, markerStart, end, ImmutableArray.Create(RunBuilder.Line(_text, markerStart, end, new CellStyle(StyleRole.Body), markerStart)));
-    }
-
-    private void Open(Container entry, bool listIsLoose)
-    {
-        _frames.Add(new Frame(entry, _leafCount, listIsLoose));
-    }
-
-    private void Close()
-    {
-        _frames.RemoveAt(_frames.Count - 1);
-    }
-
-    private int BulletDepth()
-    {
-        int depth = 0;
-        foreach (Frame frame in _frames)
-        {
-            if (frame.Entry.Kind == ContainerKind.BulletItem)
-            {
-                depth++;
-            }
-        }
-
-        return depth;
     }
 
     /// <summary>
@@ -259,31 +233,11 @@ internal sealed class Lowerer
             int line = index == 0 ? 0 : index + 1;
             int rowStart = lineStarts[Math.Min(line, lineStarts.Length - 1)];
             ImmutableArray<Run> cells = RowCells(row, alignments.Length, rowStart, inlines);
-            rows.Add(new TableRowModel(row.IsHeader, rowStart, cells, CellPositions(row, alignments.Length, start + rowStart, start), ContentEnds(cells, start, end)));
+            rows.Add(new TableRowModel(row.IsHeader, rowStart, cells, CellPositions(row, alignments.Length, start + rowStart, start), SourceLength.ContentEnds(_text, start, end, cells)));
             index++;
         }
 
         return new TableModel(alignments, rows.ToImmutable());
-    }
-
-    /// <summary>
-    /// The source offset just after the last mapped character of each column's cell, relative to the block at <paramref name="start"/>, or
-    /// <see cref="Cell.Synthetic"/> for a column with no mapped character. The last mapped cell's source length is taken from the text, so an
-    /// entity or an escape ends where it ends in the source.
-    /// </summary>
-    /// <param name="cells">One run per column.</param>
-    /// <param name="start">The absolute offset of the block.</param>
-    /// <param name="end">The absolute offset of the block's end, exclusive.</param>
-    private ImmutableArray<int> ContentEnds(ImmutableArray<Run> cells, int start, int end)
-    {
-        var ends = ImmutableArray.CreateBuilder<int>(cells.Length);
-        foreach (Run run in cells)
-        {
-            int last = Array.FindLastIndex(run.Cells.ToArray(), cell => cell.IsMapped);
-            ends.Add(last < 0 ? Cell.Synthetic : run.Cells[last].Offset + SourceLength.Of(_text, start, end, run, last));
-        }
-
-        return ends.ToImmutable();
     }
 
     /// <summary>
@@ -301,9 +255,9 @@ internal sealed class Lowerer
     private ImmutableArray<int> CellPositions(TableRow row, int columns, int lineStart, int start)
     {
         int cells = row.OfType<TableCell>().Count();
-        List<int> pipes = UnescapedPipes(lineStart, out int lineEnd);
-        bool trailing = pipes.Count > 0 && pipes[^1] == LastNonSpace(lineStart, lineEnd);
-        bool leading = pipes.Count - (trailing ? 1 : 0) - cells + 1 == 1;
+        ImmutableArray<int> pipes = UnescapedPipes(lineStart, out int lineEnd);
+        bool trailing = pipes.Length > 0 && pipes[^1] == LastNonSpace(lineStart, lineEnd);
+        bool leading = pipes.Length - (trailing ? 1 : 0) - cells + 1 == 1;
         var positions = ImmutableArray.CreateBuilder<int>(columns);
         for (int column = 0; column < columns; column++)
         {
@@ -314,35 +268,18 @@ internal sealed class Lowerer
             }
 
             int index = leading ? column + 1 : column;
-            positions.Add((index < pipes.Count ? pipes[index] : lineEnd) - start);
+            positions.Add((index < pipes.Length ? pipes[index] : lineEnd) - start);
         }
 
         return positions.ToImmutable();
     }
 
     /// <summary>The offsets of the unescaped pipes of the line that starts at <paramref name="lineStart"/>, and the line's end.</summary>
-    private List<int> UnescapedPipes(int lineStart, out int lineEnd)
+    private ImmutableArray<int> UnescapedPipes(int lineStart, out int lineEnd)
     {
-        var pipes = new List<int>();
-        int index = lineStart;
-        while (index < _text.Length && _text[index] is not ('\r' or '\n'))
-        {
-            if (_text[index] == '\\')
-            {
-                index += 2;
-                continue;
-            }
-
-            if (_text[index] == '|')
-            {
-                pipes.Add(index);
-            }
-
-            index++;
-        }
-
-        lineEnd = Math.Min(index, _text.Length);
-        return pipes;
+        int newline = _text.AsSpan(lineStart).IndexOfAny('\r', '\n');
+        lineEnd = newline < 0 ? _text.Length : lineStart + newline;
+        return TableSourceScanner.UnescapedPipes(_text, lineStart, lineEnd);
     }
 
     /// <summary>The offset of the last character of the line that is not a space or a tab, or -1 when there is none.</summary>
@@ -386,7 +323,7 @@ internal sealed class Lowerer
     private static Run CellRun(TableCell cell, bool isHeader, int rowStart, InlineLowering inlines)
     {
         ContainerInline? content = cell.OfType<ParagraphBlock>().FirstOrDefault()?.Inline;
-        ImmutableArray<Run> runs = inlines.Lower(content, StyleRole.Body, 0, isHeader ? InlineStyle.Strong : InlineStyle.None);
+        ImmutableArray<Run> runs = inlines.Lower(content, StyleRole.Body, 0, isHeader ? InlineStyle.Strong : InlineStyle.None, inCell: true);
         return new Run(runs.SelectMany(run => run.Cells).ToImmutableArray(), rowStart);
     }
 
@@ -427,97 +364,17 @@ internal sealed class Lowerer
         ImmutableArray<InlineSpan> spans = default,
         ImmutableArray<LinkInfo> links = default)
     {
-        ImmutableArray<Container> chain = Chain(start);
-
-        bool tight = false;
-        bool firstInItem = false;
-        for (int index = _frames.Count - 1; index >= 0; index--)
-        {
-            Container entry = chain[index];
-            if (entry.Kind is ContainerKind.BulletItem or ContainerKind.OrderedItem)
-            {
-                tight = !_frames[index].ListIsLoose;
-                firstInItem = entry.IsFirstLeaf;
-                break;
-            }
-        }
+        (ImmutableArray<Container> chain, bool tight, bool firstInItem) = _containers.Leaf(start);
 
         _blocks.Add(new RenderBlock(kind, start, end, chain, runs, headingLevel, language, languageId, tight, firstInItem, table)
         {
             InlineSpans = spans.IsDefault ? ImmutableArray<InlineSpan>.Empty : spans,
             Links = links.IsDefault ? ImmutableArray<LinkInfo>.Empty : links,
         });
-        _leafCount++;
-    }
-
-    private ImmutableArray<Container> Chain(int start)
-    {
-        var chain = ImmutableArray.CreateBuilder<Container>(_frames.Count);
-        foreach (Frame frame in _frames)
-        {
-            Container entry = frame.Entry with { IsFirstLeaf = frame.LeavesAtEntry == _leafCount };
-            if (entry.Kind == ContainerKind.OrderedItem)
-            {
-                entry = entry with { MarkerOffset = entry.MarkerOffset - start };
-            }
-
-            chain.Add(entry);
-        }
-
-        return chain.ToImmutable();
     }
 
     private ImmutableArray<Run> CodeLines(CodeBlock code, int start) =>
         LineRuns(code, start, new CellStyle(StyleRole.CodeBlock));
-
-    /// <summary>
-    /// The code runs with their tokens set. The lines are joined with line feeds and given to the colorizer once; each cell takes
-    /// the token of the span that covers its first character. Without a colorizer, or a language, or when the colorizer returns
-    /// null, the runs are returned as they are, every token <see cref="CodeToken.None"/>.
-    /// </summary>
-    /// <param name="runs">The runs of the code block, one per line, whose cells are the line's characters.</param>
-    /// <param name="languageId">The normalized language, or null when the block has none.</param>
-    private ImmutableArray<Run> ColoredLines(ImmutableArray<Run> runs, string? languageId)
-    {
-        if (_colorizer is null || languageId is null)
-        {
-            return runs;
-        }
-
-        string code = string.Join('\n', runs.Select(run => string.Concat(run.Cells.Select(cell => cell.Text))));
-        IReadOnlyList<CodeSpan>? spans = _colorizer.Colorize(code, languageId);
-        if (spans is null)
-        {
-            return runs;
-        }
-
-        var tokens = new CodeToken[code.Length];
-        foreach (CodeSpan span in spans)
-        {
-            int to = Math.Min(code.Length, span.Start + span.Length);
-            for (int index = Math.Max(0, span.Start); index < to; index++)
-            {
-                tokens[index] = span.Token;
-            }
-        }
-
-        var colored = ImmutableArray.CreateBuilder<Run>(runs.Length);
-        int position = 0;
-        foreach (Run run in runs)
-        {
-            var cells = ImmutableArray.CreateBuilder<Cell>(run.Cells.Length);
-            foreach (Cell cell in run.Cells)
-            {
-                cells.Add(cell with { Style = cell.Style with { Token = tokens[position] } });
-                position += cell.Text.Length;
-            }
-
-            colored.Add(run with { Cells = cells.MoveToImmutable() });
-            position++;
-        }
-
-        return colored.MoveToImmutable();
-    }
 
     /// <summary>One run per line of a leaf block that has lines (code, HTML): each line is its content in the source.</summary>
     private ImmutableArray<Run> LineRuns(LeafBlock block, int start, CellStyle style)

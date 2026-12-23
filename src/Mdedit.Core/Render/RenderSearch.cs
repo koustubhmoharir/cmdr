@@ -55,8 +55,22 @@ public static class RenderSearch
             }
         }
 
+        var others = new MappedOffsets(run);
         foreach (SearchMatch found in pattern.Matches(text.ToString()))
         {
+            if (run.IncludeOffset is { } include)
+            {
+                // The text is in another file: the match is the include line, once however often the file holds it.
+                // One match says so; the others of the run are the same.
+                SourceRange line = IncludeLine(doc.Text, block.Start + include);
+                if (matches.Count == 0 || matches[^1] != line)
+                {
+                    matches.Add(line);
+                }
+
+                break;
+            }
+
             int first = cellOfChar[found.Start];
             int last = cellOfChar[found.End - 1];
             while (first <= last && !run.Cells[first].IsMapped)
@@ -75,8 +89,14 @@ public static class RenderSearch
             }
 
             int start = block.Start + run.Cells[first].Offset;
-            int end = block.Start + run.Cells[last].Offset + SourceLength.Of(doc, block, run, last);
+            int end = block.Start + run.Cells[last].Offset + SourceLength.Of(doc, block, run, last, others);
             matches.Add(new SourceRange(start, end));
         }
+    }
+
+    private static SourceRange IncludeLine(string text, int start)
+    {
+        int end = text.AsSpan(start).IndexOfAny('\r', '\n');
+        return new SourceRange(start, end < 0 ? text.Length : start + end);
     }
 }

@@ -1,0 +1,300 @@
+using Mdedit.Tui;
+using Scratchpad.Core.Canvas;
+using Shared.Tui;
+using Terminal.Gui.Input;
+
+namespace Scratchpad.Tui;
+
+/// <summary>
+/// The keys of the canvas and the clipboard. A key of the editor is taken also where it does nothing, so that it does not move
+/// the focus; every other key goes on to the workspace.
+/// </summary>
+internal sealed partial class PadWindow
+{
+    internal static readonly Key OutlineKey = Key.O.WithAlt;
+
+    /// <summary>The message when a new block is asked for where there is something.</summary>
+    internal const string NotEmptyPlace = "Not on an empty place";
+
+    internal const string Copied = "Copied";
+    internal const string NothingToCopy = "Nothing to copy";
+    internal const string NothingToCut = "Nothing to cut";
+    internal const string TooLargeForPad = "The scratchpad would be larger than 1 MB";
+    internal const string PasteRefused = "Nothing was pasted: it goes on an empty place, on a grid cell or inside a text";
+
+    private static readonly (Key Key, PadDirection Direction)[] Arrows =
+    [
+        (Key.CursorLeft, PadDirection.Left),
+        (Key.CursorRight, PadDirection.Right),
+        (Key.CursorUp, PadDirection.Up),
+        (Key.CursorDown, PadDirection.Down),
+    ];
+
+    private bool HandleKey(Key key)
+    {
+        ClearMessage();
+        if (key == CommandPalette.OpenKey)
+        {
+            ShowPalette();
+            return true;
+        }
+
+        if (HandleArrow(key) || HandleTravel(key) || HandleEditing(key))
+        {
+            return true;
+        }
+
+        if (!RenderedView.IsTyping(key))
+        {
+            return false;
+        }
+
+        if (!_editor.Type(key.AsRune.ToString()) && _editor.Cursor is TextCursor or CanvasCursor or GridCursor)
+        {
+            ShowMessage(TooLargeForPad, error: true);
+        }
+
+        return true;
+    }
+
+    private bool HandleArrow(Key key)
+    {
+        foreach ((Key arrow, PadDirection direction) in Arrows)
+        {
+            if (key == arrow)
+            {
+                _editor.Move(direction);
+            }
+            else if (key == arrow.WithShift)
+            {
+                _editor.Move(direction, extend: true);
+            }
+            else if (key == arrow.WithAlt)
+            {
+                _editor.Rearrange(direction);
+            }
+            else if (key == arrow.WithCtrl || key == arrow.WithCtrl.WithShift)
+            {
+                Jump(direction, key.IsShift);
+            }
+            else
+            {
+                continue;
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+
+    private void Jump(PadDirection direction, bool extend)
+    {
+        if (_editor.Jump(direction, extend))
+        {
+            _view.Follow(wholeBlock: _editor.Cursor is not TextCursor);
+        }
+    }
+
+    private bool HandleTravel(Key key)
+    {
+        bool shift = key.IsShift;
+        Key bare = shift ? key.NoShift : key;
+        if (bare == Key.Home)
+        {
+            _editor.Home(shift);
+        }
+        else if (bare == Key.End)
+        {
+            _editor.End(shift);
+        }
+        else if (bare == Key.Home.WithCtrl)
+        {
+            _editor.ToStart(shift);
+        }
+        else if (bare == Key.End.WithCtrl)
+        {
+            _editor.ToEnd(shift);
+        }
+        else if (bare == Key.PageUp)
+        {
+            _editor.PageUp(shift);
+        }
+        else if (bare == Key.PageDown)
+        {
+            _editor.PageDown(shift);
+        }
+        else if (bare == Key.Tab)
+        {
+            NextBlockOrLevel(shift);
+        }
+        else
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    private void NextBlockOrLevel(bool back)
+    {
+        bool between = _editor.Cursor is CanvasCursor or EdgeCursor or OnBlockCursor;
+        if (_editor.Tab(back) && between)
+        {
+            _view.Follow(wholeBlock: true);
+        }
+    }
+
+    private bool HandleEditing(Key key)
+    {
+        if (key == Key.Enter)
+        {
+            _editor.Enter();
+        }
+        else if (key == Key.Enter.WithShift)
+        {
+            _editor.NewLine();
+        }
+        else if (key == Key.Esc)
+        {
+            _editor.Esc();
+        }
+        else if (key == Key.InsertChar)
+        {
+            Insert();
+        }
+        else if (key == Key.Delete)
+        {
+            _editor.Delete();
+        }
+        else if (key == Key.Backspace)
+        {
+            _editor.Backspace();
+        }
+        else if (key == Key.Backspace.WithCtrl)
+        {
+            _editor.DeleteWordLeft();
+        }
+        else if (key == Key.Delete.WithCtrl)
+        {
+            _editor.DeleteWordRight();
+        }
+        else if (key == Key.A.WithCtrl)
+        {
+            _editor.SelectAll();
+        }
+        else if (key == Key.Z.WithCtrl)
+        {
+            _editor.Undo();
+        }
+        else if (key == Key.Y.WithCtrl)
+        {
+            _editor.Redo();
+        }
+        else if (key == Key.C.WithCtrl)
+        {
+            Copy();
+        }
+        else if (key == Key.X.WithCtrl)
+        {
+            Cut();
+        }
+        else if (key == Key.V.WithCtrl)
+        {
+            PasteFromClipboard();
+        }
+        else if (key == Key.F2)
+        {
+            EditCaption();
+        }
+        else if (key == OutlineKey)
+        {
+            ShowOutline();
+        }
+        else
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    private void Insert()
+    {
+        if (_editor.Cursor is CanvasCursor)
+        {
+            ShowNewBlockMenu();
+        }
+        else if (!_editor.Insert() && _editor.Cursor is EdgeCursor or OnBlockCursor)
+        {
+            ShowMessage(NotEmptyPlace, error: true);
+        }
+    }
+
+    private void Copy()
+    {
+        string? text = _editor.Copy();
+        if (string.IsNullOrEmpty(text))
+        {
+            ShowMessage(NothingToCopy, error: true);
+        }
+        else if (ToClipboard(text))
+        {
+            ShowMessage(Copied, error: false);
+        }
+    }
+
+    // Nothing is cut that cannot be copied.
+    private void Cut()
+    {
+        string? text = _editor.Copy();
+        if (text is not null && !Osc52.Fits(text))
+        {
+            ShowMessage(MainWindow.TooLargeToCopy, error: true);
+        }
+        else if (_editor.Cut() is { } cut)
+        {
+            ToClipboard(cut);
+        }
+        else
+        {
+            ShowMessage(NothingToCut, error: true);
+        }
+    }
+
+    private bool ToClipboard(string text)
+    {
+        if (!Osc52.Fits(text))
+        {
+            ShowMessage(MainWindow.TooLargeToCopy, error: true);
+            return false;
+        }
+
+        WriteRaw(Osc52.Build(text));
+        AppClipboard.Write(Ui, text);
+        return true;
+    }
+
+    private void PasteFromClipboard()
+    {
+        if (!AppClipboard.TryRead(Ui, out string text))
+        {
+            ShowMessage(MainWindow.ClipboardUnavailable, error: true);
+            return;
+        }
+
+        PasteText(_view.Sanitize(text));
+    }
+
+    private void PasteText(string text)
+    {
+        if (text.Length == 0)
+        {
+            ShowMessage(MainWindow.NothingToPaste, error: true);
+        }
+        else if (!_editor.Paste(text))
+        {
+            ShowMessage(_editor.Cursor is TextCursor or CanvasCursor or GridCursor ? TooLargeForPad : PasteRefused, error: true);
+        }
+    }
+}

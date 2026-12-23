@@ -9,7 +9,7 @@ namespace Mdedit.Tui;
 
 /// <summary>
 /// The source editor of edit mode, and the one copy of the document's text: its <see cref="Editor.Document"/> is the source buffer that
-/// both modes show. It is a <see cref="TextArea"/> with Markdown highlighting, word wrap on, the fold gutter, and the line numbers when
+/// both modes show. It is a <see cref="TextArea"/> with the highlighting of the document's language, word wrap on, the fold gutter, and the line numbers when
 /// <see cref="ShowLineNumbers"/> is set. Alt+W toggles the wrap
 /// (<see cref="Wrap"/>), Alt+Z folds or unfolds the unit under the caret (<see cref="ToggleFoldAtCaret"/>), and Ctrl+Up and Ctrl+Down scroll one
 /// row keeping the caret (<see cref="ScrollRow"/>). Its undo history is the buffer's, so <see cref="Undo"/>
@@ -33,18 +33,11 @@ namespace Mdedit.Tui;
 /// editor then moves the caret to the head line of a fold it has folded over.
 /// </para>
 /// <para>
-/// <b>Highlighting.</b> The built-in definition is <see cref="HighlightingName"/> (the <c>MarkDown-Mode</c> grammar), found through the
-/// default <see cref="HighlightingManager"/>. A missing definition is a broken installation and fails the editor's construction.
+/// <b>Highlighting.</b> The definition is given to the constructor (see <see cref="SyntaxHighlighting"/>).
 /// </para>
 /// </remarks>
 internal sealed class SourceEditor : TextArea
 {
-    /// <summary>The name of the built-in Markdown highlighting definition, as <see cref="HighlightingManager"/> registers it.</summary>
-    internal const string HighlightingName = "MarkDown";
-
-    /// <summary>The extension whose definition is used when the name is not found.</summary>
-    internal const string HighlightingExtension = ".md";
-
     /// <summary>The key that toggles word wrap.</summary>
     internal static readonly Key WrapKey = Key.W.WithAlt;
     internal event Action? WrapRequested;
@@ -66,19 +59,23 @@ internal sealed class SourceEditor : TextArea
     /// <summary>The user's word wrap choice, which <see cref="ApplyWrap"/> applies to the editor's <see cref="WordWrap"/> while it is shown.</summary>
     private bool _wrap = true;
 
+    /// <summary>Creates an empty editor with the Markdown highlighting (see <see cref="SourceEditor(IHighlightingDefinition?)"/>).</summary>
+    public SourceEditor()
+        : this(SyntaxHighlighting.Markdown)
+    {
+    }
+
     /// <summary>
     /// Creates an empty editor with Tab inserting tabs, word wrap on (while it is shown), the fold gutter, Alt+Z handled as the fold toggle,
-    /// and the Markdown highlighting.
+    /// and a highlighting.
     /// </summary>
-    /// <exception cref="InvalidOperationException">The built-in Markdown highlighting definition cannot be found.</exception>
-    public SourceEditor()
+    /// <param name="highlighting">The highlighting definition, or null for no highlighting.</param>
+    public SourceEditor(IHighlightingDefinition? highlighting)
     {
         TabInserts = true;
         ApplyWrap();
         GutterOptions = GutterOptions.Folding;
-        HighlightingDefinition = HighlightingManager.Instance.GetDefinition(HighlightingName)
-            ?? HighlightingManager.Instance.GetDefinitionByExtension(HighlightingExtension)
-            ?? throw new InvalidOperationException($"The highlighting definition '{HighlightingName}' is not available.");
+        HighlightingDefinition = highlighting;
         Buffer.TextChanged += (_, _) =>
         {
             _version++;

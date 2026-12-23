@@ -1202,9 +1202,7 @@ public sealed partial class FileListView : View
 
     private void SetOffset(int y)
     {
-        int visible = Math.Max(1, _rows.Viewport.Height);
-        int max = Math.Max(0, _entries.Length - visible);
-        int clamped = Math.Clamp(y, 0, max);
+        int clamped = ListScroll.ClampOffset(y, _entries.Length, _rows.Viewport.Height);
         if (clamped != _rows.Viewport.Y)
         {
             _rows.Viewport = _rows.Viewport with { Y = clamped };

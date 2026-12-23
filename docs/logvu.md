@@ -14,6 +14,10 @@ termex --as logvu path/to/logs.json
 
 logvu has no executable of its own. `./publish.ps1` publishes termex, which hosts it (see the README).
 
+In Termex, press Ctrl+L in [Services](services.md) to follow a service in Logvu without a configuration file.
+On Linux this opens the systemd journal. On Windows it opens [selected Service Control Manager events](services.md#windows)
+from the System log. Use F5 for older records. Application logs still need their own Logvu configuration.
+
 ## Usage
 
 ```sh

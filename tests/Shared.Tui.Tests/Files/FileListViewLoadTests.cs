@@ -130,11 +130,14 @@ public sealed class FileListViewLoadTests
         using var slow = new TempFolder();
         slow.AddFile("late.txt");
         var gate = new ManualResetEventSlim(false);
+        var entered = new ManualResetEventSlim(false);
         var queue = new UiQueue();
         FolderContents Read(string folder, CancellationToken cancellation)
         {
             if (folder == slow.Root)
             {
+                // The read signals that it has started, so that the cancel is not asked before the load is running.
+                entered.Set();
                 gate.Wait();
                 return FolderListing.Read(folder);
             }
@@ -152,6 +155,7 @@ public sealed class FileListViewLoadTests
             () => view.Open(first.Root),
             () => Settle.Loading(view, queue),
             () => view.Open(slow.Root),
+            () => Assert.True(entered.Wait(TimeSpan.FromSeconds(10)), "The slow read never started."),
             () => Assert.True(view.Cancel()),
             () => Assert.False(view.IsLoading),
             () => Assert.False(view.Cancel()),

@@ -31,6 +31,11 @@ internal static class FolderPatterns
     /// <summary>Whether a name matches a pattern, whose <c>*</c> stands for any characters and <c>?</c> for one. Case follows the file system.</summary>
     public static bool NameMatches(string name, string pattern)
     {
+        if (!pattern.Contains('*') && !pattern.Contains('?'))
+        {
+            return PathComparison.Comparer.Equals(name, pattern);
+        }
+
         string body = string.Concat(pattern.Select(c => c switch
         {
             '*' => ".*",
@@ -58,7 +63,7 @@ internal static class FolderPatterns
                 else
                 {
                     string child = Path.Join(folder, name);
-                    if (Directory.Exists(child))
+                    if (Directory.Exists(child) && (!OperatingSystem.IsWindows() || IsPlainFolder(child)))
                     {
                         next.Add(child);
                     }
@@ -71,6 +76,9 @@ internal static class FolderPatterns
         return current.Where(folder => folder.Length > 0 && Directory.Exists(folder));
     }
 
+    private static bool IsPlainFolder(string path) =>
+        (new DirectoryInfo(path).Attributes & (FileAttributes.ReparsePoint | FileAttributes.Offline)) == 0;
+
     private static IEnumerable<string> Children(string folder, string pattern)
     {
         if (!Directory.Exists(folder))
@@ -81,7 +89,7 @@ internal static class FolderPatterns
         try
         {
             return Directory.EnumerateDirectories(folder)
-                .Where(child => new DirectoryInfo(child).LinkTarget is null && NameMatches(Path.GetFileName(child), pattern))
+                .Where(child => IsPlainFolder(child) && NameMatches(Path.GetFileName(child), pattern))
                 .ToList();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

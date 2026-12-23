@@ -7,7 +7,7 @@ stopping a command stops everything it started.
 
 Runs on Linux and Windows.
 
-The application in this repository is **termex**, a tabbed terminal workspace (see [docs/termex.md](docs/termex.md)). It opens each file in an editor, in a tab: **cmdr** (above) for command configs, **logvu**, a terminal viewer for rotated application logs (see [docs/logvu.md](docs/logvu.md)), **cfgedit**, a tree editor for XML, JSON, `.env`, TOML and YAML config files that changes only what you edit (see [docs/cfgedit.md](docs/cfgedit.md)), **mdedit**, a terminal viewer and editor for Markdown files (see [docs/mdedit.md](docs/mdedit.md)), and **csvedit**, a terminal viewer and editor for CSV and TSV files that writes back only what you change (see [docs/csvedit.md](docs/csvedit.md)). Plain text opens in termex's own text editor. **dbx**, a terminal tool for exploring databases and running queries on SQL Server, PostgreSQL and Oracle, is a separate application with its own executable (see [docs/dbx.md](docs/dbx.md)).
+The application in this repository is **termex**, a tabbed terminal workspace (see [docs/termex.md](docs/termex.md)). It opens each file in an editor, in a tab: **cmdr** (above) for command configs, **logvu**, a terminal viewer for rotated application logs (see [docs/logvu.md](docs/logvu.md)), **cfgedit**, a tree editor for XML, JSON, `.env`, TOML and YAML config files that changes only what you edit (see [docs/cfgedit.md](docs/cfgedit.md)), **mdedit**, a terminal viewer and editor for Markdown and AsciiDoc files (see [docs/mdedit.md](docs/mdedit.md)), and **csvedit**, a terminal viewer and editor for CSV and TSV files that writes back only what you change (see [docs/csvedit.md](docs/csvedit.md)). **Scratchpads**, canvases of texts, lists and grids kept in AsciiDoc files, open in an editor of their own that saves by itself (see [docs/termex.md](docs/termex.md#scratchpads)). Plain text opens in termex's own text editor. **dbx**, a terminal tool for exploring databases and running queries on SQL Server, PostgreSQL and Oracle, is a separate application with its own executable (see [docs/dbx.md](docs/dbx.md)).
 
 ```
 ── Commands ────────────────────┬── servers / web ──────────────────────────────
@@ -23,7 +23,7 @@ The application in this repository is **termex**, a tabbed terminal workspace (s
 > web@1.0.0 start
 Frontend server listening on :8090
                                                                           [run]
-Enter Start  ^C Stop  F5 Restart  …  ^F1 Commands  ^Q Quit
+Enter Start  ^C Stop  ^R Restart  …  ^F1 Commands  ^Q Quit
 ```
 
 - [Install](#install)
@@ -255,20 +255,20 @@ $token = (az account get-access-token --query accessToken -o tsv)
 | `args` | `[]` | Arguments, with the same placeholders as a command's; `${cwd}` is the script's working directory. |
 | `cwd` | | Working directory; relative to the group's (top level: the file's folder). May use placeholders, but not `${cwd}` or inputs (see [Environment](#environment)). |
 | `timeoutSeconds` | `30` | The script is killed, and the start fails, when it runs longer. |
-| `rerun` | `once` | `once`: the result is kept for the session and reused. `eachStart`: the script runs for every start (Enter or F5). |
+| `rerun` | `once` | `once`: the result is kept for the session and reused. `eachStart`: the script runs for every start (Enter or Ctrl+R). |
 
 The output must be a single JSON object whose values are strings, or `null` to remove a variable. Anything else
 (other text, a number, an array) fails the script. What the script writes to stderr is kept for the error message.
 
-The script runs when a start needs it: Enter or F5 runs the scripts of everything it is about to start, then
-starts. While they run, the commands show `preparing env…`, and Ctrl+C on them cancels the start. F5 runs the
+The script runs when a start needs it: Enter or Ctrl+R runs the scripts of everything it is about to start, then
+starts. While they run, the commands show `preparing env…`, and Ctrl+C on them cancels the start. Ctrl+R runs the
 scripts before it stops anything, so a failing script leaves running commands as they are. One run serves every
 command of that start, including the commands a sequence starts later. A script sees the environment of its
 position: a group's script sees the variables of the file and of the groups above it (including their scripts),
 but not its own group's `env`, which can in turn use the script's values with `${env:NAME}`.
 
 A `once` result is reused while nothing it depends on changes: its settings, its environment and the input
-values its arguments use. When one of them changes, the script runs again at the next start. Ctrl+R on a group or
+values its arguments use. When one of them changes, the script runs again at the next start. F5 on a group or
 command makes the scripts it depends on run again at the next start. A failed run is never reused. When a
 script fails, nothing of that start is started, and the error and the last lines of its stderr are written to the
 output of the commands that needed it.
@@ -298,7 +298,7 @@ An argument can ask for a value when the command starts: `${input:NAME}` needs a
 (`--db=${input:db-name}`), inside an env value (`"DB_NAME": "${input:db-name}"`) or inside a `stdinJson` value. NAME may use letters, digits, `-`, `_` and `.`. Write `$${` for the
 literal text `${`, e.g. `$${input:db-name}`.
 
-Before Enter or F5 starts anything that needs inputs, one dialog asks for every distinct name, in the arguments and
+Before Enter or Ctrl+R starts anything that needs inputs, one dialog asks for every distinct name, in the arguments and
 the env values of the commands and their groups. A name used by several commands of the same start gets one value. Enter starts; Esc cancels and starts nothing.
 Values are not remembered for the next run and are not written to the output or log.
 
@@ -448,8 +448,8 @@ two items and pressing Enter is refused too. A nested group still runs as a whol
 inside an exclusive one starts all its commands.
 
 The group itself can't be run: Enter on it starts nothing (it still force-kills what is stopping or has
-leftover processes), and Enter on a group that contains it skips it. F5 on it restarts the item that is
-running; F5 on a group that contains it restarts only that item of it, not all of them.
+leftover processes), and Enter on a group that contains it skips it. Ctrl+R on it restarts the item that is
+running; Ctrl+R on a group that contains it restarts only that item of it, not all of them.
 
 ### Stopping
 
@@ -508,9 +508,9 @@ key brings the layout back.
 
 In run mode, commands act on the marked commands, or the focused command if none is marked. On a group header they
 act on everything in the group. Marks are limited to one group, and switching to edit mode clears them. In the info and
-output panes, Enter, Ctrl+C, F5, Ctrl+L and Del act on the command the panes show (the focused command) alone, ignoring marks; on a
+output panes, Enter, Ctrl+C, Ctrl+R, Ctrl+L and Del act on the command the panes show (the focused command) alone, ignoring marks; on a
 group header they do nothing there. In edit mode, Enter, F2 and Del in the info pane act on the command it shows.
-On a file row the list's command keys (Ctrl+C, F5, Ctrl+L, Del, Ctrl+R, Space, Ctrl+A, c and Alt+↑↓) do nothing, without a message.
+On a file row the list's command keys (Ctrl+C, Ctrl+R, Ctrl+L, Del, F5, Space, Ctrl+A, c and Alt+↑↓) do nothing, without a message.
 Enter and F2 do nothing in run mode; in edit mode on the opened file's row they edit its top-level settings, and on a base
 file's row they say to edit that file. Ctrl+N and Ctrl+G add a command or a top-level group to the opened file, as they do
 with no row focused.
@@ -545,12 +545,12 @@ Run mode:
 |---|---|
 | Enter | Start (or force-kill what is stopping or left over) |
 | Ctrl+C | Stop gracefully (cancels a start that is still running environment scripts) |
-| F5 | Restart, with confirmation. Pressed again while that restart still waits for the command to stop, it asks: keep waiting (Enter), or force kill now so the restart goes ahead |
+| Ctrl+R | Restart, with confirmation. Pressed again while that restart still waits for the command to stop, it asks: keep waiting (Enter), or force kill now so the restart goes ahead |
 | Space, Shift+↑/↓, Ctrl+click | Mark commands |
 | Ctrl+A | Mark / unmark all in the group |
 | + / = | Maximize the output pane, or restore the layout (hides the list and the info pane while maximized) |
 | Ctrl+L | Turn the log file on or off for the focused command |
-| Ctrl+R | Run the environment scripts again at the next start (see [Environment scripts](#environment-scripts)) |
+| F5 | Run the environment scripts again at the next start (see [Environment scripts](#environment-scripts)) |
 | Del | Clear the output (the log file is not affected) |
 
 Edit mode:

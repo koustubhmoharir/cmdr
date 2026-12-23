@@ -20,4 +20,10 @@ public enum InlineSpanKind
 
     /// <summary>An image, <c>![alt](url)</c>.</summary>
     Image,
+
+    /// <summary>AsciiDoc highlighted text, <c>#text#</c>.</summary>
+    Highlight,
+
+    /// <summary>Other markup around text that a copy adds again: a passthrough, curved quotes, a key or a footnote.</summary>
+    Other,
 }

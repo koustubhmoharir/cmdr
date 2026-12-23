@@ -18,6 +18,7 @@ internal sealed partial class BrowserView
     [
         new("All files", null),
         OfExtensions("Markdown files", ".md", ".markdown", ".mdown", ".mkd"),
+        OfExtensions("AsciiDoc files", ".adoc", ".asciidoc", ".asc"),
         OfExtensions("Delimited files", ".csv", ".tsv", ".tab"),
         OfExtensions("Text files", ".txt"),
     ];
@@ -56,7 +57,7 @@ internal sealed partial class BrowserView
         if (any) open.Add(new PaletteCommand("Open", OpenSelected, "Enter"));
         if (single && !targets[0].IsFolder) open.Add(new PaletteCommand("Open with…", OpenWithSelected, "^Enter"));
 
-        var change = new List<PaletteCommand> { new("New file…", () => NewItem(FileButton), "^N"), new("New folder…", () => NewItem(FolderButton), "^Shift+N") };
+        var change = new List<PaletteCommand> { new("New file…", () => NewItem(FileButton), "^N"), new("New scratchpad…", NewScratchpad), new("New folder…", () => NewItem(FolderButton), "^Shift+N") };
         if (single) change.Add(new PaletteCommand("Rename…", Rename, "^R"));
         if (any)
         {
@@ -71,6 +72,7 @@ internal sealed partial class BrowserView
         IReadOnlyList<PaletteCommand> copy = single ? _host.CopyPathItems(targets[0].FullPath) : [];
         List<PaletteCommand> view =
         [
+            new("Path", _active.FocusPath, "Alt+D / ^L"),
             new("Find", ShowFind, "^F"),
             new("Find in files", ShowContentFind, "Alt+F"),
             new("File types…", ChooseFileType),
@@ -131,7 +133,7 @@ internal sealed partial class BrowserView
         view.Add(new PaletteCommand("Open", Key.Enter, "Enter"));
         view.Add(new PaletteCommand("Close", Key.Esc, "Esc"));
         view.Add(new PaletteCommand("Refresh", Key.F5, "F5"));
-        view.Add(new PaletteCommand("Path", Key.L.WithCtrl, "^L"));
+        view.Add(new PaletteCommand("Path", Key.L.WithCtrl, "Alt+D / ^L"));
         IReadOnlyList<PaletteCommand> copy = _host.CopyPathItems(_active.PreviewPath!);
         IReadOnlyList<PaletteCommand>[] groups = [view, copy];
         return groups.Where(group => group.Count > 0).ToArray();
@@ -366,6 +368,22 @@ internal sealed partial class BrowserView
     private static readonly string[] NewItemButtons = ["_File", "F_older"];
     private const int FileButton = 0;
     private const int FolderButton = 1;
+
+    // The name of a new scratchpad, checked as a new file's is; one without an extension gets .adoc. The scratchpad editor creates it.
+    private void NewScratchpad()
+    {
+        string parent = _active.List.Folder;
+        AskUntilDone("New scratchpad", string.Empty, name =>
+        {
+            string? problem = FileOperations.CheckName(name);
+            if (problem is not null) return problem;
+            if (!Path.HasExtension(name)) name += ".adoc";
+            string path = Path.Join(parent, name);
+            if (File.Exists(path) || Directory.Exists(path)) return $"'{name}' already exists in '{parent}'.";
+            _host.OpenNewScratchpad(path);
+            return null;
+        });
+    }
 
     // The New prompt: a new file or folder, with the button of the kind that the key asked for as the default. The name is checked as a rename's is.
     // A new file is opened in its editor, which creates it without asking again; a name that is taken is refused, since the editor would open that

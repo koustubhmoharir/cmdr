@@ -16,8 +16,8 @@ public static class FileListColumns
     private const int Month = 30;
     private const int Year = 365;
 
-    // The colour of the time of day in the Modified column, apart from the date's age colour.
-    private static readonly Color TimeColor = new(0x6F, 0xB3, 0xB8);
+    /// <summary>The colour of the time of day, apart from the date's age colour.</summary>
+    public static readonly Color TimeColor = new(0x6F, 0xB3, 0xB8);
 
     // The colour of the date by its age: from orange for the last day, through yellow, to grey for the older ones. Each step is clearly apart from the
     // next on a dark background, and the pale yellow is apart from the name colour (see PickerColors.Name).
@@ -180,7 +180,7 @@ public static class FileListColumns
     /// The colour of a modified time by its age: the last 24 hours, the last 7 days, the last 30 days, the last 365 days, and older. A time in the
     /// future counts as the last 24 hours. Null when there is no time.
     /// </summary>
-    internal static Color? AgeColor(DateTime? modified, DateTime now)
+    public static Color? AgeColor(DateTime? modified, DateTime now)
     {
         if (modified is not { } time)
         {

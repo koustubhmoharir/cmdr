@@ -18,7 +18,7 @@ internal sealed partial class MainWindow
     /// <param name="key">The key.</param>
     private bool HandleReadKey(Key key)
     {
-        if (ReadKeys.Find(key) is not { } entry)
+        if (ReadKeys.Find(_readKeys, key) is not { } entry)
         {
             return false;
         }

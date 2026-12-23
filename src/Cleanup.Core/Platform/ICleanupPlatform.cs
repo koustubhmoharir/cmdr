@@ -39,7 +39,10 @@ public interface ICleanupPlatform
     /// <summary>Whether the entry at the path belongs to the current user. Throws when it cannot be read.</summary>
     bool BelongsToCurrentUser(string path);
 
-    /// <summary>Whether a process uses the path, or anything in it: open, mapped, as its program or as its current folder.</summary>
+    /// <summary>Whether the guard must check each entry during the walk. A process snapshot covers descendants in one lookup.</summary>
+    bool CheckUsePerEntry => false;
+
+    /// <summary>Whether a process uses the path, including descendants on platforms with a process snapshot.</summary>
     InUseAnswer InUse(string path);
 
     /// <summary>The processes of other users, which <see cref="InUse"/> cannot look into.</summary>

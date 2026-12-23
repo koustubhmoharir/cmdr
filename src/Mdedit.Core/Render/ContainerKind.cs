@@ -14,4 +14,7 @@ public enum ContainerKind
 
     /// <summary>An item of an ordered list, <c>1.</c> or <c>1)</c>.</summary>
     OrderedItem,
+
+    /// <summary>An indentation with no marker: the description of a term.</summary>
+    Indent,
 }

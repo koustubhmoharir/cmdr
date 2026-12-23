@@ -1,6 +1,7 @@
 # mdedit
 
-A terminal viewer and editor for Markdown files. It shows the file rendered: headings, lists, quotes, tables, code blocks
+A terminal viewer and editor for Markdown and AsciiDoc files. This guide describes Markdown; [AsciiDoc](#asciidoc) says what
+differs there. It shows the file rendered: headings, lists, quotes, tables, code blocks
 and links look as they will read. A file opens in read mode, where the text cannot change (see Read mode). `e` makes the
 rendered text editable, and Alt+E shows the source (edit mode), in the same tab with the same undo history. You move a
 cursor through the rendered text, select, search and copy, and you edit the text or the source. Ctrl+S saves the file, and
@@ -11,6 +12,7 @@ SDK and the Terminal.Gui submodule.
 
 ```sh
 termex path/to/notes.md
+termex path/to/notes.adoc
 termex --as md path/to/notes.txt
 ```
 
@@ -21,6 +23,7 @@ mdedit has no executable of its own. `./publish.ps1` publishes termex, which hos
 ```sh
 termex <file>
 termex --as md <file>
+termex --as adoc <file>
 ```
 
 termex opens a Markdown file in read mode (see Read mode). A path that does not exist asks to create it (see New files).
@@ -114,6 +117,7 @@ The keys of the rendered view. Read mode adds the bare keys and refuses the edit
 | Ctrl+Up/Down | Scroll one row up / down, leaving the caret and the selection where they are. Nothing scrolls when the caret would leave the screen |
 | Ctrl+Home/End | First cell of the document / the end of the last paragraph |
 | Ctrl+G | Go to a line (see Go to line) |
+| Ctrl+' | Write inline code (see Inline code) |
 | Alt+L | Hide or show the line numbers, in both modes |
 | Ctrl+F1 | Open the command palette, in both modes (see Command palette) |
 | Shift+F1 | Not taken by the editor, so termex opens the tab's file path menu, in both modes: `Copy name`, `Copy relative path` (relative to the outermost git repository holding the file, or to the current directory when the file is inside it; left out when that is the name) and `Copy full path` (absolute, with `/`). Typing filters the items by their labels. Enter copies the chosen path (to the terminal and the clipboard) and says `Copied …`; Esc closes. The palette's `File path` entry sends the same key |
@@ -241,6 +245,30 @@ plain. Colouring uses the TextMate grammars of the Terminal.Gui fork, which need
 (`onigwrap`) that ships with the application: without it, all code is shown plain. The code keeps its colours when a
 line wraps.
 
+## AsciiDoc
+
+`.adoc`, `.asciidoc` and `.asc` files are shown rendered as Markdown files are, with the same keys for moving, searching,
+copying, folding, links and the outline. The differences:
+
+- **The rendered view is read-only.** There is read mode and edit mode, and no editable view: `e` and Alt+E show the source,
+  and Alt+E or Alt+R goes back. Alt+C copies the AsciiDoc source.
+- **What is shown** follows the rules of [Asciidoctor](https://asciidoctor.org): sections, paragraphs, nested, ordered,
+  callout and description lists, listing, literal, example, sidebar, quote and open blocks, admonitions, tables, images (as
+  their text), inline formatting, attributes and cross references. The text is shown as it is written, so quotes, dashes
+  and `(C)` are not replaced by symbols, and superscripts and subscripts keep their marks.
+- **Not evaluated:** both branches of `ifdef` and `ifndef` are shown, with the directives as dim lines, as are comments
+  and attribute entries. Formulas (`stem:`) are shown as written.
+- **Includes:** an `include::` of an AsciiDoc file is shown as a link to it, with the `label` attribute, or the first
+  value in its brackets, as its text; inside a listing the directive itself is the link. The content of any other file is shown in place: inside a listing as part of it, elsewhere
+  as a code block. `tag` and `lines` are not applied. A file that cannot be read, is not text or is over 1 MB leaves the
+  directive as written. A search that matches included text goes to the include line, and copying a selection that has
+  the line copies the included text. On Windows, a file on a network share is read only when the document is on the same
+  share. A change to an included file shows after the next change of the document or when it is opened again.
+- **Links:** `<<id>>` and `xref:` go to the id or the section, in this file or in another.
+- **Tables:** a cell that holds blocks (style `a`) shows their text in one cell. The further copies of a repeated cell (`3*|`)
+  are only shown: the caret passes over them, and a search finds the text once.
+- A table of more than 200,000 cells is shown as its source.
+
 ## Edit mode
 
 Alt+E switches to edit mode: the source text in an editor, with the caret on the source character under the view's caret.
@@ -257,6 +285,7 @@ own line ending (a CRLF file gets CRLF).
 | Esc | Close an open search and stay in source mode |
 | Ctrl+Up/Down | Scroll one row up / down, leaving the caret and the selection where they are, as in view mode |
 | Ctrl+G, Alt+L | Go to a line; hide or show the line numbers (as in view mode) |
+| Ctrl+' | Write inline code (see Inline code) |
 | Alt+Z | Fold or unfold the section or code block at the caret |
 | Alt+0 | Fold every section and code block, or unfold them all when one is folded (as in view mode) |
 | Alt+O | Open the outline of the headings, to go to one (see Outline) |
@@ -383,6 +412,24 @@ undo history:
 - Enter over a selection inside a table cell is refused when the Enter after the removal is.
 - A join across blocks whose last block continues over lines with container prefixes (a quote or a list) is refused.
 - What a paste renders (a list marker in the middle of a paragraph, say) is not checked: the paste writes the source as given.
+
+## Inline code
+
+Ctrl+' (or "Inline code…" in the palette) writes inline code, with whatever markup the text needs to show exactly as you
+typed it. It works in the editable view and in edit mode, for Markdown and AsciiDoc:
+
+- **With a selection**, the selected text becomes inline code.
+- **With the caret in inline code**, a field opens with the text the code shows, without its markup. Enter writes the changed text back.
+  A code that holds a tab is not opened there, as the field cannot hold one; change it in the source.
+- **Anywhere else**, the field opens empty, and Enter inserts the code at the caret. Esc cancels.
+
+Plain backticks are used when they are enough. Otherwise, in Markdown the code gets longer runs of backticks (``` ``a`b`` ```), and in AsciiDoc
+a passthrough inside the backticks (`` `+{name}+` `` or `` `$$a+b$$` ``) or, where no passthrough fits, character references
+such as `&#43;` for the characters that need it. In a table a `|` is escaped. The result is read back before it is written: when
+it would show something else, or change the text around it, nothing is written and the message line says why.
+
+The key needs a terminal that sends Ctrl+' as a key of its own, such as Windows Terminal, kitty, WezTerm or Ghostty. In others,
+use the palette.
 
 ## Folding
 

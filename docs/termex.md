@@ -1,6 +1,6 @@
 # termex
 
-termex is a terminal workspace for Markdown, configuration, delimited data and plain text. Documents
+termex is a terminal workspace for Markdown, AsciiDoc, scratchpads, configuration, delimited data and plain text. Documents
 stay open in tabs, including unsaved changes and undo history, while you browse or work in another tab.
 The editors have guides of their own: [mdedit](mdedit.md), [cfgedit](cfgedit.md)
 and [csvedit](csvedit.md). cmdr and logvu configurations open in tabs too, see
@@ -18,12 +18,13 @@ termex --version
 
 `--version` prints `termex` and the version, and exits. With no arguments termex shows the browser tab in the current directory. A directory must be the only
 operand. Files open in argument order and the first successful open is selected. Relative paths are
-resolved against the launch directory. `--as` takes `text`, `md`, `cfg`, `csv`, `cmdr`, `logvu` or
+resolved against the launch directory. `--as` takes `text`, `md`, `adoc`, `pad`, `cfg`, `csv`, `cmdr`, `logvu` or
 `cleanup` and exactly one file. A missing file in an existing directory offers to create a document in memory. Save writes it to disk.
 
-By default `.md`, `.markdown`, `.mdown` and `.mkd` open in Markdown, a cmdr or logvu configuration opens in its
+By default `.md`, `.markdown`, `.mdown` and `.mkd` open in Markdown, `.adoc`, `.asciidoc` and `.asc` in AsciiDoc (a [scratchpad](#scratchpads) in its own editor), a cmdr or logvu configuration opens in its
 tab (see below), recognized configuration file names open in cfgedit, and `.csv`, `.tsv` and `.tab` open in csvedit. A Markdown
-document opens in read mode, as in mdedit: `e` makes the view editable.
+document opens in read mode, as in mdedit: `e` makes the view editable. So does an AsciiDoc
+document, whose view is always read-only: `e` shows its source.
 Other files open as text. A file that more than one editor matches opens in the first of them, without a question.
 Open with in the browser offers every editor, the default first; for a cmdr or logvu configuration that includes
 cfgedit. A file already open is focused instead of opened again. Close it first to use a different editor.
@@ -35,6 +36,7 @@ cfgedit. A file already open is focused instead of opened again. Close it first 
 | Ctrl+O | Select the browser tab the document was opened from (see [Several browser tabs](#several-browser-tabs)) |
 | Ctrl+PgUp / Ctrl+PgDn | Previous / next tab |
 | Click a tab | Select it |
+| Middle-click a tab | Close that tab. The last browser tab stays open |
 | Esc in the browser | Back to the last document |
 | Right-click a tab | Copy a path of its file, close it, close the other tabs, or close all |
 | Shift+F1 | Copy a path of the active file, from a menu under its tab |
@@ -52,6 +54,8 @@ reloading a grid with populated formulas warns even after a save. See [CSV formu
 A logvu config with an `envScript` asks before the script runs, unless its folder is trusted. Trust and run runs the
 script and trusts the folder. Cancel does not open the config, and nothing is shown. The question and the trust are
 described in the [trust section of logvu](logvu.md#trust).
+
+On Windows and Linux, **F10 → [Services](services.md)** opens the local service list. Start with Enter, stop with Ctrl+C, restart with Ctrl+R, refresh with F5 and open logs with Ctrl+L. Windows uses the Service Control Manager and Linux uses systemd.
 
 ## Browser
 
@@ -73,7 +77,14 @@ one cannot be closed.
 | Esc, while a preview shows | Close its find bar, then the preview |
 | Alt+Left or Backspace, Alt+Right | Back, forward |
 | Letters | Jump to the name that starts with them |
-| Ctrl+L | Type a path. Tab completes a name, Enter goes there, Esc restores the path |
+| Alt+D or Ctrl+L | Select the location for typing |
+| Click a folder in the location row | Go directly to that folder |
+| Click before the first folder or after the last one | Select the full path for editing |
+| ↑ / ↓, PgUp / PgDn or wheel in the completion list | Highlight a matching name |
+| Tab | Complete the highlighted name, or the first match if none is highlighted. Each new list starts with no selection |
+| Click a suggestion | Complete that name and keep editing |
+| Enter in the location | Open the typed path. If a suggestion is highlighted, complete it first |
+| Esc in the location | Dismiss the completion list and keep editing. With the list closed, restore the current folder and return to the file list |
 | Ctrl+F | Find by name: the recent files, and with a text typed also the files in the folder and below (see [Find and recent files](#find-and-recent-files)) |
 | Alt+F | Find in files: the text in the files in the folder and below (see Find in files below). Ctrl+F switches back to the name find |
 | Left / Right, in the results | On a folder row: collapse it, or go to the row above it, and expand it, or go to its first row. On a file, Right shows its preview. Neither changes the folder |
@@ -277,7 +288,7 @@ pane. A line that wraps has its number on its first row only. The path row becom
 file's full path, with its name in the file colour. The status
 says `preview`, then the position (`Top`, `Bot`, `All` or a percentage, or the line and column with the cursor) and the
 number of lines. Without the cursor the arrows scroll and Left closes the preview. Space shows the cursor, and Ctrl+C
-copies a selection. Esc closes a find bar first, then the preview; Ctrl+L closes it and types a path. Enter closes the
+copies a selection. Esc closes a find bar first, then the preview. Alt+D or Ctrl+L closes the preview and selects the path for editing. Enter closes the
 preview and opens the file, as Enter in the list does. F5 reads the file again. A file that changed on disk is read again
 when the browser is shown, and a file that is gone closes the preview.
 
@@ -335,6 +346,52 @@ default. When the job ends, termex asks once about the items that could not go t
 permanently, or leave them where they are. On Linux the Trash is the freedesktop.org one: `~/.local/share/Trash`, or
 `.Trash-<uid>` at the top of another file system.
 
+## Scratchpads
+
+A scratchpad is a canvas of blocks (texts, bullet lists and grids) that you place where you like. It is kept in an
+ordinary AsciiDoc file whose header has the attribute `:termex-scratchpad: 1`, so other tools can show it.
+
+**New scratchpad…** in the palette of the browser (Ctrl+F1) asks for a name; a name without an extension gets `.adoc`.
+`termex --as pad notes.adoc` does the same for one file. A scratchpad opens in its editor by itself. An AsciiDoc file that
+has the attribute but cannot be read as a scratchpad opens in the AsciiDoc editor, and the last row says which line
+stands in the way.
+
+### Keys by place
+
+The cursor is on the empty canvas, on an edge of a block, on a block, on a list item or grid cell, or inside a text.
+The last but one row shows the keys that matter where it is, and Ctrl+F1 lists every command there is at that place.
+
+| Place | Keys |
+|---|---|
+| Canvas | Type or paste to start a text there. Insert opens a menu: Text, List, Grid. Tab and Shift+Tab go to the next and previous block |
+| Edge | Shift+arrows move the edge (resize). Enter goes onto the block |
+| Block | Enter goes in. Shift+arrows move the block. Delete removes it. Tab and Shift+Tab go to the next and previous block |
+| Item | Enter edits. Insert adds an item. Delete removes. Alt+Up/Down move, Alt+Left/Right or Shift+Tab/Tab change the level. Esc goes out |
+| Cell | Enter edits. Insert adds a row. Delete clears. Alt+arrows move the row or column. Tab goes to the next cell. Esc goes out |
+| Inside a text | Esc goes out. Shift+Enter starts a new line. In an item, Enter adds an item; in a cell, Enter goes to the cell below. Tab indents, changes the level or goes to the next cell |
+
+Everywhere: arrows move (with Shift to select, with Ctrl to jump), Home, End, Ctrl+Home, Ctrl+End, PageUp and PageDown
+travel, Ctrl+A selects all of the text, items or cells, Ctrl+C, Ctrl+X and Ctrl+V copy, cut and paste, Ctrl+Z and Ctrl+Y
+undo and redo, F2 sets the caption of the block, and Alt+O lists the captions to go to one. The palette also has column width,
+add and remove column, remove row, header row and fit to content.
+
+### Saving
+
+A scratchpad saves itself: every change is written at once, in the background. The tab is marked `*` only when a write
+fails, when saving is paused, or when a write takes longer than two seconds. A failed write is tried again at the next
+change and every five seconds, and the message row says why it failed. Ctrl+S tries again at once. Closing the tab and
+quitting wait for a running write.
+
+While the tab is shown, the file is checked once a second. A change from outside is taken over when all your changes are
+written; Ctrl+Z brings back what was there before. Otherwise termex asks:
+
+- **The file changed:** Keep mine overwrites it; Reload takes the file, and Ctrl+Z brings your changes back.
+- **The file is no longer a scratchpad:** Open as AsciiDoc closes the tab and opens the file in that editor, and unsaved
+  changes are lost; Keep mine overwrites the file.
+- **The file was deleted or moved:** Keep writes it again; Close closes the tab.
+
+Dismissing a question leaves saving paused and the tab marked; Ctrl+S asks again.
+
 ## Text editor
 
 Ctrl+Up and Ctrl+Down scroll one visible row, keeping the caret and selection in place.
@@ -354,7 +411,7 @@ Existing encoding, BOM and line endings are retained. Disk changes are checked o
 with choices to reload or keep your work.
 
 Text is coloured by language: C#, C and C++, Go, Java, JavaScript, Python, PowerShell, VB, SQL, HTML, CSS, XML, JSON (with
-comments, and JSON5), YAML, TOML, `.env`, shell scripts and Markdown. The language comes from the file name, or from the `#!` line
+comments, and JSON5), YAML, TOML, `.env`, shell scripts, Markdown and AsciiDoc. The language comes from the file name, or from the `#!` line
 of a script without a known extension. Files over 2 MB (2,097,152 characters), or with a line over 20,000 characters, are
 shown without colours.
 

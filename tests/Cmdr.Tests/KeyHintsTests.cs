@@ -61,7 +61,7 @@ public sealed class KeyHintsTests
         Field<CommandListView>(controller, "_list").SetFocus();
         Tick(controller);
         Assert.Equal(
-            "Enter Start  ^C Stop  F5 Restart  Space Mark  ^A All  ^L Log  Del Clear  c Copy command  + Max  Alt+E Edit  F4 Edit config  ^F1 Commands  ^Q Quit",
+            "Enter Start  ^C Stop  ^R Restart  Space Mark  ^A All  ^L Log  Del Clear  c Copy command  + Max  Alt+E Edit  F4 Edit config  ^F1 Commands  ^Q Quit",
             Bar(controller));
         AssertLabelsPerformTheirKeys(controller);
 
@@ -70,7 +70,7 @@ public sealed class KeyHintsTests
         Field<CommandListView>(controller, "_list").SetFocus();
         Tick(controller);
         string group = Bar(controller);
-        Assert.StartsWith("Enter Start  ^C Stop  F5 Restart  ^A All  Del Clear  z Fold  + Max  Alt+E Edit", group, StringComparison.Ordinal);
+        Assert.StartsWith("Enter Start  ^C Stop  ^R Restart  ^A All  Del Clear  z Fold  + Max  Alt+E Edit", group, StringComparison.Ordinal);
         Assert.DoesNotContain("c Copy", group, StringComparison.Ordinal);
         AssertLabelsPerformTheirKeys(controller);
     }
@@ -185,7 +185,7 @@ public sealed class KeyHintsTests
             ("Enter Kill", Key.Enter),
             ("Enter Edit", Key.Enter),
             ("^C Stop", Key.C.WithCtrl),
-            ("F5 Restart", Key.F5),
+            ("^R Restart", Key.R.WithCtrl),
             ("Space Mark", Key.Space),
             ("^A All", Key.A.WithCtrl),
             ("^L Log", Key.L.WithCtrl),

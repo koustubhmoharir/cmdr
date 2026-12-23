@@ -140,7 +140,7 @@ right of the `┃`. A click on the connection opens a searchable menu of the ope
 **Open connection… ^O**; Ctrl+Shift+[ / Ctrl+Shift+] switch connections from the keyboard, and Ctrl+[ / Ctrl+] the
 tabs. Click a tab to select it. The selected tab has a yellow background and the others are muted.
 
-Right-click a built-in or query tab to open its menu without selecting it. **Close** closes that tab.
+Middle-click a built-in or query tab to close it. Right-click to open its menu without selecting it. **Close** closes that tab.
 **Close others** keeps only that tab. **Close all** closes every tab in the current connection and leaves
 the connection open. If any affected queries are running or have unsaved edits, dbx asks once before closing
 any tabs. Click outside the menu, click **X** or press **Esc** to dismiss it without changing the selection.

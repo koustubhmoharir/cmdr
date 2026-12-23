@@ -113,18 +113,26 @@ internal sealed partial class MainWindow
 
     /// <summary>
     /// Moves the caret to the next or previous cell of the table the caret is in, without opening a field. Returns false, and does nothing, when
-    /// the caret is not in a table cell or is on the table's last (or first) cell.
+    /// the caret is not in a table cell or no cell after (or before) it can hold the caret.
     /// </summary>
     /// <param name="forward">True for the next cell, false for the previous one.</param>
     private bool MoveToNeighbourCell(bool forward)
     {
-        if (_view.TableCellAtCaret() is not { } cell || NeighbourCell(cell, forward) is not { } next)
+        if (_view.TableCellAtCaret() is not { } cell)
         {
             return false;
         }
 
-        _view.PlaceTableCell(next.Block, next.Row, next.Column);
-        return true;
+        // A cell with no place in the source, such as a further copy of a repeated AsciiDoc cell, cannot hold the caret: it is passed over.
+        for (RenderedView.TableCell? next = NeighbourCell(cell, forward); next is { } target; next = NeighbourCell(target, forward))
+        {
+            if (_view.PlaceTableCell(target.Block, target.Row, target.Column))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>

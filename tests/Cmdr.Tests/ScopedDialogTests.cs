@@ -298,14 +298,14 @@ public sealed class ScopedDialogTests
         IEnumerable<bool> Steps()
         {
             scene.FocusCommand("c");
-            Assert.True(scene.Controller.OnListKey(Key.F5));
+            Assert.True(scene.Controller.OnListKey(Key.R.WithCtrl));
             foreach (bool tick in Until(() => scene.Scope.TopDialog is Dialog { Title: "Restart" })) yield return tick;
 
             scene.App.Keyboard.RaiseKeyDownEvent(Key.Esc);
             foreach (bool tick in Until(() => !scene.Scope.HasOpenDialog)) yield return tick;
             Assert.Equal(ProcessState.NotStarted, State(command));
 
-            Assert.True(scene.Controller.OnListKey(Key.F5));
+            Assert.True(scene.Controller.OnListKey(Key.R.WithCtrl));
             foreach (bool tick in Until(() => scene.Scope.TopDialog is Dialog { Title: "Restart" })) yield return tick;
 
             // Yes is the default button: the restart starts the command after the answer.

@@ -251,7 +251,7 @@ public sealed class MainModeTests
         Focus(controller, first);
         Field<CommandListView>(controller, "_list").SetFocus();
 
-        foreach (Key key in new[] { Key.C.WithCtrl, Key.F5, Key.L.WithCtrl })
+        foreach (Key key in new[] { Key.C.WithCtrl, Key.R.WithCtrl, Key.L.WithCtrl })
         {
             ClearMessage(controller);
             Assert.True(controller.OnListKey(key), $"{key} in the list");
@@ -260,7 +260,7 @@ public sealed class MainModeTests
 
         DetailsView details = Field<DetailsView>(controller, "_details");
         details.SetFocus();
-        foreach (Key key in new[] { Key.C.WithCtrl, Key.F5, Key.L.WithCtrl })
+        foreach (Key key in new[] { Key.C.WithCtrl, Key.R.WithCtrl, Key.L.WithCtrl })
         {
             ClearMessage(controller);
             Assert.True(details.NewKeyDownEvent(key), $"{key} in the info pane");

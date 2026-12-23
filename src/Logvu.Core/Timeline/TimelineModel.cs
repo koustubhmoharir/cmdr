@@ -268,6 +268,14 @@ public sealed partial class TimelineModel
         Finish();
     }
 
+    /// <summary>Reloads if the loaded window contains rows older than the source retains.</summary>
+    public bool ExpireBefore(RowKey oldest)
+    {
+        if (!_rows.Any(row => _compare(row.Key, oldest) < 0)) return false;
+        Reset();
+        return true;
+    }
+
     /// <summary>
     /// Pauses Follow and selects a row. A row that is loaded is selected in place, without a reload: the viewport keeps its place when the
     /// row is already on the viewport, and otherwise moves so that the row sits on the middle screen row, within the loaded rows. A row

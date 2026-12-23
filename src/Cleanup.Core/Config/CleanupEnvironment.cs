@@ -20,9 +20,14 @@ public sealed record CleanupEnvironment(
     /// <summary>Where the search for a git repository above an item stops; null for the root (see <see cref="Safety.GitState"/>).</summary>
     internal string? GitCeiling { get; init; }
 
+    internal string LocalAppData { get; init; } = Path.Join(Platform.HomeFolder, "AppData", "Local");
+
     /// <summary>The environment of this process, with a configuration file or without one.</summary>
     public static CleanupEnvironment ForThisSystem(string? configPath) =>
-        new(CleanupPlatforms.ForThisSystem(), () => DateTime.UtcNow, GoCache(Environment.GetEnvironmentVariable("GOCACHE")), Environment.CurrentDirectory, configPath);
+        new(CleanupPlatforms.ForThisSystem(), () => DateTime.UtcNow, GoCache(Environment.GetEnvironmentVariable("GOCACHE")), Environment.CurrentDirectory, configPath)
+        {
+            LocalAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify),
+        };
 
     /// <summary>
     /// The <c>GOCACHE</c> folder, which becomes a folder that may be emptied, so only a full path of a folder named <c>go-build</c> is taken.

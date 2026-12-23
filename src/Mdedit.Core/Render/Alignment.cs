@@ -19,6 +19,7 @@ internal static class Alignment
     /// <param name="escapes">
     /// Whether backslash escapes apply: true for literal text, false for code spans, where a backslash is always a character.
     /// </param>
+    /// <param name="pipeEscapes">Whether <c>\|</c> is a pipe in a text without the other escapes: a code span in a table cell.</param>
     /// <remarks>
     /// A line ending in the source maps the content character that stands for it (a space in a code span) to the first
     /// character of the line ending. With <paramref name="escapes"/>, a backslash before ASCII punctuation is skipped when the
@@ -27,7 +28,7 @@ internal static class Alignment
     /// early. That last branch is a fallback for input the CommonMark rules do not describe (Markdig's NUL to U+FFFD is the
     /// one case seen); the tests check the inputs they cover.
     /// </remarks>
-    public static AlignedText Align(string source, int start, int end, string content, bool escapes)
+    public static AlignedText Align(string source, int start, int end, string content, bool escapes, bool pipeEscapes = false)
     {
         var map = new int[content.Length];
         var text = content.ToCharArray();
@@ -50,6 +51,10 @@ internal static class Alignment
                 i += s == '\r' && i + 1 < end && source[i + 1] == '\n' ? 2 : 1;
             }
             else if (escapes && s == '\\' && i + 1 < end && IsAsciiPunctuation(source[i + 1]) && c == source[i + 1])
+            {
+                i++;
+            }
+            else if (pipeEscapes && s == '\\' && c == '|' && i + 1 < end && source[i + 1] == '|')
             {
                 i++;
             }

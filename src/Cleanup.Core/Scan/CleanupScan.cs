@@ -40,7 +40,7 @@ public static class CleanupScan
             .ToList();
     }
 
-    /// <summary>Runs the scan. Off Linux, and as root, it answers with a message and scans nothing.</summary>
+    /// <summary>Runs the scan unless the platform is unsupported or the process is elevated.</summary>
     /// <exception cref="OperationCanceledException"><paramref name="cancellation"/> was cancelled.</exception>
     public static CleanupScanResult Run(CleanupSettings settings, CleanupEnvironment environment, CleanupProgress progress, CancellationToken cancellation)
     {
