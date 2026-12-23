@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mdedit.Core;
+using Mdedit.Core.Editing;
 using Mdedit.Core.Render;
 
 namespace Scratchpad.Core.Canvas;
@@ -70,6 +71,17 @@ internal sealed class FormattedText
         }
 
         return rows;
+    }
+
+    /// <summary>A text for the change of its formatting: its offsets, read as it is shown.</summary>
+    public FormatSource FormatSource(FormattedKind kind, string text)
+    {
+        Entry entry = Find(kind, text);
+        return new FormatSource(text, entry.Document, changed => FormatSource(kind, changed))
+        {
+            At = offset => OffsetOf(entry, offset),
+            From = _prefix.Length + (kind == FormattedKind.Cell ? CellStart.Length : 0),
+        };
     }
 
     private static string Prefix(string header) =>
@@ -164,11 +176,7 @@ internal sealed class FormattedText
 
     private TextRows Lay(Entry entry, int width, int skipped)
     {
-        // Text that an include brought has no place in the source: the nearest one is taken.
-        int OffsetOf(int offset) => entry.Offsets is { } offsets
-            ? offsets[Math.Clamp(offset - _prefix.Length, 0, offsets.Length - 1)]
-            : Math.Max(0, offset - _prefix.Length);
-
+        List<(int Start, int End, string Name)> colors = Colors(entry.Document);
         DocumentLayout layout = DocumentLayout.Build(entry.Document, width + Gutter, new LayoutCache());
         var rows = new TextRow[Math.Max(0, layout.LineCount - skipped)];
         for (int line = 0; line < rows.Length; line++)
@@ -181,12 +189,13 @@ internal sealed class FormattedText
             for (int index = Gutter; index < cells.Length; index++)
             {
                 Cell cell = cells[index];
-                int offset = cell.IsMapped ? OffsetOf(start + cell.Offset) : -1;
+                int offset = cell.IsMapped ? OffsetOf(entry, start + cell.Offset) : -1;
+                string? color = cell.IsMapped && colors.Count > 0 ? ColorAt(colors, start + cell.Offset) : null;
                 rule |= cell.Style.Role == StyleRole.ThematicBreak;
                 if (cell.Text == "\t")
                 {
                     int size = 4 - (column % 4);
-                    glyphs.Add(new Glyph(" ", size, cell.Style, offset));
+                    glyphs.Add(new Glyph(" ", size, cell.Style, offset, color));
                     column += size;
                 }
                 else if (cell.Width == 0 && cell.Text.Length > 0 && !char.IsControl(cell.Text[0]))
@@ -199,7 +208,7 @@ internal sealed class FormattedText
                 else if (cell.Text.Length > 0)
                 {
                     (string shown, int size) = TextRows.Shown(cell.Text);
-                    glyphs.Add(new Glyph(shown, size, cell.Style, offset));
+                    glyphs.Add(new Glyph(shown, size, cell.Style, offset, color));
                     column += size;
                 }
             }
@@ -208,6 +217,44 @@ internal sealed class FormattedText
         }
 
         return new TextRows(rows);
+    }
+
+    // Text that an include brought has no place in the source: the nearest one is taken.
+    private int OffsetOf(Entry entry, int offset) => entry.Offsets is { } offsets
+        ? offsets[Math.Clamp(offset - _prefix.Length, 0, offsets.Length - 1)]
+        : Math.Max(0, offset - _prefix.Length);
+
+    /// <summary>The coloured parts of a text, an inner one after the one around it.</summary>
+    private static List<(int Start, int End, string Name)> Colors(RenderDocument document)
+    {
+        var colors = new List<(int, int, string)>();
+        foreach (RenderBlock block in document.Blocks)
+        {
+            foreach (InlineSpan span in block.InlineSpans)
+            {
+                if (span.Opener.StartsWith('[') && PadTextColors.Format.RoleOf(span.Opener) is { } name)
+                {
+                    colors.Add((block.Start + span.InnerStart, block.Start + span.InnerEnd, name));
+                }
+            }
+        }
+
+        return colors;
+    }
+
+    private static string? ColorAt(List<(int Start, int End, string Name)> colors, int offset)
+    {
+        string? name = null;
+        int start = -1;
+        foreach ((int from, int to, string color) in colors)
+        {
+            if (from <= offset && offset < to && from >= start)
+            {
+                (name, start) = (color, from);
+            }
+        }
+
+        return name;
     }
 
     private sealed class Entry(RenderDocument document, int[]? offsets)

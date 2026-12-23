@@ -16,6 +16,25 @@ internal static class PadColors
     /// <summary>The green of the lines around several selected cells of a grid, apart from the accent colour around the current one.</summary>
     public static readonly Color SelectionLine = new(0x98, 0xC3, 0x79);
 
+    /// <summary>
+    /// The colour combinations of <see cref="PadTextColors"/>. Each has its own background, so that it is read the same on a dark and a light
+    /// terminal, with a contrast of at least 4.5.
+    /// </summary>
+    private static readonly Dictionary<string, (Color Text, Color Background)> Combinations = new()
+    {
+        ["red"] = (new(0xFF, 0xFF, 0xFF), new(0xB3, 0x26, 0x1E)),
+        ["orange"] = (new(0x1E, 0x1E, 0x1E), new(0xE8, 0x91, 0x3A)),
+        ["yellow"] = (new(0x1E, 0x1E, 0x1E), new(0xF2, 0xD6, 0x4B)),
+        ["green"] = (new(0xFF, 0xFF, 0xFF), new(0x2E, 0x7D, 0x32)),
+        ["teal"] = (new(0xFF, 0xFF, 0xFF), new(0x00, 0x79, 0x7F)),
+        ["blue"] = (new(0xFF, 0xFF, 0xFF), new(0x1F, 0x5F, 0xBF)),
+        ["purple"] = (new(0xFF, 0xFF, 0xFF), new(0x7B, 0x3F, 0xA0)),
+        ["gray"] = (new(0xFF, 0xFF, 0xFF), new(0x5F, 0x66, 0x72)),
+    };
+
+    /// <summary>The text and background of a named combination.</summary>
+    public static (Color Text, Color Background) Combination(string name) => Combinations[name];
+
     /// <summary>The attribute of a cell.</summary>
     /// <param name="cell">The cell.</param>
     /// <param name="normal">The view's normal attribute.</param>
@@ -35,6 +54,12 @@ internal static class PadColors
             PadCellKind.Caption => new Attribute(normal.Foreground, normal.Background, TextStyle.Bold),
             _ => MdColors.For(cell.Style, normal),
         };
+
+        if (cell.Color is { } name && !notch)
+        {
+            (Color text, Color fill) = Combination(name);
+            attribute = new Attribute(text, fill, attribute.Style & ~TextStyle.Faint);
+        }
 
         // The theme's colours are chosen for dark terminals: on a light one the darker shade of them is read better.
         if (attribute.Background == normal.Background && attribute.Foreground != normal.Foreground)

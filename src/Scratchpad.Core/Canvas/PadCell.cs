@@ -56,7 +56,8 @@ public enum PadCellFlags
 /// <param name="Style">The look of the text, as mdedit styles it.</param>
 /// <param name="Kind">What the cell is.</param>
 /// <param name="Flags">The marks.</param>
-public readonly record struct PadCell(string Text, int Width, CellStyle Style, PadCellKind Kind, PadCellFlags Flags);
+/// <param name="Color">The name of the text's colour combination (see <see cref="PadTextColors"/>), or null.</param>
+public readonly record struct PadCell(string Text, int Width, CellStyle Style, PadCellKind Kind, PadCellFlags Flags, string? Color = null);
 
 /// <summary>A cell that is drawn on the canvas beside a block.</summary>
 /// <param name="Cell">The canvas cell.</param>

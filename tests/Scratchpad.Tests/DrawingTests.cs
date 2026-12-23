@@ -62,6 +62,34 @@ public sealed class DrawingTests
     }
 
     [Fact]
+    public void Colored_text_has_its_own_background_and_keeps_its_style()
+    {
+        PadRig.Run(PadRig.Text(PadRig.Note(0, 0, "aa [.red]#bb *cc*# dd")), Steps);
+
+        static IEnumerable<bool> Steps(PadRig rig)
+        {
+            TerminalScreen screen = rig.Screen();
+            (Color text, Color background) = PadColors.Combination("red");
+            Assert.Equal((text, background), (screen.At("bb").Foreground, screen.At("bb").Background));
+            Assert.Equal(background, screen.At(" cc").Background);
+            Assert.Equal((text, background), (screen.At("cc").Foreground, screen.At("cc").Background));
+            Assert.True(screen.At("cc").Style.HasFlag(TextStyle.Bold));
+            Assert.NotEqual(background, screen.At(" dd").Background);
+            yield break;
+        }
+    }
+
+    [Fact]
+    public void Every_color_combination_is_readable()
+    {
+        foreach (string name in PadTextColors.Names)
+        {
+            (Color text, Color background) = PadColors.Combination(name);
+            Assert.True(Shared.Tui.ColorContrast.ContrastRatio(text, background) >= 4.5, name);
+        }
+    }
+
+    [Fact]
     public void On_an_edge_only_that_side_is_in_the_accent_colour_and_inside_the_cursor_is_a_bar_on_the_source()
     {
         PadRig.Run(Small, Steps);

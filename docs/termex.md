@@ -368,12 +368,18 @@ The last but one row shows the keys that matter where it is, and Ctrl+F1 lists e
 | Block | Enter goes in. Shift+arrows move the block. Delete removes it. Tab and Shift+Tab go to the next and previous block |
 | Item | Enter edits. Alt+I adds an item below, Alt+Shift+I above. Delete removes. Alt+Up/Down move, Alt+Left/Right or Shift+Tab/Tab change the level. Esc goes out |
 | Cell | Enter edits. A pasted block starts at the top left selected cell and adds the rows and columns it needs; a single value fills the selected cells. Alt+I adds a row below, Alt+Shift+I above. Ctrl+I adds a column right, Ctrl+Shift+I left. Delete clears. Alt+Delete removes the row, Ctrl+Delete the column. Alt+arrows move the row or column. Tab goes to the next cell. Esc goes out |
-| Inside a text | Esc goes out. Shift+Enter starts a new line. In an item, Enter adds an item; in a cell, Enter goes to the cell below, and Alt+I and Ctrl+I add a row or column. Tab indents, changes the level or goes to the next cell |
+| Inside a text | Esc goes out. Shift+Enter starts a new line. In an item, Enter adds an item; in a cell, Enter goes to the cell below, and Alt+I adds a row. Tab indents, changes the level or goes to the next cell |
 
 Everywhere: arrows move (with Shift to select, with Ctrl to jump), Home, End, Ctrl+Home, Ctrl+End, PageUp and PageDown
 travel, Ctrl+A selects all of the text, items or cells, Ctrl+C, Ctrl+X and Ctrl+V copy, cut and paste, Ctrl+Z and Ctrl+Y
 undo and redo, F2 sets the caption of the block, and Alt+O lists the captions to go to one. The palette also has column width,
 new column, remove row and column, header row and fit to content.
+
+**Formatting.** Ctrl+B makes text bold, Ctrl+I italic, and Alt+T opens a menu of colors: red, orange, yellow, green, teal, blue, purple and gray,
+each a text color with its background, and No color. Inside a text they are for the selection, or the word at the cursor; on items and cells
+for the whole text of the selected ones. On a cell Ctrl+I adds a column, so italic for whole cells is in the palette. Inside a text you see the
+AsciiDoc source, such as `[.red]#late#`; the colors show once you are out of it. Other AsciiDoc programs show the text without these colors, unless
+their style sheet has them.
 
 On the canvas an arrow goes one cell, and faster while you hold it down. It stops at the edge of each block. In a terminal
 that does not report held keys every arrow is fast, and Alt+arrow goes one cell.

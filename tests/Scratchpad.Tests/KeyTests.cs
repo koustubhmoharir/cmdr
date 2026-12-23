@@ -1,3 +1,4 @@
+using Mdedit.Core.Editing;
 using Scratchpad.Core;
 using Scratchpad.Core.Canvas;
 using Scratchpad.Tui;
@@ -28,6 +29,41 @@ public sealed class KeyTests
         for (int i = 0; i < tabs; i++)
         {
             rig.Press(Key.Tab);
+        }
+    }
+
+    [Fact]
+    public void Text_items_and_cells_are_formatted_with_keys_and_colored_from_a_menu()
+    {
+        PadRig.Run(Three, Steps, width: 80);
+
+        static IEnumerable<bool> Steps(PadRig rig)
+        {
+            rig.Press(Key.Enter, Key.End, Key.B.WithCtrl);
+            Assert.Equal("alpha *beta*", Text(rig));
+            rig.Press(Key.I.WithCtrl);
+            Assert.Equal("alpha *_beta_*", Text(rig));
+            rig.Menu(PadWindow.ColorKey, Key.CursorDown, Key.Enter);
+            Assert.Equal("alpha [.orange]#*_beta_*#", Text(rig));
+            rig.Press(Key.Z.WithCtrl, Key.Z.WithCtrl, Key.Z.WithCtrl, Key.End, Key.W.WithCtrl);
+            Assert.Equal("alpha ", Text(rig));
+
+            // The menu's filter takes a name.
+            rig.Press(Key.Esc, Key.Tab, Key.Enter, Key.CursorDown.WithShift, Key.I.WithCtrl);
+            rig.Menu(PadWindow.ColorKey, Key.T, Key.E, Key.A, Key.L, Key.Enter);
+            Assert.Equal("*[.teal]#_one_#|*[.teal]#_two_#", Items(rig));
+
+            // On a cell Ctrl+I is a new column.
+            rig.Press(Key.Esc, Key.Tab, Key.Enter, Key.CursorRight.WithShift, Key.B.WithCtrl);
+            Assert.Equal("*a*|*b*/c|d", Cells(rig));
+            rig.Window.Commands().Single(c => c is { Name: "Italic", KeyText: "" }).Execute!();
+            Assert.Equal("*_a_*|*_b_*/c|d", Cells(rig));
+            rig.Press(Key.Home, Key.I.WithCtrl);
+            Assert.Equal("*_a_*||*_b_*/c||d", Cells(rig));
+            Assert.DoesNotContain(InlineFormatter.NothingToFormat, rig.MessageLine);
+            rig.Press(Key.B.WithCtrl);
+            Assert.Contains(InlineFormatter.NothingToFormat, rig.MessageLine);
+            yield break;
         }
     }
 
@@ -218,14 +254,15 @@ public sealed class KeyTests
             rig.Press(Key.I.WithAlt);
             Assert.Equal("|b/|/c|d", Cells(rig));
             Assert.Equal(1, Assert.IsType<GridCursor>(rig.Cursor).Row);
-            rig.Press(Key.Enter, Key.I.WithCtrl);
+            rig.Press(Key.Enter);
+            rig.Window.Commands().Single(c => c.Name == "New column right").Execute!();
             Assert.Equal("||b/||/c||d", Cells(rig));
 
             // Nothing outside of a grid.
             rig.Press(Key.Esc, Key.Tab.WithShift, Key.Enter);
             Assert.IsType<ItemCursor>(rig.Cursor);
             string before = rig.Pad.Text;
-            rig.Press(Key.I.WithCtrl, Key.Delete.WithAlt, Key.Delete.WithCtrl);
+            rig.Press(Key.I.WithCtrl.WithShift, Key.Delete.WithAlt, Key.Delete.WithCtrl);
             Assert.Equal(before, rig.Pad.Text);
             yield break;
         }

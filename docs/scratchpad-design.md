@@ -49,6 +49,9 @@ Second line.
 - **Grid columns.** `cols` holds the width of each column's text in cells, without the lines between them, or `~` for a column
   as wide as its text. The width of a single column is written `1*12`. Other viewers read the numbers as
   proportions. `%header` makes the first row a header.
+- **Colours** are roles on a part of a text, `[.red]#late#`: red, orange, yellow, green, teal, blue, purple or gray. Each is a text colour with a
+  background of its own, so that it looks the same on dark and light terminals. The names are fixed and the colours belong to the
+  editor, so they can change without a change of the file. The innermost one counts.
 - **Text that AsciiDoc would read as structure or drop** in an item, cell or caption is written with `{empty}`: in front of an
   empty line or one that starts like a list item, a block or a directive, behind a line that ends in a blank, and after a `::`
   that would make a term. The editor does not show it.
@@ -129,10 +132,13 @@ The cursor is always at one of these places. Enter goes one level in and Esc one
 | Inside a cell | Cell below | New line | Next, previous cell | New row below | |
 
 - **Rows and columns.** Alt is for rows and Ctrl for columns, as in csvedit. Alt+I and Alt+Shift+I add a row below and above,
-  Ctrl+I and Ctrl+Shift+I a column right and left, also from inside a cell. On a cell, Alt+Delete removes the selected rows and
+  Ctrl+I and Ctrl+Shift+I a column right and left. These work from inside a cell too, but for Ctrl+I, which is italic there. On a cell, Alt+Delete removes the selected rows and
   Ctrl+Delete the selected columns; the last row and column stay. Inside a cell, Ctrl+Delete deletes a word.
   A terminal without the kitty keyboard protocol sends Ctrl+I as Tab; the palette has these commands too.
 - **Alt+Shift+I** on an item adds one above.
+- **Bold, italic and colours.** Ctrl+B, Ctrl+I and Alt+T, a menu of named colour combinations. Inside a text they change the selection or the
+  word at the cursor, on items and cells the whole text of the selected ones. mdedit's formatter writes the marks and reads the result back.
+  On a cell Ctrl+I stays the key for a column, as in csvedit; the palette has italic.
 - **Source and formatted text.** Content is shown formatted. The text block, item or cell the cursor is inside shows its
   AsciiDoc source.
 - **Typing** on the empty canvas starts a text block with its first character at the cursor. Pasting there does the same. On a grid cell it replaces the text, as in csvedit. On a list item

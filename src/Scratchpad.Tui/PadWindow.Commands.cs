@@ -1,4 +1,5 @@
 using System.Globalization;
+using Mdedit.Core.Editing;
 using Scratchpad.Core;
 using Scratchpad.Core.Canvas;
 using Shared.Tui;
@@ -115,11 +116,18 @@ internal sealed partial class PadWindow
             Add("Column width…", EditColumnWidth);
             Add("New row below", () => _editor.Insert(), "Alt+I");
             Add("New row above", () => _editor.Insert(above: true), "Alt+⇧I");
-            Add("New column right", () => _editor.InsertColumn(), "^I");
+            Add("New column right", () => _editor.InsertColumn(), inCell ? "" : "^I");
             Add("New column left", () => _editor.InsertColumn(left: true), "^⇧I");
             Add("Remove row", () => _editor.RemoveRow(), inCell ? "" : "Alt+Del");
             Add("Remove column", () => _editor.RemoveColumn(), inCell ? "" : "^Del");
             Add("Header row", () => _editor.ToggleHeader());
+        }
+
+        if (cursor is TextCursor or ItemCursor or GridCursor)
+        {
+            Add("Bold", () => Format(_editor.ToggleBold), "^B");
+            Add("Italic", () => Format(_editor.ToggleItalic), cursor is GridCursor ? "" : "^I");
+            Add("Text color…", ShowColorMenu, "Alt+T");
         }
 
         if (cursor is ContentCursor)
@@ -200,6 +208,22 @@ internal sealed partial class PadWindow
             new PaletteCommand("Text", () => NewBlock(_editor.NewText)),
             new PaletteCommand("List", () => NewBlock(_editor.NewList)),
             new PaletteCommand("Grid", () => NewBlock(_editor.NewGrid)),
+        ]);
+    }
+
+    private void ShowColorMenu()
+    {
+        if (_editor.Cursor is not (TextCursor or ItemCursor or GridCursor))
+        {
+            ShowMessage(InlineFormatter.NothingToFormat, error: true);
+            return;
+        }
+
+        System.Drawing.Point at = _view.CursorScreenPosition;
+        CommandPalette.ShowContext(Ui, new System.Drawing.Rectangle(at.X, at.Y, 1, 1),
+        [
+            .. PadTextColors.Names.Select(name => new PaletteCommand(char.ToUpperInvariant(name[0]) + name[1..], () => Format(() => _editor.SetColor(name)))),
+            new PaletteCommand("No color", () => Format(() => _editor.SetColor(null))),
         ]);
     }
 

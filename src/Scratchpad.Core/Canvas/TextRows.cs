@@ -9,7 +9,8 @@ namespace Scratchpad.Core.Canvas;
 /// <param name="Width">The columns it takes.</param>
 /// <param name="Style">The look.</param>
 /// <param name="Offset">The offset of the source character; -1 for what a formatted text shows without one.</param>
-internal readonly record struct Glyph(string Text, int Width, CellStyle Style, int Offset);
+/// <param name="Color">The name of its colour combination (see <see cref="PadTextColors"/>), or null.</param>
+internal readonly record struct Glyph(string Text, int Width, CellStyle Style, int Offset, string? Color = null);
 
 /// <summary>One shown row of a text. A source row has one glyph for every place the caret can be on it.</summary>
 /// <param name="Glyphs">The glyphs from the left.</param>

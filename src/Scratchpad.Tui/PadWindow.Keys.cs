@@ -20,12 +20,22 @@ internal sealed partial class PadWindow
     /// <summary>A new item or grid row above.</summary>
     internal static readonly Key NewAboveKey = Key.I.WithAlt.WithShift;
 
+    /// <summary>A new column on a grid cell; elsewhere the key is <see cref="ItalicKey"/>.</summary>
     internal static readonly Key NewColumnKey = Key.I.WithCtrl;
+
     internal static readonly Key NewColumnLeftKey = Key.I.WithCtrl.WithShift;
     internal static readonly Key RemoveRowKey = Key.Delete.WithAlt;
 
     /// <summary>Removes the selected columns on a grid cell; inside a text it deletes a word.</summary>
     internal static readonly Key RemoveColumnKey = Key.Delete.WithCtrl;
+
+    internal static readonly Key BoldKey = Key.B.WithCtrl;
+
+    /// <summary>Italic text, except on a grid cell, where the key adds a column as in csvedit.</summary>
+    internal static readonly Key ItalicKey = Key.I.WithCtrl;
+
+    /// <summary>The menu of colours for text.</summary>
+    internal static readonly Key ColorKey = Key.T.WithAlt;
 
     /// <summary>The message when a new block is asked for where there is something.</summary>
     internal const string NotEmptyPlace = "Not on an empty place";
@@ -33,7 +43,7 @@ internal sealed partial class PadWindow
     internal const string Copied = "Copied";
     internal const string NothingToCopy = "Nothing to copy";
     internal const string NothingToCut = "Nothing to cut";
-    internal const string TooLargeForPad = "The scratchpad would be larger than 1 MB";
+    internal const string TooLargeForPad = PadEditor.TooLarge;
     internal const string PasteRefused = "Nothing was pasted: it goes on an empty place, on a grid cell or inside a text";
 
     // The cells that an arrow goes on the canvas while it is held down.
@@ -201,9 +211,21 @@ internal sealed partial class PadWindow
         {
             _editor.Insert(above: true);
         }
-        else if (key == NewColumnKey || key == NewColumnLeftKey)
+        else if (key == NewColumnLeftKey || (key == NewColumnKey && _editor.Cursor is GridCursor))
         {
             _editor.InsertColumn(left: key == NewColumnLeftKey);
+        }
+        else if (key == ItalicKey)
+        {
+            Format(_editor.ToggleItalic);
+        }
+        else if (key == BoldKey)
+        {
+            Format(_editor.ToggleBold);
+        }
+        else if (key == ColorKey)
+        {
+            ShowColorMenu();
         }
         else if (key == Key.Delete)
         {
@@ -213,7 +235,7 @@ internal sealed partial class PadWindow
         {
             _editor.Backspace();
         }
-        else if (key == Key.Backspace.WithCtrl)
+        else if (key == Key.Backspace.WithCtrl || key == Key.W.WithCtrl)
         {
             _editor.DeleteWordLeft();
         }
@@ -271,6 +293,14 @@ internal sealed partial class PadWindow
         }
 
         return true;
+    }
+
+    private void Format(Func<string?> format)
+    {
+        if (format() is { } message)
+        {
+            ShowMessage(message, error: true);
+        }
     }
 
     private void Insert()
