@@ -13,7 +13,7 @@ public sealed partial class PadEditor
 
     /// <summary>
     /// Pasted text, which goes where typed text goes, as a step of its own. On grid cells it is a block of values, as spreadsheets
-    /// copy them: it starts at the top left selected cell, which is then the current one, and the grid grows where it is too small.
+    /// copy them: it starts at the top left selected cell, which is then the current one of the selected block, and the grid grows where it is too small.
     /// A single value fills the selected cells.
     /// </summary>
     public bool Paste(string text) => Cursor is GridCursor cell

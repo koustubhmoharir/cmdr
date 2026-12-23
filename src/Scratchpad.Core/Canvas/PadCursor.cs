@@ -56,6 +56,9 @@ public sealed record GridCursor(int Block, int Row, int Column, int EndRow, int 
     /// starts there.
     /// </summary>
     public bool All { get; init; }
+
+    /// <summary>Whether the current cell is kept in view and not the opposite corner, as after a paste.</summary>
+    public bool ShowsCurrent { get; init; }
 }
 
 /// <summary>The kind of text that a <see cref="TextCursor"/> is in.</summary>

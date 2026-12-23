@@ -242,6 +242,33 @@ public sealed class TablesAndViewsTests : IDisposable
     }
 
     [Fact]
+    public void A_pasted_block_stays_selected_in_a_draft_so_that_a_value_fills_it_and_Delete_clears_it()
+    {
+        string[] Cells() => [.. _window.Workspace.SelectedConnectionTab!.Tabs.OfType<TableDraftTab>().Single().Draft.Columns.Select(c => c.Name + ":" + c.Type)];
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing()),
+            () => Press(Key.I.WithCtrl),
+            () => Press(Key.Enter),
+            () => _app.RaisePasteEvent("id\tint\nname\ttext\nnote\ttext"),
+            () => Assert.Equal(["id:int", "name:text", "note:text"], Cells()),
+
+            // A selection made upwards from the last row: the block starts at its top left cell.
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorRight),
+            () => Press(Key.CursorUp.WithShift),
+            () => Press(Key.CursorLeft.WithShift),
+            () => _app.RaisePasteEvent("a\tbigint"),
+            () => Assert.Equal(["id:int", "a:bigint", "note:text"], Cells()),
+            () => _app.RaisePasteEvent("x"),
+            () => Assert.Equal(["id:int", "x:x", "note:text"], Cells()),
+            () => Press(Key.Delete),
+            () => Assert.Equal(["id:int", ":", "note:text"], Cells()),
+        ]);
+    }
+
+    [Fact]
     public void Middle_click_on_a_draft_with_a_pending_cell_edit_offers_to_keep_the_edit()
     {
         Run([

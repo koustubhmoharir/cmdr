@@ -638,7 +638,7 @@ internal sealed partial class MainWindow
     }
 
     /// <summary>
-    /// Pastes text as a block at the top left cell of the selection, or at the cursor, as one edit. That cell is then the current one. A single value fills the selection. The text is parsed by <see cref="CsvPaste"/>; rows past the last row are added. A refused
+    /// Pastes text as a block at the top left cell of the selection, or at the cursor, as one edit. The block is then selected, with that cell current. A single value fills the selection. The text is parsed by <see cref="CsvPaste"/>; rows past the last row are added. A refused
     /// paste says why and changes nothing.
     /// </summary>
     /// <param name="text">The text pasted.</param>
@@ -694,6 +694,15 @@ internal sealed partial class MainWindow
         _model.Position.Row = row;
         _model.Position.Column = column;
         DocumentChanged();
+        int width = rows.Max(cellsOfRow => cellsOfRow.Count);
+        if (rows.Count > 1 || width > 1)
+        {
+            // The columns that the paste added are there only now.
+            _model.Position.AnchorRow = Math.Min(row + rows.Count, _model.Layout.RowCount) - 1;
+            _model.Position.AnchorColumn = Math.Min(column + width, _model.Map.Count) - 1;
+            _grid.Redraw();
+        }
+
         long cells = rows.Sum(cellsOfRow => (long)cellsOfRow.Count);
         ShowMessage(cells == 1 ? "Pasted 1 cell" : FormattableString.Invariant($"Pasted {cells:N0} cells"), error: false);
     }

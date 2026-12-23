@@ -268,7 +268,7 @@ public sealed partial class PadEditor
         var grid = (GridBlock)Find(cursor.Block)!;
         row = Math.Clamp(row, 0, grid.Rows.Length - 1);
         column = Math.Clamp(column, 0, grid.ColumnWidths.Length - 1);
-        return Select(extend ? cursor with { EndRow = row, EndColumn = column, All = false } : At(cursor, row, column));
+        return Select(extend ? cursor with { EndRow = row, EndColumn = column, All = false, ShowsCurrent = false } : At(cursor, row, column));
     }
 
     private bool NextCell(GridCursor cursor, bool back)

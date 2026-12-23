@@ -94,7 +94,7 @@ public sealed partial class PadEditor
     }
 
     private static GridCursor At(GridCursor cursor, int row, int column) =>
-        cursor with { Row = row, Column = column, EndRow = row, EndColumn = column, All = false };
+        cursor with { Row = row, Column = column, EndRow = row, EndColumn = column, All = false, ShowsCurrent = false };
 
     private static (int Top, int Bottom, int Left, int Right) Selected(GridBlock grid, GridCursor cursor) => cursor.All
         ? (0, grid.Rows.Length - 1, 0, grid.ColumnWidths.Length - 1)
@@ -185,7 +185,12 @@ public sealed partial class PadEditor
             ColumnWidths = grid.ColumnWidths.AddRange(Enumerable.Repeat(grid.ColumnWidths[^1], added.Length)),
             Rows = rows.MoveToImmutable(),
         };
-        return Apply(Pad.With(changed), At(cursor, top, left));
+        return Apply(Pad.With(changed), At(cursor, top, left) with
+        {
+            EndRow = top + values.Count - 1,
+            EndColumn = left + values.Max(row => row.Count) - 1,
+            ShowsCurrent = true,
+        });
     }
 
     // The values of a text with tabs and line breaks. Quotes that are not those of a spreadsheet are plain characters.

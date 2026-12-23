@@ -502,9 +502,9 @@ public sealed partial class PadEditor
                 BodyUnit unit = body.Items[item.Item];
                 return (unit.Left - 2, unit.Top, 2 + unit.Rows.Width, Math.Max(1, unit.Rows.Count));
             case GridCursor cell:
-                // The corner that moves.
-                return (body.ColumnLefts[cell.EndColumn], body.RowTops[cell.EndRow],
-                    body.ColumnWidths[cell.EndColumn], body.RowHeights[cell.EndRow]);
+                // The corner that moves, if one does.
+                (int atRow, int atColumn) = cell.ShowsCurrent ? (cell.Row, cell.Column) : (cell.EndRow, cell.EndColumn);
+                return (body.ColumnLefts[atColumn], body.RowTops[atRow], body.ColumnWidths[atColumn], body.RowHeights[atRow]);
             default:
                 var text = (TextCursor)cursor;
                 BodyUnit inside = body.Unit(text.Place);

@@ -275,7 +275,7 @@ public class EditTests
 
         editor.Paste("x\ty\r\n");
         Assert.Equal("x,y;c,d;e,f", Cells(editor));
-        Assert.True(editor.Cursor is GridCursor { All: false, Row: 0, Column: 0, EndRow: 0, EndColumn: 0 });
+        Assert.True(editor.Cursor is GridCursor { All: false, Row: 0, Column: 0, EndRow: 0, EndColumn: 1 });
 
         editor.Undo();
         editor.Type("y");
@@ -293,6 +293,7 @@ public class EditTests
         editor.SelectAll();
         editor.Paste("z");
         Assert.Equal("z,z;z,z;z,z", Cells(editor));
+        Assert.True(editor.Cursor is GridCursor { Row: 0, Column: 0, EndRow: 2, EndColumn: 1 });
         editor.Undo();
         Assert.Equal("x,b;x,d;e,f", Cells(editor));
     }
@@ -309,8 +310,25 @@ public class EditTests
         Assert.Equal("a,b,;c,d,;e,1,2;,3,", Cells(editor));
         Assert.Equal(3, ((GridBlock)editor.Pad.Blocks[0]).ColumnWidths.Length);
 
+        // The block is selected: the next arrow goes on from its first cell, and Delete clears all of it.
+        Assert.True(editor.Cursor is GridCursor { Row: 2, Column: 1, EndRow: 3, EndColumn: 2 });
+        editor.Delete();
+        Assert.Equal("a,b,;c,d,;e,,;,,", Cells(editor));
+        editor.Undo();
+
         Assert.False(editor.Paste(new string('\t', PadLimits.MaxColumns)));
         Assert.Equal("a,b,;c,d,;e,1,2;,3,", Cells(editor));
+    }
+
+    [Fact]
+    public void After_a_paste_the_first_cell_of_the_block_is_in_view_until_the_selection_is_extended()
+    {
+        PadEditor editor = Open(Grid(0, 0, [3], false, ["a"], ["b"]) with { Height = 5 }).Into();
+        editor.Paste("1\n2\n3\n4\n5\n6");
+        Assert.Equal(0, editor.Layout.Blocks[0].HiddenAbove);
+        editor.Move(PadDirection.Up, extend: true);
+        Assert.True(editor.Layout.Blocks[0].HiddenAbove > 0);
+        Assert.True(editor.Cursor is GridCursor { Row: 0, EndRow: 4 });
     }
 
     [Fact]
@@ -321,6 +339,7 @@ public class EditTests
         string copied = editor.Copy()!;
         editor.Move(PadDirection.Down);
         editor.Paste(copied);
+        editor.Move(PadDirection.Down);
         ImmutableArray<ImmutableArray<string>> rows = ((GridBlock)editor.Pad.Blocks[0]).Rows;
         Assert.Equal(rows[0].AsEnumerable(), rows[1].AsEnumerable());
 

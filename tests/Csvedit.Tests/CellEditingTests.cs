@@ -390,7 +390,7 @@ public sealed class CellEditingTests : IDisposable
     }
 
     [Fact]
-    public void A_paste_starts_at_the_top_left_cell_of_a_selection_that_was_made_upwards_and_makes_it_current()
+    public void A_paste_starts_at_the_top_left_cell_of_a_selection_that_was_made_upwards_and_selects_the_block()
     {
         OpenedCsv file = Opened("data.csv", Small);
         var clipboard = new FakeClipboard();
@@ -411,7 +411,7 @@ public sealed class CellEditingTests : IDisposable
         Assert.Equal(new[] { "a", "b" }, session.Window.Document.Rows.Fields(1).Take(2).ToArray());
         Assert.Equal("3", session.Window.Document.Rows.Fields(2)[0]);
         Assert.Equal((1, 0), (session.Window.Model.Position.Row, session.Window.Model.Position.Column));
-        Assert.Null(session.Window.Model.Position.AnchorRow);
+        Assert.Equal((1, 1), (session.Window.Model.Position.AnchorRow, session.Window.Model.Position.AnchorColumn));
     }
 
     [Fact]
@@ -434,6 +434,28 @@ public sealed class CellEditingTests : IDisposable
     }
 
     [Fact]
+    public void A_pasted_block_that_adds_rows_and_columns_is_selected_and_undo_drops_that()
+    {
+        OpenedCsv file = Opened("data.csv", Small);
+
+        Session session = Run(
+            file,
+            null,
+            (app, window) =>
+            {
+                window.NewKeyDownEvent(Key.End.WithCtrl);
+                window.NewKeyDownEvent(Key.End);
+                app.RaisePasteEvent("p\tq\nr\ts");
+                Assert.Equal((2, 2, 3, 3), (window.Model.Position.Row, window.Model.Position.Column,
+                    window.Model.Position.AnchorRow, window.Model.Position.AnchorColumn));
+            },
+            (app, _) => app.Keyboard.RaiseKeyDownEvent(MainWindow.UndoKey));
+
+        Assert.Null(session.Window.Model.Position.AnchorRow);
+        Assert.Equal((2, 2), (session.Window.Model.Position.Row, session.Window.Model.Position.Column));
+    }
+
+    [Fact]
     public void A_single_pasted_value_fills_the_selection_as_one_step()
     {
         OpenedCsv file = Opened("data.csv", Small);
@@ -450,6 +472,8 @@ public sealed class CellEditingTests : IDisposable
                 Assert.Equal(new[] { "x", "x", "7" }, window.Document.Rows.Fields(1).ToArray());
                 Assert.Equal(new[] { "x", "x", "100" }, window.Document.Rows.Fields(2).ToArray());
                 Assert.Equal("1", window.Document.Rows.Fields(0)[0]);
+                Assert.Equal((1, 0, 2, 1), (window.Model.Position.Row, window.Model.Position.Column,
+                    window.Model.Position.AnchorRow, window.Model.Position.AnchorColumn));
             },
             (app, _) => app.Keyboard.RaiseKeyDownEvent(MainWindow.UndoKey));
 
