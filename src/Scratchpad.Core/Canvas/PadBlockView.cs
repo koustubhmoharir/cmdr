@@ -128,7 +128,8 @@ public sealed class PadBlockView
     private PadCell InnerLine(string text, int column, int row) =>
         new(text, 1, Line, FramesCurrent(column, row) ? PadCellKind.CursorBorder : PadCellKind.Border, PadCellFlags.None);
 
-    // Whether a line at a column and row of the content is one of those around the current cell.
+    // Whether a line at a column and row of the content is one of those around the current cell. The junctions at its corners are
+    // not: their arms reach into the lines of the cells beside it.
     private bool FramesCurrent(int column, int row)
     {
         if (CurrentCell is not var (cellRow, cellColumn))
@@ -142,7 +143,9 @@ public sealed class PadBlockView
         int right = cellColumn == _body.ColumnWidths.Length - 1 ? int.MaxValue : left + _body.ColumnWidths[cellColumn] + 1;
         int top = _body.RowTops[cellRow] - 1;
         int bottom = top + _body.RowHeights[cellRow] + 1;
-        return column >= left && column <= right && row >= top && row <= bottom;
+        bool across = column > left && column < right;
+        bool down = row > top && row < bottom;
+        return (across && row >= top && row <= bottom) || (down && column >= left && column <= right);
     }
 
     private static PadTick Tick(int x, int y, string text) =>

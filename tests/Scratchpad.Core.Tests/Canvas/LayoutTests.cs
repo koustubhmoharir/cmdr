@@ -360,16 +360,16 @@ public class LayoutTests
     public void The_lines_around_the_current_cell_are_in_the_accent_colour()
     {
         PadEditor corner = Square().Into();
-        Assert.Equal(Lines("#######", "#.#...#", "###...#", "#.....#", "#.....#", "#.....#", "#######"), Accented(corner));
+        Assert.Equal(Lines("#######", "#.#...#", "##....#", "#.....#", "#.....#", "#.....#", "#######"), Accented(corner));
 
         corner.Move(PadDirection.Right);
         corner.Move(PadDirection.Down);
-        Assert.Equal(Lines("#######", "#.....#", "#.###.#", "#.#.#.#", "#.###.#", "#.....#", "#######"), Accented(corner));
+        Assert.Equal(Lines("#######", "#.....#", "#..#..#", "#.#.#.#", "#..#..#", "#.....#", "#######"), Accented(corner));
 
         // The last column is padded to the block's width.
         PadEditor wide = Open(Grid(0, 0, [1, 1], false, ["a", "b"], ["c", "d"]) with { Width = 9 }).Into();
         wide.Move(PadDirection.Right);
-        Assert.Equal(Lines("#########", "#.#.....#", "#.#######", "#.......#", "#########"), Accented(wide));
+        Assert.Equal(Lines("#########", "#.#.....#", "#..######", "#.......#", "#########"), Accented(wide));
     }
 
     [Fact]
@@ -379,7 +379,7 @@ public class LayoutTests
         editor.Move(PadDirection.Right);
 
         Shows(editor, "╭─┬────╮", "│a│bbbb│", "├─┼────┤", "│ │e   │", "╰─┴────╯");
-        Assert.Equal(Lines("########", "#.#....#", "#.######", "#......#", "########"), Accented(editor));
+        Assert.Equal(Lines("########", "#.#....#", "#..#####", "#......#", "########"), Accented(editor));
     }
 
     [Fact]
@@ -391,7 +391,7 @@ public class LayoutTests
         editor.Enter();
 
         Assert.IsType<TextCursor>(editor.Cursor);
-        Assert.Equal(Lines("#######", "#.....#", "#..####", "#..#..#", "#######"), Accented(editor));
+        Assert.Equal(Lines("#######", "#.....#", "#...###", "#..#..#", "#######"), Accented(editor));
     }
 
     [Fact]
