@@ -191,9 +191,17 @@ internal sealed partial class RenderedView
         return !key.IsCtrl && !key.IsAlt;
     }
 
-    /// <summary>Whether a key edits the text in the view: a typed character (see <see cref="IsTyping"/>), Enter, Backspace or Delete.</summary>
+    /// <summary>Whether a key edits the text in the view: a typed character (see <see cref="IsTyping"/>), Enter, Backspace, Delete, or a key that deletes a word.</summary>
     /// <param name="key">The key.</param>
-    internal static bool IsEditKey(Key key) => IsTyping(key) || key == Key.Enter || key == Key.Backspace || key == Key.Delete;
+    internal static bool IsEditKey(Key key) => IsTyping(key) || key == Key.Enter || key == Key.Backspace || key == Key.Delete
+        || IsWordDeleteKey(key);
+
+    /// <summary>
+    /// Whether a key deletes the word before the caret (Ctrl+Backspace and Ctrl+W, as in the source editor: many terminals cannot send the first) or
+    /// after it (Ctrl+Delete).
+    /// </summary>
+    /// <param name="key">The key.</param>
+    internal static bool IsWordDeleteKey(Key key) => key == Key.Backspace.WithCtrl || key == Key.W.WithCtrl || key == Key.Delete.WithCtrl;
 
     /// <summary>Whether a mouse event places the cursor: a left press (or a drag from one), a left double-click, or a right-click.</summary>
     /// <param name="mouse">The event.</param>

@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mdedit.Core.Editing;
 using Mdedit.Core.Render;
 
 namespace Mdedit.Core;
@@ -27,6 +28,14 @@ public sealed class MarkdownSyntax : IDocumentSyntax
 
     /// <inheritdoc/>
     public ImmutableArray<HeadingAnchor> Anchors(RenderDocument doc) => HeadingAnchors.Of(doc);
+
+    /// <inheritdoc/>
+    public ImmutableArray<InlineMark> FormatMarks(InlineFormatKind kind) => kind switch
+    {
+        InlineFormatKind.Bold => [new("**", "**", false), new("__", "__", true)],
+        InlineFormatKind.Italic => [new("*", "*", false), new("_", "_", true)],
+        _ => [],
+    };
 
     /// <summary>
     /// Fences of the two shortest lengths that are no run of backticks in the text, then one longer than every run of backticks in the

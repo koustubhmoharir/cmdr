@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mdedit.Core.Editing;
 using Mdedit.Core.Render;
 
 namespace Mdedit.Core;
@@ -54,4 +55,11 @@ public interface IDocumentSyntax
     /// <param name="inTableCell">Whether the code is written in a table cell.</param>
     /// <param name="around">The source of the paragraph the code is written in.</param>
     IReadOnlyList<InlineCodeForm> InlineCodeForms(string code, bool inTableCell, string around);
+
+    /// <summary>
+    /// The marks that write a format, the usual ones first; empty when the syntax does not have the format. A mark need not work where it is
+    /// written (see <see cref="Editing.InlineFormatter"/>).
+    /// </summary>
+    /// <param name="kind">The format.</param>
+    ImmutableArray<InlineMark> FormatMarks(InlineFormatKind kind);
 }

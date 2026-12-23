@@ -109,6 +109,32 @@ public sealed class AsciidocSessionTests
         ]);
     }
 
+    [Fact]
+    public void Bold_and_italic_are_written_in_the_source_and_refused_in_the_view()
+    {
+        Run((session, window, _) =>
+        [
+            () =>
+            {
+                window.View.PlaceCaret(Text.IndexOf("see", StringComparison.Ordinal), null);
+                window.NewKeyDownEvent(MainWindow.BoldKey);
+                Assert.False(session.IsDirty);
+            },
+            () => window.NewKeyDownEvent(Key.E.WithAlt),
+            () =>
+            {
+                int start = Text.IndexOf("see", StringComparison.Ordinal);
+                window.Editor.PlaceCaret(start + 3, start);
+                window.NewKeyDownEvent(MainWindow.BoldKey);
+                Assert.Equal(Text.Replace("see", "*see*"), window.Editor.Buffer.Text);
+                window.NewKeyDownEvent(MainWindow.BoldKey);
+                window.NewKeyDownEvent(MainWindow.ItalicKey);
+                Assert.Equal(Text.Replace("see", "_see_"), window.Editor.Buffer.Text);
+                Assert.Equal((start + 1, start + 4), (window.Editor.SelectionStart, window.Editor.SelectionEnd));
+            },
+        ]);
+    }
+
     // The field, the range that is written over and the title are those of the code the caret is in, or of none.
     [Theory]
     [InlineData("[#foo]`abc`\n", "foo", "Inline code:")]

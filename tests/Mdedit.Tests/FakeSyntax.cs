@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mdedit.Core;
+using Mdedit.Core.Editing;
 using Mdedit.Core.Render;
 using Mdedit.Tui;
 
@@ -27,6 +28,8 @@ internal sealed class FakeSyntax : IDocumentSyntax
 
     public IReadOnlyList<InlineCodeForm> InlineCodeForms(string code, bool inTableCell, string around) =>
         MarkdownSyntax.Instance.InlineCodeForms(code, inTableCell, around);
+
+    public ImmutableArray<InlineMark> FormatMarks(InlineFormatKind kind) => MarkdownSyntax.Instance.FormatMarks(kind);
 
     /// <summary>This syntax as the document window takes it.</summary>
     public DocumentLanguage Language => new(this, Shared.Tui.SyntaxHighlighting.Markdown);

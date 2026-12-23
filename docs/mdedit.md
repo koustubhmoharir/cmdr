@@ -117,6 +117,7 @@ The keys of the rendered view. Read mode adds the bare keys and refuses the edit
 | Ctrl+Up/Down | Scroll one row up / down, leaving the caret and the selection where they are. Nothing scrolls when the caret would leave the screen |
 | Ctrl+Home/End | First cell of the document / the end of the last paragraph |
 | Ctrl+G | Go to a line (see Go to line) |
+| Ctrl+B, Ctrl+I | Bold, italic (see Bold and italic) |
 | Ctrl+' | Write inline code (see Inline code) |
 | Alt+L | Hide or show the line numbers, in both modes |
 | Ctrl+F1 | Open the command palette, in both modes (see Command palette) |
@@ -134,6 +135,7 @@ The keys of the rendered view. Read mode adds the bare keys and refuses the edit
 | Enter | Split the block at the caret, or start a new block below or above it, or replace the selection (see Editing in the view). In a table cell, Enter moves the caret down a row, or adds a row below the last one |
 | F2 | In a table cell, open the cell's field (see Tables) |
 | Backspace / Delete | Delete the character before / after the caret, or the selection; at a block's start / end they join or unwrap blocks (see Editing in the view) |
+| Ctrl+Backspace or Ctrl+W / Ctrl+Delete | Delete the word before / after the caret, or the selection. Each word is one undo step |
 | Ctrl+Enter | Follow the link under the caret (see Links). Ctrl+J does the same |
 | Shift+F10 | Open the menu at the cursor |
 | Alt+E | Edit mode, with the caret on the source character under the view's caret (see Edit mode). From read mode too. Ctrl+T does nothing |
@@ -285,6 +287,7 @@ own line ending (a CRLF file gets CRLF).
 | Esc | Close an open search and stay in source mode |
 | Ctrl+Up/Down | Scroll one row up / down, leaving the caret and the selection where they are, as in view mode |
 | Ctrl+G, Alt+L | Go to a line; hide or show the line numbers (as in view mode) |
+| Ctrl+B, Ctrl+I | Bold, italic (see Bold and italic) |
 | Ctrl+' | Write inline code (see Inline code) |
 | Alt+Z | Fold or unfold the section or code block at the caret |
 | Alt+0 | Fold every section and code block, or unfold them all when one is folded (as in view mode) |
@@ -412,6 +415,22 @@ undo history:
 - Enter over a selection inside a table cell is refused when the Enter after the removal is.
 - A join across blocks whose last block continues over lines with container prefixes (a quote or a list) is refused.
 - What a paste renders (a list marker in the middle of a paragraph, say) is not checked: the paste writes the source as given.
+
+## Bold and italic
+
+Ctrl+B makes text bold and Ctrl+I italic, in the editable view and in edit mode, for Markdown and AsciiDoc. The palette has both too.
+
+- **With a selection**, the selected text gets the format, or loses it when all of it has it already. It stays selected, so the other key can follow.
+  Over several paragraphs, items or cells, each gets its own marks.
+- **Without one**, it is the word at the caret.
+- **In edit mode, where there is no word**, the marks are written with the caret between them. The same key at the end of what you typed there goes
+  behind the closing mark, and between empty marks it removes them.
+
+The usual marks are written (`**` and `*` in Markdown, `*` and `_` in AsciiDoc), and others where those would not be read, as inside a word in
+AsciiDoc. As with inline code the result is read back first. Not everything can be formatted: Markdown, for one, has no bold for only
+the comma after a word. Then nothing is written and the message line says so.
+
+A terminal without the kitty keyboard protocol sends Ctrl+I as Tab; use the palette there.
 
 ## Inline code
 

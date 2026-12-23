@@ -1,4 +1,5 @@
 using Mdedit.Core.Editing;
+using Mdedit.Core.Render;
 using Terminal.Gui.Editor.Document;
 using Terminal.Gui.Input;
 
@@ -73,6 +74,12 @@ internal sealed partial class MainWindow
             return true;
         }
 
+        if (RenderedView.IsWordDeleteKey(key))
+        {
+            DeleteWordInView(backward: key != Key.Delete.WithCtrl);
+            return true;
+        }
+
         if (key == Key.Enter)
         {
             EnterInView();
@@ -90,7 +97,8 @@ internal sealed partial class MainWindow
 
     /// <summary>
     /// Ends the window's handling of a key that is not a text edit, as a command does: the undo run ends, and the pending insertion is dropped.
-    /// Ctrl+Z drops a pending insertion only, with no undo, so it returns true when that is what it did (and the key is then taken).
+    /// Ctrl+Z drops a pending insertion only, with no undo, so it returns true when that is what it did (and the key is then taken). A space
+    /// that the deletion of a word left was not typed, so Ctrl+Z takes back the deletion.
     /// </summary>
     /// <param name="key">The key.</param>
     private bool ReleaseTypingFor(Key key)
@@ -100,11 +108,14 @@ internal sealed partial class MainWindow
             return false;
         }
 
-        bool droppedPending = key == Key.Z.WithCtrl && _view.Pending is not null;
+        bool droppedPending = key == Key.Z.WithCtrl && _view.Pending is not null && !ReferenceEquals(_view.Pending, _spaceKept);
         EndRun();
         _view.SetPending(null);
         return droppedPending;
     }
+
+    /// <summary>The last space that was held because the word after it was deleted.</summary>
+    private ViewEditResult.Pending? _spaceKept;
 
     /// <summary>Ends the undo run in progress, so that the next edit starts a step of its own.</summary>
     private void EndRun() => _run = null;
@@ -206,6 +217,43 @@ internal sealed partial class MainWindow
         {
             EndRun();
         }
+    }
+
+    /// <summary>
+    /// Deletes the word before the caret or after it, as a step of its own. With a selection or a pending new block, and where there is no word in the
+    /// caret's place (the start or end of a block, a table cell or a line of code), it does what Backspace or Delete does. The space before a last
+    /// word is not shown and is left out of the text, so it is held as a typed one is, and the next word is not joined to the one before.
+    /// </summary>
+    /// <param name="backward">True for the word before the caret.</param>
+    private void DeleteWordInView(bool backward)
+    {
+        RenderDocument document = _view.Document;
+        bool held = _view.Pending is { Placement: PendingPlacement.Inline } pending && string.IsNullOrWhiteSpace(pending.SourceText);
+        if ((_view.Pending is null || held) && _view.SelectionRange is null && !_view.CursorOnFoldedHead && _view.WordRange(forward: !backward) is { } word
+            && !(document.Text.AsSpan(word.Start, word.End - word.Start).Contains('\n')
+                && document.Blocks.Any(block => block.Kind == BlockKind.Code && block.Start <= word.Start && word.Start < block.End)))
+        {
+            ViewEditResult result = ViewEdit.ReplaceSelection(document, word.Start, word.End, string.Empty);
+            if (result is ViewEditResult.Replacement)
+            {
+                // The marks before a formatted word are not shown, so the space before them counts.
+                bool spaced = document.Text.AsSpan(0, word.Start).TrimEnd("*_~`").EndsWith(" ");
+                _view.SetPending(null);
+                ApplyViewEdit(result, backward ? RunKind.Backspace : RunKind.Delete, shared: null, typedSpace: false);
+                EndRun();
+                int caret = _view.CursorOffset;
+                if (spaced && _view.CursorAtLineEdge(start: false) && !_view.CursorAtLineEdge(start: true)
+                    && caret > 0 && !char.IsWhiteSpace(_view.Document.Text[caret - 1]))
+                {
+                    _spaceKept = new ViewEditResult.Pending(caret, " ");
+                    _view.SetPending(_spaceKept);
+                }
+
+                return;
+            }
+        }
+
+        DeleteInView(backward);
     }
 
     /// <summary>

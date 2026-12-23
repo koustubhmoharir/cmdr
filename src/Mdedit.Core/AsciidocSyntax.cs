@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using Mdedit.Core.Asciidoc;
+using Mdedit.Core.Editing;
 using Mdedit.Core.Render;
 
 namespace Mdedit.Core;
@@ -63,6 +64,14 @@ public sealed class AsciidocSyntax : IDocumentSyntax
 
         return doc.Anchors;
     }
+
+    /// <inheritdoc/>
+    public ImmutableArray<InlineMark> FormatMarks(InlineFormatKind kind) => kind switch
+    {
+        InlineFormatKind.Bold => [new("*", "*", true), new("**", "**", false)],
+        InlineFormatKind.Italic => [new("_", "_", true), new("__", "__", false)],
+        _ => [new("#", "#", true), new("##", "##", false)],
+    };
 
     /// <summary>
     /// Backticks (constrained, then unconstrained), then with a passthrough inside them: <c>+x+</c>, <c>++x++</c>, <c>pass:c[x]</c> and

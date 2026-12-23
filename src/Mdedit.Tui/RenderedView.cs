@@ -1391,9 +1391,34 @@ internal sealed partial class RenderedView : View
     /// <param name="forward">True for Ctrl+Right.</param>
     private void MoveWord(bool forward)
     {
+        if (WordTarget(forward) is { } target)
+        {
+            MoveTo(target);
+        }
+    }
+
+    /// <summary>
+    /// The source range from the caret to where a word move goes, which deletes a word. Null when that is not in the caret's block: the caret
+    /// is then at the block's start or end.
+    /// </summary>
+    /// <param name="forward">Whether the word after the caret is meant.</param>
+    public SourceRange? WordRange(bool forward)
+    {
+        if (!HasCursor || WordTarget(forward) is not { } target || Built.BaseOffset(target.Line) != Built.BaseOffset(_line))
+        {
+            return null;
+        }
+
+        int offset = OffsetOf(target.Line, target.Cell);
+        return new SourceRange(Math.Min(offset, _offset), Math.Max(offset, _offset));
+    }
+
+    /// <summary>The caret stop that a word move goes to, or null when there is none.</summary>
+    private (int Line, int Cell)? WordTarget(bool forward)
+    {
         if (_cell < 0)
         {
-            return;
+            return null;
         }
 
         (int Line, int Cell) at = (_line, _cell);
@@ -1405,7 +1430,7 @@ internal sealed partial class RenderedView : View
             WordClass word = ClassAt(at);
             if (Step(at) is not { } next)
             {
-                return;
+                return null;
             }
 
             at = next;
@@ -1424,7 +1449,7 @@ internal sealed partial class RenderedView : View
             // Back over the blanks before the caret, then to the start of the word found there (an end position is a stop of its own).
             if (Step(at) is not { } previous)
             {
-                return;
+                return null;
             }
 
             at = previous;
@@ -1440,7 +1465,7 @@ internal sealed partial class RenderedView : View
             }
         }
 
-        MoveTo(at);
+        return at;
     }
 
     /// <summary>

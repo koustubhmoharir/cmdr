@@ -290,6 +290,8 @@ public sealed class InlineCodeTests
 
         public IReadOnlyList<InlineCodeForm> InlineCodeForms(string code, bool inTableCell, string around) =>
             inner.InlineCodeForms(code, inTableCell, around);
+
+        public System.Collections.Immutable.ImmutableArray<InlineMark> FormatMarks(InlineFormatKind kind) => MarkdownSyntax.Instance.FormatMarks(kind);
     }
 
     [Theory]

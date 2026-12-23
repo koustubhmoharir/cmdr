@@ -467,7 +467,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
             return true;
         }
 
-        if (key == InlineCodeKey && _search.Bar.HasFocus)
+        if ((key == InlineCodeKey || key == BoldKey || key == ItalicKey) && _search.Bar.HasFocus)
         {
             return true;
         }
@@ -476,6 +476,12 @@ internal sealed partial class MainWindow : Window, ISearchHost
         if (key == InlineCodeKey && !_reading)
         {
             WriteInlineCode();
+            return true;
+        }
+
+        if ((key == BoldKey || key == ItalicKey) && !_reading)
+        {
+            ToggleFormat(key == BoldKey ? InlineFormat.Bold : InlineFormat.Italic);
             return true;
         }
 
@@ -696,11 +702,11 @@ internal sealed partial class MainWindow : Window, ISearchHost
     }
 
     /// <summary>
-    /// The keys that change the text in view mode, which read mode refuses: a typed character, Enter, Backspace, Delete, Ctrl+', Ctrl+V, Ctrl+X,
+    /// The keys that change the text in view mode, which read mode refuses: a typed character, Enter, Backspace, Delete (also of a word), Ctrl+', Ctrl+B, Ctrl+I, Ctrl+V, Ctrl+X,
     /// Ctrl+Z and Ctrl+Y. F2 and the table keys are refused where they edit a table (see <c>MainWindow.Tables.cs</c>).
     /// </summary>
     private static bool IsTextChangingKey(Key key) =>
-        RenderedView.IsEditKey(key) || key == InlineCodeKey || key == Key.V.WithCtrl || key == Key.X.WithCtrl || key == Key.Z.WithCtrl
+        RenderedView.IsEditKey(key) || key == InlineCodeKey || key == BoldKey || key == ItalicKey || key == Key.V.WithCtrl || key == Key.X.WithCtrl || key == Key.Z.WithCtrl
         || key == Key.Y.WithCtrl;
 
     /// <summary>
