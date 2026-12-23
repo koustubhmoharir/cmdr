@@ -164,7 +164,7 @@ public sealed class KeyTests
             Assert.Equal("d|c/b|a", Cells(rig));
             rig.Press(Key.Z.WithCtrl, Key.Z.WithCtrl, Key.Home.WithCtrl, Key.A.WithCtrl, Key.Delete);
             Assert.Equal("|/|", Cells(rig));
-            rig.Press(Key.Z.WithCtrl, Key.Home.WithCtrl, Key.N.WithCtrl);
+            rig.Press(Key.Z.WithCtrl, Key.Home.WithCtrl, Key.I.WithAlt);
             Assert.Equal(3, ((GridBlock)Block(rig, 2)).Rows.Length);
             rig.Press(Key.Z.WithCtrl, Key.Home.WithCtrl, Key.Tab);
             Assert.Equal(1, Assert.IsType<GridCursor>(rig.Cursor).Column);
@@ -232,7 +232,7 @@ public sealed class KeyTests
     }
 
     [Fact]
-    public void Alt_I_or_Ctrl_N_on_the_canvas_opens_a_menu_of_the_kinds_of_blocks_and_typing_there_starts_a_text()
+    public void Alt_I_on_the_canvas_opens_a_menu_of_the_kinds_of_blocks_and_typing_there_starts_a_text()
     {
         PadRig.Run(null, Steps);
 
@@ -245,16 +245,16 @@ public sealed class KeyTests
             Assert.IsType<OnBlockCursor>(rig.Cursor);
 
             // A new block where there is one: said, not done.
-            rig.Press(Key.N.WithCtrl);
+            rig.Press(Key.I.WithAlt);
             Assert.Contains(PadWindow.NotEmptyPlace, rig.MessageLine);
             rig.Press(Key.CursorRight);
             Assert.DoesNotContain(PadWindow.NotEmptyPlace, rig.MessageLine);
 
             rig.Press(Key.End.WithCtrl, Key.CursorDown, Key.CursorDown, Key.CursorDown);
-            rig.Menu(Key.N.WithCtrl, Key.CursorDown, Key.CursorDown, Key.Enter);
+            rig.Menu(Key.I.WithAlt, Key.CursorDown, Key.CursorDown, Key.Enter);
             Assert.IsType<GridBlock>(rig.Pad.Blocks.Last());
             rig.Press(Key.Z.WithCtrl);
-            rig.Menu(Key.N.WithCtrl, Key.Esc);
+            rig.Menu(Key.I.WithAlt, Key.Esc);
             Assert.Single(rig.Pad.Blocks);
 
             Assert.IsType<CanvasCursor>(rig.Cursor);

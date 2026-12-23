@@ -92,7 +92,7 @@ The cursor is always at one of these places. Enter goes one level in and Esc one
 
 ## Editing
 
-| Place | Enter | Shift+Enter | Tab, Shift+Tab | Alt+I or Ctrl+N | Delete |
+| Place | Enter | Shift+Enter | Tab, Shift+Tab | Alt+I | Delete |
 | --- | --- | --- | --- | --- | --- |
 | Canvas | | | Next, previous block | Menu: text, list, grid | |
 | On an edge | Onto the block | | Next, previous block | | |

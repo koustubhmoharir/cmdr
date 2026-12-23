@@ -13,7 +13,7 @@ internal sealed partial class PadWindow
 {
     internal static readonly Key OutlineKey = Key.O.WithAlt;
 
-    /// <summary>A new block, or an item or grid row below; Ctrl+N does the same. In a grid Alt is for rows and Ctrl for columns.</summary>
+    /// <summary>A new block, or an item or grid row below. In a grid Alt is for rows and Ctrl for columns.</summary>
     internal static readonly Key NewKey = Key.I.WithAlt;
 
     /// <summary>A new item or grid row above.</summary>
@@ -172,7 +172,7 @@ internal sealed partial class PadWindow
         {
             _editor.Esc();
         }
-        else if (key == NewKey || key == Key.N.WithCtrl)
+        else if (key == NewKey)
         {
             Insert();
         }
