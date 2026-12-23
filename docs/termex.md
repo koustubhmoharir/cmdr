@@ -363,17 +363,17 @@ The last but one row shows the keys that matter where it is, and Ctrl+F1 lists e
 
 | Place | Keys |
 |---|---|
-| Canvas | Type or paste to start a text there. Insert opens a menu: Text, List, Grid. Tab and Shift+Tab go to the next and previous block |
+| Canvas | Type or paste to start a text there. Ctrl+N opens a menu: Text, List, Grid. Tab and Shift+Tab go to the next and previous block |
 | Edge | Shift+arrows move the edge (resize). Enter goes onto the block |
 | Block | Enter goes in. Shift+arrows move the block. Delete removes it. Tab and Shift+Tab go to the next and previous block |
-| Item | Enter edits. Insert adds an item. Delete removes. Alt+Up/Down move, Alt+Left/Right or Shift+Tab/Tab change the level. Esc goes out |
-| Cell | Enter edits. Insert adds a row. Delete clears. Alt+arrows move the row or column. Tab goes to the next cell. Esc goes out |
-| Inside a text | Esc goes out. Shift+Enter starts a new line. In an item, Enter adds an item; in a cell, Enter goes to the cell below. Tab indents, changes the level or goes to the next cell |
+| Item | Enter edits. Ctrl+N adds an item. Delete removes. Alt+Up/Down move, Alt+Left/Right or Shift+Tab/Tab change the level. Esc goes out |
+| Cell | Enter edits. Ctrl+N adds a row, Ctrl+Shift+N a column. Delete clears. Ctrl+Delete removes the row, Ctrl+Shift+Delete the column. Alt+arrows move the row or column. Tab goes to the next cell. Esc goes out |
+| Inside a text | Esc goes out. Shift+Enter starts a new line. In an item, Enter adds an item; in a cell, Enter goes to the cell below, and Ctrl+N and Ctrl+Shift+N add a row or column. Tab indents, changes the level or goes to the next cell |
 
 Everywhere: arrows move (with Shift to select, with Ctrl to jump), Home, End, Ctrl+Home, Ctrl+End, PageUp and PageDown
 travel, Ctrl+A selects all of the text, items or cells, Ctrl+C, Ctrl+X and Ctrl+V copy, cut and paste, Ctrl+Z and Ctrl+Y
 undo and redo, F2 sets the caption of the block, and Alt+O lists the captions to go to one. The palette also has column width,
-add and remove column, remove row, header row and fit to content.
+new column, remove row and column, header row and fit to content.
 
 ### Saving
 

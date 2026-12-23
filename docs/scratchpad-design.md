@@ -92,7 +92,7 @@ The cursor is always at one of these places. Enter goes one level in and Esc one
 
 ## Editing
 
-| Place | Enter | Shift+Enter | Tab, Shift+Tab | Insert | Delete |
+| Place | Enter | Shift+Enter | Tab, Shift+Tab | Ctrl+N | Delete |
 | --- | --- | --- | --- | --- | --- |
 | Canvas | | | Next, previous block | Menu: text, list, grid | |
 | On an edge | Onto the block | | Next, previous block | | |
@@ -101,8 +101,11 @@ The cursor is always at one of these places. Enter goes one level in and Esc one
 | On a grid cell | In | | Next, previous cell | New row below | Clear the text |
 | Inside text | New line | New line | Indent, outdent | | |
 | Inside an item | New item | New line | Its level | | |
-| Inside a cell | Cell below | New line | Next, previous cell | | |
+| Inside a cell | Cell below | New line | Next, previous cell | New row below | |
 
+- **Rows and columns.** Ctrl+Shift+N adds a column right of the cell, also from inside it. On a cell, Ctrl+Delete removes the
+  selected rows and Ctrl+Shift+Delete the selected columns; the last row and column stay. Inside a cell, Ctrl+Delete deletes a word.
+  Terminals may keep the keys with Ctrl+Shift for themselves; the palette has these commands too.
 - **Source and formatted text.** Content is shown formatted. The text block, item or cell the cursor is inside shows its
   AsciiDoc source.
 - **Typing** on the empty canvas starts a text block with its first character at the cursor. Pasting there does the same. On a grid cell it replaces the text, as in csvedit. On a list item
@@ -114,7 +117,7 @@ The cursor is always at one of these places. Enter goes one level in and Esc one
 - **Esc keeps the changes**, which are saved already. Ctrl+Z takes them back.
 - **Undo.** A run of typing, moving or resizing is one step. Undo is saved like any change. It ends when the tab closes.
 - **Removing** does not ask. Ctrl+Z brings the block back.
-- **Menu and palette:** column width, add and remove columns, remove a row, header row, fit to content, and a new line in an item
+- **Menu and palette:** column width, new column, remove a row or column, header row, fit to content, and a new line in an item
   or cell, for terminals that report Shift+Enter as Enter.
 - **Growing.** A block that grows overlaps its neighbours. It never moves them.
 

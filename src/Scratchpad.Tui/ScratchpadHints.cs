@@ -13,7 +13,7 @@ internal static class ScratchpadHints
 
     public static Hint Canvas { get; } = KeyHints.Join(
         KeyHints.Plain("Type to write"),
-        KeyHints.Bound(Key.InsertChar, "Ins New block"),
+        KeyHints.Bound(PadWindow.NewKey, "^N New block"),
         KeyHints.Bound(Key.Tab, "Tab Next block"),
         Outline);
 
@@ -32,7 +32,7 @@ internal static class ScratchpadHints
 
     public static Hint Item { get; } = KeyHints.Join(
         KeyHints.Bound(Key.Enter, "Enter Edit"),
-        KeyHints.Bound(Key.InsertChar, "Ins New item"),
+        KeyHints.Bound(PadWindow.NewKey, "^N New item"),
         KeyHints.Bound(Key.Delete, "Del Remove"),
         KeyHints.Plain("Alt+↑↓ Move"),
         KeyHints.Bound(Key.Tab, "Tab Level"),
@@ -40,8 +40,10 @@ internal static class ScratchpadHints
 
     public static Hint Cell { get; } = KeyHints.Join(
         KeyHints.Bound(Key.Enter, "Enter Edit"),
-        KeyHints.Bound(Key.InsertChar, "Ins New row"),
+        KeyHints.Bound(PadWindow.NewKey, "^N New row"),
+        KeyHints.Bound(PadWindow.NewColumnKey, "^⇧N New column"),
         KeyHints.Bound(Key.Delete, "Del Clear"),
+        KeyHints.Bound(PadWindow.RemoveRowKey, "^Del Remove row"),
         KeyHints.Plain("Alt+←↑→↓ Move"),
         Back);
 

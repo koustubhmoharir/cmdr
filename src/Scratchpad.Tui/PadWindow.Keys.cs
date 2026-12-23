@@ -13,6 +13,16 @@ internal sealed partial class PadWindow
 {
     internal static readonly Key OutlineKey = Key.O.WithAlt;
 
+    /// <summary>A new block, item or grid row.</summary>
+    internal static readonly Key NewKey = Key.N.WithCtrl;
+
+    internal static readonly Key NewColumnKey = Key.N.WithCtrl.WithShift;
+
+    /// <summary>Removes the selected rows on a grid cell; inside a text it deletes a word.</summary>
+    internal static readonly Key RemoveRowKey = Key.Delete.WithCtrl;
+
+    internal static readonly Key RemoveColumnKey = Key.Delete.WithCtrl.WithShift;
+
     /// <summary>The message when a new block is asked for where there is something.</summary>
     internal const string NotEmptyPlace = "Not on an empty place";
 
@@ -159,9 +169,13 @@ internal sealed partial class PadWindow
         {
             _editor.Esc();
         }
-        else if (key == Key.InsertChar)
+        else if (key == NewKey)
         {
             Insert();
+        }
+        else if (key == NewColumnKey)
+        {
+            _editor.InsertColumn();
         }
         else if (key == Key.Delete)
         {
@@ -175,9 +189,21 @@ internal sealed partial class PadWindow
         {
             _editor.DeleteWordLeft();
         }
+        else if (key == RemoveRowKey && _editor.Cursor is GridCursor)
+        {
+            _editor.RemoveRow();
+        }
         else if (key == Key.Delete.WithCtrl)
         {
             _editor.DeleteWordRight();
+        }
+        else if (key == RemoveColumnKey)
+        {
+            // Not from inside a text, where Ctrl+Delete is about a word.
+            if (_editor.Cursor is GridCursor)
+            {
+                _editor.RemoveColumn();
+            }
         }
         else if (key == Key.A.WithCtrl)
         {

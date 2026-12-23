@@ -140,7 +140,7 @@ public sealed class KeyTests
             Assert.Equal("*two|*one", Items(rig));
             rig.Press(Key.CursorDown.WithAlt, Key.Tab);
             Assert.Equal("*one|**two", Items(rig));
-            rig.Press(Key.Tab.WithShift, Key.InsertChar);
+            rig.Press(Key.Tab.WithShift, Key.N.WithCtrl);
             rig.Type("new");
             Assert.Equal("*one|*two|*new", Items(rig));
             rig.Press(Key.Enter);
@@ -161,7 +161,7 @@ public sealed class KeyTests
             Assert.Equal("d|c/b|a", Cells(rig));
             rig.Press(Key.Z.WithCtrl, Key.Z.WithCtrl, Key.Home.WithCtrl, Key.A.WithCtrl, Key.Delete);
             Assert.Equal("|/|", Cells(rig));
-            rig.Press(Key.Z.WithCtrl, Key.Home.WithCtrl, Key.InsertChar);
+            rig.Press(Key.Z.WithCtrl, Key.Home.WithCtrl, Key.N.WithCtrl);
             Assert.Equal(3, ((GridBlock)Block(rig, 2)).Rows.Length);
             rig.Press(Key.Z.WithCtrl, Key.Home.WithCtrl, Key.Tab);
             Assert.Equal(1, Assert.IsType<GridCursor>(rig.Cursor).Column);
@@ -174,29 +174,76 @@ public sealed class KeyTests
     }
 
     [Fact]
-    public void Insert_on_the_canvas_opens_a_menu_of_the_kinds_of_blocks_and_typing_there_starts_a_text()
+    public void On_a_cell_keys_add_and_remove_rows_and_columns_and_inside_one_they_only_add()
+    {
+        PadRig.Run(Three, Steps, width: 80);
+
+        static IEnumerable<bool> Steps(PadRig rig)
+        {
+            On(rig, 2);
+            rig.Press(Key.Enter, Key.N.WithCtrl);
+            Assert.Equal("a|b/|/c|d", Cells(rig));
+            rig.Press(Key.N.WithCtrl.WithShift);
+            Assert.Equal("a||b/||/c||d", Cells(rig));
+            Assert.Equal((1, 1), (((GridCursor)rig.Cursor).Row, ((GridCursor)rig.Cursor).Column));
+            rig.Press(Key.Delete.WithCtrl);
+            Assert.Equal("a||b/c||d", Cells(rig));
+            rig.Press(Key.Delete.WithCtrl.WithShift);
+            Assert.Equal("a|b/c|d", Cells(rig));
+
+            // The last row and the last column stay.
+            rig.Press(Key.Delete.WithCtrl, Key.Delete.WithCtrl, Key.Delete.WithCtrl.WithShift, Key.Delete.WithCtrl.WithShift);
+            Assert.Single(((GridBlock)Block(rig, 2)).Rows);
+            Assert.Single(((GridBlock)Block(rig, 2)).ColumnWidths);
+            rig.Press(Key.Z.WithCtrl, Key.Z.WithCtrl);
+            Assert.Equal("a|b/c|d", Cells(rig));
+
+            // Inside a cell: a word is deleted, no row or column.
+            rig.Press(Key.Home.WithCtrl, Key.Enter, Key.Home, Key.Delete.WithCtrl.WithShift);
+            Assert.Equal("a|b/c|d", Cells(rig));
+            rig.Press(Key.Delete.WithCtrl);
+            Assert.Equal("|b/c|d", Cells(rig));
+            Assert.IsType<TextCursor>(rig.Cursor);
+            rig.Press(Key.N.WithCtrl);
+            Assert.Equal("|b/|/c|d", Cells(rig));
+            Assert.Equal(1, Assert.IsType<GridCursor>(rig.Cursor).Row);
+            rig.Press(Key.Enter, Key.N.WithCtrl.WithShift);
+            Assert.Equal("||b/||/c||d", Cells(rig));
+
+            // Nothing outside of a grid.
+            rig.Press(Key.Esc, Key.Tab.WithShift, Key.Enter);
+            Assert.IsType<ItemCursor>(rig.Cursor);
+            string before = rig.Pad.Text;
+            rig.Press(Key.N.WithCtrl.WithShift, Key.Delete.WithCtrl.WithShift, Key.Delete.WithCtrl);
+            Assert.Equal(before, rig.Pad.Text);
+            yield break;
+        }
+    }
+
+    [Fact]
+    public void Ctrl_N_on_the_canvas_opens_a_menu_of_the_kinds_of_blocks_and_typing_there_starts_a_text()
     {
         PadRig.Run(null, Steps);
 
         static IEnumerable<bool> Steps(PadRig rig)
         {
-            rig.Menu(Key.InsertChar, Key.CursorDown, Key.Enter);
+            rig.Menu(Key.N.WithCtrl, Key.CursorDown, Key.Enter);
             rig.Type("item");
             Assert.IsType<ListBlock>(rig.Pad.Blocks.Single());
             rig.Press(Key.Esc, Key.Esc);
             Assert.IsType<OnBlockCursor>(rig.Cursor);
 
             // A new block where there is one: said, not done.
-            rig.Press(Key.InsertChar);
+            rig.Press(Key.N.WithCtrl);
             Assert.Contains(PadWindow.NotEmptyPlace, rig.MessageLine);
             rig.Press(Key.CursorRight);
             Assert.DoesNotContain(PadWindow.NotEmptyPlace, rig.MessageLine);
 
             rig.Press(Key.End.WithCtrl, Key.CursorDown, Key.CursorDown, Key.CursorDown);
-            rig.Menu(Key.InsertChar, Key.CursorDown, Key.CursorDown, Key.Enter);
+            rig.Menu(Key.N.WithCtrl, Key.CursorDown, Key.CursorDown, Key.Enter);
             Assert.IsType<GridBlock>(rig.Pad.Blocks.Last());
             rig.Press(Key.Z.WithCtrl);
-            rig.Menu(Key.InsertChar, Key.Esc);
+            rig.Menu(Key.N.WithCtrl, Key.Esc);
             Assert.Single(rig.Pad.Blocks);
 
             Assert.IsType<CanvasCursor>(rig.Cursor);
@@ -337,12 +384,12 @@ public sealed class KeyTests
             Assert.Contains("New line in item", Names());
 
             rig.Press(Key.Esc, Key.Esc, Key.Tab, Key.Enter);
-            foreach (string name in new[] { "Column width…", "Add column", "Remove column", "Remove row", "Header row", "Paste" })
+            foreach (string name in new[] { "Column width…", "New column", "Remove column", "Remove row", "Header row", "Paste" })
             {
                 Assert.Contains(name, Names());
             }
 
-            rig.Window.Commands().Single(c => c.Name == "Add column").Execute!();
+            rig.Window.Commands().Single(c => c.Name == "New column").Execute!();
             rig.Window.Commands().Single(c => c.Name == "Header row").Execute!();
             Assert.Equal(3, ((GridBlock)Block(rig, 2)).ColumnWidths.Length);
             Assert.True(((GridBlock)Block(rig, 2)).HasHeader);
