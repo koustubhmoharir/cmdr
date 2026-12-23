@@ -5,11 +5,11 @@ public sealed partial class PadEditor
 {
     /// <summary>
     /// An arrow, with <paramref name="extend"/> for Shift+arrow: on an edge it resizes, on a block it moves it, elsewhere it
-    /// extends the selection.
+    /// extends the selection. On the canvas it goes <paramref name="cells"/> cells, but no further than the edge of a block.
     /// </summary>
-    public bool Move(PadDirection direction, bool extend = false) => Cursor switch
+    public bool Move(PadDirection direction, bool extend = false, int cells = 1) => Cursor switch
     {
-        CanvasCursor canvas => !extend && Command(Run.None, () => Walk(canvas.Cell.Step(direction), null)),
+        CanvasCursor canvas => !extend && Command(Run.None, () => Walk(Ahead(canvas.Cell, direction, cells), null)),
         EdgeCursor edge => extend
             ? Command(Run.Resizing, () => Resize(edge, direction))
             : Command(Run.None, () => Walk(edge.Cell.Step(direction), edge.Block)),
@@ -165,6 +165,18 @@ public sealed partial class PadEditor
     {
         PadCursor cursor = PlaceOn(cell, current);
         return (cursor is not CanvasCursor || WithinLimits(cell)) && Select(cursor);
+    }
+
+    // The cell some cells ahead, or the first one before that which is on a block.
+    private PadPoint Ahead(PadPoint cell, PadDirection direction, int cells)
+    {
+        PadPoint next = cell.Step(direction);
+        while (--cells > 0 && BlockAt(next, null) is null && WithinLimits(next.Step(direction)))
+        {
+            next = next.Step(direction);
+        }
+
+        return next;
     }
 
     private bool ToEdge(OnBlockCursor on, PadDirection direction)

@@ -166,11 +166,14 @@ public sealed class DrawingTests
             Assert.Equal(MdColors.Accent, screen.Cells[4][36].Attribute.Foreground);
             Assert.Equal(Soft(rig), screen.Cells[4][43].Attribute.Foreground);
 
-            // Several selected cells have a background.
+            // Of several selected cells the others have a background, and the thick lines go around all.
             rig.Press(Key.CursorRight.WithShift);
             screen = rig.Screen();
             Assert.NotEqual(before.At("Name").Background, screen.At("Name").Background);
-            Assert.NotEqual(before.At("Qty").Background, screen.At("Qty").Background);
+            Assert.Equal(before.At("Qty").Background, screen.At("Qty").Background);
+            Assert.Equal("╭━━━━━━┯━━━╮", screen.Text(2)[34..46]);
+            Assert.Equal("┃Name  │Qty┃", screen.Text(3)[34..46]);
+            Assert.Equal("├━━━━━━┿━━━┤", screen.Text(4)[34..46]);
             Assert.Equal(before.At("Nut").Background, screen.At("Nut").Background);
             yield break;
         }

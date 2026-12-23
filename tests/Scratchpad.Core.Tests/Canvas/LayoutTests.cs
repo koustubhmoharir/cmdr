@@ -395,7 +395,24 @@ public class LayoutTests
     }
 
     [Fact]
-    public void Only_a_selection_of_several_cells_marks_them()
+    public void The_lines_around_several_selected_cells_are_thick_as_around_one()
+    {
+        string[][] rows = [["a", "b", "c", "d"], ["e", "f", "g", "h"], ["i", "j", "k", "l"], ["m", "n", "o", "p"]];
+        PadEditor inner = Open(Grid(0, 0, [1, 1, 1, 1], false, rows)).Into();
+        inner.Move(PadDirection.Right);
+        inner.Move(PadDirection.Down);
+        inner.Move(PadDirection.Right, extend: true);
+        inner.Move(PadDirection.Down, extend: true);
+        Shows(inner,
+            "╭─┬─┬─┬─╮", "│a│b│c│d│", "├─┼━┿━┼─┤", "│e┃f│g┃h│", "├─╂─┼─╂─┤", "│i┃j│k┃l│", "├─┼━┿━┼─┤", "│m│n│o│p│", "╰─┴─┴─┴─╯");
+
+        inner.SelectAll();
+        Shows(inner,
+            "╭━┯━┯━┯━╮", "┃a│b│c│d┃", "┠─┼─┼─┼─┨", "┃e│f│g│h┃", "┠─┼─┼─┼─┨", "┃i│j│k│l┃", "┠─┼─┼─┼─┨", "┃m│n│o│p┃", "╰━┷━┷━┷━╯");
+    }
+
+    [Fact]
+    public void Of_several_selected_cells_all_but_the_current_one_are_marked()
     {
         PadEditor editor = Open(Grid(0, 0, [1, 1], true, ["a", "b"], ["c", "d"])).Into();
         Assert.Equal(PadCellFlags.Header, editor.Layout.Blocks[0].Row(1)[1].Flags);
@@ -404,7 +421,7 @@ public class LayoutTests
         PadBlockView view = editor.Layout.Blocks[0];
 
         Assert.Equal(PadCellFlags.Selected | PadCellFlags.Header, view.Row(1)[1].Flags);
-        Assert.Equal(PadCellFlags.Selected | PadCellFlags.Header, view.Row(1)[3].Flags);
+        Assert.Equal(PadCellFlags.Header, view.Row(1)[3].Flags);
         Assert.Equal(PadCellFlags.None, view.Row(3)[1].Flags);
         Assert.Equal(StyleRole.TableBorder, view.Row(1)[2].Style.Role);
     }

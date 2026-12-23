@@ -375,6 +375,19 @@ travel, Ctrl+A selects all of the text, items or cells, Ctrl+C, Ctrl+X and Ctrl+
 undo and redo, F2 sets the caption of the block, and Alt+O lists the captions to go to one. The palette also has column width,
 new column, remove row and column, header row and fit to content.
 
+On the canvas an arrow goes one cell, and faster while you hold it down. It stops at the edge of each block. In a terminal
+that does not report held keys every arrow is fast, and Alt+arrow goes one cell.
+
+### Mouse
+
+- **Click** a block to be on it, and click it again to go in. Inside a list or grid, a click goes to the item or cell.
+- **Double-click** to go into the text at that place, and inside a text to select a word. On the empty canvas it opens the
+  menu of new blocks.
+- **Drag** a block to move it, or its edge or corner to resize it. In a block that you are in, a drag selects items, cells
+  or text. On the empty canvas it moves the view.
+- **Right-click** for a menu of the commands at that place.
+- **Wheel** moves the view, with Shift sideways.
+
 ### Saving
 
 A scratchpad saves itself: every change is written at once, in the background. The tab is marked `*` only when a write

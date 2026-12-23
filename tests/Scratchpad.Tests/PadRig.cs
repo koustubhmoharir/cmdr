@@ -117,6 +117,7 @@ internal sealed class PadRig
         DialogScope.Mark(session.View);
         root.Add(session.View);
         var rig = new PadRig(app, root, host, session, path, width, height);
+        rig.Window.ReportsHeldKeys = true;
         try
         {
             UiScenario.Run(app, root, () => Activated(rig, steps));
@@ -146,6 +147,44 @@ internal sealed class PadRig
         }
 
         App.LayoutAndDraw();
+    }
+
+    /// <summary>An arrow as the terminal repeats it while it is held down.</summary>
+    public void Hold(Key key) => Press(new Key(key) { EventType = KeyEventType.Repeat });
+
+    /// <summary>Raises a mouse event at a canvas cell.</summary>
+    public void Mouse(MouseFlags flags, int x, int y)
+    {
+        PadPoint origin = Window.Canvas.Origin;
+        App.Mouse.RaiseMouseEvent(new Mouse { Flags = flags, ScreenPosition = new(x - origin.X, y - origin.Y) });
+        App.LayoutAndDraw();
+    }
+
+    /// <summary>A click as the terminal's events give it.</summary>
+    public void Click(int x, int y, bool again = false)
+    {
+        Mouse(MouseFlags.LeftButtonPressed, x, y);
+        Mouse(MouseFlags.LeftButtonReleased, x, y);
+        Mouse(again ? MouseFlags.LeftButtonDoubleClicked : MouseFlags.LeftButtonClicked, x, y);
+    }
+
+    public void DoubleClick(int x, int y)
+    {
+        Click(x, y);
+        Click(x, y, again: true);
+    }
+
+    /// <summary>A press, the motions to the given canvas cells and the release at the last.</summary>
+    public void Drag(int x, int y, params (int X, int Y)[] to)
+    {
+        Mouse(MouseFlags.LeftButtonPressed, x, y);
+        foreach ((int atX, int atY) in to)
+        {
+            Mouse(MouseFlags.LeftButtonPressed | MouseFlags.PositionReport, atX, atY);
+        }
+
+        Mouse(MouseFlags.LeftButtonReleased, to[^1].X, to[^1].Y);
+        Mouse(MouseFlags.LeftButtonClicked, to[^1].X, to[^1].Y);
     }
 
     public void Type(string text)
@@ -195,7 +234,9 @@ internal sealed class PadRig
     /// <summary>
     /// Presses a key that opens a modal menu or palette, and gives it the keys. Fails when nothing opens.
     /// </summary>
-    public void Menu(Key opener, params Key[] keys)
+    public void Menu(Key opener, params Key[] keys) => Menu(() => Press(opener), keys);
+
+    public void Menu(Action open, params Key[] keys)
     {
         using var watch = new DialogWatch(App, "A menu", top => top is CommandPaletteDialog, _ =>
         {
@@ -204,7 +245,7 @@ internal sealed class PadRig
                 App.Keyboard.RaiseKeyDownEvent(new Key(key));
             }
         });
-        Press(opener);
+        open();
         watch.Finish();
     }
 }

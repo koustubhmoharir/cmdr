@@ -1,6 +1,7 @@
 using Mdedit.Tui;
 using Scratchpad.Core.Canvas;
 using Shared.Tui;
+using Terminal.Gui.Drivers;
 using Terminal.Gui.Input;
 
 namespace Scratchpad.Tui;
@@ -35,6 +36,10 @@ internal sealed partial class PadWindow
     internal const string TooLargeForPad = "The scratchpad would be larger than 1 MB";
     internal const string PasteRefused = "Nothing was pasted: it goes on an empty place, on a grid cell or inside a text";
 
+    // The cells that an arrow goes on the canvas while it is held down.
+    private const int HeldColumns = 4;
+    private const int HeldRows = 2;
+
     private static readonly (Key Key, PadDirection Direction)[] Arrows =
     [
         (Key.CursorLeft, PadDirection.Left),
@@ -42,6 +47,15 @@ internal sealed partial class PadWindow
         (Key.CursorUp, PadDirection.Up),
         (Key.CursorDown, PadDirection.Down),
     ];
+
+    /// <summary>
+    /// Whether the terminal tells a key that is held down from one that is pressed again (the kitty keyboard protocol does).
+    /// A test sets it.
+    /// </summary>
+    internal bool? ReportsHeldKeys { get; set; }
+
+    private bool TellsHeldKeys => ReportsHeldKeys
+        ?? App?.Driver?.KittyKeyboardCapabilities?.Flags.HasFlag(KittyKeyboardFlags.ReportEventTypes) == true;
 
     private bool HandleKey(Key key)
     {
@@ -75,6 +89,13 @@ internal sealed partial class PadWindow
         foreach ((Key arrow, PadDirection direction) in Arrows)
         {
             if (key == arrow)
+            {
+                // Where the terminal does not tell, every arrow is a fast one, and Alt is for the single cell.
+                bool fast = key.EventType == KeyEventType.Repeat || !TellsHeldKeys;
+                bool sideways = direction is PadDirection.Left or PadDirection.Right;
+                _editor.Move(direction, cells: !fast ? 1 : sideways ? HeldColumns : HeldRows);
+            }
+            else if (key == arrow.WithAlt && _editor.Cursor is CanvasCursor && !TellsHeldKeys)
             {
                 _editor.Move(direction);
             }

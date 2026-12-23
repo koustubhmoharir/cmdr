@@ -46,10 +46,12 @@ public sealed class PadBlockView
 
     private bool IsGrid => _body.Block is GridBlock;
 
-    private (int Row, int Column)? CurrentCell => _cursor switch
+    // The first and last row and column of the selected cells, or of the current one.
+    private (int Top, int Left, int Bottom, int Right)? SelectedCells => _cursor switch
     {
-        GridCursor on => (on.Row, on.Column),
-        TextCursor { Place.Kind: TextPlaceKind.Cell } inside => (inside.Place.Row, inside.Place.Column),
+        GridCursor on => (Math.Min(on.Row, on.AnchorRow), Math.Min(on.Column, on.AnchorColumn),
+            Math.Max(on.Row, on.AnchorRow), Math.Max(on.Column, on.AnchorColumn)),
+        TextCursor { Place: { Kind: TextPlaceKind.Cell } place } => (place.Row, place.Column, place.Row, place.Column),
         _ => null,
     };
 
@@ -68,8 +70,9 @@ public sealed class PadBlockView
             for (int column = 0; column < inner; column++)
             {
                 bool junction = IsJunction(column + _scrollX);
-                bool heavy = IsBesideCurrent(column + _scrollX, top ? _scrollY - 1 : _scrollY + Rect.Height - 2);
-                columns[column] = heavy ? Strong("━") : Border(junction ? top ? "┬" : "┴" : "─", top ? PadEdges.Top : PadEdges.Bottom);
+                // Next to the selected cells, also where the border cuts them.
+                bool heavy = IsWithinColumns(column + _scrollX) && IsWithinRows(top ? _scrollY : _scrollY + Rect.Height - 3);
+                columns[column] = heavy ? Strong(junction ? top ? "┯" : "┷" : "━") : Border(junction ? top ? "┬" : "┴" : "─", top ? PadEdges.Top : PadEdges.Bottom);
             }
 
             if (top)
@@ -96,13 +99,15 @@ public sealed class PadBlockView
         Array.Fill(columns, new PadCell(" ", 1, Plain, PadCellKind.Content, PadCellFlags.None));
         bool rule = Content(columns, row - 1 + _scrollY);
         bool notched = _cursor is OnBlockCursor on && on.Cell.Y == Rect.Y + row;
-        cells.Add(notched ? Strong(rule ? "┽" : "┥") : Side(_scrollX - 1, rule ? "├" : "│", PadEdges.Left));
+        cells.Add(notched ? Strong(rule ? "┽" : "┥") : Side(_scrollX, rule ? "├" : "│", PadEdges.Left));
         Add(cells, columns);
-        cells.Add(notched ? Strong(rule ? "┾" : "┝") : Side(_scrollX + inner, rule ? "┤" : "│", PadEdges.Right));
+        cells.Add(notched ? Strong(rule ? "┾" : "┝") : Side(_scrollX + inner - 1, rule ? "┤" : "│", PadEdges.Right));
         return cells.ToImmutable();
 
         PadCell Side(int column, string text, PadEdges side) =>
-            !rule && IsBesideCurrent(column, row - 1 + _scrollY) ? Strong("┃") : Border(text, side);
+            IsWithinRows(row - 1 + _scrollY) && IsWithinColumns(column)
+                ? Strong(!rule ? "┃" : side == PadEdges.Left ? "┠" : "┨")
+                : Border(text, side);
     }
 
     private static void Add(ImmutableArray<PadCell>.Builder cells, PadCell?[] columns)
@@ -131,31 +136,27 @@ public sealed class PadBlockView
     // A line between the cells of a grid, at a column and row of the content. It is on no side of the block, so it has the
     // colour of the cursor when all four sides have it.
     private PadCell InnerLine(string text, int column, int row) =>
-        IsBesideCurrent(column, row) ? Strong(text == "─" ? "━" : "┃") : Border(text, PadEdges.None);
+        !IsOutline(column, row) ? Border(text, PadEdges.None)
+            : Strong(text == "─" ? "━" : text == "│" ? "┃" : IsWithinColumns(column) ? "┿" : "╂");
 
     // A line at the place of the cursor itself.
     private static PadCell Strong(string text) => new(text, 1, Line, PadCellKind.CursorLine, PadCellFlags.None);
 
-    // Whether a column and row of the content are beside the current cell, where its lines are heavy. The junctions at its
-    // corners are not: their arms reach into the lines of other cells. The border of the block counts as the column or row next
-    // to the shown content.
-    private bool IsBesideCurrent(int column, int row)
-    {
-        if (CurrentCell is not var (cellRow, cellColumn))
-        {
-            return false;
-        }
+    // Whether a column and row of the content are on the outline of the selected cells, where the lines are heavy. The junctions
+    // at its corners are not: their arms reach into the lines of other cells.
+    private bool IsOutline(int column, int row) =>
+        (IsWithinColumns(column) && (IsWithinRows(row + 1) != IsWithinRows(row - 1)) && !IsWithinRows(row))
+        || (IsWithinRows(row) && (IsWithinColumns(column + 1) != IsWithinColumns(column - 1)) && !IsWithinColumns(column));
 
-        int left = _body.ColumnLefts[cellColumn];
+    private bool IsWithinColumns(int column) =>
+        SelectedCells is { } cells && column >= _body.ColumnLefts[cells.Left] && column < RightOf(cells.Right);
 
-        // The last column is padded to the width of the block.
-        int right = cellColumn == _body.ColumnWidths.Length - 1 ? int.MaxValue : left + _body.ColumnWidths[cellColumn];
-        int top = _body.RowTops[cellRow];
-        int bottom = top + _body.RowHeights[cellRow];
-        bool across = column >= left && column < right;
-        bool down = row >= top && row < bottom;
-        return (across && row >= top - 1 && row <= bottom) || (down && column >= left - 1 && column <= right);
-    }
+    private bool IsWithinRows(int row) => SelectedCells is { } cells
+        && row >= _body.RowTops[cells.Top] && row < _body.RowTops[cells.Bottom] + _body.RowHeights[cells.Bottom];
+
+    // The column after a grid column. The last one is padded to the width of the block.
+    private int RightOf(int column) =>
+        column == _body.ColumnWidths.Length - 1 ? int.MaxValue : _body.ColumnLefts[column] + _body.ColumnWidths[column];
 
     private static PadTick Tick(int x, int y, string text) =>
         new(new PadPoint(x, y), Strong(text));
@@ -363,11 +364,11 @@ public sealed class PadBlockView
         return selected ? flags | PadCellFlags.Selected : flags;
     }
 
-    // Only a selection of several cells has a background; the current cell is shown by its lines.
+    // In a selection of several cells all but the current one have a background; the lines around them show the rest.
     private PadCellFlags GridFlags(int row, int column)
     {
         bool selected = _cursor is GridCursor on
-            && (on.Row != on.AnchorRow || on.Column != on.AnchorColumn)
+            && (on.Row != row || on.Column != column)
             && row >= Math.Min(on.Row, on.AnchorRow) && row <= Math.Max(on.Row, on.AnchorRow)
             && column >= Math.Min(on.Column, on.AnchorColumn) && column <= Math.Max(on.Column, on.AnchorColumn);
         return selected ? PadCellFlags.Selected : PadCellFlags.None;

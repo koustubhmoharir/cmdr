@@ -113,6 +113,28 @@ internal static class Graphemes
         return offset;
     }
 
+    /// <summary>The word at an offset, by the same rules; empty on a blank and at the end of a line.</summary>
+    public static (int Start, int End) WordAt(string text, int offset)
+    {
+        WordClass word = ClassAt(text, offset);
+        int start = offset;
+        int end = offset;
+        if (word is WordClass.Letters or WordClass.Symbols)
+        {
+            while (start > 0 && ClassAt(text, Previous(text, start)) == word)
+            {
+                start = Previous(text, start);
+            }
+
+            while (ClassAt(text, end) == word)
+            {
+                end = Next(text, end);
+            }
+        }
+
+        return (start, end);
+    }
+
     private static WordClass ClassAt(string text, int offset)
     {
         if (offset >= text.Length || text[offset] == '\n')

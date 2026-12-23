@@ -9,7 +9,7 @@ namespace Scratchpad.Tui;
 
 /// <summary>
 /// The canvas as far as it shows: the blocks that meet the viewport, in the order of <see cref="PadLayout.Blocks"/>, clipped at
-/// the edges, and the terminal's cursor. It draws and scrolls; its keys and pastes are taken by the window.
+/// the edges, and the terminal's cursor. It draws and scrolls; its keys, pastes and mouse are taken by the window.
 /// </summary>
 internal sealed class PadView : View
 {
@@ -32,6 +32,9 @@ internal sealed class PadView : View
     /// <summary>Takes a key; returns whether it was one of the editor's.</summary>
     public Func<Key, bool>? Keys { get; set; }
 
+    /// <summary>Takes a mouse event; returns whether it did something with it.</summary>
+    public Func<Mouse, bool>? Pointer { get; set; }
+
     /// <summary>Raised with the text of the terminal's paste.</summary>
     public event Action<string>? TextPasted;
 
@@ -46,6 +49,9 @@ internal sealed class PadView : View
             Show();
         }
     }
+
+    /// <summary>The canvas cell at a position of the view.</summary>
+    public PadPoint CellAt(System.Drawing.Point position) => new(_origin.X + position.X, _origin.Y + position.Y);
 
     /// <summary>The screen cell of the cursor, for a menu that opens at it.</summary>
     public System.Drawing.Point CursorScreenPosition
@@ -110,7 +116,8 @@ internal sealed class PadView : View
 
     private static int Within(int value, int least, int most) => Math.Min(Math.Max(value, least), most);
 
-    private void Show()
+    /// <summary>Draws the pad and the cursor again, without scrolling.</summary>
+    public void Show()
     {
         UpdateCursor();
         SetNeedsDraw();
@@ -136,6 +143,8 @@ internal sealed class PadView : View
     }
 
     protected override bool OnKeyDown(Key key) => Keys?.Invoke(key) == true || base.OnKeyDown(key);
+
+    protected override bool OnMouseEvent(Mouse mouse) => Pointer?.Invoke(mouse) == true || base.OnMouseEvent(mouse);
 
     protected override bool OnPaste(string text)
     {

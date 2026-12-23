@@ -27,6 +27,10 @@ internal sealed class FormattedText
     /// <summary>The columns of mdedit's fold gutter, which a scratchpad does not have.</summary>
     private const int Gutter = 2;
 
+    // What is parsed in front of an item and of a cell.
+    private const string ItemStart = "* ";
+    private const string CellStart = "[%hardbreaks]\nx\n";
+
     private readonly ICodeColorizer? _colorizer;
     private readonly IIncludeSource? _includes;
     private Dictionary<(FormattedKind, string), Entry> _new = [];
@@ -49,7 +53,7 @@ internal sealed class FormattedText
     {
         Entry entry = Find(kind, text);
         int skipped = kind == FormattedKind.Cell ? 1 : 0;
-        TextRows natural = entry.Natural ??= Lay(entry.Document, Unbounded, skipped);
+        TextRows natural = entry.Natural ??= Lay(entry, Unbounded, skipped);
         if (natural.Width <= width)
         {
             return natural;
@@ -62,7 +66,7 @@ internal sealed class FormattedText
                 entry.Wrapped.Clear();
             }
 
-            entry.Wrapped[width] = rows = Lay(entry.Document, width, skipped);
+            entry.Wrapped[width] = rows = Lay(entry, width, skipped);
         }
 
         return rows;
@@ -81,7 +85,7 @@ internal sealed class FormattedText
 
         if (!_old.TryGetValue(key, out entry))
         {
-            entry = new Entry(Parse(kind, text));
+            entry = new Entry(Parse(kind, text), Offsets(kind, text));
         }
 
         if (_size > Capacity)
@@ -126,32 +130,63 @@ internal sealed class FormattedText
         IEnumerable<string> rest = lines.Skip(1).Select(line => LineText.Encode(line, LinePlace.Continuation));
         if (kind == FormattedKind.Item)
         {
-            return string.Join('\n', rest.Prepend("* " + LineText.Encode(lines[0], LinePlace.ItemStart, outermost: true)));
+            return string.Join('\n', rest.Prepend(ItemStart + LineText.Encode(lines[0], LinePlace.ItemStart, outermost: true)));
         }
 
         // A cell is a paragraph that keeps its line breaks. A line in front of the text keeps its first line from being read
         // as anything that only a first line can be; its row is left out again.
-        return "[%hardbreaks]\nx\n" + string.Join('\n', lines.Select(line => LineText.Encode(line, LinePlace.Continuation)));
+        return CellStart + string.Join('\n', lines.Select(line => LineText.Encode(line, LinePlace.Continuation)));
     }
 
-    private static TextRows Lay(RenderDocument document, int width, int skipped)
+    /// <summary>
+    /// The offset in an item or cell for each offset of <see cref="Source"/>, which adds to it; null for a block, whose text is
+    /// parsed as it is.
+    /// </summary>
+    private static int[]? Offsets(FormattedKind kind, string text)
     {
-        DocumentLayout layout = DocumentLayout.Build(document, width + Gutter, new LayoutCache());
+        if (kind == FormattedKind.Block)
+        {
+            return null;
+        }
+
+        string source = Source(kind, text);
+        var offsets = new int[source.Length + 1];
+        int offset = 0;
+        for (int index = kind == FormattedKind.Item ? ItemStart.Length : CellStart.Length; index < source.Length; index++)
+        {
+            offsets[index] = offset;
+            offset += offset < text.Length && source[index] == text[offset] ? 1 : 0;
+        }
+
+        offsets[^1] = text.Length;
+        return offsets;
+    }
+
+    private TextRows Lay(Entry entry, int width, int skipped)
+    {
+        // Text that an include brought has no place in the source: the nearest one is taken.
+        int OffsetOf(int offset) => entry.Offsets is { } offsets
+            ? offsets[Math.Clamp(offset - _prefix.Length, 0, offsets.Length - 1)]
+            : Math.Max(0, offset - _prefix.Length);
+
+        DocumentLayout layout = DocumentLayout.Build(entry.Document, width + Gutter, new LayoutCache());
         var rows = new TextRow[Math.Max(0, layout.LineCount - skipped)];
         for (int line = 0; line < rows.Length; line++)
         {
             ImmutableArray<Cell> cells = layout.Line(line + skipped).Cells;
+            int start = layout.BaseOffset(line + skipped);
             var glyphs = new List<Glyph>(Math.Max(0, cells.Length - Gutter));
             int column = 0;
             bool rule = false;
             for (int index = Gutter; index < cells.Length; index++)
             {
                 Cell cell = cells[index];
+                int offset = cell.IsMapped ? OffsetOf(start + cell.Offset) : -1;
                 rule |= cell.Style.Role == StyleRole.ThematicBreak;
                 if (cell.Text == "\t")
                 {
                     int size = 4 - (column % 4);
-                    glyphs.Add(new Glyph(" ", size, cell.Style, -1));
+                    glyphs.Add(new Glyph(" ", size, cell.Style, offset));
                     column += size;
                 }
                 else if (cell.Width == 0 && cell.Text.Length > 0 && !char.IsControl(cell.Text[0]))
@@ -164,7 +199,7 @@ internal sealed class FormattedText
                 else if (cell.Text.Length > 0)
                 {
                     (string shown, int size) = TextRows.Shown(cell.Text);
-                    glyphs.Add(new Glyph(shown, size, cell.Style, -1));
+                    glyphs.Add(new Glyph(shown, size, cell.Style, offset));
                     column += size;
                 }
             }
@@ -175,9 +210,12 @@ internal sealed class FormattedText
         return new TextRows(rows);
     }
 
-    private sealed class Entry(RenderDocument document)
+    private sealed class Entry(RenderDocument document, int[]? offsets)
     {
         public RenderDocument Document { get; } = document;
+
+        /// <summary>See <see cref="FormattedText.Offsets"/>.</summary>
+        public int[]? Offsets { get; } = offsets;
 
         public TextRows? Natural { get; set; }
 

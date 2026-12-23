@@ -69,13 +69,16 @@ The cursor is always at one of these places. Enter goes one level in and Esc one
 
 | Place | Arrows | Shift+arrow | Alt+arrow | Ctrl+arrow |
 | --- | --- | --- | --- | --- |
-| Canvas | One cell | | | Nearest block |
+| Canvas | One cell; held down, 4 columns or 2 rows | | | Nearest block |
 | On an edge | Along the edge, onto the block, or off it | Resize: the edge moves, and the cursor with it | | Nearest block |
 | On a block | To the edge on that side | Move the block | | Nearest block |
 | On a list item | Up, Down: other items. Left: parent. Right: first child | Select several items | Up, Down: move the item. Left, Right: its level | Nearest block |
 | On a grid cell | Other cells | Select several cells | Move the row or column | Nearest block |
 | Inside text, an item or a cell | Text cursor | Select text | | Left, Right: by word |
 
+- **Held arrows** go faster on the canvas only, and stop at the edge of a block, so that none is jumped over. This needs a
+  terminal that reports repeated keys (kitty keyboard protocol). Elsewhere every arrow goes 4 columns or 2 rows, and Alt+arrow
+  goes one cell.
 - **Crossing a block** takes the cursor from the canvas to the edge, onto the block, to the opposite edge and off it. On the
   block it keeps the row and column it came by: from the left on row 5, Right leads to the right edge at row 5, and Up to the
   top edge at the column it came by.
@@ -89,6 +92,23 @@ The cursor is always at one of these places. Enter goes one level in and Esc one
 - **Nearest block.** Of the blocks that lie in the direction, those that overlap the current row or column range come before
   others; the distance counts a row as two columns. The cursor lands on the block. The opposite arrow leads back.
 - **Tab, Shift+Tab** outside of items, cells and text step through all blocks, those hidden behind others included.
+
+## The mouse
+
+| Place | Click | Double click | Drag |
+| --- | --- | --- | --- |
+| Canvas | Cursor there | Menu of new blocks | Moves the view |
+| Edge | Cursor there | | Moves the edge; on a corner both |
+| Block | Onto the block; when the cursor is on it already, in | Into the text there | Moves the block |
+| Item or cell, with the cursor in the block | Onto the item or cell | Into its text | Selects items or cells |
+| Text, with the cursor inside one | Text cursor there | Selects the word | Selects text |
+
+- The place under the pointer decides, as Shift+arrow does by the place of the cursor. One drag is one step of undo.
+- A click on formatted text finds the same character in the source, by the offsets that mdedit's layout keeps.
+- **Right click** puts the cursor there and shows the commands of that place in a menu. A selection under the pointer stays.
+- **The wheel** moves the view, with Shift or a horizontal wheel sideways. The cursor stays; the next key brings it back into view.
+- The view does not follow the cursor for the mouse, so that what is under the pointer stays there. While an edge or block is
+  dragged to the border of the view, or a selection past it, each motion moves the view by one cell.
 
 ## Editing
 
@@ -151,7 +171,7 @@ The cursor is always at one of these places. Enter goes one level in and Esc one
 
 - **On an item** its bullet is highlighted, and those of all selected items.
 - **On a grid**, on a cell and inside one, all lines of the grid are coloured. Those around the current cell are thick up to
-  the junctions. Several selected cells have the dimmed highlight.
+  the junctions. Several selected cells have thick lines around all of them, and all but the current one the dimmed highlight.
 
   ```
   ╭────┬───╮
@@ -193,5 +213,5 @@ mdedit's table view joins the lines of a cell into one, so grid cells need a lay
 
 ## Later
 
-The mouse, search, copying blocks, following links, remembering the view, blocks inside items and cells, and csvedit's
+Search, copying blocks, following links, remembering the view, blocks inside items and cells, and csvedit's
 formulas in grids.

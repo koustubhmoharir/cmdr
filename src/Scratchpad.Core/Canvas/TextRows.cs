@@ -8,7 +8,7 @@ namespace Scratchpad.Core.Canvas;
 /// <param name="Text">What is drawn; a blank for a tab.</param>
 /// <param name="Width">The columns it takes.</param>
 /// <param name="Style">The look.</param>
-/// <param name="Offset">In source rows, the offset of the source character; else -1.</param>
+/// <param name="Offset">The offset of the source character; -1 for what a formatted text shows without one.</param>
 internal readonly record struct Glyph(string Text, int Width, CellStyle Style, int Offset);
 
 /// <summary>One shown row of a text. A source row has one glyph for every place the caret can be on it.</summary>
@@ -79,6 +79,56 @@ internal sealed class TextRows
         }
 
         return offset;
+    }
+
+    /// <summary>The offset at a row and column of source rows; above them the start and below them the end of the text.</summary>
+    public int SourceOffsetAt(int row, int column, int length) =>
+        row < 0 ? 0 : row >= Count ? length : OffsetAt(row, column);
+
+    /// <summary>
+    /// The offset in the source of what formatted rows show at a row and column. Right of the last character of a line it is
+    /// the end of the line, its markup included.
+    /// </summary>
+    public int FormattedOffsetAt(int row, int column, string text)
+    {
+        if (row < 0 || text.Length == 0)
+        {
+            return 0;
+        }
+
+        if (row >= Count)
+        {
+            return text.Length;
+        }
+
+        int at = 0;
+        int last = -1;
+        foreach (Glyph glyph in Rows[row].Glyphs)
+        {
+            at += glyph.Width;
+            if (glyph.Offset >= 0)
+            {
+                if (at > column)
+                {
+                    return glyph.Offset;
+                }
+
+                last = glyph.Offset;
+            }
+        }
+
+        int next = Rows.Skip(row + 1).SelectMany(below => below.Glyphs).Select(glyph => glyph.Offset).FirstOrDefault(offset => offset >= 0, -1);
+        if (last < 0)
+        {
+            // An empty row is the line before the next text.
+            return next <= 0 ? text.Length : Math.Max(0, text.LastIndexOf('\n', Math.Min(next, text.Length) - 1));
+        }
+
+        int end = text.IndexOf('\n', Math.Min(last, text.Length));
+        end = end < 0 ? text.Length : end;
+
+        // The line can go on in the next row.
+        return next >= 0 && next <= end ? Graphemes.Next(text, last) : end;
     }
 
     public int FirstOffset(int row) => _firstOffsets[row];

@@ -42,7 +42,7 @@ public class CanvasPropertyTests
             return flag && editor.Enter() ? "into a text" : "into a block";
         }
 
-        switch (random.Next(34))
+        switch (random.Next(38))
         {
             case 0 or 1 or 2 or 3 or 4 or 5:
                 editor.Move(direction, flag);
@@ -106,6 +106,26 @@ public class CanvasPropertyTests
                 var cell = new PadPoint(random.Next(60) - 30, random.Next(30) - 15);
                 editor.PlaceAt(cell);
                 return $"PlaceAt {cell}";
+            case 33:
+                editor.Move(direction, cells: 4);
+                return $"Move {direction} by 4";
+            case 34 or 35 or 36:
+                // Near the cursor, so that the content of its block is hit often.
+                PadPoint near = editor.Layout.CursorCell;
+                var at = new PadPoint(near.X + random.Next(9) - 4, near.Y + random.Next(5) - 2);
+                switch (random.Next(4))
+                {
+                    case 0:
+                        return $"PressAt {at} {editor.PressAt(at)}";
+                    case 1:
+                        return $"ClickAt {at} {editor.ClickAt(at)}";
+                    case 2:
+                        return $"DoubleClickAt {at} {editor.DoubleClickAt(at)}";
+                    default:
+                        _ = editor.IsSelectedAt(at);
+                        return $"DragTo {at} {editor.DragTo(at)}";
+                }
+
             default:
                 return editor.Pad.Blocks.Length > 0
                     ? $"GoTo {editor.GoTo(editor.Pad.Blocks[random.Next(editor.Pad.Blocks.Length)].Id)}"
@@ -133,8 +153,8 @@ public class CanvasPropertyTests
                 bool notched = block.Id == (editor.Cursor as OnBlockCursor)?.Block && block.Rect.Y + row == layout.CursorCell.Y;
                 bool onCell = block.Id == (editor.Cursor as ContentCursor)?.Block
                     && editor.Cursor is GridCursor or TextCursor { Place.Kind: TextPlaceKind.Cell };
-                Assert.Contains(cells[0].Text, notched ? "┥┽" : onCell ? "╭╰│├┃" : "╭╰│├");
-                Assert.Contains(cells[^1].Text, notched ? "┝┾" : onCell ? "╮╯│┤┃" : "╮╯│┤");
+                Assert.Contains(cells[0].Text, notched ? "┥┽" : onCell ? "╭╰│├┃┠" : "╭╰│├");
+                Assert.Contains(cells[^1].Text, notched ? "┝┾" : onCell ? "╮╯│┤┃┨" : "╮╯│┤");
                 Assert.All(cells, cell => Assert.True(cell.Text.Length > 0 && !cell.Text.Any(char.IsControl), cell.Text));
             }
         }

@@ -15,7 +15,8 @@ namespace Scratchpad.Tui;
 /// The window of one scratchpad: the canvas, the message line and the key hints. Every change of the pad goes to the saver.
 /// </summary>
 /// <remarks>
-/// This part has the state and the session's work; the others have the keys (<c>PadWindow.Keys.cs</c>), the palette and the
+/// This part has the state and the session's work; the others have the keys (<c>PadWindow.Keys.cs</c>), the mouse
+/// (<c>PadWindow.Mouse.cs</c>), the palette and the
 /// dialogs (<c>PadWindow.Commands.cs</c>) and the questions about the file (<c>PadWindow.Questions.cs</c>).
 /// </remarks>
 internal sealed partial class PadWindow : Window
@@ -49,7 +50,7 @@ internal sealed partial class PadWindow : Window
         }
 
         BorderStyle = LineStyle.None;
-        _view = new PadView(_editor) { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill(2), Keys = HandleKey };
+        _view = new PadView(_editor) { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill(2), Keys = HandleKey, Pointer = HandleMouse };
         _view.TextPasted += text => PasteText(text);
         Add(_view, _message, _hints);
         WriteRaw = sequence => App?.Driver?.WriteRaw(sequence);
@@ -204,7 +205,16 @@ internal sealed partial class PadWindow : Window
         }
 
         ShowHints();
-        _view.Follow();
+        if (_byMouse)
+        {
+            // The place under the pointer stays there.
+            _view.Show();
+        }
+        else
+        {
+            _view.Follow();
+        }
+
         if (padChanged)
         {
             SessionChanged?.Invoke();
