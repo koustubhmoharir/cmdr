@@ -1,3 +1,5 @@
+using Mdedit.Core.Editing;
+
 namespace Scratchpad.Core.Canvas;
 
 /// <summary>Where the cursor is. Exactly one of the derived records; all are immutable.</summary>
@@ -98,6 +100,8 @@ public readonly record struct TextPlace(TextPlaceKind Kind, int Row, int Column)
 /// <param name="Wanted">The column that Up and Down keep, in the content of the block, or null.</param>
 public sealed record TextCursor(int Block, TextPlace Place, int Offset, int Anchor, int? Wanted) : ContentCursor(Block)
 {
+    internal EditableText? Editing { get; init; }
+
     /// <summary>Whether this text is shown as source.</summary>
     public bool Source { get; init; }
 

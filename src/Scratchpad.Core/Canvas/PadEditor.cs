@@ -60,13 +60,13 @@ public sealed partial class PadEditor
         {
             if (Cursor is not TextCursor { Source: false } cursor || Find(cursor.Block) is not { } block) return string.Empty;
             var style = _typingStyle ?? Mdedit.Core.Editing.AsciidocEditing.StyleAt(
-                _formatted.FormatSource(KindOf(cursor.Place), TextOf(block, cursor.Place)), cursor.Offset);
+                _formatted.FormatSource(KindOf(cursor.Place), TextOf(block, cursor.Place)), cursor.Editing?.ActiveSpan?.Start ?? cursor.Offset);
             return string.Join(" ", new[] { style.Bold ? "Bold" : null, style.Italic ? "Italic" : null, style.Color }.Where(part => part is not null));
         }
     }
 
     /// <summary>Switches the current text between formatted and source views.</summary>
-    public bool ToggleSource() => Cursor is TextCursor text && Command(Run.None, () => Select(text with { Source = !text.Source }));
+    public bool ToggleSource() => Cursor is TextCursor text && Command(Run.None, () => Select(text with { Source = !text.Source, Editing = null }));
 
     /// <summary>Opens a pad with the cursor on the canvas cell (0, 0), or on the block there.</summary>
     /// <param name="pad">The scratchpad.</param>
@@ -153,6 +153,7 @@ public sealed partial class PadEditor
                 {
                     EdgeCursor edge => edge with { Block = next.Id, Cell = new PadPoint(edge.Cell.X + delta.X, edge.Cell.Y + delta.Y) },
                     OnBlockCursor on => on with { Block = next.Id, Cell = new PadPoint(on.Cell.X + delta.X, on.Cell.Y + delta.Y) },
+                    TextCursor text => text with { Block = next.Id, Editing = null },
                     _ => bound with { Block = next.Id },
                 };
             }
@@ -237,13 +238,23 @@ public sealed partial class PadEditor
         return true;
     }
 
+    /// <summary>Accept the current source projection at an explicit save. Autosave only reads Pad.</summary>
+    public void NormalizeText()
+    {
+        if (Cursor is not TextCursor cursor) return;
+        Cursor = cursor with { Editing = null };
+        _typingStyle = null;
+        _run = Run.None;
+        Show(false);
+    }
+
     private void Show(bool padChanged)
     {
         _layout = null;
         if (Cursor is TextCursor current && Find(current.Block) is { } holder)
         {
             string value = TextOf(holder, current.Place);
-            Cursor = current with { ActiveSpan = current.Source ? null : _formatted.ActiveSpan(KindOf(current.Place), value, current.Offset) };
+            Cursor = current with { ActiveSpan = current.Source ? null : current.Editing?.ActiveSpan ?? _formatted.ActiveSpan(KindOf(current.Place), value, current.Offset) };
         }
 
         if (Cursor is GridCursor grid)

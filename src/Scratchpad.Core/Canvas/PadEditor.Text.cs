@@ -220,7 +220,7 @@ public sealed partial class PadEditor
 
         // What was inserted or left can join its neighbours to one grapheme cluster.
         int caret = Graphemes.Snap(text, from + inserted.Length);
-        return Apply(Pad.With(WithText(block, cursor.Place, text)), cursor with { Offset = caret, Anchor = caret, Wanted = null });
+        return Apply(Pad.With(WithText(block, cursor.Place, text)), cursor with { Offset = caret, Anchor = caret, Wanted = null, Editing = null });
     }
 
     private bool ReplaceVisible(TextCursor cursor, int from, int to, string inserted, bool paste = false)
@@ -228,7 +228,18 @@ public sealed partial class PadEditor
         if (from == to && inserted.Length == 0) return false;
         PadBlock block = Find(cursor.Block)!;
         string old = TextOf(block, cursor.Place);
-        AsciidocPlan plan = AsciidocEditing.Replace(_formatted.FormatSource(KindOf(cursor.Place), old), from, to, inserted, _typingStyle, paste);
+        FormatSource source = _formatted.FormatSource(KindOf(cursor.Place), old);
+        if (!paste && from == to && inserted.Length > 0 &&
+            (cursor.Editing is { HasUnnormalizedStyle: true } || _typingStyle is null || _typingStyle == AsciidocEditing.StyleAt(source, from)))
+        {
+            EditableText? editing = EditableText.At(source, from, asciidoc: true, previous: cursor.Editing);
+            if (editing?.Insert(inserted) is { Change: ViewEditResult.Replacement replacement } transaction)
+            {
+                return ApplyEditing(cursor, block, old, replacement, transaction.After);
+            }
+        }
+
+        AsciidocPlan plan = AsciidocEditing.Replace(source, from, to, inserted, _typingStyle, paste);
         if (plan.Refusal is { } refusal)
         {
             LastEditError = refusal;
@@ -247,12 +258,21 @@ public sealed partial class PadEditor
             }
 
             _merge = false;
-            Apply(literalPad, cursor with { Offset = literalCaret, Anchor = literalCaret, Wanted = null });
+            Apply(literalPad, cursor with { Offset = literalCaret, Anchor = literalCaret, Wanted = null, Editing = null });
             _merge = false;
-            return Apply(finalPad, cursor with { Offset = caret, Anchor = caret, Wanted = null });
+            return Apply(finalPad, cursor with { Offset = caret, Anchor = caret, Wanted = null, Editing = null });
         }
 
-        return Apply(Pad.With(WithText(block, cursor.Place, plan.Text)), cursor with { Offset = caret, Anchor = caret, Wanted = null });
+        return Apply(Pad.With(WithText(block, cursor.Place, plan.Text)), cursor with { Offset = caret, Anchor = caret, Wanted = null, Editing = null });
+    }
+
+    private bool ApplyEditing(TextCursor cursor, PadBlock block, string old, ViewEditResult.Replacement replacement, EditableText after)
+    {
+        string updated = string.Concat(old.AsSpan(0, replacement.Start), replacement.Text,
+            old.AsSpan(replacement.Start + replacement.Length));
+        int position = Graphemes.Snap(updated, replacement.Caret);
+        return Apply(Pad.With(WithText(block, cursor.Place, updated)),
+            cursor with { Offset = position, Anchor = position, Wanted = null, Editing = after });
     }
 
     private (int Start, int End)? VisibleCharacter(TextCursor cursor, bool forward)
@@ -302,7 +322,13 @@ public sealed partial class PadEditor
             return cursor.Source ? Splice(cursor, from, to, string.Empty) : ReplaceVisible(cursor, from, to, string.Empty);
         }
 
-        string current = TextOf(Find(cursor.Block)!, cursor.Place);
+        PadBlock block = Find(cursor.Block)!;
+        string current = TextOf(block, cursor.Place);
+        if (!cursor.Source && EditableText.At(_formatted.FormatSource(KindOf(cursor.Place), current),
+                cursor.Offset, true, cursor.Editing)?.Backspace() is { Change: ViewEditResult.Replacement change } transaction)
+        {
+            return ApplyEditing(cursor, block, current, change, transaction.After);
+        }
         if (!cursor.Source && cursor.Offset > 0 && current[cursor.Offset - 1] == '\n')
         {
             return Splice(cursor, cursor.Offset - 1, cursor.Offset, string.Empty);

@@ -140,7 +140,9 @@ The cursor is always at one of these places. Enter goes one level in and Esc one
   On items and cells they change the whole text of the selected ones. Each colour in the menu previews its foreground and background.
 - **Source and formatted text.** Text stays formatted when the cursor enters a block, item or cell. Alt+E toggles its source.
   Left and Right cross hidden delimiters at the same screen column. An underline marks the active phrase. Completing markup
-  creates a separate undo step so the first undo restores the literal characters. Autosave sees the completed edit.
+  creates a separate undo step so the first undo restores the literal characters. Autosave reads the current serializable pad.
+  A cursor can hold a styled run with trailing spaces across autosaves. The next word extends that run,
+  including its colour. Leaving the run, explicit save or switching to source accepts the current projection.
 - **Typing** on the empty canvas starts a text block with its first character at the cursor. Pasting there does the same. On a grid cell it replaces the text, as in csvedit. On a list item
   and on a block it does nothing, so that a stray key does not wipe out text.
 - **F2** on a block edits its caption.

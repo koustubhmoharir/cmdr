@@ -67,9 +67,11 @@ public sealed partial class PadEditor
         string old = TextOf(Find(cursor.Block)!, cursor.Place);
         if (!cursor.Source && cursor.Offset == cursor.Anchor)
         {
-            AsciidocStyle style = _typingStyle ?? AsciidocEditing.StyleAt(_formatted.FormatSource(KindOf(cursor.Place), old), cursor.Offset);
+            int styleOffset = cursor.Editing is { HasUnnormalizedStyle: true, ActiveSpan: { } active } ? active.Start : cursor.Offset;
+            AsciidocStyle style = _typingStyle ?? AsciidocEditing.StyleAt(_formatted.FormatSource(KindOf(cursor.Place), old), styleOffset);
             _typingStyle = format.Kind == InlineFormatKind.Role ? style with { Color = color }
                 : format == InlineFormat.Bold ? style with { Bold = !style.Bold } : style with { Italic = !style.Italic };
+            Cursor = cursor with { Editing = null };
             _run = Run.None;
             Show(false);
             return null;
@@ -94,7 +96,7 @@ public sealed partial class PadEditor
 
         (int caret, int anchor) = !selected ? (result.Caret, result.Caret)
             : cursor.Offset == end ? (result.End, result.Start) : (result.Start, result.End);
-        TextCursor placed = cursor with { Offset = Graphemes.Snap(result.Text, caret), Anchor = Graphemes.Snap(result.Text, anchor), Wanted = null };
+        TextCursor placed = cursor with { Offset = Graphemes.Snap(result.Text, caret), Anchor = Graphemes.Snap(result.Text, anchor), Wanted = null, Editing = null };
         return Command(Run.None, () => Apply(
             result.Text == old ? Pad : Pad.With(WithText(Find(cursor.Block)!, cursor.Place, result.Text)), placed)) ? null : TooLarge;
     }

@@ -50,9 +50,10 @@ internal sealed class FormattedText
     public int ParseCount { get; private set; }
 
     /// <summary>The rows of a text at a width.</summary>
-    public TextRows Get(FormattedKind kind, string text, int width)
+    public TextRows Get(FormattedKind kind, string text, int width, bool editable = false)
     {
         Entry entry = Find(kind, text);
+        if (editable) entry = entry.Editing ??= new Entry(EditableWhitespace.Project(entry.Document), entry.Offsets, entry.SourceLength);
         int skipped = kind == FormattedKind.Cell ? 1 : 0;
         TextRows natural = entry.Natural ??= Lay(entry, Unbounded, skipped);
         if (natural.Width <= width)
@@ -358,6 +359,8 @@ internal sealed class FormattedText
         public RenderDocument Document { get; } = document;
 
         public int SourceLength { get; } = sourceLength;
+
+        public Entry? Editing { get; set; }
 
         /// <summary>See <see cref="FormattedText.Offsets"/>.</summary>
         public int[]? Offsets { get; } = offsets;

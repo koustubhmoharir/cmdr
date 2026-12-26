@@ -130,6 +130,7 @@ internal sealed partial class PadWindow : Window
             return;
         }
 
+        _editor.NormalizeText();
         _saver.Flush(completed);
     }
 

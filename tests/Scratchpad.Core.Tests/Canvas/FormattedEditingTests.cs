@@ -5,6 +5,23 @@ namespace Scratchpad.Core.Tests.Canvas;
 
 public class FormattedEditingTests
 {
+    [Theory]
+    [InlineData(false, "*one  x*")]
+    [InlineData(true, "*one*  x")]
+    public void Only_explicit_save_commits_live_formatting(bool explicitSave, string expected)
+    {
+        PadEditor editor = Open(Text("*one*", w: 20)).Into();
+        editor.ToStart();
+        for (int i = 0; i < 4; i++) Assert.True(editor.Move(PadDirection.Right));
+        Assert.True(editor.Type(" "));
+        Assert.Contains("*one* ", editor.Pad.Text);
+        Assert.True(editor.Type(" "));
+        Assert.Contains("Bold", editor.TypingIndicator);
+        if (explicitSave) editor.NormalizeText();
+        Assert.True(editor.Type("x"));
+        Assert.Equal(expected, ((TextBlock)editor.Pad.Blocks[0]).Content);
+    }
+
     [Fact]
     public void Source_view_can_be_toggled_without_changing_the_pad()
     {
@@ -52,8 +69,60 @@ public class FormattedEditingTests
         editor.Type(" ");
         editor.Type("world");
         string content = ((TextBlock)editor.Pad.Blocks[0]).Content;
-        Assert.Equal("*hello* *world*", content);
+        Assert.Equal("*hello world*", content);
     }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Toggling_bold_off_after_a_deferred_space_types_plain_text(bool explicitBold)
+    {
+        PadEditor editor = Open(Text(explicitBold ? "" : "*hello*", w: 20)).Into();
+        if (explicitBold)
+        {
+            editor.ToggleBold();
+            editor.Type("hello");
+        }
+        else
+        {
+            editor.ToStart();
+            for (int i = 0; i < 6; i++) Assert.True(editor.Move(PadDirection.Right));
+        }
+        Assert.True(editor.Type(" "));
+        Assert.Null(editor.ToggleBold());
+        Assert.True(editor.Type("world"));
+        Assert.Equal("*hello* world", ((TextBlock)editor.Pad.Blocks[0]).Content);
+    }
+
+    [Theory]
+    [InlineData("*one*", "*one  two*")]
+    [InlineData("_one_", "_one  two_")]
+    [InlineData("[.red]#one#", "[.red]#one  two#")]
+    public void Typing_continues_inherited_format_across_spaces(string source, string expected)
+    {
+        PadEditor editor = Open(Text(source, w: 20)).Into();
+        editor.ToStart();
+        while (((TextCursor)editor.Cursor).Offset < source.Length - 1)
+            Assert.True(editor.Move(PadDirection.Right));
+        Assert.True(editor.Type(" "));
+        Assert.True(editor.Type(" "));
+        Assert.True(editor.Type("two"));
+        Assert.Equal(expected, ((TextBlock)editor.Pad.Blocks[0]).Content);
+    }
+
+    [Fact]
+    public void Backspace_and_undo_preserve_active_space_for_next_key()
+    {
+        PadEditor editor = Open(Text("*one*", w: 20)).Into();
+        editor.ToStart();
+        for (int i = 0; i < 4; i++) Assert.True(editor.Move(PadDirection.Right));
+        Assert.True(editor.Type(" "));
+        Assert.True(editor.Type(" "));
+        Assert.True(editor.Backspace());
+        Assert.True(editor.Undo());
+        Assert.True(editor.Type("two"));
+        Assert.Equal("*one  two*", ((TextBlock)editor.Pad.Blocks[0]).Content);
+    }
+
     [Fact]
     public void Edits_list_items_and_grid_cells()
     {

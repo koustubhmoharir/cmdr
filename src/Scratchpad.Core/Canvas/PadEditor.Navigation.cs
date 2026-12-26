@@ -151,9 +151,10 @@ public sealed partial class PadEditor
             return false;
         }
 
-        if (cursor is TextCursor changed && (Cursor is not TextCursor previous || changed.Offset != previous.Offset || changed.Place != previous.Place || changed.Block != previous.Block))
+        if (cursor is TextCursor changed && (Cursor is not TextCursor previous || changed.Offset != previous.Offset || changed.Anchor != previous.Anchor || changed.Place != previous.Place || changed.Block != previous.Block || changed.Source != previous.Source))
         {
             _typingStyle = null;
+            cursor = changed with { Editing = null };
         }
 
         Cursor = cursor;
@@ -452,6 +453,16 @@ public sealed partial class PadEditor
 
         string text = TextOf(Find(cursor.Block)!, cursor.Place);
         bool forward = direction == PadDirection.Right;
+        if (!extend && cursor.Offset == cursor.Anchor && cursor.Editing is { HasUnnormalizedStyle: true } editing && cursor.Offset == editing.Caret)
+        {
+            _typingStyle = null;
+            if (editing.StepInWhitespace(forward) is { } next)
+            {
+                Cursor = cursor with { Editing = next, Offset = next.Caret, Anchor = next.Caret, Wanted = null };
+                return true;
+            }
+            if (forward) return Select(cursor with { Editing = null, ActiveSpan = null });
+        }
         if (!extend && cursor.Offset != cursor.Anchor)
         {
             // Without extending, a selection collapses to its side.
