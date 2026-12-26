@@ -13,4 +13,11 @@ internal sealed class TextModeView : TextArea
     {
         TabInserts = true;
     }
+
+    /// <summary>Applies cfgedit's palette to the source grammar without changing the shared definition.</summary>
+    internal void ConfigureHighlighting(string format, string text)
+    {
+        SetScheme(ConfigHighlighting.SchemeFor(format, SuperView?.GetScheme() ?? GetScheme()));
+        HighlightingDefinition = SyntaxHighlighting.ForLanguage(format, text);
+    }
 }

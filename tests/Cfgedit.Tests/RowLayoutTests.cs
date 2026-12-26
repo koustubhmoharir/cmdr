@@ -741,6 +741,34 @@ public sealed class RowLayoutTests
         Assert.Equal(new PartRange(0, 8, 11), lines.Parts[2]);
     }
 
+    [Fact]
+    public void Xml_focused_empty_attribute_reserves_a_cell_inside_its_quotes()
+    {
+        ConfigDocument doc = TreeFixtures.Parse("<a x=\"\" y=\"z\"/>", "xml");
+        DocNode element = TreeFixtures.Find(doc, new ElementStep("a", 0));
+        Row row = TreeFixtures.RowOf(element, 0);
+        RowLines ordinary = RowLayout.Layout(row, false, 80);
+        RowLines focused = RowLayout.Layout(row, false, 80, focusedPart: 2);
+        Assert.Equal(0, ordinary.Parts[2].End - ordinary.Parts[2].Start);
+        Assert.Equal(1, focused.Parts[2].End - focused.Parts[2].Start);
+        Assert.Contains("x=\" \" y=\"z\"", string.Concat(focused.Lines[0].Segments.Select(s => s.Text)));
+    }
+
+    [Fact]
+    public void Xml_edit_reservation_reflows_following_attributes_and_text()
+    {
+        ConfigDocument doc = TreeFixtures.Parse("<a x=\"v\" y=\"z\">text</a>", "xml");
+        DocNode element = TreeFixtures.Find(doc, new ElementStep("a", 0));
+        Row row = TreeFixtures.RowOf(element, 0);
+        RowLines editing = RowLayout.Layout(row, false, 24, editPart: 2, editWidth: 10);
+        string visible = string.Join("", editing.Lines.Select(line => string.Concat(line.Segments.Select(s => s.Text))));
+        Assert.Contains("y=\"z\"", visible);
+        Assert.Contains("text", visible);
+        Assert.Contains("</a>", visible);
+        Assert.Equal(10, editing.Parts[2].End - editing.Parts[2].Start);
+        Assert.True(editing.Lines.Count > 1);
+    }
+
     // ----- XML wrapping -----
 
     private const string Log4net = "<log4net debug=\"false\" threshold=\"ALL\" update=\"Merge\"/>";

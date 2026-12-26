@@ -73,7 +73,7 @@ public static class RowLayout
     /// The search matches of a part of the row, by the part's index in <see cref="DocNode.Parts"/>, or null for a part with none (and for
     /// no search at all). The cells of a match are marked in the segments. An end row takes no marks: its parts are not searched.
     /// </param>
-    public static RowLines Layout(Row row, bool collapsed, int width, Func<int, PartMarks?>? marks = null)
+    public static RowLines Layout(Row row, bool collapsed, int width, Func<int, PartMarks?>? marks = null, int focusedPart = -1, int editPart = -1, int editWidth = 0)
     {
         ArgumentNullException.ThrowIfNull(row);
 
@@ -93,7 +93,7 @@ public static class RowLayout
 
         return node.Kind switch
         {
-            NodeKind.XmlElement => LayoutElement(row, collapsed, indent, columns, marks),
+            NodeKind.XmlElement => LayoutElement(row, collapsed, indent, columns, marks, focusedPart, editPart, editWidth),
             NodeKind.JsonObject or NodeKind.JsonArray or NodeKind.JsonScalar or NodeKind.JsonComment =>
                 SingleLine(indent, JsonItems(row, collapsed, columns), node.Parts.Count, columns, marks),
             NodeKind.EnvGroup or NodeKind.EnvEntry or NodeKind.EnvComment =>
@@ -786,7 +786,7 @@ public static class RowLayout
     /// attributes wrap: an attribute that does not fit goes to a new line, aligned under the first attribute's name, and the tail
     /// follows the same rule.
     /// </summary>
-    private static RowLines LayoutElement(Row row, bool collapsed, int indent, int width, Func<int, PartMarks?>? marks)
+    private static RowLines LayoutElement(Row row, bool collapsed, int indent, int width, Func<int, PartMarks?>? marks, int focusedPart, int editPart, int editWidth)
     {
         DocNode node = row.Node;
         IReadOnlyList<DocPart> parts = node.Parts;
@@ -798,7 +798,10 @@ public static class RowLayout
         List<Item> head = FoldItems(row, collapsed);
         head.Add(Fixed("<", StyleKind.Punctuation, -1));
         head.Add(Begin(0));
-        AddText(head, name, StyleKind.ElementName, 0, width);
+        if (editPart == 0)
+            head.Add(Fixed(new string(' ', editWidth), StyleKind.ElementName, 0));
+        else
+            AddText(head, name, StyleKind.ElementName, 0, width);
         head.Add(End(0));
 
         var units = new List<Unit>();
@@ -812,15 +815,39 @@ public static class RowLayout
             int value = ValueIndexOf(parts, parts[p].AttributeIndex);
             var items = new List<Item>();
             items.Add(Begin(p));
-            AddText(items, parts[p].Value, StyleKind.AttributeName, p, width);
-            items.Add(End(p));
+            if (p == editPart)
+            {
+                items.Add(Fixed(new string(' ', editWidth), StyleKind.AttributeName, p));
+                items.Add(End(p));
+                units.Add(new Unit(items, true));
+                items = [];
+            }
+            else
+            {
+                AddText(items, parts[p].Value, StyleKind.AttributeName, p, width);
+                items.Add(End(p));
+            }
             items.Add(Fixed("=\"", StyleKind.Punctuation, -1));
-            items.Add(Begin(value));
-            AddText(items, parts[value].Value, StyleKind.AttributeValue, value, width);
-            items.Add(End(value));
+            if (value == editPart)
+            {
+                items.Add(Begin(value));
+                items.Add(Fixed(new string(' ', editWidth), StyleKind.AttributeValue, value));
+                items.Add(End(value));
+                units.Add(new Unit(items, true));
+                items = [];
+            }
+            else
+            {
+                items.Add(Begin(value));
+                if (value == focusedPart && parts[value].Value.Length == 0)
+                    items.Add(Fixed(" ", StyleKind.AttributeValue, value));
+                else
+                    AddText(items, parts[value].Value, StyleKind.AttributeValue, value, width);
+                items.Add(End(value));
+            }
             items.Add(Fixed("\"", StyleKind.Punctuation, -1));
             AddRaw(items, parts[value]);
-            units.Add(new Unit(items, true));
+            units.Add(new Unit(items, value != editPart && p != editPart));
         }
 
         if (textIndex >= 0)
@@ -828,7 +855,10 @@ public static class RowLayout
             units.Add(new Unit([Fixed(">", StyleKind.Punctuation, -1)], false));
             var text = new List<Item>();
             text.Add(Begin(textIndex));
-            AddText(text, parts[textIndex].Value, StyleKind.Text, textIndex, width);
+            if (textIndex == editPart)
+                text.Add(Fixed(new string(' ', editWidth), StyleKind.Text, textIndex));
+            else
+                AddText(text, parts[textIndex].Value, StyleKind.Text, textIndex, width);
             text.Add(End(textIndex));
             AddRaw(text, parts[textIndex]);
             units.Add(new Unit(text, false));

@@ -221,7 +221,10 @@ internal sealed class TreeView : View, IMenuAnchor
         ScrollPartIntoView();
         var editor = new InlineEditor(text, onKey);
         _editor = editor;
+        editor.Changed = EditorChanged;
+        DropRow(_row);
         Add(editor);
+        ScrollPartIntoView();
         PositionEditor();
         editor.SetFocus();
         SetNeedsDraw();
@@ -238,6 +241,7 @@ internal sealed class TreeView : View, IMenuAnchor
 
         InlineEditor editor = _editor;
         _editor = null;
+        DropRow(_row);
         Remove(editor);
         editor.Dispose();
         SetFocus();
@@ -563,6 +567,7 @@ internal sealed class TreeView : View, IMenuAnchor
         }
 
         ClampTop();
+        if (_editor is not null) ScrollPartIntoView();
         PositionEditor();
         Color tint = TreeColors.CursorRowBackground(normal, App?.Driver?.DefaultAttribute);
         int y = 0;
@@ -637,11 +642,30 @@ internal sealed class TreeView : View, IMenuAnchor
     /// <summary>The layout of a row at the view's width. It is computed once, then kept until the width or the rows change.</summary>
     private RowLines LayoutOf(int row)
     {
+        Row current = _rows[row];
+        bool selected = row == _row && !current.IsEnd && current.Node.Kind == NodeKind.XmlElement;
+        bool editingValue = selected && _editor is not null && CursorDocPart?.Kind is PartKind.ElementName or PartKind.AttributeName or PartKind.AttributeValue or PartKind.Text;
+        int width = 0;
+        if (editingValue)
+        {
+            int indent = 2 * Math.Max(0, current.Depth);
+            int head = indent + 3 + TextWidth.Columns(current.Node.Parts[0].Value);
+            int align = head + 1;
+            int continuation = ContentWidth - align < 24 ? indent + 4 : align;
+            int available = Math.Max(1, ContentWidth - (_part == 0 ? indent + 3 : continuation));
+            if (CursorDocPart?.Kind == PartKind.AttributeValue)
+            {
+                DocPart? name = current.Node.Parts.FirstOrDefault(part => part.Kind == PartKind.AttributeName && part.AttributeIndex == CursorDocPart.AttributeIndex);
+                available = Math.Max(1, available - (name is null ? 0 : TextWidth.Columns(name.Value) + 2));
+            }
+            width = Math.Min(available, Math.Max(InlineEditor.MinWidth, TextWidth.Columns(_editor!.Text) + 2));
+            _editor.ReservedWidth = width;
+        }
         return _layouts[row] ??= RowLayout.Layout(
-            _rows[row],
-            _collapsed.Contains(_rows[row].Node.Path),
+            current,
+            _collapsed.Contains(current.Node.Path),
             ContentWidth,
-            MarksFor(row));
+            MarksFor(row), selected ? _part : -1, editingValue ? _part : -1, width);
     }
 
     /// <summary>The highlights of a row's parts, or null when the row has none (no search, or an end row, whose parts are not searched).</summary>
@@ -805,7 +829,31 @@ internal sealed class TreeView : View, IMenuAnchor
         _editor.Y = y;
     }
 
-    private void Notify() => CursorChanged?.Invoke();
+    private void EditorChanged()
+    {
+        DropRow(_row);
+        ScrollPartIntoView();
+        PositionEditor();
+        SetNeedsDraw();
+    }
+
+    private void DropRow(int row)
+    {
+        if ((uint)row >= (uint)_layouts.Length) return;
+        _layouts[row] = null;
+        if (_starts.Count > row + 1) _starts.RemoveRange(row + 1, _starts.Count - row - 1);
+    }
+
+    private int _emptyValueRow = -1;
+
+    private void Notify()
+    {
+        // Only the extra cursor cell on an empty XML value changes row geometry on navigation.
+        DropRow(_emptyValueRow);
+        _emptyValueRow = CursorDocPart is { Kind: PartKind.AttributeValue, Value.Length: 0 } ? _row : -1;
+        DropRow(_emptyValueRow);
+        CursorChanged?.Invoke();
+    }
 
     // ----- Cursor moves -----
 

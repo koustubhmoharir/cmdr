@@ -22,10 +22,13 @@ internal static class TreeColors
     public static readonly Color FallbackTint = new(0x26, 0x2A, 0x33);
 
     /// <summary>A JSON string, and the value of an XML attribute.</summary>
-    private static readonly Color StringValue = new(0x98, 0xC3, 0x79);
+    internal static readonly Color StringValue = new(0x98, 0xC3, 0x79);
 
     /// <summary>A JSON number.</summary>
-    private static readonly Color NumberValue = new(0xC6, 0x78, 0xDD);
+    internal static readonly Color NumberValue = new(0xC6, 0x78, 0xDD);
+
+    internal static readonly Color ElementName = new(0x7F, 0xA6, 0xC9);
+    internal static readonly Color AttributeName = new(0xC2, 0xA4, 0x77);
 
     /// <summary>
     /// The foreground of an error message. It is logvu's error colour (xterm 167): a muted red, since a named ANSI red is too glaring
@@ -85,8 +88,8 @@ internal static class TreeColors
             StyleKind.Summary => new Attribute(fg, background, TextStyle.Faint),
             StyleKind.Punctuation => new Attribute(fg, background, TextStyle.Faint),
             StyleKind.Comment => new Attribute(fg, background, TextStyle.Faint),
-            StyleKind.ElementName => new Attribute(new Color(0x7F, 0xA6, 0xC9), background, TextStyle.None),
-            StyleKind.AttributeName => new Attribute(new Color(0xC2, 0xA4, 0x77), background, TextStyle.None),
+            StyleKind.ElementName => new Attribute(ElementName, background, TextStyle.None),
+            StyleKind.AttributeName => new Attribute(AttributeName, background, TextStyle.None),
             StyleKind.AttributeValue => new Attribute(StringValue, background, TextStyle.None),
             StyleKind.ReadOnly => new Attribute(fg, background, TextStyle.Faint),
             StyleKind.Glyph => new Attribute(fg, background, TextStyle.Faint),

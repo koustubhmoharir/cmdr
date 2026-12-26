@@ -171,7 +171,8 @@ public sealed partial class EditingWindowTests : IDisposable
             (_, w) => Keys(w, Key.CursorDown, Key.CursorRight, Key.CursorRight, Key.CursorRight, Key.CursorRight, Key.Enter));
 
         TerminalScreen screen = session.Screens[^1];
-        Assert.Equal(new string(' ', 9) + "note=\"" + new string('b', 22), Inside(screen, 2));
+        Assert.Equal(new string(' ', 9) + "note=\"" + new string('b', 22) + "  \"", Inside(screen, 2));
+        Assert.Contains("/> (0)", Inside(screen, 3));
         Assert.Equal("=", screen.Cells[2][13].Grapheme);
         Assert.Equal("b", screen.Cells[2][15].Grapheme);
     }
@@ -185,8 +186,22 @@ public sealed partial class EditingWindowTests : IDisposable
 
         TerminalScreen screen = session.Screens[^1];
         Assert.Equal("h", screen.Cells[1][10].Grapheme);
-        // The field is 10 columns wide: it covers the rest of the closing tag after the text.
-        Assert.Equal("    <note>hello     e>", Inside(screen, 1));
+        // The closing tag follows the field's reserved width.
+        Assert.Equal("    <note>hello     </note>", Inside(screen, 1));
+    }
+
+    [Fact]
+    public void Empty_xml_attribute_grows_and_cancel_restores_the_row()
+    {
+        const string source = "<a x=\"\" y=\"z\">text</a>";
+        OpenedFile file = Open("app.config", source);
+        Session session = Run(file, 40, 12, null,
+            (_, w) => Keys(w, Key.CursorRight, Key.CursorRight),
+            (_, w) => Keys(w, Key.Enter),
+            (_, w) => Type(w, "abcdefghijklmnop"),
+            (_, w) => Keys(w, Key.Esc));
+        Assert.Contains("y=\"z\"", string.Join("", Enumerable.Range(0, 5).Select(y => Inside(session.Screens[2], y))));
+        Assert.Contains("x=\" \" y=\"z\">text</a>", Inside(session.Screens[^1], 0));
     }
 
     [Fact]

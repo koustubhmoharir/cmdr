@@ -1226,7 +1226,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
         {
             _textView.LineBreak = _controller.Newline;
             _textView.LoadText(text.Text);
-            _textView.HighlightingDefinition = SyntaxHighlighting.ForLanguage(_controller.File.Format.Name, text.Text);
+            _textView.ConfigureHighlighting(_controller.File.Format.Name, text.Text);
             MoveTextCursor(offset);
         }
         finally

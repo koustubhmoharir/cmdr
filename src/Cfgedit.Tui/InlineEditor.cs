@@ -21,6 +21,8 @@ internal sealed class InlineEditor : TextField
     internal const int MinWidth = 10;
 
     private readonly Func<Key, bool> _onKey;
+    internal Action? Changed { get; set; }
+    internal int? ReservedWidth { get; set; }
 
     /// <summary>Creates the field showing a text. The view that holds it places it over the part or the cell.</summary>
     /// <param name="text">The text the field starts with.</param>
@@ -42,6 +44,7 @@ internal sealed class InlineEditor : TextField
     {
         base.OnTextChanged();
         SetNeedsLayout();
+        Changed?.Invoke();
     }
 
     /// <summary>
@@ -53,7 +56,7 @@ internal sealed class InlineEditor : TextField
     {
         // Two columns past the text: one for the cursor and one spare. TextField scrolls back to the start only when the text plus one
         // is narrower than the field, so a field of exactly text plus one keeps the first characters scrolled away as it widens.
-        int wanted = Math.Max(MinWidth, TextWidth.Columns(Text) + 2);
+        int wanted = ReservedWidth ?? Math.Max(MinWidth, TextWidth.Columns(Text) + 2);
         if (SuperView is null)
         {
             return wanted;
