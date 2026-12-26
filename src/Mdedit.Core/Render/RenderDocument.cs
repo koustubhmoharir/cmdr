@@ -15,6 +15,9 @@ namespace Mdedit.Core.Render;
 /// </param>
 public sealed record RenderDocument(string Text, ImmutableArray<RenderBlock> Blocks, string ReferenceKey = "")
 {
+    /// <summary>Source intervals of generated text such as an AsciiDoc reference, indexed by start.</summary>
+    public ImmutableDictionary<int, int> ExpansionEnds { get; init; } = ImmutableDictionary<int, int>.Empty;
+
     // The fold units, computed on first use. Not copied by a with-expression (see the copy constructor), since a copy may have other
     // blocks.
     private ImmutableArray<FoldUnit>? _foldUnits;
@@ -26,6 +29,7 @@ public sealed record RenderDocument(string Text, ImmutableArray<RenderBlock> Blo
         Blocks = original.Blocks;
         ReferenceKey = original.ReferenceKey;
         Anchors = original.Anchors;
+        ExpansionEnds = original.ExpansionEnds;
     }
 
     /// <summary>

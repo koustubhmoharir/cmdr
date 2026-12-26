@@ -1,4 +1,5 @@
 using Mdedit.Core.Render;
+using Mdedit.Core.Editing;
 using Terminal.Gui.Drawing;
 using Attribute = Terminal.Gui.Drawing.Attribute;
 using Cell = Mdedit.Core.Render.Cell;
@@ -7,11 +8,30 @@ namespace Mdedit.Tui;
 
 internal sealed partial class RenderedView
 {
+    // Spans are ordered outermost first, so an inner colour replaces an enclosing one.
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<RenderBlock, Dictionary<int, string>> _colors = new();
+
+    private Dictionary<int, string>? ColorsForLine(int line)
+    {
+        int index = BlockOfLine(line);
+        if (index < 0 || _document.Blocks[index].InlineSpans.IsEmpty) return null;
+        return _colors.GetValue(_document.Blocks[index], static block =>
+        {
+            var colors = new Dictionary<int, string>();
+            foreach (var span in block.InlineSpans)
+            {
+                if (!span.Opener.StartsWith('[') || AsciidocColors.Format.RoleOf(span.Opener) is not { } name) continue;
+                for (int offset = span.InnerStart; offset < span.InnerEnd; offset++) colors[offset] = name;
+            }
+            return colors;
+        });
+    }
+
     private int? _insertionOffset;
     private RenderDocument? _affinityDocument;
     private DocumentLayout? _affinityLayout;
     private readonly Dictionary<RenderBlock, (int Line, int Cell, int Offset)[]> _edgeCache = [];
-    internal bool EditableMarkdown
+    internal bool EditableFormatted
     {
         get;
         set
@@ -25,7 +45,7 @@ internal sealed partial class RenderedView
         }
     }
 
-    internal int InsertionOffset => !EditableMarkdown ? _offset :
+    internal int InsertionOffset => !EditableFormatted ? _offset :
         ReferenceEquals(_affinityDocument, _document) && _insertionOffset is { } at ? at : DefaultInsertionOffset();
 
     private int DefaultInsertionOffset()
@@ -46,7 +66,7 @@ internal sealed partial class RenderedView
     internal void SetInsertionOffset(int offset)
     {
         _insertionOffset = null;
-        if (!EditableMarkdown || !HasCursor) return;
+        if (!EditableFormatted || !HasCursor) return;
         foreach (RenderBlock block in _document.Blocks.Where(b => b.Start <= offset && offset <= b.End))
         foreach (var edge in AffinityEdges(block))
         {
@@ -145,7 +165,7 @@ internal sealed partial class RenderedView
 
     private (RenderBlock Block, InlineSpan[] Spans)? ActiveAffinity()
     {
-        if (!EditableMarkdown || !HasCursor || SelectionRange is not null) return null;
+        if (!EditableFormatted || !HasCursor || SelectionRange is not null) return null;
         int index = BlockOfLine(_line);
         if (index < 0) return null;
         RenderBlock block = _document.Blocks[index];
@@ -160,7 +180,9 @@ internal sealed partial class RenderedView
     {
         if (active is not { } value || !cell.IsMapped) return attribute;
         int source = baseOffset + cell.Offset;
-        int count = value.Spans.Count(span => value.Block.Start + span.InnerStart <= source && source < value.Block.Start + span.InnerEnd);
-        return count == 0 ? attribute : new Attribute(count > 1 ? MdColors.ActiveNested : MdColors.ActiveInline, attribute.Background, attribute.Style);
+        InlineSpan inner = value.Spans[0];
+        return source >= value.Block.Start + inner.InnerStart && source < value.Block.Start + inner.InnerEnd
+            ? attribute with { Style = attribute.Style | TextStyle.DoubleUnderline }
+            : attribute;
     }
 }

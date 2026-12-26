@@ -8,7 +8,7 @@ namespace Mdedit.Tests;
 
 /// <summary>An AsciiDoc file in a tab, from its factory: what is shown, the two modes, an included file, links and saving.</summary>
 [Collection("Terminal GUI")]
-public sealed class AsciidocSessionTests
+public sealed partial class AsciidocSessionTests
 {
     private const string Text = "= Title\n\n[#top]\n== First\n\nA *bold* `word`, see <<last>> and xref:other.adoc#part[the other].\n\n----\ninclude::tree.txt[]\n----\n\n[#last]\n== Last\n\n* item\n";
 
@@ -81,12 +81,12 @@ public sealed class AsciidocSessionTests
                 Assert.Equal(Text + "* added\n", File.ReadAllText(session.Path));
             },
             () => window.NewKeyDownEvent(Key.E.WithAlt),
-            () => Assert.True(window.InReadMode),
+            () => Assert.False(window.InReadMode),
         ], screen => Assert.Contains("added", screen));
     }
 
     [Fact]
-    public void Inline_code_is_written_in_the_source_and_refused_in_the_view()
+    public void Inline_code_is_written_in_the_source_and_refused_in_read_mode()
     {
         Run((session, window, _) =>
         [
@@ -110,7 +110,7 @@ public sealed class AsciidocSessionTests
     }
 
     [Fact]
-    public void Bold_and_italic_are_written_in_the_source_and_refused_in_the_view()
+    public void Bold_and_italic_are_written_in_the_source_and_refused_in_read_mode()
     {
         Run((session, window, _) =>
         [

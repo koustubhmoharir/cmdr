@@ -396,7 +396,7 @@ internal sealed partial class RenderedView : View
 
         _range = null;
 
-        bool affinityMove = EditableMarkdown && !extend && (move == Key.CursorLeft || move == Key.CursorRight);
+        bool affinityMove = EditableFormatted && !extend && (move == Key.CursorLeft || move == Key.CursorRight);
         if (!affinityMove) _insertionOffset = null;
 
         if (affinityMove && MoveAffinity(move == Key.CursorRight ? 1 : -1))
@@ -1065,7 +1065,18 @@ internal sealed partial class RenderedView : View
     private bool IsStop(int line, int cell)
     {
         ImmutableArray<Cell> cells = Built.Line(line).Cells;
-        return cell < cells.Length ? cells[cell].IsMapped : HasEndStop(line);
+        if (cell == cells.Length) return HasEndStop(line);
+        if (!cells[cell].IsMapped) return false;
+        if (!EditableFormatted || _document.ExpansionEnds.IsEmpty) return true;
+        int offset = Built.BaseOffset(line) + cells[cell].Offset;
+        if (!_document.ExpansionEnds.ContainsKey(offset)) return true;
+        if (cell > 0 && cells[cell - 1].Offset == cells[cell].Offset) return false;
+        if (line > 0 && Built.Line(line).IsContinuation && !cells.Take(cell).Any(c => c.IsMapped))
+        {
+            var previous = Built.Line(line - 1).Cells;
+            if (previous.Length > 0 && previous[^1].IsMapped && Built.BaseOffset(line - 1) + previous[^1].Offset == offset) return false;
+        }
+        return true;
     }
 
     /// <summary>
@@ -1678,6 +1689,7 @@ internal sealed partial class RenderedView : View
         Array.Fill(attributes, normal);
 
         var activeAffinity = ActiveAffinity();
+        var colors = ColorsForLine(line);
         string? alert = null;
         int column = 0;
         int contentColumn = 0;
@@ -1711,6 +1723,11 @@ internal sealed partial class RenderedView : View
                 attribute = MdColors.For(cell.Style, normal);
             }
 
+            if (cell.IsMapped && colors != null && colors.TryGetValue(cell.Offset, out var color))
+            {
+                var pair = AsciidocPalette.Combination(color);
+                attribute = new Attribute(pair.Text, pair.Background, attribute.Style & ~TextStyle.Faint);
+            }
             attribute = AffinityHighlight(attribute, cell, baseOffset, activeAffinity);
             attribute = Highlight(attribute, cell, c, baseOffset, selection, first, last);
             if (!isPrefix && start < prefix)

@@ -78,6 +78,15 @@ internal sealed partial class MainWindow
             return MoveToNeighbourCell(forward: key == Key.Tab);
         }
 
+        if (IsAsciidoc && (key == Key.CursorUp.WithAlt || key == Key.CursorDown.WithAlt || key == Key.CursorLeft.WithAlt || key == Key.CursorRight.WithAlt))
+        {
+            if (_view.TableCellAtCaret() is not { } adocCell) return false;
+            if (key == Key.CursorUp.WithAlt || key == Key.CursorDown.WithAlt)
+                ChangeAsciidocRow(adocCell, key == Key.CursorUp.WithAlt ? RowAction.Up : RowAction.Down);
+            else OpenAsciidocTableSource(adocCell);
+            return true;
+        }
+
         if (key == Key.CursorUp.WithAlt)
         {
             return ApplyAtCaret((text, table, cell) => AtColumn(TableEdit.MoveRow(text, table, cell.Row, -1), cell.Column));
@@ -196,7 +205,10 @@ internal sealed partial class MainWindow
         }
 
         var screen = _view.CursorScreenPosition;
-        CommandPalette.ShowContext(Ui, new System.Drawing.Rectangle(screen.X, screen.Y, 1, 1), TableItems(cell), ColumnItems(cell), AlignmentItems(cell));
+        if (IsAsciidoc)
+            CommandPalette.ShowContext(Ui, new System.Drawing.Rectangle(screen.X, screen.Y, 1, 1), AsciidocTableItems(cell));
+        else
+            CommandPalette.ShowContext(Ui, new System.Drawing.Rectangle(screen.X, screen.Y, 1, 1), TableItems(cell), ColumnItems(cell), AlignmentItems(cell));
     }
 
     /// <summary>
@@ -298,12 +310,19 @@ internal sealed partial class MainWindow
     private void OpenCellField(RenderedView.TableCell cell)
     {
         CloseCellField();
+        if (IsAsciidoc && (!TryAsciidocCell(cell, out var adocRange) || _view.Document.Text.AsSpan(adocRange.Start, adocRange.End - adocRange.Start).IndexOfAny('\r', '\n') >= 0))
+        {
+            OpenAsciidocTableSource(cell);
+            return;
+        }
         if (!_view.RevealTableCell(cell) || _view.TableCellRectangle(cell) is not { } area)
         {
             return;
         }
 
-        string text = TableSource.Parse(_view.Document.Text, _view.Document.Blocks[cell.Block]).CellText(cell.Row, cell.Column);
+        string text = IsAsciidoc && TryAsciidocCell(cell, out var range)
+            ? _view.Document.Text[range.Start..range.End].Replace("\\|", "|")
+            : TableSource.Parse(_view.Document.Text, _view.Document.Blocks[cell.Block]).CellText(cell.Row, cell.Column);
         var field = new TableCellField
         {
             Text = text,
@@ -361,6 +380,7 @@ internal sealed partial class MainWindow
     /// <param name="cell">The cell.</param>
     private RenderedView.TableCell? CommitCellText(string text, RenderedView.TableCell cell)
     {
+        if (IsAsciidoc) return CommitAsciidocCell(text, cell);
         string source = _view.Document.Text;
         RenderBlock table = _view.Document.Blocks[cell.Block];
         if (text == TableSource.Parse(source, table).CellText(cell.Row, cell.Column))

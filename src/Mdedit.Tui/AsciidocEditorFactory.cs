@@ -1,6 +1,6 @@
 namespace Mdedit.Tui;
 
-/// <summary>Opens AsciiDoc documents in a workspace (see <see cref="DocumentEditorFactory"/>). Their rendered view is read only.</summary>
+/// <summary>Opens AsciiDoc documents in a workspace (see <see cref="DocumentEditorFactory"/>).</summary>
 public sealed class AsciidocEditorFactory : DocumentEditorFactory
 {
     public override string Id => "adoc";

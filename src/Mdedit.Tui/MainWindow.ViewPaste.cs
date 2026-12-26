@@ -116,6 +116,12 @@ internal sealed partial class MainWindow
             return;
         }
 
+        if (IsAsciidoc)
+        {
+            TypeAsciidoc(text, paste: true);
+            return;
+        }
+
         if (_view.SelectionRange is null && HasEmptyPosition)
         {
             int at = _emptySourceOffset;
@@ -170,7 +176,10 @@ internal sealed partial class MainWindow
             return;
         }
 
-        ViewEditResult result = ViewEdit.ReplaceSelection(_view.Document, selection.Start, selection.End, string.Empty);
+        if (IsAsciidoc && ProtectedAsciidoc()) return;
+        ViewEditResult result = IsAsciidoc
+            ? AsciidocEditing.Replace(AsciidocSource, selection.Start, selection.End, string.Empty).ChangeOf(_view.Document.Text)
+            : ViewEdit.ReplaceSelection(_view.Document, selection.Start, selection.End, string.Empty);
         if (result is not ViewEditResult.Replacement edit)
         {
             if (result is ViewEditResult.Refusal { Message.Length: > 0 } refusal)
@@ -181,7 +190,7 @@ internal sealed partial class MainWindow
             return;
         }
 
-        string markdown = TextExtraction.Markdown(_view.Document, selection.Start, selection.End);
+        string markdown = _syntax.CopySource(_view.Document, selection.Start, selection.End);
         if (!Osc52.Fits(markdown))
         {
             ShowMessage(TooLargeToCopy, error: true);

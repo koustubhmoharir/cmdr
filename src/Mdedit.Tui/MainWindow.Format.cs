@@ -56,6 +56,14 @@ internal sealed partial class MainWindow
 
     private void FormatInView(InlineFormat format)
     {
+        if (IsAsciidoc && ProtectedAsciidoc()) return;
+        if (IsAsciidoc && _view.SelectionRange is null)
+        {
+            SetTypingStyle(style => format.Kind == InlineFormatKind.Bold
+                ? style with { Bold = !style.Bold } : style with { Italic = !style.Italic });
+            return;
+        }
+
         if (_view.SelectionRange is null && (CanPlanTyping() || HasEmptyPosition))
         {
             ToggleTypingFormat(format);
@@ -69,8 +77,8 @@ internal sealed partial class MainWindow
         int caret = _view.CursorOffset;
         SourceRange? selection = _view.SelectionRange;
         FormatResult result = selection is { } range
-            ? InlineFormatter.Toggle(_syntax, source, range.Start, range.End, format, alignTables: true)
-            : InlineFormatter.ToggleAt(_syntax, source, caret, format, canType: false, alignTables: true);
+            ? InlineFormatter.Toggle(_syntax, source, range.Start, range.End, format, alignTables: !IsAsciidoc)
+            : InlineFormatter.ToggleAt(_syntax, source, caret, format, canType: false, alignTables: !IsAsciidoc);
         if (result.Refusal is { } message)
         {
             ShowMessage(message, error: true);

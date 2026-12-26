@@ -579,13 +579,22 @@ in a backslash before a typed `|` (`a\|b`) is refused by the verification, since
 - Edit mode has no table operations (the source is edited directly).
 - Window code in `MainWindow.Tables.cs` (partial) and `TableCellField.cs`.
 
-## Formatted Markdown editing
+## Formatted Markdown and AsciiDoc editing
 
 The current Markdown editor extends the M6 design below. `RenderedView` keeps a mapped cell for
 selection and deletion and an exact source insertion offset for typing. At hidden markup boundaries
-Left and Right can change the offset and active phrase colour without changing the screen column.
+Left and Right can change the offset without changing the screen column. Double underline marks
+the active phrase and preserves its colours. The terminal driver falls back to single underline
+when it cannot identify support for double underline.
 The active style is drawn over the existing layout. Editing rebuilds the layout at the final caret
 position so scrolling never follows an intermediate position.
+
+`AsciidocEditing` plans changes against a `FormatSource`. The editor maps offsets into the
+document directly. Scratchpad maps them into an individual text block, list item or table cell
+and keeps its own canvas undo history. Both use the same inline spans and colour roles.
+`AsciidocStructure` handles paragraph and list operations. `AsciidocTables` uses source cell
+ranges recorded during rendering and limits row operations to simple rectangular tables.
+Generated references have source ranges for atomic edits. Included text stays read-only.
 
 `MarkdownTyping` plans a literal insertion followed by an optional formatting replacement. The
 window writes these as separate undo groups. Spaces and paragraph separators reach the buffer

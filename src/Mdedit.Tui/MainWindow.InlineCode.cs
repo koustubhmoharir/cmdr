@@ -65,7 +65,7 @@ internal sealed partial class MainWindow
 
     private void InlineCodeInView()
     {
-        if (RefusedOnFoldedHead())
+        if (RefusedOnFoldedHead() || IsAsciidoc && ProtectedAsciidoc())
         {
             return;
         }
@@ -76,7 +76,7 @@ internal sealed partial class MainWindow
             InlineCodeTarget target = InlineCode.ViewSelection(document, selection.Start, selection.End);
             ApplyViewCode(target.Refusal is { } message
                 ? new ViewEditResult.Refusal(message)
-                : InlineCode.Replace(_syntax, document, target.Start, target.End, target.Text, alignTables: true));
+                : InlineCode.Replace(_syntax, document, target.Start, target.End, target.Text, alignTables: !IsAsciidoc));
             return;
         }
 
@@ -94,7 +94,7 @@ internal sealed partial class MainWindow
         InlineCodeSpan? found = pending is null ? InlineCode.At(document, caret, inView: true) : null;
         AskInlineCode(found?.Text, code => ApplyViewCode(found is null
             ? InlineCode.ViewInsert(_syntax, document, caret, code, pending)
-            : InlineCode.Replace(_syntax, document, found.Start, found.End, code, alignTables: true)));
+            : InlineCode.Replace(_syntax, document, found.Start, found.End, code, alignTables: !IsAsciidoc)));
     }
 
     /// <summary>

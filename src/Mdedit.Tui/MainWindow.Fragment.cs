@@ -43,6 +43,13 @@ internal sealed partial class MainWindow
             end = blocks.Max(b => b.End);
         }
 
+        return OpenSourceRange(start, end);
+    }
+
+    private bool OpenSourceRange(int start, int end)
+    {
+        if (_fragmentEditor is not null || _reading || _editing) return false;
+        RenderDocument document = _view.Document;
         if (start < 0 || end <= start || end > document.Text.Length || document.Text != _editor.Buffer.Text) return false;
         if (_view.Units.Any(unit => _view.IsFolded(unit) && unit.Start < end && document.Blocks[unit.EndBlock - 1].End > start)) return false;
         int height = Math.Min(6, _view.Viewport.Height - 1);
@@ -52,7 +59,7 @@ internal sealed partial class MainWindow
         _fragmentStart = start;
         _fragmentEnd = end;
         _fragmentVersion = _editor.Version;
-        var field = new SourceEditor { X = 0, Y = row + 1, Width = Dim.Fill(), Height = height, LineBreak = _editor.LineBreak };
+        var field = new SourceEditor(_editor.HighlightingDefinition) { X = 0, Y = row + 1, Width = Dim.Fill(), Height = height, LineBreak = _editor.LineBreak };
         field.Text = document.Text[start..end];
         field.Buffer.UndoStack.ClearAll();
         field.PlaceCaret(Math.Clamp(_view.CursorOffset - start, 0, end - start), null);

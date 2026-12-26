@@ -16,6 +16,8 @@ internal sealed partial class MainWindow
     private IReadOnlyList<PaletteCommand> PaletteCommands()
     {
         var commands = ModeCommands().ToList();
+        AddReferenceCommands(commands);
+        if (!_reading && IsAsciidoc) commands.Add(new("Text color…", ShowTextColors, "Alt+B"));
         if (!_editing) commands.Add(new("Word wrap", SourceEditor.WrapKey, "Alt+W"));
         if (!_editing && !_reading && _syntax.CanEditView && _view.TableCellAtCaret() is null && !_view.CursorOnFoldedHead)
         {

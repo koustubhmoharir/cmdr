@@ -80,6 +80,10 @@ internal sealed class SourceEditor : TextArea
         {
             LineTransformers.Add(new MarkdownSourceTransformer(this));
         }
+        else if (ReferenceEquals(highlighting, SyntaxHighlighting.Asciidoc))
+        {
+            LineTransformers.Add(new AsciidocSourceTransformer(this));
+        }
         Buffer.TextChanged += (_, _) =>
         {
             _version++;

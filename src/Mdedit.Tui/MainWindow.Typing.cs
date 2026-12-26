@@ -11,11 +11,12 @@ internal sealed partial class MainWindow
     private int _typingOffset;
 
     internal string TypingIndicator => TypingStateCurrent()
-        ? string.Join(" ", new[] { _typingBold == true ? "Bold" : null, _typingItalic == true ? "Italic" : null }.Where(x => x is not null))
+        ? string.Join(" ", new[] { _typingBold == true ? "Bold" : null, _typingItalic == true ? "Italic" : null, _asciidocStyle?.Color }.Where(x => x is not null))
         : string.Empty;
 
     private void ResetTypingFormat()
     {
+        _asciidocStyle = null;
         _typingDocument = null;
         _typingBold = null;
         _typingItalic = null;
@@ -44,7 +45,7 @@ internal sealed partial class MainWindow
 
     private bool CanPlanTyping()
     {
-        if (!_view.EditableMarkdown || _view.Pending is not null) return false;
+        if (!_view.EditableFormatted || _view.Pending is not null) return false;
         int at = _view.InsertionOffset;
         var block = _view.Document.Blocks.FirstOrDefault(b => b.Start <= at && at <= b.End);
         return block is null
@@ -178,9 +179,15 @@ internal sealed partial class MainWindow
             ApplyViewEdit(plan.Literal, RunKind.Typing, shared, typedSpace);
             return;
         }
+        WriteRecognizedTyping(plan.Literal, format);
+    }
+
+    // The intermediate state belongs to undo history. Render only the completed formatting.
+    private void WriteRecognizedTyping(ViewEditResult.Replacement literal, ViewEditResult.Replacement format)
+    {
         var stack = _editor.Buffer.UndoStack;
         stack.StartUndoGroup(new object());
-        _editor.Buffer.Replace(plan.Literal.Start, plan.Literal.Length, plan.Literal.Text);
+        _editor.Buffer.Replace(literal.Start, literal.Length, literal.Text);
         stack.EndUndoGroup();
         stack.StartUndoGroup(new object());
         _editor.Buffer.Replace(format.Start, format.Length, format.Text);
@@ -188,7 +195,7 @@ internal sealed partial class MainWindow
         RenderBuffer(format.Caret);
         RefreshDirty();
         _view.SetPending(null);
-        if (format.Text.EndsWith(' ')) ActivateEmptyPosition(format.Caret);
+        if (!IsAsciidoc && format.Text.EndsWith(' ')) ActivateEmptyPosition(format.Caret);
         EndRun();
         ShowStatus();
     }

@@ -10,7 +10,7 @@ namespace Mdedit.Core;
 
 /// <summary>
 /// AsciiDoc, read by the rules of Asciidoctor and shown as written: the text is not converted, so that every shown character
-/// keeps its place in the source. Its rendered view is read only. Its anchors are the ids of the document and of its sections.
+/// keeps its place in the source. Its anchors are the ids of the document and of its sections.
 /// </summary>
 public sealed class AsciidocSyntax : IDocumentSyntax
 {
@@ -25,7 +25,7 @@ public sealed class AsciidocSyntax : IDocumentSyntax
     public string Name => "AsciiDoc";
 
     /// <inheritdoc/>
-    public bool CanEditView => false;
+    public bool CanEditView => true;
 
     /// <inheritdoc/>
     public RenderDocument Parse(string text, ICodeColorizer? colorizer = null, IIncludeSource? includes = null)

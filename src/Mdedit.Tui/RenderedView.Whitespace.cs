@@ -8,7 +8,7 @@ internal sealed partial class RenderedView
 {
     private readonly HashSet<int> _editableWhitespace = [];
 
-    internal bool IsEditableWhitespaceOffset(int offset) => EditableMarkdown && _editableWhitespace.Contains(offset);
+    internal bool IsEditableWhitespaceOffset(int offset) => EditableFormatted && _editableWhitespace.Contains(offset);
 
     // Markdown discards indentation and trailing spaces from paragraph runs. Keep them in the editable layout so that each
     // source character has a caret stop; the canonical document remains the input to editing operations.

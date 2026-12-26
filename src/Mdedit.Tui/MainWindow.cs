@@ -479,6 +479,14 @@ internal sealed partial class MainWindow : Window, ISearchHost
             return true;
         }
 
+        if (IsAsciidoc && key == Key.B.WithAlt)
+        {
+            if (_search.Bar.HasFocus) return true;
+            if (_reading) RefuseReadOnly();
+            else ShowTextColors();
+            return true;
+        }
+
         if ((key == InlineCodeKey || key == BoldKey || key == ItalicKey) && _search.Bar.HasFocus)
         {
             return true;
@@ -526,7 +534,8 @@ internal sealed partial class MainWindow : Window, ISearchHost
             return true;
         }
 
-        if (!_reading && TryIndentInView(key)) return true;
+        if (!_reading && IsAsciidoc && HandleAsciidocEdit(key)) return true;
+        if (!_reading && !IsAsciidoc && TryIndentInView(key)) return true;
 
         // The table keys come before the links, so that Alt+Left moves the column in a table.
         if (HandleTableKey(key))
@@ -648,7 +657,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
         _editing = true;
         _reading = false;
         ResetTypingFormat();
-        _view.EditableMarkdown = false;
+        _view.EditableFormatted = false;
         _view.Visible = false;
         _editor.Visible = true;
         _editor.SetFocus();
@@ -704,7 +713,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
     {
         ResetTypingFormat();
         _reading = reading;
-        _view.EditableMarkdown = !reading && _syntax.CanEditView;
+        _view.EditableFormatted = !reading && _syntax.CanEditView;
         _view.SetNeedsDraw();
         ShowPosition();
         ShowHints();
@@ -782,7 +791,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
 
         _editing = false;
         _reading = !_syntax.CanEditView;
-        _view.EditableMarkdown = !_reading;
+        _view.EditableFormatted = !_reading;
         _editor.Visible = false;
         _view.Visible = true;
         _view.SetFocus();
@@ -1058,6 +1067,8 @@ internal sealed partial class MainWindow : Window, ISearchHost
             items.Add(new PaletteCommand("Cut", () => CutSelection()));
         }
 
+        AddReferenceCommands(items);
+        if (!_reading && IsAsciidoc) items.Add(new PaletteCommand("Text color…", ShowTextColors, "Alt+B"));
         if (!_reading && ClipboardHasText())
         {
             items.Add(new PaletteCommand("Paste", () => PasteFromClipboard()));
@@ -1077,7 +1088,9 @@ internal sealed partial class MainWindow : Window, ISearchHost
 
         if (!_reading && _view.TableCellAtCaret() is { } cell)
         {
-            CommandPalette.ShowContext(Ui, new System.Drawing.Rectangle(screen.X, screen.Y, 1, 1), items, TableItems(cell), ColumnItems(cell), AlignmentItems(cell));
+            var anchor = new System.Drawing.Rectangle(screen.X, screen.Y, 1, 1);
+            if (IsAsciidoc) CommandPalette.ShowContext(Ui, anchor, items, AsciidocTableItems(cell));
+            else CommandPalette.ShowContext(Ui, anchor, items, TableItems(cell), ColumnItems(cell), AlignmentItems(cell));
             return;
         }
 

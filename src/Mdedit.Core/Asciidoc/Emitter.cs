@@ -39,7 +39,8 @@ internal sealed partial class Emitter
             .Select(anchor => new HeadingAnchor(anchor.Id, anchor.Node.EmittedAt))
             .OrderBy(anchor => anchor.Start)
             .ToImmutableArray();
-        return new RenderDocument(text, emitter._blocks.ToImmutableArray()) { Anchors = anchors };
+        var document = new RenderDocument(text, emitter._blocks.ToImmutableArray()) { Anchors = anchors };
+        return document with { ExpansionEnds = Expansions.Find(document) };
     }
 
     private void Visit(List<Node> nodes)

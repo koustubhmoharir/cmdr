@@ -37,7 +37,20 @@ internal sealed partial class Emitter
             rows.Add(Row(node, row));
         }
 
-        var model = new TableModel(table.Columns.Select(column => column.Alignment).ToImmutableArray(), rows.MoveToImmutable());
+        bool pipes = _text.AsSpan(node.Start, node.End - node.Start).Contains("|===", StringComparison.Ordinal);
+        var sourceCells = table.Rows.Select(row =>
+        {
+            var cells = new TableSourceCell?[columns];
+            foreach (var cell in row.Cells)
+            {
+                if (!pipes || cell.Column >= columns || cell.IsCopy || cell.Blocks != null || table.StyleOf(cell, row.IsHeader) == 'a') continue;
+                int start = cell.Pieces.Count == 0 ? cell.Position : cell.Pieces[0].Start;
+                int end = cell.Pieces.Count == 0 ? start : cell.Pieces[^1].End;
+                cells[cell.Column] = new(start, end);
+            }
+            return ImmutableArray.Create(cells);
+        }).ToImmutableArray();
+        var model = new TableModel(table.Columns.Select(column => column.Alignment).ToImmutableArray(), rows.MoveToImmutable()) { SourceCells = sourceCells };
         Add(
             node,
             BlockKind.Table,

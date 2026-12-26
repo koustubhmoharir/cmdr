@@ -30,6 +30,8 @@ internal static class SourceCells
             return 0;
         }
 
+        if (document.ExpansionEnds.TryGetValue(offset, out int end)) return end - offset;
+
         if (text[offset] == '&')
         {
             Match entity = EntityPattern.Match(text, offset);

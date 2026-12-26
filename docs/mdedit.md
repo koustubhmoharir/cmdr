@@ -254,8 +254,19 @@ line wraps.
 `.adoc`, `.asciidoc` and `.asc` files are shown rendered as Markdown files are, with the same keys for moving, searching,
 copying, folding, links and the outline. The differences:
 
-- **The rendered view is read-only.** There is read mode and edit mode, and no editable view: `e` and Alt+E show the source,
-  and Alt+E or Alt+R goes back. Alt+C copies the AsciiDoc source.
+- **Editing** works in the rendered view. Press **e** to edit, Alt+E to toggle source and Alt+R to read.
+  Alt+C copies AsciiDoc source. Ctrl+B and Ctrl+I change the selection or set the style for new text.
+  Type `*bold*`, `_italic_` or `[.red]#late#` directly. Ctrl+Z restores the literal markup before undoing the final keystroke.
+- **Alt+B** opens the text colour menu. Each name previews its foreground and background. Choose **No color**
+  to clear the colour. The innermost recognised colour takes precedence. Other roles remain in the file.
+- **Enter** splits a paragraph or continues a list. Shift+Enter adds a hard break. Use Tab and Shift+Tab to
+  change the level of bullet and ordered items or the indentation of a listing. When an edit needs a choice
+  about markup, use **Edit block source** in the palette. Ctrl+Enter applies the change and Esc discards it.
+- **Generated text** such as an attribute value or the title of a cross-reference moves and deletes as one
+  unit. On a reference, use the palette to edit its expression, convert it to text, or visit a local attribute
+  definition. Included file contents are read-only. Use **Open included file** to edit the original.
+- **Table editing** supports typing, F2 for cell source, Tab to navigate and Enter to move down or append a row.
+  Alt+T offers table commands. Complex tables open their local source for editing.
 - **What is shown** follows the rules of [Asciidoctor](https://asciidoctor.org): sections, paragraphs, nested, ordered,
   callout and description lists, listing, literal, example, sidebar, quote and open blocks, admonitions, tables, images (as
   their text), inline formatting, attributes and cross references. The text is shown as it is written, so quotes, dashes
@@ -275,7 +286,7 @@ copying, folding, links and the outline. The differences:
 
 ## Edit mode
 
-In Markdown source, headings, emphasis, links and code carry their formatting. Delimiters are dimmed.
+In Markdown and AsciiDoc source, headings, emphasis, links and code carry their formatting. Delimiters are dimmed.
 Fenced code can use the language's token colors. Very large documents use the simpler line highlighter.
 
 Alt+E switches to edit mode: the source text in an editor, with the caret on the source character under the view's caret.
@@ -364,11 +375,12 @@ be read is reported once on the message line, and not again until the file chang
 
 ## Editing in the view
 
-Press **e** in read mode to edit formatted Markdown. You can change the text without switching to source.
+Press **e** in read mode to edit formatted Markdown or AsciiDoc. You can change the text without switching to source.
 
 At the edge of a formatted phrase, **Left** and **Right** step across the hidden markup. The cursor stays
-in the same column for that step. A blue highlight shows which phrase will grow when you type. For example,
-move right through **bold** and stop just after the last letter. While the word is highlighted, typing extends
+in the same column for that step. A double underline marks the innermost phrase that will grow when you type.
+Terminals without detected support use a single underline. For example,
+move right through **bold** and stop just after the last letter. While the word is underlined, typing extends
 the bold text. Press Right once more to type ordinary text there. Nested formatting has an additional stop.
 Shift+Arrow, word movements and deletion work on visible text and skip these extra positions.
 
