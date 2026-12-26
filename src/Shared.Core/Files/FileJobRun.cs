@@ -97,6 +97,15 @@ internal sealed partial class FileJobRun
             }
 
             List<string> sources = PrepareSources();
+            if (HasDestination && _host is IConflictBatchHost batchHost)
+            {
+                ExecuteBatch(sources, batchHost);
+                return Result(cancelled: false);
+            }
+            if (HasDestination && _request.CreateDestination && !Directory.Exists(_destination) && !CreateDestination(sources))
+            {
+                return Result(cancelled: false);
+            }
             Scan(sources);
             foreach (string source in sources)
             {
@@ -118,19 +127,20 @@ internal sealed partial class FileJobRun
         }
         finally
         {
+            if (_batchHost is not null && !_batchFinished) FinishBatch();
             _progress.SetCurrent(null);
         }
 
         return Result(cancelled);
     }
 
-    private FileJobResult Result(bool cancelled) => new(_done, _skipped, _errors.ToArray(), cancelled, _created.ToArray(), _deleted, _left);
+    private FileJobResult Result(bool cancelled) => new(_done, _skipped, _errors.ToArray(), cancelled, _created.ToArray(), _deleted, _left) { Renamed = _renamed.ToArray() };
 
     private bool PrepareDestination()
     {
         string given = _request.Destination!;
         string? full = Normalize(given);
-        if (full is null || !Directory.Exists(full))
+        if (full is null || (!_request.CreateDestination && !Directory.Exists(full)))
         {
             Fail(given, $"Cannot {Verb} into '{given}' because it is not an existing folder.");
             return false;
@@ -148,6 +158,41 @@ internal sealed partial class FileJobRun
 
         _destination = full;
         return true;
+    }
+
+    // Check every source before writing anything. Creating a destination inside a source
+    // would change the tree before the normal per-entry checks run.
+    private bool CreateDestination(IReadOnlyList<string> sources)
+    {
+        _cancel.ThrowIfCancellationRequested();
+        try
+        {
+            if (_errors.Count != 0 || sources.Count == 0) return false;
+            foreach (string source in sources)
+            {
+                _cancel.ThrowIfCancellationRequested();
+                EntryKind kind = FileEntry.Kind(source);
+                if (kind == EntryKind.Missing)
+                {
+                    Fail(source, $"Cannot {Verb} '{source}' because it does not exist.");
+                    return false;
+                }
+                if (!CheckTopLevel(source, kind, _destination)) return false;
+            }
+            _cancel.ThrowIfCancellationRequested();
+            FileOperations.CreateItem(_destination, isFolder: true, createParents: true);
+            return true;
+        }
+        catch (FileOperationException ex)
+        {
+            Fail(_destination, ex.Message);
+            return false;
+        }
+        catch (Exception ex) when (FolderListing.IsExpectedFailure(ex))
+        {
+            Fail(_destination, $"Cannot {Verb} into '{_destination}': {ex.Message}");
+            return false;
+        }
     }
 
     /// <summary>
@@ -428,7 +473,7 @@ internal sealed partial class FileJobRun
     /// <summary>The checks that only a top-level source needs. Returns false, having recorded the error, when it must not go on.</summary>
     private bool CheckTopLevel(string source, EntryKind kind, string folder)
     {
-        if (Moving && InFolder(source, folder))
+        if (Moving && InFolder(source, folder) && !(_host is IConflictBatchHost && _request.RenameTo is not null))
         {
             Fail(source, $"Cannot move '{source}' because it is already in '{folder}'.");
             return false;
@@ -493,8 +538,7 @@ internal sealed partial class FileJobRun
 
         if (Copying)
         {
-            CopyToTarget(source, kind, target, replace: true);
-            return new PlaceResult(target, false);
+            return CopyToTarget(source, kind, target, replace: true) ? TakenAgain : new PlaceResult(target, false);
         }
 
         if (TryRename(source, target, replace: true) == RenameOutcome.Renamed)
@@ -536,6 +580,7 @@ internal sealed partial class FileJobRun
 
     private PlaceResult StartFolder(string source, string target, Stack<Frame> stack, bool moving)
     {
+        if (_batchHost is not null) return StartBatchFolder(source, target, stack, moving);
         List<string> names = ListNames(source);
         (UnixFileMode? mode, DateTime modified) = ReadFolderAttributes(source);
         UnixOwnership.CreateDirectory(target);
@@ -661,7 +706,7 @@ internal sealed partial class FileJobRun
         (long? sourceSize, DateTime? sourceModified) = DetailsOf(source, kind);
         (long? targetSize, DateTime? targetModified) = DetailsOf(target, targetKind);
         return new FileConflict(source, target, folderInvolved, canOverwrite, sourceSize, sourceModified, targetSize, targetModified)
-            { TargetIsFolder = targetKind == EntryKind.Folder };
+            { TargetIsFolder = targetKind == EntryKind.Folder, SourceIsFolder = kind == EntryKind.Folder };
     }
 
     private static (long? Size, DateTime? Modified) DetailsOf(string path, EntryKind kind)

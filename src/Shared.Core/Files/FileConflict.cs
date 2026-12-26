@@ -15,6 +15,13 @@ public sealed record FileConflict(
     long? TargetSize,
     DateTime? TargetModified)
 {
+    /// <summary>Whether the source is a folder and not a symbolic link.</summary>
+    public bool SourceIsFolder { get; init; }
+    /// <summary>Whether the existing entry may be renamed.</summary>
+    public bool CanRenameExisting { get; init; } = true;
+    /// <summary>Whether another source reserves the same destination name.</summary>
+    public bool IncomingCollision { get; init; }
+
     /// <summary>Whether the existing destination is a folder, independently of the source.</summary>
     public bool TargetIsFolder { get; init; }
 }

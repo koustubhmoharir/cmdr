@@ -29,9 +29,15 @@ internal sealed partial class FileJobRun
         string folder = Path.GetDirectoryName(target)!;
         string temp = Path.Join(folder, ".termex-" + Guid.NewGuid().ToString("N")[..8] + ".tmp");
         bool placed = false;
+        EntryKind originalKind = replace && _batchHost is not null ? FileEntry.Kind(target) : EntryKind.Missing;
+        string? originalIdentity = originalKind != EntryKind.Missing ? BatchIdentity(target) : null;
+        (long? Size, DateTime? Modified) originalDetails = DetailsOf(target, originalKind);
         try
         {
             WriteTemp(source, kind, temp, folder);
+            if (replace && _batchHost is not null &&
+                (FileEntry.Kind(target) != originalKind || BatchIdentity(target) != originalIdentity || DetailsOf(target, originalKind) != originalDetails || _host.Guard("overwrite", target) is not null))
+                return true;
             RenameOutcome outcome = TryRename(temp, target, replace);
             if (outcome == RenameOutcome.Taken)
             {

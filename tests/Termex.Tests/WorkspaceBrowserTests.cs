@@ -417,7 +417,7 @@ public sealed class WorkspaceBrowserTests
         IEnumerable<bool> Steps(Context c)
         {
             c.Workspace.Browse();
-            c.Browser.AskNewItem = (_, _, done) => done(new TextInputDialog.Answer("made", 1));
+            c.Browser.AskPath = (_, _, _, _, done) => done(new BrowserPathDialog.Answer("made", 1));
             c.App.Keyboard.RaiseKeyDownEvent(Key.N.WithCtrl.WithShift);
             Assert.True(Directory.Exists(System.IO.Path.Combine(c.Root, "made")));
             Assert.Equal("made", c.Browser.List.Current?.Name);
@@ -434,16 +434,16 @@ public sealed class WorkspaceBrowserTests
     }
 
     [Fact]
-    public void A_new_file_named_in_the_browser_reaches_its_editor_as_confirmed_so_the_editor_does_not_ask_again()
+    public void A_new_file_named_in_the_browser_is_created_and_selected()
     {
         Run(root => Touch(System.IO.Path.Combine(root, "a.txt")), c =>
         {
             c.Workspace.Browse();
-            c.Browser.AskNewItem = (_, _, done) => done(new TextInputDialog.Answer("note.txt", 0));
+            c.Browser.AskPath = (_, _, _, _, done) => done(new BrowserPathDialog.Answer("note.txt", 0));
             c.App.Keyboard.RaiseKeyDownEvent(Key.N.WithCtrl);
-            Assert.Equal(new[] { FileCreation.Confirmed }, c.Factory.Creations);
-            Assert.Equal(System.IO.Path.Combine(c.Root, "note.txt"), c.Factory.Opened[^1].Path);
-            Assert.False(File.Exists(System.IO.Path.Combine(c.Root, "note.txt")));
+            Assert.Empty(c.Factory.Creations);
+            Assert.True(File.Exists(System.IO.Path.Combine(c.Root, "note.txt")));
+            Assert.Equal("note.txt", c.Browser.List.Current?.Name);
         });
     }
 

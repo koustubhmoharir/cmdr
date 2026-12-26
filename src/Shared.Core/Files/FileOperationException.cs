@@ -19,6 +19,9 @@ public sealed class FileOperationException : Exception
     {
     }
 
+    /// <summary>Whether a rename failed because the requested name already exists.</summary>
+    public bool IsRenameCollision { get; init; }
+
     /// <summary>The path of the item the operation concerned.</summary>
     public required string Path { get; init; }
 }

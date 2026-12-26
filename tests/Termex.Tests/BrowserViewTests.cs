@@ -18,7 +18,6 @@ public sealed partial class BrowserViewTests
     private sealed class FakeHost : IBrowserHost
     {
         public List<string> Opened { get; } = [];
-        public List<string> OpenedNew { get; } = [];
         public List<(string Path, System.Drawing.Rectangle? Anchor)> OpenedWith { get; } = [];
         public List<FileListFormats> Chosen { get; } = [];
         public FileListFormats Formats { get; set; } = FileListFormats.Default;
@@ -29,7 +28,6 @@ public sealed partial class BrowserViewTests
         public int ChangedCount { get; set; }
         public Func<string, string, string?> Guard { get; set; } = (_, _) => null;
         public bool OpenFile(string path) { Opened.Add(path); return true; }
-        public bool OpenNewFile(string path) { OpenedNew.Add(path); return true; }
         public bool OpenNewScratchpad(string path) { Scratchpads.Add(path); return true; }
         public List<string> Scratchpads { get; } = [];
         public List<(string Path, SearchQuery Query, int Line, int Column)> OpenedAt { get; } = [];
@@ -410,7 +408,10 @@ public sealed partial class BrowserViewTests
             Type(h, "al");
             foreach (bool tick in WaitFor(() => h.Browser.Active.PathPopup.Visible && h.Browser.Active.PathPopup.Rows.Length >= 2, "The path completions")) yield return tick;
             Assert.Equal(-1, h.Browser.Active.PathPopup.Selected);
-            Assert.Contains("│alpha" + System.IO.Path.DirectorySeparatorChar, Row(h, 2));
+            Assert.Contains("│alpha" + System.IO.Path.DirectorySeparatorChar, Row(h, 1));
+            Assert.Contains("al ─", Row(h, 0));
+            Assert.Contains("─┐", Row(h, 0));
+            Assert.Contains("└", Row(h, 3));
             Press(h, Key.CursorDown);
             Assert.Equal(0, h.Browser.Active.PathPopup.Selected);
             Press(h, Key.CursorDown);
@@ -1098,21 +1099,24 @@ public sealed partial class BrowserViewTests
     private const int FolderChoice = 1;
 
     [Fact]
-    public void Ctrl_N_asks_with_File_as_the_default_and_opens_the_new_file_in_the_host_without_creating_it()
+    public void Ctrl_N_asks_with_File_as_the_default_and_creates_and_selects_the_file()
     {
         Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
 
         IEnumerable<bool> Body(Harness h)
         {
             var asked = new List<(string Text, int Default)>();
-            h.Browser.AskNewItem = (initial, defaultButton, done) => { asked.Add((initial, defaultButton)); done(new TextInputDialog.Answer("note.md", FileChoice)); };
+            h.Browser.AskPath = (_, _, _, initial, done) => { asked.Add((initial.Text, initial.Button)); done(new BrowserPathDialog.Answer("note.md", FileChoice)); };
             Press(h, Key.N.WithCtrl);
             yield return true;
             Assert.Equal(new[] { (string.Empty, FileChoice) }, asked);
-            Assert.Equal(new[] { System.IO.Path.Combine(h.Root, "note.md") }, h.Host.OpenedNew);
+            Assert.Equal("note.md", h.List.Current?.Name);
             Assert.Empty(h.Host.Opened);
-            Assert.False(File.Exists(System.IO.Path.Combine(h.Root, "note.md")));
+            Assert.True(File.Exists(System.IO.Path.Combine(h.Root, "note.md")));
             Assert.Empty(h.Host.Errors);
+            Press(h, Key.Enter);
+            yield return true;
+            Assert.Equal(new[] { System.IO.Path.Combine(h.Root, "note.md") }, h.Host.Opened);
         }
     }
 
@@ -1124,13 +1128,12 @@ public sealed partial class BrowserViewTests
         IEnumerable<bool> Body(Harness h)
         {
             var asked = new List<int>();
-            h.Browser.AskNewItem = (_, defaultButton, done) => { asked.Add(defaultButton); done(new TextInputDialog.Answer("newdir", FolderChoice)); };
+            h.Browser.AskPath = (_, _, _, initial, done) => { asked.Add(initial.Button); done(new BrowserPathDialog.Answer("newdir", FolderChoice)); };
             Press(h, Key.N.WithCtrl.WithShift);
             yield return true;
             Assert.Equal(new[] { FolderChoice }, asked);
             Assert.True(Directory.Exists(System.IO.Path.Combine(h.Root, "newdir")));
             Assert.Equal("newdir", h.List.Current?.Name);
-            Assert.Empty(h.Host.OpenedNew);
         }
     }
 
@@ -1141,9 +1144,9 @@ public sealed partial class BrowserViewTests
 
         IEnumerable<bool> Body(Harness h)
         {
-            var answers = new Queue<TextInputDialog.Answer?>([new TextInputDialog.Answer("a/b", FolderChoice), new TextInputDialog.Answer("ok", FolderChoice)]);
+            var answers = new Queue<BrowserPathDialog.Answer?>([new BrowserPathDialog.Answer("a/b", FolderChoice), new BrowserPathDialog.Answer("ok", FolderChoice)]);
             var asked = new List<(string Text, int Default)>();
-            h.Browser.AskNewItem = (initial, defaultButton, done) => { asked.Add((initial, defaultButton)); done(answers.Dequeue()); };
+            h.Browser.AskPath = (_, _, _, initial, done) => { asked.Add((initial.Text, initial.Button)); done(answers.Dequeue()); };
             Press(h, Key.N.WithCtrl.WithShift);
             yield return true;
             Assert.Equal(new[] { (string.Empty, FolderChoice), ("a/b", FolderChoice) }, asked);
@@ -1159,32 +1162,32 @@ public sealed partial class BrowserViewTests
 
         IEnumerable<bool> Body(Harness h)
         {
-            var answers = new Queue<TextInputDialog.Answer?>([new TextInputDialog.Answer("a.txt", FileChoice), new TextInputDialog.Answer("note.md", FileChoice)]);
+            var answers = new Queue<BrowserPathDialog.Answer?>([new BrowserPathDialog.Answer("a.txt", FileChoice), new BrowserPathDialog.Answer("note.md", FileChoice)]);
             var asked = new List<(string Text, int Default)>();
-            h.Browser.AskNewItem = (initial, defaultButton, done) => { asked.Add((initial, defaultButton)); done(answers.Dequeue()); };
+            h.Browser.AskPath = (_, _, _, initial, done) => { asked.Add((initial.Text, initial.Button)); done(answers.Dequeue()); };
             Press(h, Key.N.WithCtrl);
             yield return true;
             Assert.Equal(new[] { (string.Empty, FileChoice), ("a.txt", FileChoice) }, asked);
             Assert.Single(h.Host.Errors);
-            Assert.Equal(new[] { System.IO.Path.Combine(h.Root, "note.md") }, h.Host.OpenedNew);
-            Assert.False(File.Exists(System.IO.Path.Combine(h.Root, "note.md")));
+            Assert.Equal("note.md", h.List.Current?.Name);
+            Assert.True(File.Exists(System.IO.Path.Combine(h.Root, "note.md")));
         }
     }
 
     [Fact]
-    public void New_file_from_the_menu_asks_with_File_as_the_default_and_opens_the_file_in_the_host()
+    public void New_file_from_the_menu_creates_and_selects_the_file()
     {
         Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
 
         IEnumerable<bool> Body(Harness h)
         {
             var asked = new List<int>();
-            h.Browser.AskNewItem = (_, defaultButton, done) => { asked.Add(defaultButton); done(new TextInputDialog.Answer("note.md", FileChoice)); };
+            h.Browser.AskPath = (_, _, _, initial, done) => { asked.Add(initial.Button); done(new BrowserPathDialog.Answer("note.md", FileChoice)); };
             RunCommand(h, "New file…");
             yield return true;
             Assert.Equal(new[] { FileChoice }, asked);
-            Assert.Equal(new[] { System.IO.Path.Combine(h.Root, "note.md") }, h.Host.OpenedNew);
-            Assert.False(File.Exists(System.IO.Path.Combine(h.Root, "note.md")));
+            Assert.Equal("note.md", h.List.Current?.Name);
+            Assert.True(File.Exists(System.IO.Path.Combine(h.Root, "note.md")));
         }
     }
 
@@ -1215,12 +1218,11 @@ public sealed partial class BrowserViewTests
         IEnumerable<bool> Body(Harness h)
         {
             var asked = new List<int>();
-            h.Browser.AskNewItem = (_, defaultButton, done) => { asked.Add(defaultButton); done(new TextInputDialog.Answer("newdir", FolderChoice)); };
+            h.Browser.AskPath = (_, _, _, initial, done) => { asked.Add(initial.Button); done(new BrowserPathDialog.Answer("newdir", FolderChoice)); };
             RunCommand(h, "New folder…");
             yield return true;
             Assert.Equal(new[] { FolderChoice }, asked);
             Assert.True(Directory.Exists(System.IO.Path.Combine(h.Root, "newdir")));
-            Assert.Empty(h.Host.OpenedNew);
         }
     }
 
@@ -1617,7 +1619,7 @@ public sealed partial class BrowserViewTests
         {
             string sub = System.IO.Path.Combine(h.Root, "sub");
             var asked = new List<(string Title, string Initial)>();
-            h.Browser.AskName = (title, initial, done) => { asked.Add((title, initial)); done("sub"); };
+            h.Browser.AskPath = (title, _, _, initial, done) => { asked.Add((title, initial.Text)); done(new("sub", 0)); };
             Press(h, Key.CursorDown);
             yield return true;
             Assert.Equal("a.txt", h.List.Current?.Name);
@@ -1633,6 +1635,25 @@ public sealed partial class BrowserViewTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Copy_or_move_can_create_a_nested_destination(bool move)
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
+        IEnumerable<bool> Body(Harness h)
+        {
+            h.Browser.AskPath = (_, _, _, _, done) => { Assert.Empty(h.Host.Errors); done(new("new/nested", 0, true)); };
+            Press(h, move ? Key.M.WithAlt : Key.C.WithAlt);
+            yield return true;
+            var job = Assert.Single(h.Host.Jobs);
+            Assert.True(job.CreateDestination);
+            Assert.Equal(System.IO.Path.Combine(h.Root, "new", "nested"), job.Destination);
+            Assert.True(File.Exists(System.IO.Path.Combine(h.Root, "new", "nested", "a.txt")));
+            Assert.Equal(!move, File.Exists(System.IO.Path.Combine(h.Root, "a.txt")));
+        }
+    }
+
     [Fact]
     public void Copy_refuses_a_destination_that_is_not_an_existing_folder_and_asks_again()
     {
@@ -1645,10 +1666,10 @@ public sealed partial class BrowserViewTests
         IEnumerable<bool> Body(Harness h)
         {
             var asked = new List<string>();
-            h.Browser.AskName = (_, initial, done) =>
+            h.Browser.AskPath = (_, _, _, initial, done) =>
             {
-                asked.Add(initial);
-                done(asked.Count == 1 ? "missing" : "sub");
+                asked.Add(initial.Text);
+                done(new(asked.Count == 1 ? "missing" : "sub", 0));
             };
             Press(h, Key.CursorDown);
             yield return true;
@@ -1674,7 +1695,7 @@ public sealed partial class BrowserViewTests
         {
             h.Host.Guard = (operation, path) => operation == "move" && path.EndsWith("b.txt") ? "Cannot move: b.txt is open." : null;
             bool asked = false;
-            h.Browser.AskName = (_, _, done) => { asked = true; done(h.Root); };
+            h.Browser.AskPath = (_, _, _, _, done) => { asked = true; done(new(h.Root, 0)); };
             Press(h, Key.Space);
             Press(h, Key.CursorDown);
             Press(h, Key.Space);
@@ -1703,7 +1724,7 @@ public sealed partial class BrowserViewTests
         {
             string sub = System.IO.Path.Combine(h.Root, "sub");
             string? title = null;
-            h.Browser.AskName = (asked, _, done) => { title = asked; done(sub); };
+            h.Browser.AskPath = (asked, _, _, _, done) => { title = asked; done(new(sub, 0)); };
             Press(h, Key.CursorDown);
             Press(h, Key.Space);
             Press(h, Key.CursorDown);

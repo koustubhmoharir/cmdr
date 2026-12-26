@@ -9,6 +9,53 @@ namespace Shared.Core.Tests.Files;
 /// </summary>
 public class FileJobSafetyTests
 {
+    [Theory]
+    [InlineData(FileJobKind.Copy)]
+    [InlineData(FileJobKind.Move)]
+    public void MissingDestination_RequiresPermissionAndCreatesOnlyAfterSafetyChecks(FileJobKind kind)
+    {
+        using var dir = new TempDir();
+        string source = dir.File("source");
+        File.WriteAllText(source, "content");
+        string destination = Path.Join(dir.Path, "new", "destination");
+        var host = new ScriptedHost();
+        FileJobResult Run(bool create, CancellationToken token = default) => FileJob.Run(
+            new FileJobRequest(kind, [source], destination) { CreateDestination = create }, host, new FileJobProgress(), token);
+
+        Assert.NotEmpty(Run(false).Errors);
+        Assert.False(Directory.Exists(Path.GetDirectoryName(destination)));
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        Assert.True(Run(true, cancelled.Token).Cancelled);
+        Assert.False(Directory.Exists(Path.GetDirectoryName(destination)));
+        Assert.Empty(Run(true).Errors);
+        Assert.Equal("content", File.ReadAllText(Path.Join(destination, "source")));
+    }
+
+    [Theory]
+    [InlineData(FileJobKind.Copy)]
+    [InlineData(FileJobKind.Move)]
+    public void MissingDestination_IsNotCreatedForMissingSourceOrSelf(FileJobKind kind)
+    {
+        using var dir = new TempDir();
+        string source = dir.File("source");
+        Directory.CreateDirectory(source);
+        string destination = Path.Join(source, "new", "destination");
+        FileJobResult Run(string item) => FileJob.Run(
+            new FileJobRequest(kind, [item], destination) { CreateDestination = true }, new ScriptedHost(), new FileJobProgress(), default);
+        Assert.NotEmpty(Run(dir.File("missing")).Errors);
+        Assert.NotEmpty(Run(source).Errors);
+        Assert.False(Directory.Exists(Path.GetDirectoryName(destination)));
+        if (!OperatingSystem.IsWindows())
+        {
+            string alias = dir.File("alias");
+            Directory.CreateSymbolicLink(alias, source);
+            destination = Path.Join(alias, "new", "destination");
+            Assert.NotEmpty(Run(source).Errors);
+            Assert.False(Directory.Exists(Path.GetDirectoryName(destination)));
+        }
+    }
+
     private const string OtherFileSystem = "/dev/shm";
 
     [Theory]

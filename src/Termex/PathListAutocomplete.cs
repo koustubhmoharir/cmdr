@@ -1,30 +1,46 @@
 using Shared.Tui;
+using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
+using Terminal.Gui.ViewBase;
 using Terminal.Gui.Views;
 
 namespace Termex;
 
-/// <summary>Path completion stays in the pane and never takes focus from the field.</summary>
+internal enum PathCompletionMode { Locator, Dialog }
+
+/// <summary>Path suggestions share the field’s container and leave keyboard focus in the field.</summary>
 internal sealed class PathListAutocomplete : AppendAutocomplete
 {
     private readonly TextField _field;
-    private readonly BrowserPane _pane;
+    private readonly View _container;
+    private readonly PathCompletionMode _mode;
+    private readonly InputBorder _border;
     private readonly PathCompletion _generator;
     private string? _prefix;
     private int _first;
     private object? _retry;
-    internal CompletionPopup Popup { get; } = new() { ShowTopBorder = false };
+    internal CompletionPopup Popup { get; } = new();
 
-    internal PathListAutocomplete(TextField field, BrowserPane pane, FolderNameCache names) : base(field)
+    internal PathListAutocomplete(TextField field, View container, Func<string> folder, FolderNameCache names, PathCompletionMode mode) : base(field)
     {
         _field = field;
-        _pane = pane;
-        _generator = new PathCompletion(() => pane.Folder, names);
+        _container = container;
+        _mode = mode;
+        _generator = new PathCompletion(folder, names, mode == PathCompletionMode.Dialog);
         SuggestionGenerator = _generator;
-        pane.Disposing += (_, _) => ClearSuggestions();
+        _border = new InputBorder(field) { Visible = false };
+        container.Disposing += (_, _) => ClearSuggestions();
         Popup.ItemClicked += index => Accept(_first + index);
         Popup.Scrolled += Move;
-        pane.ViewportChanged += (_, _) => Layout();
+        field.HasFocusChanged += (_, e) => { if (!e.NewValue) ClearSuggestions(); };
+        container.ViewportChanged += (_, _) => Layout();
+        field.ViewportChanged += (_, _) => Layout();
+    }
+
+    internal void AddPopup()
+    {
+        _container.Add(Popup);
+        _container.Add(_border);
     }
 
     // The popup is a sibling of the field. There is no inline suffix to draw.
@@ -67,19 +83,26 @@ internal sealed class PathListAutocomplete : AppendAutocomplete
         _first = 0;
         SelectedIdx = Popup.Selected = -1;
         Popup.Visible = false;
+        _border.Visible = false;
         Popup.Rows = [];
         base.ClearSuggestions();
     }
 
     public override bool ProcessKey(Key key)
     {
-        if (key == Key.Enter)
+        if (key == Key.Enter || (_mode == PathCompletionMode.Locator && key == Key.Tab.WithShift))
         {
-            // Let the browser open the resulting path on this same key press.
-            if (SelectedIdx >= 0) Accept(SelectedIdx, submit: true);
+            if (_mode == PathCompletionMode.Dialog && Popup.Visible)
+            {
+                if (SelectedIdx >= 0) Accept(SelectedIdx);
+                else ClearSuggestions();
+                return true;
+            }
+            if (Popup.Visible && SelectedIdx >= 0) Accept(SelectedIdx, submit: true);
             return false;
         }
-        if (key == Key.Esc && Popup.Visible) ClearSuggestions();
+        if (!Popup.Visible) return false;
+        if (key == Key.Esc) ClearSuggestions();
         else if (key == Key.Tab) Accept(Math.Max(0, SelectedIdx));
         else if (key == Key.CursorDown) Move(1);
         else if (key == Key.CursorUp) Move(-1);
@@ -110,25 +133,60 @@ internal sealed class PathListAutocomplete : AppendAutocomplete
 
     private void Layout()
     {
-        int count = Math.Min(Math.Min(8, Suggestions.Count), _pane.Viewport.Height - 3);
-        if (count < 1 || _pane.Viewport.Width < 4 || !_field.HasFocus)
+        var origin = _field.Frame.Location;
+        // Suggestions are generated before TextField updates Cursor; compute its
+        // visible column from the current text, accounting for horizontal scrolling.
+        int cursorX = origin.X + Math.Clamp(TextWidth.Columns(_field.Text) - _field.ScrollOffset, 0, Math.Max(0, _field.Viewport.Width - 1));
+        int top = origin.Y + 1;
+        int widthAvailable = _container.Viewport.Width;
+        // Leave room for both borders and, in a dialog, the directory creation checkbox.
+        int bottom = _container.Viewport.Height - (_mode == PathCompletionMode.Dialog ? 1 : 0);
+        int count = Math.Min(Math.Min(8, Suggestions.Count), bottom - top - 2);
+        if (count < 1 || widthAvailable < 4 || !_field.HasFocus)
         {
             Popup.Visible = false;
+            _border.Visible = false;
             return;
         }
-
         if (SelectedIdx >= 0) _first = Math.Clamp(_first, SelectedIdx - count + 1, SelectedIdx);
         _first = Math.Clamp(_first, 0, Suggestions.Count - count);
         var rows = Suggestions.Skip(_first).Take(count).Select(s => new CompletionRow(s.Replacement)).ToArray();
-        int width = Math.Min(_pane.Viewport.Width, Math.Max(24, rows.Max(row => TextWidth.Columns(row.Text)) + 2));
-        int start = TextWidth.Columns(_field.Text[..^Suggestions[0].Remove]);
-        int x = Math.Clamp(start - 1, 0, _pane.Viewport.Width - width);
-        Popup.Frame = new(x, 2, width, count + 1);
+        int width = Math.Min(widthAvailable, Math.Max(24, rows.Max(row => TextWidth.Columns(row.Text)) + 2));
+        int start = origin.X + TextWidth.Columns(_field.Text[..^Suggestions[0].Remove]) - _field.ScrollOffset;
+        int x = Math.Clamp(start - 1, 0, widthAvailable - width);
+        bool partial = x + width - cursorX - 1 >= 2;
+        Popup.ShowTopBorder = !partial;
+        if (!partial) _border.Visible = false;
+        Popup.Frame = new(x, top, width, count + (partial ? 1 : 2));
         Popup.Rows = rows;
         Popup.Selected = SelectedIdx - _first;
         Popup.Previous = _first > 0;
         Popup.More = _first + count < Suggestions.Count;
         Popup.Visible = true;
         Popup.SetNeedsDraw();
+        if (partial)
+        {
+            int left = Math.Max(x, cursorX + 1);
+            _border.Frame = new(left, origin.Y, x + width - left, 1);
+            _border.Visible = true;
+            _border.SetNeedsDraw();
+        }
+    }
+
+    private sealed class InputBorder(TextField field) : View
+    {
+        protected override bool OnDrawingContent(DrawContext? context)
+        {
+            Move(0, 0);
+            AddStr(new string('─', Math.Max(0, Viewport.Width - 1)) + "┐");
+            return true;
+        }
+
+        protected override bool OnMouseEvent(Mouse mouse)
+        {
+            mouse.Position = field.ScreenToViewport(mouse.ScreenPosition);
+            mouse.View = field;
+            return field.NewMouseEvent(mouse) == true;
+        }
     }
 }

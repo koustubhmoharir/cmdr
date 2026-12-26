@@ -77,6 +77,8 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
     private int _jobStatusWidth;
     // The conflict the user left unanswered with Esc: it is not asked again until the browser is shown again or the status is clicked.
     private FileConflict? _deferredQuestion;
+    private ConflictBatch? _deferredBatch;
+    private ConflictBatch? _showingBatch;
     // The same for the items a Trash job could not move to the Trash.
     private IReadOnlyList<FileJobError>? _deferredSetAside;
     // What runs once the running job has ended, when the workspace is quitting and waits for the job to stop.
@@ -102,6 +104,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
     /// unanswered. Replaced by tests.
     /// </summary>
     internal Action<FileConflict, Action<ConflictAnswer?>> ConflictPrompt { get; set; }
+    internal Action<ConflictBatch, Action<ConflictResolution?>> BatchPrompt { get; set; }
 
     /// <summary>
     /// Asks, in the browser's tab, whether to delete the items that a Trash job could not move to the Trash. The callback receives true to delete them,
@@ -154,6 +157,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
         _jobs.Changed += JobChanged;
         _jobStatus.Clicked += JobStatusClicked;
         // The job's questions and report are shown in the browser that started the job, which is the shown one when they are asked (see ShowPending).
+        BatchPrompt = (batch, answered) => ConflictPrompts.Ask(app, JobBrowser, batch, _formats.Modified, answered);
         ConflictPrompt = (conflict, answered) => ConflictDialog.Ask(app, _browser, conflict, _formats.Modified, answered);
         SetAsidePrompt = (items, answered) => Confirm.Choose(app, _browser, "Delete", SetAsideQuestion(items), ["Delete _permanently", items.Count == 1 ? "_Leave it" : "_Leave them"], choice =>
             answered(choice switch
@@ -822,6 +826,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
 
         // Coming back to a browser asks again about a question that was left unanswered.
         _deferredQuestion = null;
+        _deferredBatch = null;
         _deferredSetAside = null;
         ShowPending();
         QueueSession(TimeSpan.FromMilliseconds(300));
@@ -896,6 +901,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
         {
             _jobBrowser = _browser;
             _deferredQuestion = null;
+            _deferredBatch = null;
             _deferredSetAside = null;
         }
     }
@@ -1274,6 +1280,8 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
     private void JobChanged()
     {
         if (_disposed) return;
+        if (!ReferenceEquals(_jobs.Batch, _showingBatch)) _showingBatch = null;
+        if (!ReferenceEquals(_jobs.Batch, _deferredBatch)) _deferredBatch = null;
         ShowJobStatus();
         ShowPending();
     }
@@ -1301,6 +1309,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
         if (_jobs.NeedsAnswer || _jobs.Unseen is not null)
         {
             _deferredQuestion = null;
+            _deferredBatch = null;
             _deferredSetAside = null;
             ShowBrowser(JobBrowser);
             ShowPending();
@@ -1334,6 +1343,21 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
 
         // Each question is answered in its callback, which runs once its dialog has closed. The job goes on from there, and the next question or report
         // is shown by the job's own change notice. While the dialog is open, the check above waits for it.
+        if (_showingBatch is not null) return;
+        if (_jobs.Batch is { } batch && !ReferenceEquals(batch, _deferredBatch))
+        {
+            _showingBatch = batch;
+            BatchPrompt(batch, answer =>
+            {
+                if (!ReferenceEquals(_showingBatch, batch)) return;
+                _showingBatch = null;
+                if (!ReferenceEquals(_jobs.Batch, batch)) return;
+                if (answer is null) _deferredBatch = batch;
+                else _jobs.AnswerBatch(answer);
+            });
+            return;
+        }
+
         if (_jobs.Question is { } question && !ReferenceEquals(question, _deferredQuestion))
         {
             ConflictPrompt(question, answer =>
@@ -1365,7 +1389,8 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
 
     // Whether a question is waiting to be asked, or a report to be shown.
     private bool HasPending() =>
-        (_jobs.Question is { } question && !ReferenceEquals(question, _deferredQuestion))
+        (_jobs.Batch is { } batch && !ReferenceEquals(batch, _deferredBatch) && _showingBatch is null)
+        || (_jobs.Question is { } question && !ReferenceEquals(question, _deferredQuestion))
         || (_jobs.SetAside is { } setAside && !ReferenceEquals(setAside, _deferredSetAside))
         || _jobs.Unseen is not null;
 
@@ -1398,12 +1423,14 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
 
     // The recent files follow the entries a job moved or removed. A source that no longer exists is removed from the recent files by a delete or a Trash, and
     // a move gives its entry the new path, when the moved entry exists there. The list is saved once, before the browser reads its folders again.
-    private void FollowRecent(FileJobRequest request)
+    private void FollowRecent(FileJobRequest request, FileJobResult result)
     {
         if (_recent is null) return;
         bool changed = false;
+        foreach (var (from, to) in result.Renamed) changed |= _recent.Replace(from, to);
         foreach (string source in request.Sources)
         {
+            if (result.Renamed.Any(pair => PathComparison.Comparer.Equals(pair.From, source))) continue;
             if (Path.Exists(source)) continue;
             string? target = request.Kind == FileJobKind.Move && request.Destination is { } destination
                 ? Path.Join(destination, Path.GetFileName(source))
@@ -1421,8 +1448,9 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
     {
         if (_disposed) return;
         ShowInfo(JobSummary(request, result));
-        FollowRecent(request);
+        FollowRecent(request, result);
         if (_browserShown) _browser.Refresh();
+        if (request.RenameTo is not null) JobBrowser.FinishRenameJob(result);
         _temporaryBrowser?.Refresh();
         Action? resume = _whenJobDone;
         _whenJobDone = null;
@@ -1435,6 +1463,17 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(result);
         if (request.Kind == FileJobKind.Trash) return TrashSummary(result);
+        // A cancelled merge can have transferred children without completing a top-level entry.
+        if (result.Cancelled && result.Created.Count > result.Done + result.Skipped)
+        {
+            string operation = request.RenameTo is null ? FileJobRunner.Verb(request.Kind) : "Rename";
+            return $"{operation} cancelled. Completed transfers were kept.";
+        }
+        if (request.RenameTo is not null)
+        {
+            string renamed = $"Renamed {Items(result.Done)}";
+            return result.Cancelled ? $"Rename cancelled. {renamed}." : renamed;
+        }
         string skipped = result.Skipped > 0 ? $", {result.Skipped.ToString("N0", CultureInfo.InvariantCulture)} skipped" : string.Empty;
         (string Capital, string Lower) past = request.Kind switch
         {
@@ -1479,7 +1518,6 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
         return true;
     }
 
-    bool IBrowserHost.OpenNewFile(string path) => OpenFromBrowser(path, newFile: true);
     bool IBrowserHost.OpenNewScratchpad(string path) => OpenFromBrowser(path, "pad", newFile: true);
     bool IBrowserHost.OpenWith(string path, System.Drawing.Rectangle? anchor) => OpenWith(path, anchor);
     FileListFormats IBrowserHost.Formats => _formats;

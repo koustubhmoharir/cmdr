@@ -78,7 +78,7 @@ internal sealed class FolderNameCache
 /// Completes the last name of the typed path from the folder it is in. The suggestions are the entries whose names start with the typed part,
 /// folders with a trailing separator, the shortest first. The dropdown can also list children after a separator.
 /// </summary>
-internal sealed class PathCompletion(Func<string> folder, FolderNameCache folderNames) : ISuggestionGenerator
+internal sealed class PathCompletion(Func<string> folder, FolderNameCache folderNames, bool foldersOnly = false) : ISuggestionGenerator
 {
     private static readonly char[] Separators = [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar];
 
@@ -101,7 +101,7 @@ internal sealed class PathCompletion(Func<string> folder, FolderNameCache folder
         if (names is null) return [];
 
         return names
-            .Where(name => StartsWith(name.Name, namePart))
+            .Where(name => (!foldersOnly || name.IsFolder) && StartsWith(name.Name, namePart))
 
             // A name typed in full, for a file, has nothing left to add.
             .Where(name => name.IsFolder || name.Name.Length > namePart.Length)

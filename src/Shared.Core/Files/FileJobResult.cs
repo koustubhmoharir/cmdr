@@ -16,4 +16,8 @@ public sealed record FileJobResult(
     bool Cancelled,
     IReadOnlyList<string> Created,
     int Deleted = 0,
-    int Left = 0);
+    int Left = 0)
+{
+    /// <summary>Existing entries renamed to make room, and source entries placed under a requested new name.</summary>
+    public IReadOnlyList<(string From, string To)> Renamed { get; init; } = [];
+}

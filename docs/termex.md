@@ -110,8 +110,10 @@ The temporary browser supports navigation, New file, New scratchpad and Open wit
 | Click a folder in the location row | Go directly to that folder |
 | Click before the first folder or after the last one | Select the full path for editing |
 | ↑ / ↓, PgUp / PgDn or wheel in the completion list | Highlight a matching name |
-| Tab | Complete the highlighted name, or the first match if none is highlighted. Each new list starts with no selection |
+| Tab with suggestions | Complete the highlighted name, or the first match if none is highlighted. Each new list starts with no selection |
 | Click a suggestion | Complete that name and keep editing |
+| ↓ with the completion list closed | Return to the file list only if the text matches the current folder, ignoring a final directory separator. Otherwise keep editing |
+| Tab with the completion list closed, or Shift+Tab | Submit an edited location like Enter. If only a final separator differs or the text is unchanged, move focus as usual |
 | Enter in the location | Open the typed path. If a suggestion is highlighted, complete it first |
 | Esc in the location | Dismiss the completion list and keep editing. With the list closed, restore the current folder and return to the file list |
 | Ctrl+F | Find by name: the recent files, and with a text typed also the files in the folder and below (see [Find and recent files](#find-and-recent-files)) |
@@ -128,7 +130,7 @@ The temporary browser supports navigation, New file, New scratchpad and Open wit
 | Space, Insert, Ctrl+click | Mark or unmark an entry |
 | Shift with the arrow keys, PgUp, PgDn, Home, End or a click | Mark a range |
 | Ctrl+A | Mark all |
-| Ctrl+N | New file or folder: a prompt with File as the default. Enter creates the file, which opens in its editor |
+| Ctrl+N | New file or folder, with File as the default. The browser creates an empty file on disk and selects it |
 | Ctrl+Shift+N | The same prompt with Folder as the default. A terminal that cannot send Ctrl+Shift+N sends Ctrl+N: choose Folder in the prompt |
 | Ctrl+R or F2 | Rename |
 | Delete | Move the marked entries, or the one under the cursor, to the Trash (Recycle Bin on Windows), or delete them permanently |
@@ -350,15 +352,37 @@ The choices are remembered in `settings.json`, beside `recent.json`: `%LOCALAPPD
 saves, and a file that is not a settings object is left as it is. If the choice cannot be saved, it still applies
 until termex closes, and the last row says so.
 
+### Creating files and folders
+
+Use Ctrl+N for a file or Ctrl+Shift+N for a folder. Enter a name or a path such as `src/components/Button.cs`.
+You can use an absolute path, a path relative to the displayed folder, or `~` for your home folder.
+The browser shows the parent folder and selects the new entry. Press Enter to open it.
+If the parent folder changed, Alt+Left returns to the previous folder.
+
+New, Copy and Move suggest existing folders as you type. Tab or a click completes a folder. While suggestions
+are open, Enter completes the highlighted folder or dismisses the list if nothing is highlighted. Press Enter
+with the list closed to submit.
+
+If a folder along the path is missing, click **Create intermediate directories** or press Alt+I.
+The option starts unchecked for each operation. For example, when creating `src/components/Button.cs`,
+checking it creates any missing `src` and `components` folders. New always refuses an existing final name.
+
 ### Copy, move and delete
 
-These run in the background, one at a time, so you can go on editing. The right end of the tab row shows the
-progress on every tab. Click it, or use the F10 menu, to cancel. Quitting asks first, and then stops the work.
+With a split, Copy and Move ask for confirmation before sending the selected items to the other pane's folder.
+Without a split, the destination starts with the current folder selected. Type an absolute path, a path relative to
+the current folder, or a path starting with `~` for your home folder. **Create intermediate directories** (Alt+I)
+also creates the destination folder itself if it is missing. The browser stays in the source folder.
 
-When a name is already taken, termex asks whether to skip the item, overwrite it or keep both, for that item or
-for all the rest. Two folders with the same name are merged. A folder is never overwritten. Questions and problems
-appear only on the browser tab that started the work; on other tabs the tab row says that something waits, and a click
-on it goes there. Esc leaves a question for later.
+Use ↑, ↓, PgUp, PgDn or the mouse wheel to highlight a folder. Tab completes the highlighted folder
+or the first suggestion. Clicking a folder completes it too. You can then continue into its subfolders.
+
+**Enter starts the copy or move only when the suggestion list is closed.** With the list open, Enter completes
+the highlighted folder or dismisses the list if nothing is highlighted. Esc closes the list without changing
+the path. With the list closed, Esc cancels the prompt.
+
+Copy, move and delete run in the background, one at a time, so you can go on editing. The right end of the tab row shows the
+progress on every tab. Click it, or use the F10 menu, to cancel. Quitting asks first, and then stops the work.
 
 A copy into the same folder gets a new name, such as `notes (2).txt`. A link is copied as a link. Copies keep the
 modified time and, on Linux, the permissions, but not the owner or extended attributes. A cancelled or failed
@@ -370,6 +394,46 @@ It offers Move to Trash, Delete permanently and Cancel. Shift+Delete offers the 
 default. When the job ends, termex asks once about the items that could not go to the Trash: delete them
 permanently, or leave them where they are. On Linux the Trash is the freedesktop.org one: `~/.local/share/Trash`, or
 `.Trash-<uid>` at the top of another file system.
+
+### Resolving name conflicts
+
+Copy and Move check the names of the selected entries at the destination before transferring them. Rename
+also asks what to do if the proposed name is taken. Cancel at this point leaves the entries alone.
+
+For one file, choose **Overwrite**, **Rename existing** or **Rename new**. Rename existing moves the destination
+entry aside so the incoming entry can take its name. Rename new changes the name used for the incoming entry
+at the destination. With Copy, the original keeps its name.
+
+For two folders, **Merge recursively** combines their contents. Files found only at the destination stay there.
+Check **Overwrite conflicting files** to replace matching files throughout this merge. Otherwise, termex
+transfers what it can and collects conflicts for review. A file cannot overwrite a folder or vice versa.
+
+With several selected items, choose one rule for the conflicting names or review them individually. You can
+merge folders and overwrite files, skip conflicting entries, or add a suffix to existing or incoming names.
+Renaming or skipping a folder applies to the whole folder. A suffix goes before the final extension of a file,
+so `_bkp` gives `report_bkp.xlsx`. Folders and names such as `.gitignore` get the suffix at the end.
+Check the preview before applying. If a proposed name is taken, choose a different suffix. Termex never
+adds numbers to make a conflict rename fit.
+
+**A merge may already have transferred files by the time the review appears.** A move leaves unresolved
+entries in their source folders. Names taken during the transfer come back for review. Apply a rule to the
+remaining conflicts, review them in a tree, or skip them. Skipping or cancelling does not undo completed work.
+Questions belong to the browser tab that started the job. Click the job status to return to a deferred question.
+While a decision is pending the job still occupies the file operation slot.
+
+In the review, checks select rows for an action. The action column shows what will actually happen.
+Space or a click checks a row or a whole branch. With nothing checked, an action applies to the cursor row.
+
+| Key | Action |
+|---|---|
+| Right / Left, Alt+0 | Expand or collapse a branch, or toggle all branches |
+| Ctrl+A / Ctrl+Shift+A | Check matching entries / clear checks |
+| Ctrl+F, U | Filter paths, or show only undecided conflicts |
+| Enter | Review one conflict |
+| O, M, S | Overwrite files, merge folders, or skip |
+| R / Shift+R | Rename incoming / existing entries |
+| Delete | Clear the decision |
+| Ctrl+Enter | Apply decisions. During a merge you can apply some and review the rest later |
 
 ## Scratchpads
 

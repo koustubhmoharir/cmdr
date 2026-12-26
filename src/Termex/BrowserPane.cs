@@ -118,7 +118,7 @@ internal sealed class BrowserPane : View
         _path = new PathField { X = 0, Y = 0, Width = Dim.Fill(1), Height = 1 };
         // Ctrl+F is the browser's find, so the path leaves it to the browser rather than moving the caret right as the field binds it.
         _path.KeyBindings.Remove(Key.F.WithCtrl);
-        _completion = new PathListAutocomplete(_path, this, _names);
+        _completion = new PathListAutocomplete(_path, this, () => Folder, _names, PathCompletionMode.Locator);
         _path.Autocomplete = _completion;
         _crumbs.EditRequested += () =>
         {
@@ -133,11 +133,7 @@ internal sealed class BrowserPane : View
         _path.HasFocusChanged += (_, e) =>
         {
             // The path shows the folder again once the user leaves it, whatever was typed.
-            if (!e.NewValue)
-            {
-                _completion.ClearSuggestions();
-                PutPath(Folder);
-            }
+            if (!e.NewValue) PutPath(Folder);
             _crumbs.Visible = _path.Visible && !e.NewValue;
         };
         TextFieldCopy.SendToTerminal(_path);
@@ -166,7 +162,8 @@ internal sealed class BrowserPane : View
         _preview.OpenRequested += OnPreviewOpenRequested;
         _preview.CloseRequested += ClosePreview;
 
-        Add(new TabRule { X = 0, Y = 1, Width = Dim.Fill(), Height = 1 }, _path, _status, _previewHeader, _list, _findRow, _content, _preview, _preview.FindBar, _crumbs, PathPopup);
+        Add(new TabRule { X = 0, Y = 1, Width = Dim.Fill(), Height = 1 }, _path, _status, _previewHeader, _list, _findRow, _content, _preview, _preview.FindBar, _crumbs);
+        _completion.AddPopup();
         UpdateStatus();
     }
 

@@ -33,11 +33,12 @@ internal sealed partial class BrowserView
     /// </summary>
     /// <param name="typed">The text typed. Blank means the folder itself.</param>
     /// <param name="folder">The folder that relative text is resolved against.</param>
-    internal static string? ResolvePath(string typed, string folder)
+    /// <param name="trimText">False when creating an entry so spaces in its name are preserved.</param>
+    internal static string? ResolvePath(string typed, string folder, bool trimText = true)
     {
         try
         {
-            string text = typed.Trim();
+            string text = trimText ? typed.Trim() : typed;
             if (text.Length == 0) return Path.GetFullPath(folder);
             if (text == "~" || (text.Length > 1 && text[0] == '~' && IsSeparator(text[1])))
             {

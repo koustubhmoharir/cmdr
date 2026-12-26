@@ -31,8 +31,13 @@ Markdown renderer, config diagnostics and CSV paging engine can stay in their ex
 Accept a directory only as the sole operand. Resolve relative command-line paths against the launch
 directory. Browsing never changes the process working directory. Report individual open failures and
 keep successful tabs. With no successful opens, select the browser tab. A missing file in an existing folder
-offers Create or Cancel. New file in the browser takes a name and uses the same flow. Create an in-memory
-document and write only on explicit save. If the target appears meanwhile, check for conflicts first.
+offers Create or Cancel. For a missing command-line file, create an in-memory document and write only on
+explicit save. If the target appears meanwhile, check for conflicts first.
+
+The browser's New command creates an empty file or a folder immediately and reveals the new entry in its
+parent directory. Opening the entry is a separate action. New, Copy and Move share a path prompt with folder
+completion and an opt-in checkbox for creating missing directories. Copy and Move create missing destinations
+in the background job after checking the destination against the sources.
 
 ### Choosing an editor
 
@@ -266,6 +271,28 @@ checks on rename and new folder, and refusal to rename or delete open documents 
   overwritten target. A cancelled or failed move must never lose the source.
   Delete goes to the Trash by default (Recycle Bin on Windows, the freedesktop.org Trash on Linux); Shift+Delete deletes permanently.
   An item that cannot go to the Trash is named before the job and asked about once at its end.
+
+### Browser conflict handling
+
+The job owns conflict decisions. The UI receives a snapshot of the source and destination entries and returns
+decisions keyed by source path. Two marked search results can have the same destination name, so a destination
+path alone cannot identify a decision. Reserve names for the whole selection, including entries with no conflict.
+
+Check immediate destination names before making changes. Ask once for a rule when the user selected multiple
+items. When reviewing a rename, show the proposed names and refuse a suffix that collides with any existing
+entry, incoming name or other proposed name. Never silently number a conflicting rename. Ordinary copies into
+the source folder retain their separate numbered-copy behavior.
+
+Traverse a merge as part of execution. Transfer free entries, descend through matching directories and collect
+unresolved conflicts. An explicit recursive overwrite rule covers eligible files in that merge. Otherwise an
+unresolved move keeps its source until the user decides. The originating tab can present a batch for review
+while the job waits, and other tabs remain usable. A pending batch accepts a subset of decisions. Keep the rest
+and collect any new conflicts encountered while applying those decisions. Initial cancellation can leave all
+entries untouched. Later cancellation cannot reverse completed work.
+
+Recheck protections before acting on a decision. Renaming an existing entry to make room must use a free
+name. If placing the incoming entry fails, attempt to restore the original name only when that name is free.
+Report failures and preserve the paths needed to recover both entries.
 
 ### Find in files
 

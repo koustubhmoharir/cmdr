@@ -24,3 +24,10 @@ public interface IFileJobHost
     /// <returns>True to delete those items permanently, false to leave them where they are.</returns>
     bool DeletePermanently(IReadOnlyList<FileJobError> setAside);
 }
+
+/// <summary>A host that reviews conflicts in batches instead of through the legacy single-conflict callback.</summary>
+public interface IConflictBatchHost : IFileJobHost
+{
+    /// <summary>Reviews a batch; decisions are keyed by the absolute source paths.</summary>
+    ConflictResolution ResolveBatch(ConflictBatch batch);
+}

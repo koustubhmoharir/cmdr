@@ -43,7 +43,6 @@ public sealed class FilePreviewBrowserTests
             return true;
         }
 
-        public bool OpenNewFile(string path) { Opened.Add(path); return true; }
         public bool OpenNewScratchpad(string path) { Scratchpads.Add(path); return true; }
         public List<string> Scratchpads { get; } = [];
 
@@ -115,6 +114,7 @@ public sealed class FilePreviewBrowserTests
                 ShowMenu = (_, _) => { },
                 ShowPalette = _ => { },
                 AskName = (title, _, done) => { host.Asked.Add(title); done(null); },
+                AskPath = (title, _, _, _, done) => { host.Asked.Add(title); done(null); },
                 Choose = (title, _, _, chosen) => { host.Chosen.Add(title); chosen(null); },
             };
             host.AfterJob = browser.Refresh;

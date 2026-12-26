@@ -23,13 +23,7 @@ internal interface IBrowserHost
     /// <param name="column">The column of the match, counted from 0 in UTF-16 units.</param>
     bool OpenFileAt(string path, SearchQuery query, int line, int column);
 
-    /// <summary>
-    /// Creates the file the user named and opens it in its editor, which does not ask again whether to create it. Returns false when it could
-    /// not be opened.
-    /// </summary>
-    bool OpenNewFile(string path);
-
-    /// <summary>Creates a scratchpad with the name the user gave and opens it, as <see cref="OpenNewFile"/> does a file.</summary>
+    /// <summary>Creates and opens a scratchpad with the name the user gave.</summary>
     bool OpenNewScratchpad(string path);
 
     /// <summary>

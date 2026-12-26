@@ -233,3 +233,14 @@ internal static class OtherDevice
         return new Work(ShmRoot);
     }
 }
+
+internal sealed class BatchHost : IConflictBatchHost
+{
+    public Func<ConflictBatch, ConflictResolution> Answer { get; set; } = _ => new(new Dictionary<string, ConflictDecision>(), Cancel: true);
+    public Func<string, string, string?> Refuse { get; set; } = (_, _) => null;
+    public List<ConflictBatch> Batches { get; } = [];
+    public ConflictResolution ResolveBatch(ConflictBatch batch) { Batches.Add(batch); return Answer(batch); }
+    public ConflictAnswer Resolve(FileConflict conflict) => throw new InvalidOperationException("Legacy conflict callback used.");
+    public string? Guard(string operation, string path) => Refuse(operation, path);
+    public bool DeletePermanently(IReadOnlyList<FileJobError> setAside) => false;
+}

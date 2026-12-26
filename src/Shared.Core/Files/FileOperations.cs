@@ -64,6 +64,63 @@ public static class FileOperations
         }
     }
 
+    /// <summary>Creates a file or folder at a full path, optionally creating missing parent folders.</summary>
+    /// <exception cref="FileOperationException">The path is invalid, already occupied, or cannot be created.</exception>
+    public static string CreateItem(string path, bool isFolder, bool createParents)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        try
+        {
+            string full = ValidateCreateItem(path, createParents);
+            string parent = Path.GetDirectoryName(full)!;
+            if (createParents && !Directory.Exists(parent))
+            {
+                UnixOwnership.CreateDirectory(parent);
+            }
+
+            if (isFolder) return CreateFolder(parent, Path.GetFileName(full));
+
+            using var stream = new FileStream(full, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            UnixOwnership.GiveNewFileAway(stream.SafeFileHandle, parent);
+            return full;
+        }
+        catch (Exception ex) when (FolderListing.IsExpectedFailure(ex))
+        {
+            throw Failure("create", path, ex);
+        }
+    }
+
+    // Check the whole path before creating anything, including broken links and non-directory parents.
+    private static string ValidateCreateItem(string path, bool createParents)
+    {
+        if (!Path.IsPathFullyQualified(path))
+            throw new FileOperationException($"Cannot create '{path}' because the path is not fully qualified.") { Path = path };
+        string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        string root = Path.GetPathRoot(full)!;
+        string[] parts = full[root.Length..].Split(TrailingSeparators, StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0)
+            throw new FileOperationException($"Cannot create '{path}' because it is a root folder.") { Path = path };
+        foreach (string part in parts)
+        {
+            string? problem = CheckName(part);
+            if (problem is not null) throw new FileOperationException(problem) { Path = path };
+        }
+
+        string current = root;
+        for (int i = 0; i < parts.Length - 1; i++)
+        {
+            current = Path.Join(current, parts[i]);
+            Item? item = Probe(current);
+            if (item is null && createParents) break;
+            if (item is null)
+                throw new FileOperationException($"Cannot create '{path}' because '{current}' does not exist.") { Path = current };
+            if (!item.Value.IsFolder)
+                throw new FileOperationException($"Cannot create '{path}' because '{current}' is not a folder.") { Path = current };
+        }
+
+        return full;
+    }
+
     /// <summary>
     /// Renames the file, folder or link at <paramref name="path"/> to <paramref name="newName"/>, in the same folder. A link is renamed
     /// itself. Nothing is overwritten: an existing item with the new name, even an empty folder or a broken link, is an error. A change
@@ -106,6 +163,7 @@ public static class FileOperations
                 throw new FileOperationException($"Cannot rename '{oldName}' to '{newName}' because '{newName}' already exists in '{parent}'.")
                 {
                     Path = target,
+                    IsRenameCollision = true,
                 };
             }
 

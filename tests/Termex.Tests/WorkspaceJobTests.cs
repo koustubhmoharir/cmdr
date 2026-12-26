@@ -164,7 +164,7 @@ public sealed class WorkspaceJobTests
             Directory.CreateDirectory(c.Destination);
             c.Workspace.Browse();
             var asked = new List<(string Title, string Initial)>();
-            c.Browser.AskName = (title, initial, done) => { asked.Add((title, initial)); done(c.Destination); };
+            c.Browser.AskPath = (title, _, _, initial, done) => { asked.Add((title, initial.Text)); done(new(c.Destination, 0)); };
             Press(c, Key.C.WithAlt);
             foreach (bool tick in UiScenario.Until(() => File.Exists(System.IO.Path.Combine(c.Destination, "a.txt")), "The copy")) yield return tick;
             foreach (bool tick in UiScenario.Until(() => !c.Workspace.Jobs.IsRunning, "The job")) yield return tick;
@@ -228,8 +228,8 @@ public sealed class WorkspaceJobTests
             Assert.True(c.Workspace.Open(existing));
             c.Workspace.Browse();
             var conflicts = new List<string>();
-            c.Workspace.ConflictPrompt = (conflict, answered) => { conflicts.Add(conflict.Target); answered(new ConflictAnswer(ConflictChoice.Overwrite, false)); };
-            c.Browser.AskName = (_, _, done) => done(c.Destination);
+            c.Workspace.BatchPrompt = (batch, answered) => { var conflict = Assert.Single(batch.Items); conflicts.Add(conflict.Target); Assert.False(conflict.CanOverwrite); answered(new ConflictResolution(new Dictionary<string, ConflictDecision> { [conflict.Source] = new(ConflictAction.Overwrite) })); };
+            c.Browser.AskPath = (_, _, _, _, done) => done(new(c.Destination, 0));
             Press(c, Key.Space);
             Press(c, Key.CursorDown);
             Press(c, Key.Space);
@@ -243,6 +243,106 @@ public sealed class WorkspaceJobTests
             Assert.Contains("a.txt", c.Problems[0].Errors[0].Message);
             Assert.Contains("open", c.Problems[0].Errors[0].Message);
             Assert.Null(c.Workspace.Jobs.Unseen);
+        }
+    }
+
+    [Fact]
+    public void Rename_collision_runs_a_real_job_and_renames_the_incoming_file()
+    {
+        Run(root =>
+        {
+            File.WriteAllText(System.IO.Path.Combine(root, "a.txt"), "incoming");
+            File.WriteAllText(System.IO.Path.Combine(root, "b.txt"), "existing");
+        }, Steps);
+
+        IEnumerable<bool> Steps(Context c)
+        {
+            c.Workspace.Browse();
+            c.Browser.AskName = (_, _, done) => done("b.txt");
+            c.Workspace.BatchPrompt = (batch, done) =>
+            {
+                Assert.True(batch.IsRename);
+                var item = Assert.Single(batch.Items);
+                done(new ConflictResolution(new Dictionary<string, ConflictDecision> { [item.Source] = new(ConflictAction.RenameNew, "other.txt") }));
+            };
+            Press(c, Key.F2);
+            foreach (bool tick in UiScenario.Until(() => !c.Workspace.Jobs.IsRunning, "The rename")) yield return tick;
+            Assert.Equal("incoming", File.ReadAllText(System.IO.Path.Combine(c.Root, "other.txt")));
+            Assert.Equal("existing", File.ReadAllText(System.IO.Path.Combine(c.Root, "b.txt")));
+            Assert.Equal("other.txt", c.Browser.List.Current?.Name);
+        }
+    }
+
+    [Fact]
+    public void A_real_batch_can_be_deferred_then_resumed_or_cancelled()
+    {
+        Run(root =>
+        {
+            Touch(System.IO.Path.Combine(root, "a.txt"));
+            string dest = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(root)!, "dest");
+            Directory.CreateDirectory(dest);
+            Touch(System.IO.Path.Combine(dest, "a.txt"));
+        }, Steps);
+
+        IEnumerable<bool> Steps(Context c)
+        {
+            c.Workspace.Browse();
+            int asked = 0;
+            c.Workspace.BatchPrompt = (batch, done) =>
+            {
+                asked++;
+                done(asked == 1 ? null : new ConflictResolution(new Dictionary<string, ConflictDecision>(), true));
+            };
+            Assert.True(((IBrowserHost)c.Workspace).StartFileJob(c.Browser, CopyOf(System.IO.Path.Combine(c.Root, "a.txt"), c.Destination)));
+            foreach (bool tick in UiScenario.Until(() => asked == 1, "The batch")) yield return tick;
+            for (int i = 0; i < 5; i++) yield return true;
+            Assert.Equal(1, asked);
+            Assert.True(c.Workspace.Jobs.NeedsAnswer);
+            Click(c, c.Status);
+            foreach (bool tick in UiScenario.Until(() => !c.Workspace.Jobs.IsRunning, "The cancelled job")) yield return tick;
+            Assert.Equal(2, asked);
+            Assert.True(File.Exists(System.IO.Path.Combine(c.Root, "a.txt")));
+        }
+    }
+
+    [Fact]
+    public void A_real_merge_transfers_free_files_before_asking_about_pending_conflicts()
+    {
+        Run(root =>
+        {
+            string incoming = System.IO.Path.Combine(root, "folder");
+            string existing = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(root)!, "dest", "folder");
+            Directory.CreateDirectory(incoming);
+            Directory.CreateDirectory(existing);
+            Touch(System.IO.Path.Combine(incoming, "free.txt"));
+            File.WriteAllText(System.IO.Path.Combine(incoming, "clash.txt"), "new");
+            File.WriteAllText(System.IO.Path.Combine(existing, "clash.txt"), "old");
+        }, Steps);
+
+        IEnumerable<bool> Steps(Context c)
+        {
+            c.Workspace.Browse();
+            int asked = 0;
+            c.Workspace.BatchPrompt = (batch, done) =>
+            {
+                asked++;
+                var item = Assert.Single(batch.Items);
+                if (asked == 1)
+                {
+                    Assert.False(batch.IsPending);
+                    done(new ConflictResolution(new Dictionary<string, ConflictDecision> { [item.Source] = new(ConflictAction.Merge) }));
+                }
+                else
+                {
+                    Assert.True(batch.IsPending);
+                    Assert.True(File.Exists(System.IO.Path.Combine(c.Destination, "folder", "free.txt")));
+                    done(new ConflictResolution(new Dictionary<string, ConflictDecision> { [item.Source] = new(ConflictAction.Skip) }));
+                }
+            };
+            Assert.True(((IBrowserHost)c.Workspace).StartFileJob(c.Browser, CopyOf(System.IO.Path.Combine(c.Root, "folder"), c.Destination)));
+            foreach (bool tick in UiScenario.Until(() => !c.Workspace.Jobs.IsRunning, "The merge")) yield return tick;
+            Assert.Equal(2, asked);
+            Assert.Equal("old", File.ReadAllText(System.IO.Path.Combine(c.Destination, "folder", "clash.txt")));
         }
     }
 

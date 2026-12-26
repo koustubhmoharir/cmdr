@@ -140,21 +140,20 @@ public sealed class TabDialogTests
                 BrowserView browser = Descendants(workspace).OfType<BrowserView>().Single();
                 DialogScope scope = DialogScope.Of(browser)!;
 
-                // Ctrl+N: File is the default, so Enter opens the new file in its editor without creating it.
+                // Ctrl+N: File is the default, so Enter creates the new file.
                 Press(app, Key.N.WithCtrl);
                 View file = scope.TopDialog!;
-                Assert.IsType<TextInputDialog>(file);
-                Assert.Equal("_File", ((TextInputDialog)file).Buttons.Single(button => button.IsDefault).Text);
+                Assert.IsType<BrowserPathDialog>(file);
+                Assert.Equal("_File", ((BrowserPathDialog)file).Buttons.Single(button => button.IsDefault).Text);
                 TypeAndAccept(app, file, "note.txt");
                 foreach (bool tick in UiScenario.Until(() => !scope.HasOpenDialog, "The new file")) yield return tick;
-                Assert.Equal(Path.Combine(folder, "note.txt"), workspace.Active!.Path);
-                Assert.False(File.Exists(Path.Combine(folder, "note.txt")));
+                Assert.True(File.Exists(Path.Combine(folder, "note.txt")));
 
                 // Ctrl+Shift+N: Folder is the default, so Enter creates the folder.
                 workspace.Browse();
                 Press(app, Key.N.WithCtrl.WithShift);
                 View folderDialog = scope.TopDialog!;
-                Assert.Equal("F_older", ((TextInputDialog)folderDialog).Buttons.Single(button => button.IsDefault).Text);
+                Assert.Equal("F_older", ((BrowserPathDialog)folderDialog).Buttons.Single(button => button.IsDefault).Text);
                 TypeAndAccept(app, folderDialog, "newdir");
                 foreach (bool tick in UiScenario.Until(() => Directory.Exists(Path.Combine(folder, "newdir")) && !scope.HasOpenDialog, "The folder")) yield return tick;
 
@@ -164,7 +163,7 @@ public sealed class TabDialogTests
                 View byButton = scope.TopDialog!;
                 TextField field = Descendants(byButton).OfType<TextField>().Single();
                 field.Text = "clicked";
-                ((TextInputDialog)byButton).Buttons.Single(button => button.Text == "F_older").InvokeCommand(Command.Accept);
+                ((BrowserPathDialog)byButton).Buttons.Single(button => button.Text == "F_older").InvokeCommand(Command.Accept);
                 foreach (bool tick in UiScenario.Until(() => Directory.Exists(Path.Combine(folder, "clicked")) && !scope.HasOpenDialog, "The folder by button")) yield return tick;
                 Assert.Empty(errors);
             }

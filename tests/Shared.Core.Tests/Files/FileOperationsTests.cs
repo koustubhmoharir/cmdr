@@ -9,6 +9,46 @@ namespace Shared.Core.Tests.Files;
 /// </summary>
 public class FileOperationsTests
 {
+    [Fact]
+    public void CreateItem_RejectsInvalidNamesAndBrokenLinksBeforeCreating()
+    {
+        using var dir = new TempDir();
+        string invalid = Path.Join(dir.Path, "missing", "   ");
+        Assert.Throws<FileOperationException>(() => FileOperations.CreateItem(invalid, false, true));
+        Assert.False(Directory.Exists(dir.File("missing")));
+        if (OperatingSystem.IsWindows()) return;
+        string link = dir.File("broken");
+        File.CreateSymbolicLink(link, dir.File("absent"));
+        Assert.Throws<FileOperationException>(() => FileOperations.CreateItem(link, false, true));
+        Assert.Throws<FileOperationException>(() => FileOperations.CreateItem(Path.Join(link, "child"), true, true));
+        Assert.NotNull(new FileInfo(link).LinkTarget);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CreateItem_CreatesNestedItemOnlyWhenAllowed(bool folder)
+    {
+        using var dir = new TempDir();
+        string path = Path.Join(dir.Path, "missing", "item");
+        Assert.Throws<FileOperationException>(() => FileOperations.CreateItem(path, folder, false));
+        Assert.False(Directory.Exists(Path.GetDirectoryName(path)));
+        Assert.Equal(path, FileOperations.CreateItem(path, folder, true));
+        Assert.Equal(folder, Directory.Exists(path));
+        Assert.Equal(!folder, File.Exists(path));
+        Assert.Throws<FileOperationException>(() => FileOperations.CreateItem(path, folder, true));
+    }
+
+    [Fact]
+    public void CreateItem_RejectsConflictingParentBeforeCreating()
+    {
+        using var dir = new TempDir();
+        string parent = dir.File("file");
+        File.WriteAllText(parent, "keep");
+        Assert.Throws<FileOperationException>(() => FileOperations.CreateItem(Path.Join(parent, "child"), false, true));
+        Assert.Equal("keep", File.ReadAllText(parent));
+    }
+
     [Theory]
     [InlineData("", true, false)]
     [InlineData("", false, false)]

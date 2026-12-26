@@ -61,11 +61,8 @@ internal sealed partial class BrowserView : View
     /// </summary>
     internal Action<string, string, Action<string?>> AskName { get; set; }
 
-    /// <summary>
-    /// Asks for the name of a new file or folder, in the browser's tab: the text it starts with, the index of the default button (File or Folder,
-    /// see <see cref="NewItemButtons"/>), and the callback that receives the answer, or null when cancelled. Replaced by tests.
-    /// </summary>
-    internal Action<string, int, Action<TextInputDialog.Answer?>> AskNewItem { get; set; }
+    /// <summary>Asks for a path and creation options; replaced by tests.</summary>
+    internal Action<string, string, string[], BrowserPathDialog.Answer, Action<BrowserPathDialog.Answer?>> AskPath { get; set; }
 
     /// <summary>
     /// Asks a question with buttons, the first being the default, in the browser's tab: the title, the message, the buttons, and the callback that
@@ -95,7 +92,7 @@ internal sealed partial class BrowserView : View
         _columns = FileListColumns.ForThisSystem(formats: host.Formats);
         _startFolder = Path.GetFullPath(startFolder);
         AskName = (title, initial, done) => TextInputDialog.Ask(app, this, title, initial, done);
-        AskNewItem = (initial, defaultButton, done) => TextInputDialog.AskWithButtons(app, this, "New file or folder", initial, NewItemButtons, defaultButton, done);
+        AskPath = (title, folder, buttons, initial, done) => BrowserPathDialog.Ask(app, this, title, folder, buttons, initial, done);
         Choose = (title, message, choices, chosen) => Confirm.Choose(app, this, title, message, choices, chosen);
         ShowMenu = (anchor, groups) => CommandPalette.ShowContext(app, anchor, groups);
         ShowPalette = commands => CommandPalette.Show(app, commands);
@@ -296,6 +293,15 @@ internal sealed partial class BrowserView : View
             return true;
         }
 
+        if (_active.PathBox.HasFocus && (key == Key.Tab || key == Key.Tab.WithShift))
+        {
+            if (!PathMatchesFolder() || (key == Key.Tab.WithShift && _active.PathPopup.Visible))
+            {
+                OpenTypedPath();
+                return true;
+            }
+        }
+
         // In a list of a split, Tab and Shift+Tab take the focus to the other pane's list.
         if (key == Key.Tab || key == Key.Tab.WithShift)
         {
@@ -323,6 +329,11 @@ internal sealed partial class BrowserView : View
                 OpenTypedPath();
                 return true;
             }
+            if (key == Key.CursorDown)
+            {
+                if (PathMatchesFolder()) _active.List.SetFocus();
+                return true;
+            }
 
             return false;
         }
@@ -331,6 +342,9 @@ internal sealed partial class BrowserView : View
 
         return ListKey(key);
     }
+
+    private bool PathMatchesFolder() =>
+        Path.TrimEndingDirectorySeparator(_active.PathBox.Text) == Path.TrimEndingDirectorySeparator(Folder);
 
     // Down focuses the current row; Enter acts on it.
     // Ctrl+B pins the cursor's row. The letters are the field's own, and the other keys are left to the field.

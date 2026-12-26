@@ -344,30 +344,27 @@ internal sealed partial class BrowserView
         foreach (BrowserPane pane in _panes) pane.List.SetColumns(_columns);
     }
 
-    // Asks for a name until the attempt succeeds or the user cancels. The attempt returns the message for a refused name, which is shown before the
-    // name is asked for again, with the text that was typed. done runs once the attempt succeeds; a cancel runs nothing.
-    private void AskUntilDone(string title, string initial, Func<string, string?> attempt, Action? done = null) =>
-        AskUntil((text, _, answered) => AskName(title, text, typed => answered(typed is null ? null : new TextInputDialog.Answer(typed, 0))),
-            initial, 0, answer => attempt(answer.Text), done);
-
-    // The general form of AskUntilDone, for a question with buttons: ask shows the question with the text it starts with and the index of its default
-    // button, and gives the answer, or null when cancelled. A refused answer is shown, and the question is asked again with what was answered and
-    // the button that was pressed as the default.
-    private void AskUntil(Action<string, int, Action<TextInputDialog.Answer?>> ask, string initial, int defaultButton,
-        Func<TextInputDialog.Answer, string?> attempt, Action? done = null)
+    // Repeat a refused name after the error has been dismissed.
+    private void AskUntilDone(string title, string initial, Func<string, string?> attempt, Action? done = null)
     {
-        ask(initial, defaultButton, answer =>
+        AskName(title, initial, text =>
+        {
+            if (text is null) return;
+            string? refusal = attempt(text);
+            if (refusal is null) done?.Invoke();
+            else _host.ShowError(this, refusal, () => AskUntilDone(title, text, attempt, done));
+        });
+    }
+
+    private void AskPathUntil(string title, string folder, string[] buttons, BrowserPathDialog.Answer initial,
+        Func<BrowserPathDialog.Answer, string?> attempt)
+    {
+        AskPath(title, folder, buttons, initial, answer =>
         {
             if (answer is not { } given) return;
             string? refusal = attempt(given);
-            if (refusal is null)
-            {
-                done?.Invoke();
-                return;
-            }
-
-            // Asked again once the error is dismissed: shown over the browser, the error would otherwise lie under the new question.
-            _host.ShowError(this, refusal, () => AskUntil(ask, given.Text, given.Button, attempt, done));
+            if (refusal is not null)
+                _host.ShowError(this, refusal, () => AskPathUntil(title, folder, buttons, given, attempt));
         });
     }
 
@@ -392,48 +389,48 @@ internal sealed partial class BrowserView
         });
     }
 
-    // The New prompt: a new file or folder, with the button of the kind that the key asked for as the default. The name is checked as a rename's is.
-    // A new file is opened in its editor, which creates it without asking again; a name that is taken is refused, since the editor would open that
-    // file. A new folder is created and selected in the active pane, and the other pane is read again, since it may show the parent folder.
+    // Create the item on disk, then reveal it in the pane where the command began.
     private void NewItem(int defaultButton)
     {
         BrowserPane pane = _active;
-        string parent = pane.List.Folder;
-        string? created = null;
-        void Ask(string initial, int button, Action<TextInputDialog.Answer?> done)
+        string folder = pane.List.Folder;
+        string title = IsTemporary ? "New file" : "New file or folder";
+        string[] buttons = IsTemporary ? ["_File"] : NewItemButtons;
+        AskPathUntil(title, folder, buttons, new BrowserPathDialog.Answer(string.Empty, IsTemporary ? FileButton : defaultButton), given =>
         {
-            if (IsTemporary) AskName("New file", initial, name => done(name is null ? null : new TextInputDialog.Answer(name, FileButton)));
-            else AskNewItem(initial, button, done);
-        }
-        AskUntil(Ask, string.Empty, defaultButton, answer =>
-        {
-            string name = answer.Text;
-            string? problem = FileOperations.CheckName(name);
+            bool isFolder = !IsTemporary && given.Button == FolderButton;
+            string typed = given.Text;
+            if (string.IsNullOrWhiteSpace(typed)) return "The name is empty.";
+            if (!isFolder && IsSeparator(typed[^1])) return "A file name cannot end with a folder separator.";
+            string trimmed = isFolder ? typed.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) : typed;
+            string? problem = FileOperations.CheckName(Path.GetFileName(trimmed));
             if (problem is not null) return problem;
-            if (answer.Button == FileButton)
+            string? path = ResolvePath(typed, folder, trimText: false);
+            if (path is null) return "The path is not valid.";
+            string created;
+            try { created = FileOperations.CreateItem(path, isFolder, given.CreateParents); }
+            catch (FileOperationException ex) { return ex.Message; }
+            if (pane.List.IsSearching)
             {
-                string path = Path.Join(parent, name);
-                if (File.Exists(path) || Directory.Exists(path)) return $"'{name}' already exists in '{parent}'.";
-                _host.OpenNewFile(path);
-                return null;
+                if (pane.List.SearchMode == FindMode.Content) pane.CloseContentFind(focusList: true);
+                else pane.CloseFindRow(focusList: true);
             }
-
-            try
-            {
-                created = FileOperations.CreateFolder(parent, name);
-                return null;
-            }
-            catch (FileOperationException ex)
-            {
-                return ex.Message;
-            }
-        }, () =>
-        {
-            if (created is null) return;
-            if (pane.List.IsSearching) pane.List.Refresh();
-            else pane.List.Reveal(created);
+            pane.List.Reveal(created);
             RefreshOther();
+            return null;
         });
+    }
+
+    private BrowserPane? _renameJobPane;
+
+    internal void FinishRenameJob(FileJobResult result)
+    {
+        BrowserPane? pane = _renameJobPane;
+        _renameJobPane = null;
+        if (pane is null || !_panes.Contains(pane) || result.Created.FirstOrDefault() is not { } path) return;
+        if (pane.List.IsSearching) pane.List.Refresh();
+        else pane.List.Reveal(path);
+        RefreshOther();
     }
 
     private void Rename()
@@ -449,6 +446,7 @@ internal sealed partial class BrowserView
         }
 
         string? renamed = null;
+        string? collisionName = null;
         AskUntilDone("Rename", entry.Name, name =>
         {
             if (name == entry.Name)
@@ -466,10 +464,17 @@ internal sealed partial class BrowserView
             }
             catch (FileOperationException ex)
             {
+                if (ex.IsRenameCollision) { collisionName = name; return null; }
                 return ex.Message;
             }
         }, () =>
         {
+            if (collisionName is not null)
+            {
+                _renameJobPane = pane;
+                if (!_host.StartFileJob(this, new FileJobRequest(FileJobKind.Move, [entry.FullPath], Path.GetDirectoryName(entry.FullPath)) { RenameTo = collisionName })) _renameJobPane = null;
+                return;
+            }
             if (renamed is null) return;
             if (renamed != entry.FullPath) _host.Renamed(entry.FullPath, renamed);
             if (pane.List.IsSearching) pane.List.Refresh();
@@ -584,24 +589,20 @@ internal sealed partial class BrowserView
         }
         else
         {
-            AskDestination($"{verb} to", _active.List.Folder, destination => StartJob(kind, targets, destination));
+            AskDestination($"{verb} to", _active.List.Folder, (destination, create) => StartJob(kind, targets, destination, create));
         }
     }
 
-    // The folder the user types, resolved as the path field resolves it. A name that is not an existing folder is refused and asked again. The
-    // folder is given to chosen once one is settled; a cancel gives none.
-    private void AskDestination(string title, string folder, Action<string> chosen)
+    // Resolve the destination before starting the job; preserve every option on retry.
+    private void AskDestination(string title, string folder, Action<string, bool> chosen)
     {
-        string? destination = null;
-        AskUntilDone(title, folder, typed =>
+        AskPathUntil(title, folder, ["_OK"], new BrowserPathDialog.Answer(folder, 0), given =>
         {
-            string? resolved = ResolvePath(typed, folder);
-            if (resolved is null || !Directory.Exists(resolved)) return $"'{typed}' is not an existing folder.";
-            destination = resolved;
+            string? resolved = string.IsNullOrWhiteSpace(given.Text) ? null : ResolvePath(given.Text, folder);
+            if (resolved is null || File.Exists(resolved) || (!given.CreateParents && !Directory.Exists(resolved)))
+                return $"'{given.Text}' is not an existing folder.";
+            chosen(resolved, given.CreateParents);
             return null;
-        }, () =>
-        {
-            if (destination is not null) chosen(destination);
         });
     }
 
@@ -622,9 +623,9 @@ internal sealed partial class BrowserView
     }
 
     // The job takes the entries; the marks of the list are cleared when it starts, since the job now works on them.
-    private void StartJob(FileJobKind kind, IReadOnlyList<FolderEntry> targets, string? destination)
+    private void StartJob(FileJobKind kind, IReadOnlyList<FolderEntry> targets, string? destination, bool createDestination = false)
     {
         var paths = targets.Select(entry => entry.FullPath).ToArray();
-        if (_host.StartFileJob(this, new FileJobRequest(kind, paths, destination))) _active.List.ClearMarks();
+        if (_host.StartFileJob(this, new FileJobRequest(kind, paths, destination) { CreateDestination = createDestination })) _active.List.ClearMarks();
     }
 }

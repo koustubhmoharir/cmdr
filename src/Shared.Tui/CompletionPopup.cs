@@ -12,7 +12,7 @@ public sealed class CompletionPopup : View
 {
     public CompletionRow[] Rows { get; set; } = [];
     public int Selected { get; set; } = -1;
-    public bool ShowTopBorder { get; init; } = true;
+    public bool ShowTopBorder { get; set; } = true;
     private int FirstRow => ShowTopBorder ? 1 : 0;
     public bool Previous { get; set; }
     public bool More { get; set; }

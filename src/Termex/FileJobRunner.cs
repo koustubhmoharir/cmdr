@@ -68,10 +68,12 @@ internal sealed class FileJobRunner : IDisposable
     }
 
     /// <summary>Whether the running job waits for an answer to <see cref="Question"/> or <see cref="SetAside"/>.</summary>
-    public bool NeedsAnswer => _run?.Question is not null || _run?.SetAside is not null;
+    public bool NeedsAnswer => _run?.Question is not null || _run?.Batch is not null || _run?.SetAside is not null;
 
     /// <summary>The conflict the running job waits for, or null.</summary>
     public FileConflict? Question => _run?.Question?.Conflict;
+
+    public ConflictBatch? Batch => _run?.Batch?.Batch;
 
     /// <summary>The items that could not go to the Trash, which the running job waits to delete or keep, or null.</summary>
     public IReadOnlyList<FileJobError>? SetAside => _run?.SetAside?.Items;
@@ -119,6 +121,7 @@ internal sealed class FileJobRunner : IDisposable
         Run? run = _run;
         if (run is null || run.Stopping) return;
         run.Question = null;
+        run.Batch = null;
         run.SetAside = null;
         run.Cancellation.Cancel();
         Raise();
@@ -131,6 +134,15 @@ internal sealed class FileJobRunner : IDisposable
         if (_run?.Question is not { } question) return;
         _run!.Question = null;
         question.Answer.TrySetResult(answer);
+        Raise();
+    }
+
+    public void AnswerBatch(ConflictResolution answer)
+    {
+        ArgumentNullException.ThrowIfNull(answer);
+        if (_run?.Batch is not { } pending) return;
+        _run!.Batch = null;
+        pending.Answer.TrySetResult(answer);
         Raise();
     }
 
@@ -165,6 +177,7 @@ internal sealed class FileJobRunner : IDisposable
         Run? run = _run;
         if (run is null) return;
         run.Question = null;
+        run.Batch = null;
         run.SetAside = null;
         run.Cancellation.Cancel();
         run.Thread?.Join(WorkerWait);
@@ -224,6 +237,20 @@ internal sealed class FileJobRunner : IDisposable
         return answer.Task.GetAwaiter().GetResult();
     }
 
+    private ConflictResolution ResolveBatch(Run run, ConflictBatch batch)
+    {
+        CancellationToken token = run.Cancellation.Token;
+        var answer = new TaskCompletionSource<ConflictResolution>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var registration = token.Register(() => answer.TrySetResult(new ConflictResolution(new Dictionary<string, ConflictDecision>(), true)));
+        _app.Invoke(() =>
+        {
+            if (run.Finished || token.IsCancellationRequested) return;
+            run.Batch = new PendingBatch(batch, answer);
+            Raise();
+        });
+        return answer.Task.GetAwaiter().GetResult();
+    }
+
     // Posts the items that could not go to the Trash to the UI thread, where they are held until AnswerSetAside, then waits for the answer. A cancel
     // answers false: the items are left where they are.
     private bool DeletePermanently(Run run, IReadOnlyList<FileJobError> setAside)
@@ -246,6 +273,7 @@ internal sealed class FileJobRunner : IDisposable
         if (run.Finished) return;
         run.Finished = true;
         run.Question = null;
+        run.Batch = null;
         run.SetAside = null;
         _run = null;
         if (result.Errors.Count > 0) _unseen = (run.Request.Kind, result);
@@ -271,7 +299,7 @@ internal sealed class FileJobRunner : IDisposable
     {
         FileJobKind kind = run.Request.Kind;
         if (run.Stopping) return "Cancelling…";
-        if (run.Question is not null || run.SetAside is not null) return $"{Verb(kind)} needs an answer";
+        if (run.Question is not null || run.Batch is not null || run.SetAside is not null) return $"{Verb(kind)} needs an answer";
         FileJobProgress progress = run.Progress;
         return ProgressText(kind, progress.BytesDone, progress.BytesTotal, progress.ItemsDone, progress.ItemsTotal);
     }
@@ -305,17 +333,22 @@ internal sealed class FileJobRunner : IDisposable
         public Thread? Thread { get; set; }
         public bool Finished { get; set; }
         public PendingQuestion? Question { get; set; }
+        public PendingBatch? Batch { get; set; }
         public PendingSetAside? SetAside { get; set; }
         public bool Stopping => Cancellation.IsCancellationRequested;
     }
 
     private sealed record PendingQuestion(FileConflict Conflict, TaskCompletionSource<ConflictAnswer> Answer);
 
+    private sealed record PendingBatch(ConflictBatch Batch, TaskCompletionSource<ConflictResolution> Answer);
+
     private sealed record PendingSetAside(IReadOnlyList<FileJobError> Items, TaskCompletionSource<bool> Answer);
 
     // The host the job asks. Its calls run on the job's thread and are answered through the runner.
-    private sealed class Host(FileJobRunner runner, Run run) : IFileJobHost
+    private sealed class Host(FileJobRunner runner, Run run) : IConflictBatchHost
     {
+        public ConflictResolution ResolveBatch(ConflictBatch batch) => runner.ResolveBatch(run, batch);
+
         public ConflictAnswer Resolve(FileConflict conflict) => runner.Resolve(run, conflict);
 
         public string? Guard(string operation, string path) => runner.Guard(run, operation, path);
