@@ -23,6 +23,7 @@
   </Target>
 
   <ItemGroup>
+    <EmbeddedResource Include="Xml.xshd" />
     <InternalsVisibleTo Include="Cfgedit.Tests" />
   </ItemGroup>
 

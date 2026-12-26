@@ -1,0 +1,32 @@
+<SyntaxDefinition name="XML" xmlns="http://icsharpcode.net/sharpdevelop/syntaxdefinition/2008">
+  <Color name="Comment" category="CodeComment" />
+  <Color name="Punctuation" category="CodePunctuation" />
+  <Color name="XmlTag" category="CodeKeyword" />
+  <Color name="AttributeName" category="CodeAttribute" />
+  <Color name="AttributeValue" category="CodeString" />
+  <RuleSet>
+    <Span color="Comment" multiline="true" begin="&lt;!--" end="--&gt;" />
+    <Span multiline="true">
+      <Begin color="Punctuation">&lt;!\[CDATA\[</Begin>
+      <End color="Punctuation">]]&gt;</End>
+    </Span>
+    <Span color="Comment" multiline="true" begin="&lt;!DOCTYPE" end="&gt;" />
+    <Span color="Comment" multiline="true" begin="&lt;\?xml\b" end="\?&gt;" />
+    <Span color="XmlTag" multiline="true">
+      <Begin color="Punctuation">&lt;[/?]?</Begin>
+      <End color="Punctuation">[/?]?&gt;</End>
+      <RuleSet>
+        <Span color="AttributeValue" multiline="true">
+          <Begin color="Punctuation">"</Begin>
+          <End color="Punctuation">"|(?=&lt;)</End>
+        </Span>
+        <Span color="AttributeValue" multiline="true">
+          <Begin color="Punctuation">'</Begin>
+          <End color="Punctuation">'|(?=&lt;)</End>
+        </Span>
+        <Rule color="AttributeName">(?&lt;![:\w.-])[:\w.-]+(?=\s*=)</Rule>
+        <Rule color="Punctuation">=</Rule>
+      </RuleSet>
+    </Span>
+  </RuleSet>
+</SyntaxDefinition>

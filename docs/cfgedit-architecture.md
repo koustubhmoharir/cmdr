@@ -1147,6 +1147,9 @@ control as cmdr's `FieldDraft.Area`). Enter and paste add only LF, so the text i
 
 ### The text view
 
+- **Highlighting.** `ConfigHighlighting` gives source mode the tree's colours using a local copy of the terminal scheme.
+  The embedded `Xml.xshd` gives punctuation its own role and treats namespace prefixes as part of each name.
+  Other formats use the shared grammars. All formats observe the shared highlighting size limits.
 - **Control.** `TextModeView` is a Shared.Tui `TextArea` (a `Terminal.Gui.Editor.Editor`, which replaces the obsolete
   `TextView`) with `TabInserts = true`, filling the tree's place in the window. The title gets a `[text]` tag.
 - **Exact text.** The editor keeps its text as given, so the view holds `SourceText.Text` verbatim and

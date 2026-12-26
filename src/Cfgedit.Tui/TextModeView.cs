@@ -18,6 +18,6 @@ internal sealed class TextModeView : TextArea
     internal void ConfigureHighlighting(string format, string text)
     {
         SetScheme(ConfigHighlighting.SchemeFor(format, SuperView?.GetScheme() ?? GetScheme()));
-        HighlightingDefinition = SyntaxHighlighting.ForLanguage(format, text);
+        HighlightingDefinition = ConfigHighlighting.ForSource(format, text);
     }
 }

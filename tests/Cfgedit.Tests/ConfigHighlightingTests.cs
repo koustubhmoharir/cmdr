@@ -42,6 +42,26 @@ public sealed partial class EditingWindowTests
         Assert.Equal(source.At("server").Foreground, tree.At("server").Foreground);
         Assert.Equal(source.At("host").Foreground, tree.At("host").Foreground);
         Assert.Equal(source.At("local").Foreground, tree.At("local").Foreground);
+        foreach (string part in new[] { "<server", "=\"local", "\"local", "/>" })
+        {
+            Assert.Equal(tree.At(part).Foreground, source.At(part).Foreground);
+            Assert.True(source.At(part).Style.HasFlag(TextStyle.Faint), part);
+        }
+    }
+
+    [Theory]
+    [InlineData("a.xml", "<ns:server xmlns:ns=\"urn:test\" ns:host=\"local\" />")]
+    [InlineData("a.config", "<ns:server\n xmlns:ns='urn:test'\n ns:host='local' />")]
+    public void Xml_namespaced_names_and_values_keep_their_colours_across_modes(string file, string text)
+    {
+        Session session = Run(Open(file, text), 100, 24, null,
+            (_, w) => Keys(w, Key.E.WithAlt),
+            (_, w) => Keys(w, Key.E.WithAlt));
+
+        TerminalScreen source = session.Screens[1];
+        TerminalScreen tree = session.Screens[2];
+        foreach (string name in new[] { "ns:server", "xmlns:ns", "ns:host", "urn:test", "local" })
+            Assert.True(tree.At(name).Foreground == source.At(name).Foreground, $"{name}: tree {tree.At(name).Foreground}, source {source.At(name).Foreground}");
     }
 
     [Fact]
