@@ -52,6 +52,30 @@ public sealed partial class AsciidocSessionTests
     }
 
     [Fact]
+    public void EmptyParagraph_before_a_heading_keeps_its_source_position()
+    {
+        const string text = "*Comment:*\n\n== Next\n\n*Workbook:*\n";
+        int row = 0;
+        Run((_, window, _) =>
+        [
+            () => window.NewKeyDownEvent(Key.E),
+            () =>
+            {
+                window.App!.Keyboard.RaiseKeyDownEvent(Key.End);
+                row = window.View.CursorScreenPosition.Y;
+                window.NewKeyDownEvent(Key.Enter);
+            },
+            () =>
+            {
+                Assert.Equal(row + 1, window.View.CursorScreenPosition.Y);
+                window.NewKeyDownEvent(Key.Backspace);
+                Assert.Equal(text, window.Editor.Buffer.Text);
+                Assert.Equal("*Comment:*".Length, window.View.InsertionOffset);
+            },
+        ], text: text);
+    }
+
+    [Fact]
     public void Structural_keys_use_asciidoc_markers()
     {
         Assert.Equal("* one\n* x\n", Edit("* one¦\n", Key.Enter, Key.X));

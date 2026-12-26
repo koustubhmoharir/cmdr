@@ -7,15 +7,27 @@ internal sealed partial class MainWindow
 {
     private ViewEditResult.Pending? _emptyPosition;
     private int _emptySourceOffset;
+    private int? _emptySeparatorStart;
 
-    private void ActivateEmptyPosition(int sourceOffset, string display = "", PendingPlacement placement = PendingPlacement.Inline)
+    private void ActivateEmptyPosition(int sourceOffset, string display = "", PendingPlacement placement = PendingPlacement.Inline,
+        int? separatorStart = null)
     {
         _emptySourceOffset = sourceOffset;
+        _emptySeparatorStart = separatorStart;
         _emptyPosition = new ViewEditResult.Pending(_view.CursorOffset, string.Empty, placement, display);
         _view.SetPending(_emptyPosition);
     }
 
     private bool HasEmptyPosition => _emptyPosition is not null && ReferenceEquals(_view.Pending, _emptyPosition);
+
+    // The parser skips a blank paragraph. Render at the preceding block's end so the
+    // temporary row is below it, but type and switch to source after the new separator.
+    private void InsertEmptyParagraph(int start, string separator)
+    {
+        ApplyViewEdit(new ViewEditResult.Replacement(start, 0, separator, start), RunKind.Structure, null, false);
+        ActivateEmptyPosition(start + separator.Length, placement: PendingPlacement.Below, separatorStart: start);
+        EndRun();
+    }
 
     private bool TryTypeAtEmptyPosition(string typed)
     {

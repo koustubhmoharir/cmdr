@@ -107,11 +107,12 @@ internal sealed partial class MainWindow
             return false;
         }
 
+        bool stayOnPreviousLine = key == Key.CursorUp && HasEmptyPosition && _emptySeparatorStart != null;
         bool droppedPending = key == Key.Z.WithCtrl && _run is { Group: null } && _view.Pending is not null
             && !ReferenceEquals(_view.Pending, _spaceKept) && !HasEmptyPosition;
         EndRun();
         _view.SetPending(null);
-        return droppedPending;
+        return droppedPending || stayOnPreviousLine;
     }
 
     /// <summary>The last space that was held because the word after it was deleted.</summary>
@@ -186,6 +187,11 @@ internal sealed partial class MainWindow
         else if (result is ViewEditResult.Pending pending)
         {
             var edit = ViewEdit.MaterializeBlock(_view.Document, pending);
+            if (pending.Placement == PendingPlacement.Below && edit.Text is "\n\n" or "\r\n\r\n")
+            {
+                InsertEmptyParagraph(edit.Start, edit.Text);
+                return;
+            }
             ApplyViewEdit(edit, RunKind.Structure, shared: null, typedSpace: false);
             ActivateEmptyPosition(edit.Caret, pending.DisplayText, pending.Placement);
         }
@@ -210,6 +216,12 @@ internal sealed partial class MainWindow
         {
             int at = _emptySourceOffset;
             _view.SetPending(null);
+            if (backward && _emptySeparatorStart is { } separator)
+            {
+                ApplyViewEdit(new ViewEditResult.Replacement(separator, at - separator, string.Empty, separator), kind, null, false);
+                EndRun();
+                return;
+            }
             if (backward && at > 0)
             {
                 string text = _view.Document.Text;

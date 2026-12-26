@@ -404,7 +404,10 @@ where needed so literal markers stay literal when the file is reopened.
   Keys). A paste ends a typing run. Recognized single-line formatting has a separate undo step. In a table cell a paste takes one line, with any `|` escaped.
 - Ctrl+X copies the selection as Markdown, through the clipboard as Ctrl+C does, and deletes it as one undo step, so Ctrl+Z
   brings it back. A cut that is refused copies nothing.
-- Enter splits a paragraph or starts a new paragraph. A new list item follows the numbering of the previous
+- Enter splits a paragraph or starts a new paragraph. An empty paragraph appears where you inserted it.
+  Backspace immediately after Enter removes the new paragraph. Moving away leaves the line breaks in
+  the source and lets the formatted view collapse the extra space.
+  A new list item follows the numbering of the previous
   one and a new task starts unchecked. Enter on a new empty item ends the list. Shift+Enter inserts a hard
   line break in prose. In a code block, Enter writes a line break. In a table it moves down a row or adds one.
 - Backspace at a block's start unwraps a heading into a paragraph, unwraps the first item of a list, or joins the block to

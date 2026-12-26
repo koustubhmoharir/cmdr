@@ -86,6 +86,13 @@ internal sealed partial class MainWindow
             EditLocalSource();
             return;
         }
+        if (_view.SelectionRange is null && (at == doc.Text.Length || doc.Text[at] is '\r' or '\n')
+            && plan.Caret > at && plan.Text.AsSpan(at, plan.Caret - at) is "\n\n" or "\r\n\r\n")
+        {
+            ResetTypingFormat();
+            InsertEmptyParagraph(at, plan.Text[at..plan.Caret]);
+            return;
+        }
         WriteAsciidoc(plan, RunKind.Structure, separate: true);
         if (_view.InsertionOffset != plan.Caret)
         {
