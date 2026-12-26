@@ -624,6 +624,47 @@ its delimiters. If the letter is removed before saving, the editor can drop the 
 characters around a freestanding word. Once saved, those delimiters stay as written.
 The view keeps the first and last editing snapshots in each buffer undo group.
 
+### Punctuation at Markdown emphasis boundaries
+
+The caret's affinity determines which characters belong to a style. The Markdown adapter checks
+whether the chosen delimiter spelling can express that range. When a letter outside `_word_`
+would invalidate the underscores, `MarkdownTyping` tries asterisks. If the styled text itself
+ends in punctuation, both spellings can fail. For example, typing `a` immediately outside
+`**Comment:**` projects to `**Comment**:a`. The source stays valid and no HTML is added.
+
+`EditableText` retains the original fragment, the projected fragment and the punctuation's
+style while the neighbouring text is being edited. The view draws those extra styles at
+mapped offsets independently of the double underline. Nested emphasis and strong marks with
+the same content move together. Backspacing through the new text can restore the exact
+authored spelling. Moving away, switching modes or saving explicitly accepts the projection.
+The undo group keeps the live state along with the source change.
+
+### Where edits still depend on parsing
+
+The active run owns ordinary typing and live formatting. The editor still imports structure
+and selection endpoints from mapped source. The following distinctions matter when changing
+a command.
+
+| Operation | Where the target comes from | Role of parsing |
+| --- | --- | --- |
+| Typing within a run | `EditableText.Position` and its format stack | Import when the run changes, then render the projection. Delimiter recognition also checks candidate source. |
+| Markdown paste in prose | The exact insertion offset or the original plain paragraph range. A selection within formatted text can use the removal's caret. | Verify that unrelated blocks survive. Complex selections spanning structured blocks, pending blocks and tables can still require importing the intermediate document. |
+| Enter over a selection | `ViewEdit.EnterOver` and `MainWindow.EnterAsciidoc` remove the selection and retain its start. | Both use the intermediate parse to choose the split. Whole-block deletion and newly exposed syntax need particular care. |
+| Lists, tables, joins and indentation | The current block, container chain or cell and its mapped source ranges | Structural commands inspect the parsed shape. Table rewriting can change the offsets of adjacent cells. |
+| Scratchpad note, item or cell | The canvas owns the block and text cursor. `FormattedText` maps the synthetic AsciiDoc document back to local offsets. | Ordinary edits reuse the live run. Selected text, pasted content and glyph deletion can still depend on the imported mapping. |
+
+A concrete failure occurred when cutting the last word left a trailing space. The intermediate
+parse omitted that space, so looking up the paste target in it could open a source fragment.
+Selections now use the same edge spaces as the editing layout. Plain paragraph paste can
+replace the original range in one edit. For future structural changes, retain the original
+container and selection through the command, including a position for an empty remainder.
+Verify the result against unaffected neighbours before accepting it. Never infer a different
+target from the first mapped glyph after an edit.
+
+The [formatted editing scenarios](../tests/FormattedEditing/README.md) check the serialized
+selection, visible caret, next keystroke and saved content independently. The scenarios
+in `sessions.json`, `clipboard.json` and `structures.json` exercise these transitions.
+
 ### Paragraph spacing in the editable layout
 
 Both syntaxes use `DocumentLayout` to map the physical line starts between adjacent visible
@@ -860,9 +901,8 @@ M6c keeps the engine's shape (pure functions, one replacement, a reparse and a v
   across cells is refused. Verification is `TableEdit`'s plus the M6a check of the cell's plain text.
 - **Enter in a table cell** moves the caret to the same column of the next row; on the last row it inserts a row below
   (`TableEdit.InsertRow`) and moves there, as one undo step. F2 still opens the inline field.
-- **Paste** inserts Markdown source (the user's decision). `ViewEdit.Paste(doc, start, end, text)` removes the selection
-  (as Backspace over it would, across blocks too) and writes the text at the insertion point, unescaped: its line breaks
-  become the document's line ending, and each line after the first gets the container continuation of the caret's
+- **Paste** inserts Markdown source. `ViewEdit.Paste(doc, start, end, text)` replaces the selected range or
+  writes at the chosen insertion point. Its line breaks become the document's line ending, and each line after the first gets the container continuation of the caret's
   block (quote bars, item indentation), so a paste inside a quote or item stays in it. In a code block the text is raw
   with the same prefixes. In a table cell only a one-line paste is accepted, with `|` escaped; a multi-line one is
   refused. A pending insertion is written in front of it. Verification: the blocks wholly before and wholly after the

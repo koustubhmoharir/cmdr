@@ -1,0 +1,12 @@
+{
+  "id":"scratchpad-clipboard", "document":"scratchpad-project.adoc",
+  "steps":[
+    {"key":"Enter", "expect":{"cursor":"TextCursor","offset":0,"caretVisible":true}},
+    {"key":"CtrlA", "expect":{"offset":10,"anchor":0,"text":"alpha beta"}},
+    {"key":"CtrlC", "expect":{"offset":10,"anchor":0,"text":"alpha beta"}},
+    {"key":"CtrlX", "expect":{"text":"","offset":0,"anchor":0}},
+    {"key":"CtrlV", "expect":{"text":"alpha beta","offset":10}},
+    {"type":"!", "expect":{"text":"alpha beta!","offset":11}},
+    {"key":"CtrlZ", "expect":{"text":"alpha beta","offset":10}}
+  ]
+}

@@ -1,0 +1,7 @@
+[options="header"]
+|===
+| Name | Value
+| red | blue
+|===
+
+After the table.

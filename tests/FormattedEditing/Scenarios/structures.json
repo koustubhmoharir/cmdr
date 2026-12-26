@@ -1,0 +1,220 @@
+[
+  {
+    "id": "list-edit-and-undo",
+    "document": "lists",
+    "formats": [
+      "md",
+      "adoc"
+    ],
+    "endings": [
+      "LF",
+      "CRLF"
+    ],
+    "start": {
+      "source": {
+        "md": "- alpha¦\n- beta",
+        "adoc": "* alpha¦\n* beta"
+      },
+      "view": "• alpha¦"
+    },
+    "steps": [
+      {
+        "key": "Space",
+        "expect": {
+          "source": {
+            "md": "- alpha ¦\n- beta",
+            "adoc": "* alpha ¦\n* beta"
+          },
+          "view": "• alpha ¦"
+        }
+      },
+      {
+        "type": "x",
+        "expect": {
+          "source": {
+            "md": "- alpha x¦\n- beta",
+            "adoc": "* alpha x¦\n* beta"
+          },
+          "view": "• alpha x¦"
+        }
+      },
+      {
+        "key": "Ctrl+Z",
+        "expect": {
+          "source": {
+            "md": "- alpha ¦\n- beta",
+            "adoc": "* alpha ¦\n* beta"
+          },
+          "view": "• alpha ¦"
+        }
+      },
+      {
+        "key": "Ctrl+Y",
+        "expect": {
+          "source": {
+            "md": "- alpha x¦\n- beta",
+            "adoc": "* alpha x¦\n* beta"
+          },
+          "view": "• alpha x¦"
+        }
+      },
+      {
+        "key": "Down",
+        "expect": {
+          "source": {
+            "md": "- alpha x\n- beta¦",
+            "adoc": "* alpha x\n* beta¦"
+          },
+          "view": "• alpha x\n• beta¦"
+        }
+      },
+      {
+        "type": "y",
+        "expect": {
+          "source": {
+            "md": "- alpha x\n- betay¦",
+            "adoc": "* alpha x\n* betay¦"
+          },
+          "view": "• alpha x\n• betay¦"
+        }
+      }
+    ]
+  },
+  {
+    "id": "list-split-continue",
+    "document": "lists",
+    "formats": [
+      "md",
+      "adoc"
+    ],
+    "endings": [
+      "LF",
+      "CRLF"
+    ],
+    "start": {
+      "source": {
+        "md": "- alp¦ha",
+        "adoc": "* alp¦ha"
+      },
+      "view": "• alp¦ha"
+    },
+    "steps": [
+      {
+        "key": "Enter",
+        "expect": {
+          "source": {
+            "md": "- alp\n- ¦ha",
+            "adoc": "* alp\n* ¦ha"
+          },
+          "view": "• alp\n• ¦ha"
+        }
+      },
+      {
+        "type": "x",
+        "expect": {
+          "source": {
+            "md": "- alp\n- x¦ha",
+            "adoc": "* alp\n* x¦ha"
+          },
+          "view": "• alp\n• x¦ha"
+        }
+      },
+      {
+        "key": "Ctrl+Z",
+        "expect": {
+          "source": {
+            "md": "- alp\n- ¦ha",
+            "adoc": "* alp\n* ¦ha"
+          },
+          "view": "• alp\n• ¦ha"
+        }
+      },
+      {
+        "key": "Ctrl+Z",
+        "expect": {
+          "source": {
+            "md": "- alp¦ha",
+            "adoc": "* alp¦ha"
+          },
+          "view": "• alp¦ha"
+        }
+      }
+    ]
+  },
+  {
+    "id": "table-edit-and-undo",
+    "document": "tables",
+    "formats": [
+      "md",
+      "adoc"
+    ],
+    "endings": [
+      "LF",
+      "CRLF"
+    ],
+    "row": 1,
+    "start": {
+      "source": "Name¦ | Value",
+      "view": "│ Name¦ │ Value │",
+      "bold": "NameValue"
+    },
+    "steps": [
+      {
+        "type": "x",
+        "expect": {
+          "source": "Namex¦ | Value",
+          "view": "│ Namex¦ │ Value │",
+          "bold": "NamexValue"
+        }
+      },
+      {
+        "key": "Ctrl+Z",
+        "expect": {
+          "source": "Name¦ | Value",
+          "view": "│ Name¦ │ Value │",
+          "bold": "NameValue"
+        }
+      },
+      {
+        "key": "Ctrl+Y",
+        "expect": {
+          "source": "Namex¦ | Value",
+          "view": "│ Namex¦ │ Value │",
+          "bold": "NamexValue"
+        }
+      },
+      {
+        "key": "Tab",
+        "expect": {
+          "source": "Namex | ¦Value",
+          "view": "│ Namex │ ¦Value │",
+          "bold": "NamexValue"
+        }
+      },
+      {
+        "type": "y",
+        "expect": {
+          "source": "Namex | y¦Value",
+          "view": "│ Namex │ y¦Value │",
+          "bold": "NamexyValue"
+        }
+      },
+      {
+        "key": "Shift+Tab",
+        "expect": {
+          "source": "¦Namex | yValue",
+          "view": "│ ¦Namex │ yValue │",
+          "bold": "NamexyValue"
+        }
+      },
+      {
+        "type": "z",
+        "expect": {
+          "source": "z¦Namex | yValue",
+          "view": "│ z¦Namex │ yValue │",
+          "bold": "zNamexyValue"
+        }
+      }
+    ]
+  }
+]

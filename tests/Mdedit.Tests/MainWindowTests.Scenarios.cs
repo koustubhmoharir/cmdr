@@ -6,6 +6,7 @@ using Shared.Core;
 using Terminal.Gui.App;
 using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
+using Terminal.Gui.Drivers;
 
 namespace Mdedit.Tests;
 
@@ -14,9 +15,9 @@ public sealed partial class MainWindowTests
     private sealed record Example(string Id, string Document, string[] Formats, State Start, Operation[] Steps,
         int[]? Widths = null, string[]? Endings = null, int[]? Gaps = null, int Row = 0);
     private sealed record Operation(State Expect, string? Key = null, string? Type = null,
-        int[]? Click = null, int? Resize = null);
+        int[]? Click = null, int? Resize = null, string? Paste = null);
     private sealed record State(JsonElement Source, string View, JsonElement Bold = default, string Italic = "",
-        string Active = "", string Mode = "formatted", bool Saved = false);
+        string Active = "", string Mode = "formatted", bool Saved = false, string? Clipboard = null);
 
     private static string Corpus(string folder, string name) =>
         Path.Combine(AppContext.BaseDirectory, "FormattedEditing", folder, name);
@@ -66,82 +67,111 @@ public sealed partial class MainWindowTests
         if (gap > 0) suffix = string.Concat(Enumerable.Repeat(newline, gap)) + suffix.TrimStart('\r', '\n');
         OpenedFile file = Opened(name, prefix + region + suffix);
         const int height = 18;
-        using IApplication app = Application.Create();
-        app.Init("ansi");
-        app.Driver!.SetScreenSize(width, height);
-        var host = new FakeEditorHost(app);
-        using var window = new MainWindow(file, host, (_, _) => () => { }, display: NoLineNumbers(),
-            language: format == "adoc" ? DocumentLanguage.Asciidoc : DocumentLanguage.Markdown);
-        host.Window = window;
-        window.ShowEditableView();
-        window.ActivateSession();
-        var view = window.View;
-        TerminalHarness.RunWindow(app, window, width, height, () =>
+        int number = 0;
+        var clipboard = new FakeClipboard();
+        do
         {
-            int at = start + initial.IndexOf('¦');
-            view.PlaceCaret(at, null);
-            view.SetInsertionOffset(at);
-            Check("start", scenario.Start);
-            int number = 0;
-            foreach (var step in scenario.Steps)
+            RunSession();
+            if (number == scenario.Steps.Length) break;
+            file = MdeditHost.Load(file.Path);
+        } while (true);
+
+        void RunSession()
+        {
+            using IApplication app = Application.Create();
+            app.Init("ansi");
+            app.Driver!.SetScreenSize(width, height);
+            app.Driver.Clipboard = clipboard;
+            var host = new FakeEditorHost(app);
+            using var window = new MainWindow(file, host, (_, _) => () => { }, display: NoLineNumbers(),
+                language: format == "adoc" ? DocumentLanguage.Asciidoc : DocumentLanguage.Markdown);
+            host.Window = window;
+            window.ShowEditableView();
+            window.ActivateSession();
+            var view = window.View;
+            TerminalHarness.RunWindow(app, window, width, height, () =>
             {
-                string label;
-                if (step.Click is [int col, int row])
+                if (number == 0)
                 {
-                    label = $"click {col},{row}";
-                    view.HandleMouse(new Mouse { Flags = MouseFlags.LeftButtonPressed, Position = new(col + 2, row) });
-                }
-                else if (step.Resize is int size)
-                {
-                    label = $"resize {size}";
-                    width = size;
-                    app.Driver.SetScreenSize(width, height);
-                    window.Width = width;
+                    int at = start + initial.IndexOf('¦');
+                    view.PlaceCaret(at, null);
+                    view.SetInsertionOffset(at);
+                    Check("start", scenario.Start);
                 }
                 else
                 {
-                    label = step.Key ?? $"type '{step.Type}'";
-                    var key = step.Type is { Length: 1 } typed ? new Key(typed[0]) : ScenarioKey(step.Key!);
-                    app.Keyboard.RaiseKeyDownEvent(new Key(key));
+                    var reopen = scenario.Steps[number++];
+                    Check($"{number}: Reopen", reopen.Expect);
                 }
-                Check($"{++number}: {label}", step.Expect);
-            }
-        });
-
-        void Check(string label, State state)
-        {
-            var screen = TerminalHarness.Snapshot(app, window, width, height);
-            string source = window.Editor.Buffer.Text;
-            int caret = window.InEditMode ? window.Editor.CaretOffset : view.InsertionOffset;
-            int? anchor = window.InEditMode ? window.Editor.SelectionAnchor : view.SelectionAnchor;
-            string marked = source.Insert(caret, "¦");
-            if (anchor is int other) marked = marked.Insert(other + (other > caret ? 1 : 0), "«");
-            string expected = prefix + Marked(state) + suffix;
-            var rows = (state.View == "@source" ? Marked(state).ReplaceLineEndings("\n") : state.View).Split('\n');
-            int index = Array.FindIndex(rows, r => r.Contains('¦'));
-            int column = DisplayWidth.Of(rows[index].AsSpan(0, rows[index].IndexOf('¦')));
-            var lines = rows.Select(r => r.Replace("¦", "").TrimEnd().Normalize()).ToArray();
-            var actualLines = Enumerable.Range(scenario.Row, lines.Length)
-                .Select(y => string.Concat(screen.Cells[y].Skip(2).Select(c => c.Grapheme)).TrimEnd().Normalize()).ToArray();
-            string Styled(TextStyle style) => string.Concat(Enumerable.Range(scenario.Row, lines.Length)
-                .SelectMany(y => screen.Cells[y].Skip(2)).Where(c => (c.Attribute.Style & style) != 0)
-                .Select(c => c.Grapheme)).TrimEnd().Normalize();
-            var point = window.InEditMode ? window.Editor.Cursor.Position ?? new System.Drawing.Point(-1, -1)
-                : view.CursorScreenPosition;
-            var mode = window.InEditMode ? "source" : window.InReadMode ? "read" : view.HasFocus ? "formatted" : "other";
-            trace.Check(label, new
-            {
-                source = expected, view = lines, row = scenario.Row + index, column,
-                screenColumn = Math.Min(column, width - 3), state.Mode,
-                bold = Variant(state.Bold), state.Italic, state.Active,
-                disk = state.Saved ? expected.Replace("¦", "").Replace("«", "") : null
-            }, new
-            {
-                source = marked, view = actualLines, row = point.Y,
-                column = window.InEditMode ? point.X - 2 : view.CursorColumn - 2, screenColumn = point.X - 2, mode,
-                bold = Styled(TextStyle.Bold), italic = Styled(TextStyle.Italic), active = Styled(TextStyle.DoubleUnderline),
-                disk = state.Saved ? File.ReadAllText(file.Path) : null
+                while (number < scenario.Steps.Length)
+                {
+                    var step = scenario.Steps[number];
+                    if (step.Key == "Reopen") break;
+                    string label;
+                    if (step.Paste is string pasted)
+                    {
+                        label = $"paste '{pasted}'";
+                        clipboard.SetClipboardData(pasted);
+                        app.Keyboard.RaiseKeyDownEvent(Key.V.WithCtrl);
+                    }
+                    else if (step.Click is [int col, int row])
+                    {
+                        label = $"click {col},{row}";
+                        view.HandleMouse(new Mouse { Flags = MouseFlags.LeftButtonPressed, Position = new(col + 2, row) });
+                    }
+                    else if (step.Resize is int size)
+                    {
+                        label = $"resize {size}";
+                        width = size;
+                        app.Driver.SetScreenSize(width, height);
+                        window.Width = width;
+                    }
+                    else
+                    {
+                        label = step.Key ?? $"type '{step.Type}'";
+                        var key = step.Type is { Length: 1 } typed ? new Key(typed[0]) : ScenarioKey(step.Key!);
+                        app.Keyboard.RaiseKeyDownEvent(new Key(key));
+                    }
+                    Check($"{++number}: {label}", step.Expect);
+                }
             });
+
+            void Check(string label, State state)
+            {
+                var screen = TerminalHarness.Snapshot(app, window, width, height);
+                string source = window.Editor.Buffer.Text;
+                int caret = window.InEditMode ? window.Editor.CaretOffset : view.InsertionOffset;
+                int? anchor = window.InEditMode ? window.Editor.SelectionAnchor : view.SelectionAnchor;
+                string marked = source.Insert(caret, "¦");
+                if (anchor is int other) marked = marked.Insert(other + (other > caret ? 1 : 0), "«");
+                string expected = prefix + Marked(state) + suffix;
+                var rows = (state.View == "@source" ? Marked(state).ReplaceLineEndings("\n") : state.View).Split('\n');
+                int index = Array.FindIndex(rows, r => r.Contains('¦'));
+                int column = DisplayWidth.Of(rows[index].AsSpan(0, rows[index].IndexOf('¦')));
+                var lines = rows.Select(r => r.Replace("¦", "").TrimEnd().Normalize()).ToArray();
+                var actualLines = Enumerable.Range(scenario.Row, lines.Length)
+                    .Select(y => string.Concat(screen.Cells[y].Skip(2).Select(c => c.Grapheme)).TrimEnd().Normalize()).ToArray();
+                string Styled(TextStyle style) => string.Concat(Enumerable.Range(scenario.Row, lines.Length)
+                    .SelectMany(y => screen.Cells[y].Skip(2)).Where(c => (c.Attribute.Style & style) != 0)
+                    .Select(c => c.Grapheme)).TrimEnd().Normalize();
+                var point = window.InEditMode ? window.Editor.Cursor.Position ?? new System.Drawing.Point(-1, -1)
+                    : view.CursorScreenPosition;
+                var mode = window.InEditMode ? "source" : window.InReadMode ? "read" : view.HasFocus ? "formatted" : "other";
+                trace.Check(label, new
+                {
+                    source = expected, view = lines, row = scenario.Row + index, column,
+                    screenColumn = Math.Min(column, width - 3), state.Mode,
+                    bold = Variant(state.Bold), state.Italic, state.Active,
+                    state.Clipboard, disk = state.Saved ? expected.Replace("¦", "").Replace("«", "") : null
+                }, new
+                {
+                    source = marked, view = actualLines, row = point.Y,
+                    column = window.InEditMode ? point.X - 2 : view.CursorColumn - 2, screenColumn = point.X - 2, mode,
+                    bold = Styled(TextStyle.Bold), italic = Styled(TextStyle.Italic), active = Styled(TextStyle.DoubleUnderline),
+                    clipboard = state.Clipboard == null ? null : clipboard.GetClipboardData(),
+                    disk = state.Saved ? File.ReadAllText(file.Path) : null
+                });
+            }
         }
     }
 
@@ -149,6 +179,10 @@ public sealed partial class MainWindowTests
     {
         "Left" => Key.CursorLeft, "Right" => Key.CursorRight, "Up" => Key.CursorUp, "Down" => Key.CursorDown,
         "Shift+Left" => Key.CursorLeft.WithShift, "Shift+Right" => Key.CursorRight.WithShift,
+        "Tab" => Key.Tab, "Shift+Tab" => Key.Tab.WithShift,
+        "Ctrl+C" => Key.C.WithCtrl, "Ctrl+X" => Key.X.WithCtrl, "Ctrl+V" => Key.V.WithCtrl,
+        "Shift+Down" => Key.CursorDown.WithShift, "Shift+Up" => Key.CursorUp.WithShift,
+        "Shift+End" => Key.End.WithShift, "Shift+Home" => Key.Home.WithShift,
         "Home" => Key.Home, "End" => Key.End, "Enter" => Key.Enter, "Shift+Enter" => Key.Enter.WithShift,
         "Backspace" => Key.Backspace, "Delete" => Key.Delete, "Space" => Key.Space, "Ctrl+W" => Key.W.WithCtrl,
         "Ctrl+B" => Key.B.WithCtrl, "Ctrl+I" => Key.I.WithCtrl, "Ctrl+S" => Key.S.WithCtrl,

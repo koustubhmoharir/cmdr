@@ -23,14 +23,31 @@ public sealed class FormattedScenarios
     {
         var scenario = JsonSerializer.Deserialize<Scenario>(File.ReadAllText(Fixture("Scenarios", id + ".json")), Json)!;
         var trace = new ScenarioTrace(scenario.Id);
-        PadRig.Run(File.ReadAllText(Fixture("Documents", scenario.Document)), Steps, width: 80, height: 25);
+        string? document = File.ReadAllText(Fixture("Documents", scenario.Document));
+        int index = 0;
+        bool reopened = false;
+        while (document is not null)
+        {
+            string content = document;
+            document = null;
+            PadRig.Run(content, Steps, width: 80, height: 25);
+        }
 
         IEnumerable<bool> Steps(PadRig rig)
         {
-            for (int i = 0; i < scenario.Steps.Length; i++)
+            rig.App.Driver!.Clipboard = new Terminal.Gui.Drivers.FakeClipboard();
+            rig.Window.WriteRaw = _ => { };
+            while (index < scenario.Steps.Length)
             {
-                Step step = scenario.Steps[i];
-                if (step.Type is not null) rig.Type(step.Type);
+                Step step = scenario.Steps[index];
+                if (step.Key == "Reopen" && !reopened)
+                {
+                    document = rig.File();
+                    reopened = true;
+                    yield break;
+                }
+                if (step.Key == "Reopen") reopened = false;
+                else if (step.Type is not null) rig.Type(step.Type);
                 else if (step.Key == "BackgroundSave")
                 {
                     foreach (bool tick in rig.Saved()) yield return tick;
@@ -51,6 +68,9 @@ public sealed class FormattedScenarios
                     actual[property.Name] = property.Name switch
                     {
                         "cursor" => rig.Cursor.GetType().Name,
+                        "caretVisible" => rig.Window.Canvas.Cursor.Position is not null,
+                        "caretX" => rig.Window.Canvas.Cursor.Position?.X,
+                        "caretY" => rig.Window.Canvas.Cursor.Position?.Y,
                         "offset" => (rig.Cursor as TextCursor)?.Offset,
                         "anchor" => (rig.Cursor as TextCursor)?.Anchor,
                         "text" => ((TextBlock)rig.Pad.Blocks[0]).Content,
@@ -60,14 +80,17 @@ public sealed class FormattedScenarios
                         _ => throw new InvalidOperationException($"Unknown expectation {property.Name}")
                     };
                 }
-                trace.Check($"{i + 1}: {step.Key ?? $"type '{step.Type}'"}", step.Expect, actual);
+                trace.Check($"{index + 1}: {step.Key ?? $"type '{step.Type}'"}", step.Expect, actual);
+                index++;
             }
         }
     }
 
     private static Key ParseKey(string key) => key switch
     {
-        "Enter" => Key.Enter, "End" => Key.End, "Tab" => Key.Tab, "Esc" => Key.Esc,
+        "Enter" => Key.Enter, "ShiftEnter" => Key.Enter.WithShift, "End" => Key.End, "Home" => Key.Home,
+        "CtrlA" => Key.A.WithCtrl, "CtrlC" => Key.C.WithCtrl, "CtrlX" => Key.X.WithCtrl, "CtrlV" => Key.V.WithCtrl,
+        "Left" => Key.CursorLeft, "Right" => Key.CursorRight, "Down" => Key.CursorDown, "Tab" => Key.Tab, "Esc" => Key.Esc,
         "CtrlShiftLeft" => Key.CursorLeft.WithCtrl.WithShift,
         "ShiftDown" => Key.CursorDown.WithShift, "ShiftRight" => Key.CursorRight.WithShift,
         "CtrlB" => Key.B.WithCtrl, "CtrlI" => Key.I.WithCtrl, "CtrlZ" => Key.Z.WithCtrl,

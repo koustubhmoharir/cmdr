@@ -1,0 +1,14 @@
+{
+  "id":"scratchpad-multiline", "document":"scratchpad-project.adoc",
+  "steps":[
+    {"key":"Enter", "expect":{"offset":0,"caretVisible":true}},
+    {"key":"End", "expect":{"offset":10,"anchor":10}},
+    {"key":"ShiftEnter", "expect":{"text":"alpha beta\n","offset":11}},
+    {"type":"x", "expect":{"text":"alpha beta\nx","offset":12}},
+    {"type":" ", "expect":{"text":"alpha beta\nx ","offset":13}},
+    {"type":"y", "expect":{"text":"alpha beta\nx y","offset":14}},
+    {"key":"CtrlA", "expect":{"offset":14,"anchor":0}},
+    {"type":"Q", "expect":{"text":"Q","offset":1,"anchor":1}},
+    {"key":"CtrlZ", "expect":{"text":"alpha beta\nx y","offset":14,"anchor":0}}
+  ]
+}

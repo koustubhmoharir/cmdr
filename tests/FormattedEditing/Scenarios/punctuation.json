@@ -1,0 +1,83 @@
+[
+  {
+    "id": "punctuation-live-save",
+    "document": "comments",
+    "formats": ["md"],
+    "start": {"source": "**Comment:**¦", "view": "Comment:¦", "bold": "Comment:"},
+    "endings": ["LF", "CRLF"],
+    "steps": [
+      {"type": "a", "expect": {"source": "**Comment**:a¦", "view": "Comment:a¦", "bold": "Comment:"}},
+      {"type": "s", "expect": {"source": "**Comment**:as¦", "view": "Comment:as¦", "bold": "Comment:"}},
+      {"key": "Ctrl+S", "expect": {"source": "**Comment**:as¦", "view": "Comment:as¦", "bold": "Comment", "saved": true}},
+      {"key": "Reopen", "expect": {"source": "**¦Comment**:as", "view": "¦Comment:as", "bold": "Comment", "active": "Comment", "saved": true}},
+      {"key": "End", "expect": {"source": "**Comment**:as¦", "view": "Comment:as¦", "bold": "Comment"}},
+      {"type": "d", "expect": {"source": "**Comment**:asd¦", "view": "Comment:asd¦", "bold": "Comment"}}
+    ]
+  },
+  {
+    "id": "punctuation-revert",
+    "document": "punctuation",
+    "formats": ["md"],
+    "start": {"source": "_Note:_¦", "view": "Note:¦", "italic": "Note:"},
+    "row": 2,
+    "steps": [
+      {"type": "a", "expect": {"source": "_Note_:a¦", "view": "Note:a¦", "italic": "Note:"}},
+      {"type": "s", "expect": {"source": "_Note_:as¦", "view": "Note:as¦", "italic": "Note:"}},
+      {"key": "Backspace", "expect": {"source": "_Note_:a¦", "view": "Note:a¦", "italic": "Note:"}},
+      {"key": "Backspace", "expect": {"source": "_Note:_¦", "view": "Note:¦", "italic": "Note:"}},
+      {"key": "Space", "expect": {"source": "_Note:_ ¦", "view": "Note: ¦", "italic": "Note:"}},
+      {"type": "x", "expect": {"source": "_Note:_ x¦", "view": "Note: x¦", "italic": "Note:"}}
+    ]
+  },
+  {
+    "id": "punctuation-before",
+    "document": "punctuation",
+    "formats": ["md"],
+    "start": {"source": "¦**(term)**", "view": "¦(term)", "bold": "(term)"},
+    "row": 4,
+    "steps": [
+      {"type": "x", "expect": {"source": "x¦(**term)**", "view": "x¦(term)", "bold": "(term)"}},
+      {"type": "y", "expect": {"source": "xy¦(**term)**", "view": "xy¦(term)", "bold": "(term)"}},
+      {"key": "Left", "expect": {"source": "x¦y(**term)**", "view": "x¦y(term)", "bold": "term)"}},
+      {"type": "a", "expect": {"source": "xa¦y(**term)**", "view": "xa¦y(term)", "bold": "term)"}}
+    ]
+  },
+  {
+    "id": "punctuation-regain-boundary",
+    "document": "punctuation",
+    "formats": ["md"],
+    "row": 4,
+    "start": {"source": "¦**(term)**", "view": "¦(term)", "bold": "(term)"},
+    "steps": [
+      {"type": "x", "expect": {"source": "x¦(**term)**", "view": "x¦(term)", "bold": "(term)"}},
+      {"key": "Ctrl+Z", "expect": {"source": "¦**(term)**", "view": "¦(term)", "bold": "(term)"}},
+      {"key": "Ctrl+Y", "expect": {"source": "x¦(**term)**", "view": "x¦(term)", "bold": "(term)"}},
+      {"key": "Space", "expect": {"source": "x ¦**(term)**", "view": "x ¦(term)", "bold": "(term)"}},
+      {"type": "y", "expect": {"source": "x y¦(**term)**", "view": "x y¦(term)", "bold": "(term)"}}
+    ]
+  },
+  {
+    "id": "punctuation-history",
+    "document": "punctuation",
+    "formats": ["md"],
+    "start": {"source": "**Comment:**¦", "view": "Comment:¦", "bold": "Comment:"},
+    "steps": [
+      {"type": "a", "expect": {"source": "**Comment**:a¦", "view": "Comment:a¦", "bold": "Comment:"}},
+      {"key": "Ctrl+Z", "expect": {"source": "**Comment:**¦", "view": "Comment:¦", "bold": "Comment:"}},
+      {"key": "Ctrl+Y", "expect": {"source": "**Comment**:a¦", "view": "Comment:a¦", "bold": "Comment:"}},
+      {"key": "Backspace", "expect": {"source": "**Comment:**¦", "view": "Comment:¦", "bold": "Comment:"}}
+    ]
+  },
+  {
+    "id": "punctuation-nested",
+    "document": "punctuation",
+    "formats": ["md"],
+    "start": {"source": "***Strong!***¦", "view": "Strong!¦", "bold": "Strong!", "italic": "Strong!"},
+    "row": 6,
+    "steps": [
+      {"type": "a", "expect": {"source": "***Strong***!a¦", "view": "Strong!a¦", "bold": "Strong!", "italic": "Strong!"}},
+      {"type": "s", "expect": {"source": "***Strong***!as¦", "view": "Strong!as¦", "bold": "Strong!", "italic": "Strong!"}},
+      {"key": "Left", "expect": {"source": "***Strong***!a¦s", "view": "Strong!a¦s", "bold": "Strong", "italic": "Strong"}}
+    ]
+  }
+]

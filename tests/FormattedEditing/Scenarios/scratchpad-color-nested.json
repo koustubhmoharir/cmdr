@@ -1,0 +1,18 @@
+{
+  "id":"scratchpad-color-nested", "document":"scratchpad-project.adoc",
+  "steps":[
+    {"key":"Enter", "expect":{"offset":0,"caretVisible":true}},
+    {"key":"End", "expect":{"offset":10}},
+    {"key":"CtrlShiftLeft", "expect":{"offset":6,"anchor":10}},
+    {"key":"CtrlB", "expect":{"text":"alpha *beta*"}},
+    {"key":"CtrlI", "expect":{"text":"alpha *_beta_*"}},
+    {"key":"Teal", "expect":{"text":"alpha [.teal]#*_beta_*#"}},
+    {"key":"BackgroundSave", "expect":{"fileLine":"alpha [.teal]#*_beta_*#"}},
+    {"key":"CtrlZ", "expect":{"text":"alpha *_beta_*"}},
+    {"key":"CtrlZ", "expect":{"text":"alpha *beta*"}},
+    {"key":"CtrlZ", "expect":{"text":"alpha beta"}},
+    {"key":"End", "expect":{"offset":10}},
+    {"type":"!", "expect":{"text":"alpha beta!","offset":11}},
+    {"key":"Save", "expect":{"fileLine":"alpha beta!"}}
+  ]
+}

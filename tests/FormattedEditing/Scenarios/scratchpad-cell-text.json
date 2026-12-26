@@ -1,0 +1,18 @@
+{
+  "id":"scratchpad-cell-text", "document":"scratchpad-project.adoc",
+  "steps":[
+    {"key":"Tab", "expect":{"cursor":"OnBlockCursor","caretVisible":false}},
+    {"key":"Tab", "expect":{"cursor":"OnBlockCursor"}},
+    {"key":"Enter", "expect":{"cursor":"GridCursor","caretVisible":false}},
+    {"key":"Enter", "expect":{"cursor":"TextCursor","offset":1,"caretVisible":true}},
+    {"key":"End", "expect":{"offset":1}},
+    {"type":"!", "expect":{"cells":"a!|b/c|d","offset":2}},
+    {"type":"?", "expect":{"cells":"a!?|b/c|d","offset":3}},
+    {"key":"CtrlZ", "expect":{"cells":"a|b/c|d","offset":1}},
+    {"key":"Esc", "expect":{"cursor":"GridCursor","caretVisible":false}},
+    {"key":"Right", "expect":{"cursor":"GridCursor"}},
+    {"key":"Enter", "expect":{"cursor":"TextCursor","caretVisible":true}},
+    {"key":"End", "expect":{"offset":1}},
+    {"type":"x", "expect":{"cells":"a|bx/c|d","offset":2}}
+  ]
+}

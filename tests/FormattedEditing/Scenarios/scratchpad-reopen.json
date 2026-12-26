@@ -1,0 +1,15 @@
+{
+  "id":"scratchpad-reopen", "document":"scratchpad-project.adoc",
+  "steps":[
+    {"key":"Enter", "expect":{"cursor":"TextCursor","offset":0,"caretVisible":true}},
+    {"key":"End", "expect":{"offset":10}},
+    {"key":"CtrlShiftLeft", "expect":{"offset":6,"anchor":10}},
+    {"key":"CtrlB", "expect":{"text":"alpha *beta*"}},
+    {"key":"Save", "expect":{"text":"alpha *beta*","fileLine":"alpha *beta*"}},
+    {"key":"Reopen", "expect":{"cursor":"OnBlockCursor","caretVisible":false,"text":"alpha *beta*","fileLine":"alpha *beta*"}},
+    {"key":"Enter", "expect":{"cursor":"TextCursor","offset":0,"caretVisible":true}},
+    {"key":"End", "expect":{"offset":12,"caretVisible":true,"caretX":15,"caretY":3}},
+    {"type":"!", "expect":{"text":"alpha *beta*!","offset":13,"caretVisible":true,"caretX":16,"caretY":3}},
+    {"key":"Save", "expect":{"fileLine":"alpha *beta*!"}}
+  ]
+}

@@ -1,0 +1,59 @@
+[
+  {
+    "id": "paste-entire-paragraph",
+    "document": "draft",
+    "formats": ["md", "adoc"],
+    "start": {"source": "¦red fox", "view": "¦red fox"},
+    "steps": [
+      {"key": "Shift+End", "expect": {"source": "«red fox¦", "view": "red fox¦"}},
+      {"paste": "gray jay", "expect": {"source": "gray jay¦", "view": "gray jay¦"}},
+      {"type": "s", "expect": {"source": "gray jays¦", "view": "gray jays¦"}},
+      {"key": "Ctrl+Z", "expect": {"source": "gray jay¦", "view": "gray jay¦"}},
+      {"key": "Ctrl+Z", "expect": {"source": "«red fox¦", "view": "red fox¦"}}
+    ]
+  },
+  {
+    "id": "paste-outside",
+    "document": "formatting",
+    "formats": ["md"],
+    "start": {"source": "**abc**¦ def", "view": "abc¦ def", "bold": "abc"},
+    "steps": [
+      {"paste": "xy", "expect": {"source": "**abc**xy¦ def", "view": "abcxy¦ def", "bold": "abc"}},
+      {"type": "z", "expect": {"source": "**abc**xyz¦ def", "view": "abcxyz¦ def", "bold": "abc"}}
+    ]
+  },
+  {
+    "id": "paste-inside",
+    "document": "formatting",
+    "formats": ["md"],
+    "start": {"source": "**abc¦** def", "view": "abc¦ def", "bold": "abc", "active": "abc"},
+    "steps": [
+      {"paste": "xy", "expect": {"source": "**abcxy¦** def", "view": "abcxy¦ def", "bold": "abcxy", "active": "abcxy"}},
+      {"type": "z", "expect": {"source": "**abcxyz¦** def", "view": "abcxyz¦ def", "bold": "abcxyz", "active": "abcxyz"}}
+    ]
+  },
+  {
+    "id": "paste-punctuation",
+    "document": "comments",
+    "formats": ["md"],
+    "start": {"source": "**Comment:**¦", "view": "Comment:¦", "bold": "Comment:"},
+    "steps": [
+      {"paste": "hello", "expect": {"source": "**Comment**:hello¦", "view": "Comment:hello¦", "bold": "Comment:"}},
+      {"key": "Ctrl+W", "expect": {"source": "**Comment:**¦", "view": "Comment:¦", "bold": "Comment:"}},
+      {"type": "a", "expect": {"source": "**Comment**:a¦", "view": "Comment:a¦", "bold": "Comment:"}}
+    ]
+  },
+  {
+    "id": "paste-selected-space",
+    "document": "draft",
+    "formats": ["md", "adoc"],
+    "start": {"source": "red fox¦", "view": "red fox¦"},
+    "steps": [
+      {"key": "Space", "expect": {"source": "red fox ¦", "view": "red fox ¦"}},
+      {"key": "Shift+Left", "expect": {"source": "red fox¦ «", "view": "red fox¦ "}},
+      {"paste": "es", "expect": {"source": "red foxes¦", "view": "red foxes¦"}},
+      {"key": "Ctrl+Z", "expect": {"source": "red fox¦ «", "view": "red fox¦ "}},
+      {"key": "Backspace", "expect": {"source": "red fox¦", "view": "red fox¦"}}
+    ]
+  }
+]

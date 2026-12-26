@@ -1,0 +1,14 @@
+{
+  "id":"scratchpad-list-text", "document":"scratchpad-project.adoc",
+  "steps":[
+    {"key":"Tab", "expect":{"cursor":"OnBlockCursor","caretVisible":false}},
+    {"key":"Enter", "expect":{"cursor":"ItemCursor","caretVisible":false}},
+    {"key":"Enter", "expect":{"cursor":"TextCursor","caretVisible":true}},
+    {"key":"End", "expect":{"offset":3}},
+    {"type":"!", "expect":{"items":"*one!|*two","offset":4}},
+    {"key":"CtrlA", "expect":{"offset":4,"anchor":0}},
+    {"key":"CtrlI", "expect":{"items":"*_one!_|*two"}},
+    {"key":"End", "expect":{"offset":6,"caretX":31,"caretY":3}},
+    {"type":"?", "expect":{"items":"*_one!_?|*two","offset":7,"caretX":32,"caretY":3}}
+  ]
+}

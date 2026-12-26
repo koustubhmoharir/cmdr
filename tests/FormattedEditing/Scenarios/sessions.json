@@ -1,0 +1,92 @@
+[
+  {
+    "id": "cut-paste-restore",
+    "document": "draft",
+    "formats": ["md", "adoc"],
+    "start": {"source": "red ¦fox", "view": "red ¦fox"},
+    "endings": ["LF", "CRLF"],
+    "steps": [
+      {"key": "Shift+End", "expect": {"source": "red «fox¦", "view": "red fox¦"}},
+      {"key": "Ctrl+X", "expect": {"source": "red ¦", "view": "red ¦", "clipboard": "fox"}},
+      {"key": "Ctrl+V", "expect": {"source": "red fox¦", "view": "red fox¦", "clipboard": "fox"}},
+      {"key": "Ctrl+Z", "expect": {"source": "red ¦", "view": "red ¦"}},
+      {"key": "Ctrl+Z", "expect": {"source": "red «fox¦", "view": "red fox¦"}},
+      {"key": "Ctrl+C", "expect": {"source": "red «fox¦", "view": "red fox¦", "clipboard": "fox"}},
+      {"key": "End", "expect": {"source": "red fox¦", "view": "red fox¦"}},
+      {"key": "Space", "expect": {"source": "red fox ¦", "view": "red fox ¦"}},
+      {"key": "Ctrl+V", "expect": {"source": "red fox fox¦", "view": "red fox fox¦"}},
+      {"key": "Ctrl+S", "expect": {"source": "red fox fox¦", "view": "red fox fox¦", "saved": true}},
+      {"key": "Reopen", "expect": {"source": "¦red fox fox", "view": "¦red fox fox", "saved": true}},
+      {"key": "End", "expect": {"source": "red fox fox¦", "view": "red fox fox¦"}},
+      {"type": "a", "expect": {"source": "red fox foxa¦", "view": "red fox foxa¦"}}
+    ]
+  },
+  {
+    "id": "select-across-paragraphs",
+    "document": "draft",
+    "formats": ["md", "adoc"],
+    "start": {"source": "red ¦fox\n\nblue jay", "view": "red ¦fox\n\nblue jay"},
+    "endings": ["LF", "CRLF"],
+    "steps": [
+      {"key": "Shift+Down", "expect": {"source": "red «fox\n\nblue¦ jay", "view": "red fox\n\nblue¦ jay"}},
+      {"type": "x", "expect": {"source": "red x¦ jay", "view": "red x¦ jay"}},
+      {"type": "y", "expect": {"source": "red xy¦ jay", "view": "red xy¦ jay"}},
+      {"key": "Ctrl+S", "expect": {"source": "red xy¦ jay", "view": "red xy¦ jay", "saved": true}},
+      {"key": "Reopen", "expect": {"source": "¦red xy jay", "view": "¦red xy jay", "saved": true}},
+      {"key": "End", "expect": {"source": "red xy jay¦", "view": "red xy jay¦"}},
+      {"key": "Backspace", "expect": {"source": "red xy ja¦", "view": "red xy ja¦"}}
+    ]
+  },
+  {
+    "id": "paste-over-word",
+    "document": "draft",
+    "formats": ["md", "adoc"],
+    "start": {"source": "red ¦fox", "view": "red ¦fox"},
+    "steps": [
+      {"key": "Shift+End", "expect": {"source": "red «fox¦", "view": "red fox¦"}},
+      {"paste": "cat", "expect": {"source": "red cat¦", "view": "red cat¦"}},
+      {"key": "Ctrl+Z", "expect": {"source": "red «fox¦", "view": "red fox¦"}},
+      {"key": "Ctrl+Y", "expect": {"source": "red cat¦", "view": "red cat¦"}},
+      {"type": "s", "expect": {"source": "red cats¦", "view": "red cats¦"}}
+    ]
+  },
+  {
+    "id": "paste-across-paragraphs",
+    "document": "draft",
+    "formats": ["md", "adoc"],
+    "start": {"source": "red ¦fox\n\nblue jay", "view": "red ¦fox\n\nblue jay"},
+    "endings": ["LF", "CRLF"],
+    "steps": [
+      {"key": "Shift+Down", "expect": {"source": "red «fox\n\nblue¦ jay", "view": "red fox\n\nblue¦ jay"}},
+      {"paste": "hen\n\ngray", "expect": {"source": "red hen\n\ngray¦ jay", "view": "red hen\n\ngray¦ jay"}},
+      {"type": "s", "expect": {"source": "red hen\n\ngrays¦ jay", "view": "red hen\n\ngrays¦ jay"}},
+      {"key": "Ctrl+S", "expect": {"source": "red hen\n\ngrays¦ jay", "view": "red hen\n\ngrays¦ jay", "saved": true}},
+      {"key": "Reopen", "expect": {"source": "¦red hen\n\ngrays jay", "view": "¦red hen\n\ngrays jay", "saved": true}}
+    ]
+  },
+  {
+    "id": "replace-with-paragraph",
+    "document": "draft",
+    "formats": ["md", "adoc"],
+    "start": {"source": "red ¦fox\n\nblue jay", "view": "red ¦fox\n\nblue jay"},
+    "steps": [
+      {"key": "Shift+Down", "expect": {"source": "red «fox\n\nblue¦ jay", "view": "red fox\n\nblue¦ jay"}},
+      {"key": "Enter", "expect": {"source": {"md": "red \n\n¦ jay", "adoc": "red \n\n{empty}¦ jay"}, "view": "red \n\n¦ jay"}},
+      {"type": "a", "expect": {"source": {"md": "red \n\na¦ jay", "adoc": "red \n\n{empty}a¦ jay"}, "view": "red \n\na¦ jay"}},
+      {"type": "b", "expect": {"source": {"md": "red \n\nab¦ jay", "adoc": "red \n\n{empty}ab¦ jay"}, "view": "red \n\nab¦ jay"}}
+    ]
+  },
+  {
+    "id": "nested-bold-italic",
+    "document": "formatting",
+    "formats": ["md", "adoc"],
+    "start": {"source": {"md": "***ne¦sted***", "adoc": "*_ne¦sted_*"}, "view": "ne¦sted", "bold": "nested", "italic": "nested", "active": "nested"},
+    "row": 4,
+    "steps": [
+      {"type": "x", "expect": {"source": {"md": "***nex¦sted***", "adoc": "*_nex¦sted_*"}, "view": "nex¦sted", "bold": "nexsted", "italic": "nexsted", "active": "nexsted"}},
+      {"key": "Space", "expect": {"source": {"md": "***nex ¦sted***", "adoc": "*_nex ¦sted_*"}, "view": "nex ¦sted", "bold": "nex sted", "italic": "nex sted", "active": "nex sted"}},
+      {"type": "a", "expect": {"source": {"md": "***nex a¦sted***", "adoc": "*_nex a¦sted_*"}, "view": "nex a¦sted", "bold": "nex asted", "italic": "nex asted", "active": "nex asted"}},
+      {"key": "Ctrl+Z", "expect": {"source": {"md": "***nex ¦sted***", "adoc": "*_nex ¦sted_*"}, "view": "nex ¦sted", "bold": "nex sted", "italic": "nex sted", "active": "nex sted"}}
+    ]
+  }
+]
