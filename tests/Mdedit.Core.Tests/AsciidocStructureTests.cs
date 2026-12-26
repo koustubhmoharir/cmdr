@@ -5,7 +5,7 @@ namespace Mdedit.Core.Tests;
 public sealed class AsciidocStructureTests
 {
     [Theory]
-    [InlineData("hello world", 5, false, "hello\n\n world", 7)]
+    [InlineData("hello world", 5, false, "hello\n\n{empty} world", 14)]
     [InlineData("hello world", 5, true, "hello +\n world", 8)]
     [InlineData("hello\r\nworld", 5, false, "hello\r\n\r\n\r\nworld", 9)]
     public void SplitsProse(string text, int at, bool hard, string expected, int caret)

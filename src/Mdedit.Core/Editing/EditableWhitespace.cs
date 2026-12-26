@@ -8,7 +8,7 @@ namespace Mdedit.Core.Editing;
 public static class EditableWhitespace
 {
     /// <summary>Returns an editing projection; the source and the input document are unchanged.</summary>
-    public static RenderDocument Project(RenderDocument document, ISet<int>? offsets = null)
+    public static RenderDocument Project(RenderDocument document, ISet<int>? offsets = null, bool markdown = false)
     {
         ArgumentNullException.ThrowIfNull(document);
         offsets?.Clear();
@@ -42,8 +42,27 @@ public static class EditableWhitespace
             if (lineEnd < 0) lineEnd = text.Length;
             if (lineEnd > lastOffset && text[lineEnd - 1] == '\r') lineEnd--;
             // Container and heading prefixes are syntax, so only restore a wholly ordinary indentation.
+            // AsciiDoc needs an empty attribute before leading spaces to keep the
+            // paragraph out of a literal block. The attribute occupies no cells.
+            if (!markdown && text.AsSpan(lineStart, firstOffset - lineStart).StartsWith("{empty}"))
+                lineStart += "{empty}".Length;
             bool leading = lineStart < firstOffset && text.AsSpan(lineStart, firstOffset - lineStart).IndexOfAnyExcept(' ') < 0;
             bool trailing = lastOffset < lineEnd && text.AsSpan(lastOffset, lineEnd - lastOffset).IndexOfAnyExcept(' ') < 0;
+            // An explicit Markdown break before an empty row is at the end of the
+            // parsed paragraph. Its marker is structural, just as it is within prose.
+            if (markdown && block.Kind == BlockKind.Paragraph && lastOffset == lineEnd &&
+                lastSource == lineEnd - 1 && lineEnd < text.Length && text[lastSource] == '\\')
+            {
+                int slash = lineEnd;
+                while (slash > 0 && text[slash - 1] == '\\') slash--;
+                if ((lineEnd - slash) % 2 != 0)
+                {
+                    last = last with { Cells = last.Cells.RemoveAt(to) };
+                    block = block with { Runs = block.Runs.SetItem(block.Runs.Length - 1, last),
+                        ContentKey = block.ContentKey + "|terminal-break" };
+                    blocks[i] = block;
+                }
+            }
             if (!leading && !trailing) continue;
             var runs = block.Runs.ToBuilder();
             if (leading)

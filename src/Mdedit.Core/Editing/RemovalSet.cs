@@ -14,10 +14,9 @@ internal sealed class RemovalSet
     private readonly ImmutableArray<SourceRange> _ranges;
     private readonly string _removedText;
 
-    private RemovalSet(RenderDocument doc, RenderBlock block, IEnumerable<(int Run, int Cell)> cells, bool trimEdges, IEnumerable<SourceRange> breaks)
+    private RemovalSet(RenderDocument doc, RenderBlock block, IEnumerable<(int Run, int Cell)> cells, IEnumerable<SourceRange> breaks)
     {
-        IEnumerable<(int Run, int Cell)> all = trimEdges ? WithEdgeSpaces(block, cells) : cells;
-        _cells = all.OrderBy(cell => cell.Run).ThenBy(cell => cell.Cell).ToImmutableArray();
+        _cells = cells.OrderBy(cell => cell.Run).ThenBy(cell => cell.Cell).ToImmutableArray();
         var ranges = _cells.Select(cell => CellRange(doc, block, cell.Run, cell.Cell)).ToList();
         ranges.AddRange(breaks);
         ranges.AddRange(EmptiedSpans(block));
@@ -35,51 +34,9 @@ internal sealed class RemovalSet
     /// <param name="doc">The document.</param>
     /// <param name="block">The block that owns the cells.</param>
     /// <param name="cells">The cells, as (run, cell index); none is synthetic.</param>
-    /// <param name="trimEdges">
-    /// Whether the spaces that would lead or trail the text after the removal go too (see <see cref="WithEdgeSpaces"/>). Not when text is typed
-    /// in the removal's place, since that text then sits at the edge.
-    /// </param>
     /// <param name="breaks">Source ranges removed as well: the line breaks between the runs of a selection across lines.</param>
-    public static RemovalSet Of(RenderDocument doc, RenderBlock block, IEnumerable<(int Run, int Cell)> cells, bool trimEdges = true, IEnumerable<SourceRange>? breaks = null) =>
-        new(doc, block, cells, trimEdges, breaks ?? []);
-
-    /// <summary>
-    /// The cells to remove with the given ones: in a paragraph or heading, the spaces left at either edge of the text too. Markdown strips
-    /// them, so they would not show, and the plain text the edit leaves has to be the text without them.
-    /// </summary>
-    private static IEnumerable<(int Run, int Cell)> WithEdgeSpaces(RenderBlock block, IEnumerable<(int Run, int Cell)> cells)
-    {
-        var removed = new HashSet<(int Run, int Cell)>(cells);
-        if (block.Kind is not (BlockKind.Paragraph or BlockKind.Heading))
-        {
-            return removed;
-        }
-
-        List<(int Run, int Cell)> mapped = MappedPositions(block).ToList();
-        TrimEdge(block, mapped, removed, forward: true);
-        TrimEdge(block, mapped, removed, forward: false);
-        return removed;
-    }
-
-    /// <summary>Adds the spaces at one edge of the text, from the first (or last) mapped cell inward, until a cell that is not a space.</summary>
-    private static void TrimEdge(RenderBlock block, List<(int Run, int Cell)> mapped, HashSet<(int Run, int Cell)> removed, bool forward)
-    {
-        for (int index = forward ? 0 : mapped.Count - 1; index >= 0 && index < mapped.Count; index += forward ? 1 : -1)
-        {
-            (int run, int cell) = mapped[index];
-            if (removed.Contains((run, cell)))
-            {
-                continue;
-            }
-
-            if (block.Runs[run].Cells[cell].Text != " ")
-            {
-                return;
-            }
-
-            removed.Add((run, cell));
-        }
-    }
+    public static RemovalSet Of(RenderDocument doc, RenderBlock block, IEnumerable<(int Run, int Cell)> cells, IEnumerable<SourceRange>? breaks = null) =>
+        new(doc, block, cells, breaks ?? []);
 
     /// <summary>The changed ranges of the source, merged and in order. Empty when nothing is removed.</summary>
     public ImmutableArray<SourceRange> Ranges => _ranges;

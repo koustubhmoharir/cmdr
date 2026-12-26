@@ -122,7 +122,7 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(new Key('X')));
 
         // The space before the caret stays in the source, where Markdown ignores it (the rendered text has none).
-        Assert.Equal("Some text\n\nXhere.\n", session.Window.Editor.Buffer.Text);
+        Assert.Equal("Some text \n\nXhere.\n", session.Window.Editor.Buffer.Text);
         Assert.Equal(Row("  Some text "), session.Screens[2].Line(0));
         Assert.Equal(Row("  here."), session.Screens[2].Line(2));
         Assert.Equal(Row("  Xhere."), session.Screens[^1].Line(2));

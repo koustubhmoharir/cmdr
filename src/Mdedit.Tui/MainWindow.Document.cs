@@ -8,7 +8,8 @@ internal sealed partial class MainWindow
 {
     private FormatSource FormattedSource => new(_view.Document.Text, _view.Document, s => FormatSource.Of(_syntax, s));
     private SourceFragments _fragments = null!;
-    private sealed record Snapshot(EditableText? Leaf, SourceFragments Source, int Save);
+    private sealed record Snapshot(EditableText? Leaf, SourceFragments Source, int Save,
+        int? SelectionCaret = null, int? SelectionAnchor = null);
     private Snapshot? _restored;
     private int _saveGeneration;
 

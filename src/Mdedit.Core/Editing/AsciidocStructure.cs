@@ -33,6 +33,9 @@ public static class AsciidocStructure
         string text = doc.Text, nl = LineEnding.Of(text);
         var block = Block(doc, at);
         var (start, end) = Line(text, at);
+        // The parser can end a paragraph before its editable trailing spaces.
+        block ??= doc.Blocks.FirstOrDefault(b => b.Kind == BlockKind.Paragraph && b.Start >= start &&
+            b.End <= at && text.AsSpan(b.End, at - b.End).IndexOfAnyExcept(' ') < 0);
         if (block is null)
         {
             var empty = Item.Match(text[start..end]);
@@ -65,6 +68,8 @@ public static class AsciidocStructure
         }
         if (block.Containers.Length != 0) return null;
         string insertion = hard ? " +" + nl : nl + nl;
+        // A leading blank would turn the new prose line into a literal block.
+        if (!hard && at < end && text[at] == ' ') insertion += "{empty}";
         return Replace(text, at, 0, insertion, at + insertion.Length);
     }
 

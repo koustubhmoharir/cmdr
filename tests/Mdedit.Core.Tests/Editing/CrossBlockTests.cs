@@ -92,9 +92,9 @@ public sealed class CrossBlockTests
     }
 
     [Fact]
-    public void A_selection_across_blocks_that_leaves_a_block_before_it_puts_the_caret_at_its_end()
+    public void A_selection_removing_the_last_blocks_keeps_the_caret_at_the_selection_start()
     {
-        // "p" stays with the blank line before the removed blocks, and the caret goes to its end, at 1.
-        Assert.Equal(new EditCase.Outcome("p\n\n", 1), EditCase.Replace("p\n\na\n\nb", 3, 7, string.Empty));
+        // The caret stays on the empty paragraph position where the selection started.
+        Assert.Equal(new EditCase.Outcome("p\n\n", 3), EditCase.Replace("p\n\na\n\nb", 3, 7, string.Empty));
     }
 }

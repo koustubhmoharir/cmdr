@@ -60,8 +60,8 @@ public sealed class SelectionEndTests
     [Fact]
     public void Enter_over_a_double_clicked_strong_word_splits_the_paragraph_where_the_selection_started()
     {
-        // The selection leaves "a  b" with the caret between the two spaces. The split writes no spaces at its edges, so "a" and "b" are two blocks.
-        Assert.Equal(new EditCase.Outcome("a\n\nb", 3), EditCase.EnterOver("a **bold** b", 4, 8));
+        // The selection leaves "a  b" with the caret between the spaces, which remain on their respective sides of the split.
+        Assert.Equal(new EditCase.Outcome("a \n\n b", 4), EditCase.EnterOver("a **bold** b", 4, 8));
     }
 
     [Fact]

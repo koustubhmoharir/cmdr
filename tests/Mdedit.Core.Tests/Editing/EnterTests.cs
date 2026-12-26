@@ -1,3 +1,4 @@
+using Mdedit.Core;
 using Mdedit.Core.Editing;
 using Mdedit.Core.Render;
 
@@ -41,11 +42,38 @@ public sealed class EnterTests
     }
 
     [Fact]
-    public void Enter_writes_neither_the_spaces_before_the_split_nor_those_after_it()
+    public void Enter_preserves_spaces_on_both_sides_of_the_split()
     {
-        // Before the space and after it: Markdown would strip the space at either edge, so it is not kept in the file.
-        Assert.Equal(new EditCase.Outcome("one\n\ntwo", 5), EditCase.Enter("one two", 3));
-        Assert.Equal(new EditCase.Outcome("one\n\ntwo", 5), EditCase.Enter("one  two", 5));
+        Assert.Equal(new EditCase.Outcome("one\n\n two", 5), EditCase.Enter("one two", 3));
+        Assert.Equal(new EditCase.Outcome("one  \n\ntwo", 7), EditCase.Enter("one  two", 5));
+        Assert.Equal(new EditCase.Outcome("abc \n\n def", 6), EditCase.Enter("abc  def", 4));
+    }
+
+    [Fact]
+    public void Asciidoc_enter_preserves_both_adjacent_spaces()
+    {
+        const string source = "abc  def";
+        AsciidocPlan split = Assert.IsType<AsciidocPlan>(AsciidocStructure.Enter(AsciidocSyntax.Instance.Parse(source), 4, false));
+        Assert.Equal("abc \n\n{empty} def", split.Text);
+        Assert.Equal(13, split.Caret);
+    }
+
+    [Fact]
+    public void Asciidoc_enter_after_trailing_space_stays_in_the_paragraph()
+    {
+        const string source = "plain \n\n= Heading";
+        AsciidocPlan split = Assert.IsType<AsciidocPlan>(AsciidocStructure.Enter(AsciidocSyntax.Instance.Parse(source), 6, false));
+        Assert.Equal("plain \n\n\n\n= Heading", split.Text);
+        Assert.Equal(8, split.Caret);
+    }
+
+    [Fact]
+    public void Asciidoc_deleting_first_word_protects_the_remaining_leading_space()
+    {
+        var source = FormatSource.Of(AsciidocSyntax.Instance, "abc def");
+        AsciidocPlan result = AsciidocEditing.Replace(source, 0, 3, "");
+        Assert.Equal("{empty} def", result.Text);
+        Assert.Equal(7, result.Caret);
     }
 
     [Fact]

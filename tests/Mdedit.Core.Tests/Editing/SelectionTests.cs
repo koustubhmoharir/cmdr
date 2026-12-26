@@ -15,8 +15,15 @@ public sealed class SelectionTests
     [Fact]
     public void Deleting_a_selection_across_spans_removes_the_emptied_spans_with_their_delimiters()
     {
-        // The emphasis "*a*" and the strong "**b**" have no text left, so their delimiters go; the spaces between go too, since they lead the text.
-        Assert.Equal(new EditCase.Outcome("c", 0), EditCase.Replace("*a* **b** c", 1, 9, ""));
+        // The emptied spans and their delimiters go; the space outside the selection remains.
+        Assert.Equal(new EditCase.Outcome(" c", 0), EditCase.Replace("*a* **b** c", 1, 9, ""));
+    }
+
+    [Fact]
+    public void Deleting_a_selection_at_either_edge_keeps_the_adjacent_space()
+    {
+        Assert.Equal(new EditCase.Outcome(" b", 0), EditCase.Replace("a b", 0, 1, ""));
+        Assert.Equal(new EditCase.Outcome("a ", 2), EditCase.Replace("a b", 2, 3, ""));
     }
 
     [Fact]

@@ -57,7 +57,7 @@ public static partial class ViewEdit
         }
 
         RenderBlock block = doc.Blocks[site.BlockIndex];
-        RemovalSet none = RemovalSet.Of(doc, block, [], trimEdges: false);
+        RemovalSet none = RemovalSet.Of(doc, block, []);
         int at = InsertionAt(doc, site);
         string held = pending is not null && pending.Offset == caret ? pending.SourceText : string.Empty;
         return Write(new EditRequest(doc, site.BlockIndex, site.Run, caret, none, at, typed, held));
@@ -86,7 +86,7 @@ public static partial class ViewEdit
             return Refuse(EditMessages.CantEdit);
         }
 
-        int previous = EditSite.PreviousMapped(block.Runs[site.Run], site.Cell, RemovalSet.Of(doc, block, [], trimEdges: false), site.Run);
+        int previous = EditSite.PreviousMapped(block.Runs[site.Run], site.Cell, RemovalSet.Of(doc, block, []), site.Run);
         if (previous >= 0)
         {
             return Delete(doc, caret, site, block, [(site.Run, previous)]);
@@ -193,7 +193,7 @@ public static partial class ViewEdit
             return ReplaceAcrossLines(doc, firstBlock, start, end, selected, typed);
         }
 
-        RemovalSet removals = RemovalSet.Of(doc, block, selected, typed.Length == 0);
+        RemovalSet removals = RemovalSet.Of(doc, block, selected);
         int run = selected[0].Run;
         int previous = EditSite.PreviousMapped(block.Runs[run], selected[0].Cell, removals, run);
         int next = EditSite.NextMapped(block.Runs[run], selected[^1].Cell, removals, run);
@@ -270,13 +270,36 @@ public static partial class ViewEdit
             return RemoveBlock(request.Doc, request.BlockIndex);
         }
 
-        if (!EditVerifier.Holds(request.Doc, after, request.BlockIndex, removals.RemovedText, Visible(request), end))
+        if (!EditVerifier.Holds(request.Doc, after, request.BlockIndex, removals.RemovedText, Visible(request), end)
+            && !DeletionProjectionHolds(request, after))
         {
             return Refuse(EditMessages.CantEdit);
         }
 
         (int start, int length, string replacement) = TextChange.Of(request.Doc.Text, text);
         return new ViewEditResult.Replacement(start, length, replacement, end);
+    }
+
+    /// <summary>Checks deletion against the parser projection when retained edge spaces do not render.</summary>
+    private static bool DeletionProjectionHolds(EditRequest request, RenderDocument after)
+    {
+        RenderBlock block = request.Doc.Blocks[request.BlockIndex];
+        if (request.Typed.Length != 0 || request.Removals.IsEmpty || block.Kind is not (BlockKind.Paragraph or BlockKind.Heading))
+        {
+            return false;
+        }
+
+        var shapes = BlockShape.Of(request.Doc).ToArray();
+        string old = shapes[request.BlockIndex].Text;
+        int place = BlockText.Split(block, request.Removals.Start).Before.Length;
+        string removed = request.Removals.RemovedText;
+        if (place + removed.Length > old.Length || old.Substring(place, removed.Length) != removed)
+        {
+            return false;
+        }
+
+        shapes[request.BlockIndex] = shapes[request.BlockIndex] with { Text = (old[..place] + old[(place + removed.Length)..]).Trim(' ') };
+        return EditVerifier.Holds(shapes, after);
     }
 
     /// <summary>

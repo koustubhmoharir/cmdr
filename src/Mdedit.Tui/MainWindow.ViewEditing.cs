@@ -38,6 +38,7 @@ internal sealed partial class MainWindow
         Backspace,
         Delete,
         Structure,
+        ParagraphSplit,
     }
 
     // An undo run in progress: its kind, the group descriptor of its undo step (null while it has none, after a pending insertion), the caret
@@ -95,8 +96,7 @@ internal sealed partial class MainWindow
 
     /// <summary>
     /// Ends the window's handling of a key that is not a text edit, as a command does: the undo run ends, and the pending insertion is dropped.
-    /// Ctrl+Z drops a pending insertion only, with no undo, so it returns true when that is what it did (and the key is then taken). A space
-    /// that the deletion of a word left was not typed, so Ctrl+Z takes back the deletion.
+    /// Ctrl+Z drops a pending insertion only, with no undo, so it returns true when that is what it did (and the key is then taken).
     /// </summary>
     /// <param name="key">The key.</param>
     private bool ReleaseTypingFor(Key key)
@@ -107,14 +107,11 @@ internal sealed partial class MainWindow
         }
 
         bool droppedPending = key == Key.Z.WithCtrl && _run is { Group: null } && _view.Pending is not null
-            && !ReferenceEquals(_view.Pending, _spaceKept) && !HasEmptyPosition;
+            && !HasEmptyPosition;
         EndRun();
         _view.SetPending(null);
         return droppedPending;
     }
-
-    /// <summary>The last space that was held because the word after it was deleted.</summary>
-    private ViewEditResult.Pending? _spaceKept;
 
     /// <summary>Ends the undo run in progress, so that the next edit starts a step of its own.</summary>
     private void EndRun() => _run = null;
@@ -137,7 +134,7 @@ internal sealed partial class MainWindow
 
         if (_view.SelectionRange is { } selection)
         {
-            ViewEditResult replacing = ViewEdit.ReplaceSelection(_view.Document, selection.Start, selection.End, typed);
+            ViewEditResult replacing = _view.ReplaceMarkdownSelection(selection, typed);
             ApplyViewEdit(replacing, RunKind.Typing, shared: null, typedSpace: typed == " ");
             return;
         }
@@ -192,7 +189,7 @@ internal sealed partial class MainWindow
         }
         else
         {
-            ApplyViewEdit(result, RunKind.Structure, shared: null, typedSpace: false);
+            ApplyViewEdit(result, RunKind.ParagraphSplit, shared: null, typedSpace: false);
         }
         EndRun();
     }
@@ -253,7 +250,7 @@ internal sealed partial class MainWindow
         bool edge = _view.CursorAtLineEdge(start: backward);
         if (_view.SelectionRange is { } selection)
         {
-            result = ViewEdit.ReplaceSelection(_view.Document, selection.Start, selection.End, string.Empty);
+            result = _view.ReplaceMarkdownSelection(selection, string.Empty);
         }
         else
         {
@@ -278,8 +275,7 @@ internal sealed partial class MainWindow
 
     /// <summary>
     /// Deletes the word before the caret or after it, as a step of its own. With a selection or a pending new block, and where there is no word in the
-    /// caret's place (the start or end of a block, a table cell or a line of code), it does what Backspace or Delete does. The space before a last
-    /// word is not shown and is left out of the text, so it is held as a typed one is, and the next word is not joined to the one before.
+    /// caret's place (the start or end of a block, a table cell or a line of code), it does what Backspace or Delete does.
     /// </summary>
     /// <param name="backward">True for the word before the caret.</param>
     private void DeleteWordInView(bool backward)
@@ -290,22 +286,12 @@ internal sealed partial class MainWindow
             && !(document.Text.AsSpan(word.Start, word.End - word.Start).Contains('\n')
                 && document.Blocks.Any(block => block.Kind == BlockKind.Code && block.Start <= word.Start && word.Start < block.End)))
         {
-            ViewEditResult result = ViewEdit.ReplaceSelection(document, word.Start, word.End, string.Empty);
+            ViewEditResult result = _view.ReplaceMarkdownSelection(word, string.Empty);
             if (result is ViewEditResult.Replacement)
             {
-                // The marks before a formatted word are not shown, so the space before them counts.
-                bool spaced = document.Text.AsSpan(0, word.Start).TrimEnd("*_~`").EndsWith(" ");
                 _view.SetPending(null);
                 ApplyViewEdit(result, backward ? RunKind.Backspace : RunKind.Delete, shared: null, typedSpace: false);
                 EndRun();
-                int caret = _view.CursorOffset;
-                if (spaced && _view.CursorAtLineEdge(start: false) && !_view.CursorAtLineEdge(start: true)
-                    && caret > 0 && !char.IsWhiteSpace(_view.Document.Text[caret - 1]))
-                {
-                    _spaceKept = new ViewEditResult.Pending(caret, " ");
-                    _view.SetPending(_spaceKept);
-                }
-
                 return;
             }
         }
@@ -391,7 +377,8 @@ internal sealed partial class MainWindow
         EditableText? before = null, EditableText? after = null, SourceFragments? projection = null)
     {
         edit = SeparateFollowingParagraph(edit);
-        var group = shared as EditHistory ?? new EditHistory(this, new(before ?? _view.Leaf, _fragments, _saveGeneration));
+        var group = shared as EditHistory ?? new EditHistory(this, new(before ?? _view.Leaf, _fragments, _saveGeneration,
+            _view.SelectionRange != null ? _view.CursorOffset : null, _view.SelectionAnchor));
         UndoStack stack = _editor.Buffer.UndoStack;
         if (shared is null)
         {
@@ -406,6 +393,8 @@ internal sealed partial class MainWindow
         {
             _editor.Buffer.Replace(edit.Start, edit.Length, edit.Text);
             if (projection != null && projection.Length == _fragments.Length) _fragments = projection;
+            if (kind == RunKind.ParagraphSplit && edit.Length == 0 && IsParagraphSeparator(edit.Text))
+                _fragments = _fragments.Replace(edit.Start, edit.Text.Length, edit.Text, SourceOrigin.Generated);
             group.After = new(after, _fragments, _saveGeneration);
             if (shared is null) stack.PushOptional(group);
         }

@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Mdedit.Core.Editing;
+using Mdedit.Core.Render;
 
 namespace Mdedit.Tui;
 
@@ -112,9 +113,42 @@ internal sealed partial class MainWindow
         return true;
     }
 
+    private static bool IsParagraphSeparator(string value) =>
+        value is "\n\n" or "\r\n\r\n" or "\n\n{empty}" or "\r\n\r\n{empty}";
+
+    // Undo the structural separator at the beginning of the right paragraph.
+    // Only remove a protective AsciiDoc prefix if this editor generated it.
+    private bool TryJoinSplit()
+    {
+        if (_view.SelectionRange != null || HasEmptyPosition || _view.Pending != null || _view.CursorOnFoldedHead)
+            return false;
+        string text = _view.Document.Text;
+        int at = _view.InsertionOffset;
+        int line = at;
+        const string empty = "{empty}";
+        if (IsAsciidoc && text.AsSpan(0, at).EndsWith(empty)) line -= empty.Length;
+        int previous = BeforeBreak(text, line);
+        if (previous == line) return false;
+        int start = BeforeBreak(text, previous);
+        if (start == previous || !_fragments.CanSimplify(start, at - start)) return false;
+        if (!IsParagraphSeparator(text[start..at])) return false;
+        ApplyViewEdit(new ViewEditResult.Replacement(start, at - start, "", start), RunKind.Structure, null, false);
+        EndRun();
+        return true;
+    }
+
     private bool EnterAtEmptyPosition()
     {
-        if (!HasEmptyPosition && _view.Document.Blocks.Length != 0) return false;
+        if (!HasEmptyPosition && _view.Document.Blocks.Length != 0)
+        {
+            int offset = _view.InsertionOffset;
+            if (!_view.IsEditableWhitespaceOffset(offset - 1) || !_view.CursorAtLineEdge(start: false)) return false;
+            string separator = _editor.LineBreak + _editor.LineBreak;
+            ApplyViewEdit(new ViewEditResult.Replacement(offset, 0, separator, offset + separator.Length),
+                RunKind.ParagraphSplit, null, false);
+            EndRun();
+            return true;
+        }
         if (!HasPendingPrefix && _view.BlankCaret is { } blank)
         {
             ExtendBlank(blank);
@@ -145,8 +179,8 @@ internal sealed partial class MainWindow
         }
         int at = EmptyOffset ?? _view.InsertionOffset;
         string text = _view.Document.Text;
-        if (_view.Document.Blocks.Any(b => b.Kind == Mdedit.Core.Render.BlockKind.Table && b.Start <= at && at <= b.End)) return;
-        if (_view.Document.Blocks.Any(b => b.Kind == Mdedit.Core.Render.BlockKind.Code && b.Start <= at && at <= b.End))
+        if (_view.Document.Blocks.Any(b => b.Kind == BlockKind.Table && b.Start <= at && at <= b.End)) return;
+        if (_view.Document.Blocks.Any(b => b.Kind == BlockKind.Code && b.Start <= at && at <= b.End))
         {
             EnterInView();
             return;

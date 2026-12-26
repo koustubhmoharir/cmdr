@@ -31,7 +31,7 @@ public static partial class ViewEdit
             breaks.Add(new SourceRange(RunEnd(doc, block, run), NextLineStart(doc, block, run + 1)));
         }
 
-        RemovalSet removals = RemovalSet.Of(doc, block, selected, trimEdges: typed.Length == 0, breaks);
+        RemovalSet removals = RemovalSet.Of(doc, block, selected, breaks);
         int from = EditSite.EscapeStart(doc, block, block.Start + block.Runs[firstRun].Cells[selected[0].Cell].Offset);
         string before = removals.Apply(doc.Text);
         int anchor = removals.Shift(from);

@@ -103,8 +103,8 @@ public sealed partial class MainWindowTests
     [InlineData("one two¦ three\n", "one  three\n")]
     [InlineData("one two ¦three\n", "one three\n")]
     [InlineData("one tw¦o\n", "one o\n")]
-    [InlineData("one two¦\n", "one\n")]
-    [InlineData("one **two¦**\n", "one\n")]
+    [InlineData("one two¦\n", "one \n")]
+    [InlineData("one **two¦**\n", "one \n")]
     [InlineData("one\ntwo ¦three\n", "one\nthree\n")]
     [InlineData("one «two¦ three\n", "one  three\n")]
     [InlineData("one\n\n¦two\n", "onetwo\n")]
@@ -118,7 +118,7 @@ public sealed partial class MainWindowTests
 
     [Theory]
     [InlineData("one ¦two three\n", "one three\n")]
-    [InlineData("one ¦two\n", "one\n")]
+    [InlineData("one ¦two\n", "one \n")]
     [InlineData("one¦\n\ntwo\n", "onetwo\n")]
     public void Ctrl_Delete_in_the_view_deletes_the_word_after(string before, string after)
     {
@@ -128,9 +128,9 @@ public sealed partial class MainWindowTests
     [Fact]
     public void Each_deleted_word_is_an_undo_step()
     {
-        Assert.Equal("one\n", Keys("one two three¦\n", source: false, "notes.md", Key.W.WithCtrl, Key.W.WithCtrl));
+        Assert.Equal("one \n", Keys("one two three¦\n", source: false, "notes.md", Key.W.WithCtrl, Key.W.WithCtrl));
 
-        Assert.Equal("one two\n", Keys("one two three¦\n", source: false, "notes.md", Key.W.WithCtrl, Key.W.WithCtrl, Key.Z.WithCtrl));
+        Assert.Equal("one two \n", Keys("one two three¦\n", source: false, "notes.md", Key.W.WithCtrl, Key.W.WithCtrl, Key.Z.WithCtrl));
     }
 
     [Theory]

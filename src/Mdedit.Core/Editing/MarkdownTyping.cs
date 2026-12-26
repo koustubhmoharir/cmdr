@@ -11,7 +11,7 @@ public sealed record MarkdownTypingPlan(ViewEditResult.Replacement Literal, View
 public static class MarkdownTyping
 {
     /// <summary>Plans the two edits. Format offsets refer to the document after Literal.</summary>
-    public static MarkdownTypingPlan Plan(RenderDocument document, int insertionOffset, string typed)
+    public static MarkdownTypingPlan Plan(RenderDocument document, int insertionOffset, string typed, bool preserveAdjacent = true)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(typed);
@@ -34,6 +34,9 @@ public static class MarkdownTyping
         }
         string literalText = inserted.ToString();
         var literal = new ViewEditResult.Replacement(insertionOffset, 0, literalText, insertionOffset + literalText.Length);
+        if (preserveAdjacent && !raw && block != null && typed.Length > 0 && PreserveAdjacentUnderscore(document, block, insertionOffset, literalText) is { } preserved)
+            return new(preserved, null);
+
         if (raw || typed.Length == 0 || (typed.Length == 1 && !"*_~` )".Contains(typed[0])) ||
             (block != null && block.Kind is not (BlockKind.Paragraph or BlockKind.Heading)))
             return new(literal, null);
@@ -94,4 +97,40 @@ public static class MarkdownTyping
         if (!recognized) return new(literal, null);
         return new(literal, new ViewEditResult.Replacement(start, caret - start, replacement, start + replacement.Length));
     }
+
+    /// <summary>Changes underscore delimiters only when adjacent typing would otherwise break the existing span.</summary>
+    private static ViewEditResult.Replacement? PreserveAdjacentUnderscore(RenderDocument document, RenderBlock block, int at, string inserted)
+    {
+        foreach (InlineSpan span in block.InlineSpans)
+        {
+            if (span.Kind is not (InlineSpanKind.Emphasis or InlineSpanKind.Strong) ||
+                span.Opener is not ("_" or "__") || span.Closer != span.Opener)
+                continue;
+
+            int start = block.Start + span.OuterStart;
+            int end = block.Start + span.OuterEnd;
+            if (at != start && at != end) continue;
+
+            bool before = at == start;
+            string literal = document.Text.Insert(at, inserted);
+            int shiftedStart = start + (before ? inserted.Length : 0);
+            if (HasSpan(literal, shiftedStart, end - start, span.Kind)) continue;
+
+            string marker = new('*', span.Opener.Length);
+            string inner = document.Text[(block.Start + span.InnerStart)..(block.Start + span.InnerEnd)];
+            string formatted = marker + inner + marker;
+            string replacement = before ? inserted + formatted : formatted + inserted;
+            string candidate = document.Text[..start] + replacement + document.Text[end..];
+            if (!HasSpan(candidate, shiftedStart, formatted.Length, span.Kind)) continue;
+
+            int caret = before ? start + inserted.Length : start + replacement.Length;
+            return new ViewEditResult.Replacement(start, end - start, replacement, caret);
+        }
+
+        return null;
+    }
+
+    private static bool HasSpan(string source, int start, int length, InlineSpanKind kind) =>
+        RenderDocument.Parse(source).Blocks.Any(block => block.InlineSpans.Any(span => span.Kind == kind &&
+            block.Start + span.OuterStart == start && block.Start + span.OuterEnd == start + length));
 }

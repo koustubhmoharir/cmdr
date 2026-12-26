@@ -526,6 +526,8 @@ internal sealed partial class MainWindow : Window, ISearchHost
             return true;
         }
 
+        if (!_reading && key == Key.Backspace && TryJoinSplit()) return true;
+
         // Ctrl+Z drops a pending insertion before it undoes anything; any other command ends the typing run (see ViewEditing).
         if ((key == Key.Backspace || key == Key.W.WithCtrl || key == Key.Backspace.WithCtrl)
             && TryDeleteInLeaf(key != Key.Backspace)) return true;
@@ -898,8 +900,10 @@ internal sealed partial class MainWindow : Window, ISearchHost
         // An older history record cannot give generated text permission to change
         // once that text has appeared in a saved file.
         if (_restored is { } snapshot && snapshot.Save == _saveGeneration) _fragments = snapshot.Source;
-        RenderBuffer(_restored?.Leaf?.Caret ?? caret);
-        _view.Leaf = _restored?.Leaf;
+        RenderBuffer(_restored?.SelectionCaret ?? _restored?.Leaf?.Caret ?? caret);
+        if (_restored is { SelectionCaret: int active, SelectionAnchor: int anchor })
+            _view.PlaceCaret(active, anchor);
+        else _view.Leaf = _restored?.Leaf;
         _restored = null;
         ShowStatus();
     }

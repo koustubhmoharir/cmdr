@@ -91,7 +91,7 @@ internal sealed partial class MainWindow
             EditLocalSource();
             return;
         }
-        WriteAsciidoc(plan, RunKind.Structure, separate: true);
+        WriteAsciidoc(plan, hard ? RunKind.Structure : RunKind.ParagraphSplit, separate: true);
         if (_view.InsertionOffset != plan.Caret)
         {
             int line = plan.Caret == 0 ? 0 : plan.Text.LastIndexOf('\n', plan.Caret - 1) + 1;

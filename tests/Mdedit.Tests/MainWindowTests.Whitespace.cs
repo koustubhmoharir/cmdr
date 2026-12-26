@@ -26,6 +26,6 @@ public sealed partial class MainWindowTests
             (_, window) => after = window.View.TopLine);
         Assert.Equal(before, after);
         Assert.True(before > 0);
-        Assert.Equal(string.Join(' ', Enumerable.Repeat("word", 34)) + "\n", session.Window.Editor.Buffer.Text);
+        Assert.Equal(string.Join(' ', Enumerable.Repeat("word", 34)) + " \n", session.Window.Editor.Buffer.Text);
     }
 }

@@ -67,10 +67,12 @@ public static partial class ViewEdit
             return CommitText(doc, after, headLine + (tail.Start - tailLine), expected);
         }
 
-        // Both blocks are removed, and the blocks between them. The caret goes to the end of the block before, or to the start of the block after.
+        // Removing the final blocks leaves an editable empty paragraph at the
+        // selection start. Otherwise keep the neighbouring block's caret stop.
         string removed = text[..headLine] + text[tail.End..];
         int next = b + 1 < doc.Blocks.Length ? FirstStop(doc, doc.Blocks[b + 1]) - (tail.End - headLine) : 0;
-        int caret = a > 0 ? LastTextEnd(doc, doc.Blocks[a - 1]) : next;
+        int caret = a == 0 ? next : LastTextEnd(doc, doc.Blocks[a - 1]);
+        if (a > 0 && b == doc.Blocks.Length - 1) caret = headLine;
         expected.RemoveRange(a, b - a + 1);
         return CommitText(doc, removed, caret, expected);
     }

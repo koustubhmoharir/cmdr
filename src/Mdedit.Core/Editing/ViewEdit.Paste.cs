@@ -147,7 +147,7 @@ public static partial class ViewEdit
     private static ViewEditResult PasteCell(RenderDocument doc, Site site, string inserted)
     {
         RenderBlock block = doc.Blocks[site.BlockIndex];
-        RemovalSet none = RemovalSet.Of(doc, block, [], trimEdges: false);
+        RemovalSet none = RemovalSet.Of(doc, block, []);
         int at = InsertionAt(doc, site);
         CellWrite? written = RewriteCell(doc, site.BlockIndex, site.Run, none, doc.Text, at, inserted);
         if (written is not { } cell || !Surrounded(doc, cell.After, site.BlockIndex, doc.Blocks.Length - site.BlockIndex - 1))
@@ -171,7 +171,7 @@ public static partial class ViewEdit
     {
         RenderBlock block = doc.Blocks[site.BlockIndex];
         Run run = block.Runs[site.Run];
-        RemovalSet none = RemovalSet.Of(doc, block, [], trimEdges: false);
+        RemovalSet none = RemovalSet.Of(doc, block, []);
         int previous = EditSite.PreviousMapped(run, site.Cell, none, site.Run);
         int next = site.Cell < run.Cells.Length ? site.Cell : -1;
         int empty = EditSite.EmptyCellOffset(block, site.Run);

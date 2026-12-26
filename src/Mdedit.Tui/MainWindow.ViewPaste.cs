@@ -152,7 +152,7 @@ internal sealed partial class MainWindow
             return;
         }
 
-        ApplyViewEdit(result, RunKind.Structure, shared: null, typedSpace: false);
+        ApplyViewEdit(result, RunKind.ParagraphSplit, shared: null, typedSpace: false);
         EndRun();
     }
 
@@ -178,7 +178,7 @@ internal sealed partial class MainWindow
         if (IsAsciidoc && ProtectedAsciidoc()) return;
         ViewEditResult result = IsAsciidoc
             ? AsciidocEditing.Replace(FormattedSource, selection.Start, selection.End, string.Empty).ChangeOf(_view.Document.Text)
-            : ViewEdit.ReplaceSelection(_view.Document, selection.Start, selection.End, string.Empty);
+            : _view.ReplaceMarkdownSelection(selection, string.Empty);
         if (result is not ViewEditResult.Replacement edit)
         {
             if (result is ViewEditResult.Refusal { Message.Length: > 0 } refusal)

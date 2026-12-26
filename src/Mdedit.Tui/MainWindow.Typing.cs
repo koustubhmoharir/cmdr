@@ -82,7 +82,7 @@ internal sealed partial class MainWindow
             string marks = (_typingBold == true && !activeBold ? "**" : "") + (_typingItalic == true && !activeItalic ? "*" : "");
             if (marks.Length > 0 && !string.IsNullOrWhiteSpace(typed))
             {
-                var literal = MarkdownTyping.Plan(_view.Document, at, typed).Literal;
+                var literal = MarkdownTyping.Plan(_view.Document, at, typed, preserveAdjacent: false).Literal;
                 string close = new string(marks.Reverse().ToArray());
                 var edit = new ViewEditResult.Replacement(at, 0, marks + literal.Text + close, at + marks.Length + literal.Text.Length);
                 var source = _fragments.Replace(at, 0, marks, SourceOrigin.Generated)
@@ -131,7 +131,7 @@ internal sealed partial class MainWindow
         int innerStart = disabled.Block.Start + disabled.Span.InnerStart;
         int outerStart = disabled.Block.Start + disabled.Span.OuterStart;
         string source = _view.Document.Text;
-        string literal = MarkdownTyping.Plan(_view.Document, at, typed).Literal.Text;
+        string literal = MarkdownTyping.Plan(_view.Document, at, typed, preserveAdjacent: false).Literal.Text;
         int start = at == innerStart ? outerStart : at;
         string close = "";
         string open = "";

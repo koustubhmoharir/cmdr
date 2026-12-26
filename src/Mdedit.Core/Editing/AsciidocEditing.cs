@@ -113,7 +113,23 @@ public static class AsciidocEditing
             caret = Enumerable.Range(0, start).Count(i => !removed[i]);
             text = new string(text.Where((_, i) => !removed[i]).ToArray());
         }
-        if (typed.Length == 0) return new(text, caret);
+        if (typed.Length == 0)
+        {
+            // In a whole AsciiDoc document, deleting the start of prose can
+            // expose a leading space, which otherwise parses as a literal block.
+            // Mapped sources (such as scratchpad) encode their own line text.
+            int lineStart = caret > 0 ? text.LastIndexOf('\n', caret - 1) + 1 : 0;
+            bool wholeDocument = source.From == 0 && source.Document.Text == source.Text &&
+                source.At(0) == 0 && source.At(source.Document.Text.Length) == source.Text.Length;
+            bool prose = source.Document.Blocks.Any(b => b.Kind == BlockKind.Paragraph && b.Containers.Length == 0 &&
+                b.Start <= start && start <= b.End);
+            if (start < end && wholeDocument && prose && caret == lineStart && caret < text.Length && text[caret] == ' ')
+            {
+                text = text.Insert(caret, "{empty}");
+                caret += "{empty}".Length;
+            }
+            return new(text, caret);
+        }
         List<(int, string, SourceOrigin)>? insertions = null;
         // A constrained mark ceases to delimit a word when a letter is put just outside it.
         // Widen both marks before inserting, so the original text keeps its style.

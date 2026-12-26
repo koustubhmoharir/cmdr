@@ -39,7 +39,7 @@ public sealed class DeleteTests
     [Fact]
     public void Backspace_of_the_last_character_of_emphasis_removes_the_emphasis_with_its_delimiters()
     {
-        Assert.Equal(new EditCase.Outcome("x", 1), EditCase.Backspace("x *a*", 4));
+        Assert.Equal(new EditCase.Outcome("x ", 2), EditCase.Backspace("x *a*", 4));
     }
 
     [Fact]
@@ -60,7 +60,7 @@ public sealed class DeleteTests
     [Fact]
     public void Backspace_of_the_last_character_of_link_text_removes_the_link_and_its_destination()
     {
-        Assert.Equal(new EditCase.Outcome("x", 1), EditCase.Backspace("x [a](u)", 4));
+        Assert.Equal(new EditCase.Outcome("x ", 2), EditCase.Backspace("x [a](u)", 4));
     }
 
     [Fact]
@@ -100,9 +100,9 @@ public sealed class DeleteTests
     }
 
     [Fact]
-    public void Delete_of_the_only_character_of_emphasis_removes_it_and_the_space_that_would_lead_the_text()
+    public void Delete_of_the_only_character_of_emphasis_keeps_the_following_space()
     {
-        Assert.Equal(new EditCase.Outcome("b", 0), EditCase.Delete("*a* b", 1));
+        Assert.Equal(new EditCase.Outcome(" b", 0), EditCase.Delete("*a* b", 1));
     }
 
     [Fact]
@@ -112,16 +112,15 @@ public sealed class DeleteTests
     }
 
     [Fact]
-    public void Deleting_the_first_letter_of_a_paragraph_also_drops_the_space_that_would_lead_the_text()
+    public void Deleting_the_first_letter_of_a_paragraph_keeps_the_following_space()
     {
-        // Markdown strips a leading space, so " y" shows as "y"; the edit writes "y", which shows the same.
-        Assert.Equal(new EditCase.Outcome("y", 0), EditCase.Delete("x y", 0));
+        Assert.Equal(new EditCase.Outcome(" y", 0), EditCase.Delete("x y", 0));
     }
 
     [Fact]
-    public void Backspace_after_the_last_word_drops_the_space_that_would_trail_the_text()
+    public void Backspace_after_the_last_word_keeps_the_preceding_space()
     {
-        Assert.Equal(new EditCase.Outcome("a", 1), EditCase.Backspace("a b", 3));
+        Assert.Equal(new EditCase.Outcome("a ", 2), EditCase.Backspace("a b", 3));
     }
 
     [Fact]
