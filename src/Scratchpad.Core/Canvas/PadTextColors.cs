@@ -10,8 +10,8 @@ namespace Scratchpad.Core.Canvas;
 public static class PadTextColors
 {
     /// <summary>The names, in the order of the menu.</summary>
-    public static ImmutableArray<string> Names { get; } = ["red", "orange", "yellow", "green", "teal", "blue", "purple", "gray"];
+    public static ImmutableArray<string> Names { get; } = AsciidocColors.Names;
 
     /// <summary>The format whose values are the names.</summary>
-    internal static InlineFormat Format { get; } = InlineFormat.OneOf(Names);
+    internal static InlineFormat Format { get; } = AsciidocColors.Format;
 }

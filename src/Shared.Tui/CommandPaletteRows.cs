@@ -31,6 +31,7 @@ internal static class CommandPaletteRows
                 string label = Label(pair.command, width);
                 return new FilterRow(pair.index, label)
                 {
+                    Preview = pair.command.Preview,
                     Shortcut = TextWidth.Columns(pair.command.KeyText) > width ? label : pair.command.KeyText,
                 };
             })

@@ -12,6 +12,9 @@ namespace Shared.Tui;
 /// <param name="Label">The row's text.</param>
 public sealed record FilterRow(int Item, string Label)
 {
+    /// <summary>Optional label preview. Its colours survive focus and selection.</summary>
+    public (Terminal.Gui.Drawing.Color Text, Terminal.Gui.Drawing.Color Background)? Preview { get; init; }
+
     public bool IsContext { get; init; }
     public Color? Foreground { get; init; }
     public string LineNumber { get; init; } = "";
@@ -222,6 +225,18 @@ public abstract class FilterListDialog : FilterDialogBase<int?>
             if (row.Item < 0 || viewportX != 0 || width <= SidePadding)
             {
                 base.Render(list, selected, item, col, line, width, viewportX);
+                return;
+            }
+
+            if (row.Preview is { } preview)
+            {
+                var saved = list.GetCurrentAttribute();
+                list.Move(col, line);
+                list.AddStr(selected ? "▶" : " ");
+                list.SetAttribute(new Terminal.Gui.Drawing.Attribute(preview.Text, preview.Background));
+                list.AddStr(TextWidth.Truncate(row.Label, width - SidePadding));
+                list.SetAttribute(saved);
+                list.AddStr(selected ? "◀" : " ");
                 return;
             }
 

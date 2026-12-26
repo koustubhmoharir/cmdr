@@ -10,6 +10,9 @@ namespace Shared.Tui;
 /// <param name="KeyText">The key's text, such as <c>F3</c> or <c>⇧F3</c>.</param>
 public sealed record PaletteCommand(string Name, Key Key, string KeyText)
 {
+    /// <summary>Optional label preview. Its colours survive focus and selection.</summary>
+    public (Terminal.Gui.Drawing.Color Text, Terminal.Gui.Drawing.Color Background)? Preview { get; init; }
+
     /// <summary>Creates a command that invokes an action after the palette closes.</summary>
     public PaletteCommand(string name, Action execute, string keyText = "") : this(name, Key.Empty, keyText)
     {
