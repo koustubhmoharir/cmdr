@@ -205,6 +205,7 @@ internal sealed partial class PadWindow : Window
         }
 
         ShowHints();
+        ShowMessageLine();
         if (_byMouse)
         {
             // The place under the pointer stays there.
@@ -282,7 +283,9 @@ internal sealed partial class PadWindow : Window
         }
         else
         {
-            _message.ClearMessage();
+            string indicator = _editor.IsSource ? "Source" : _editor.TypingIndicator;
+            if (indicator.Length == 0) _message.ClearMessage();
+            else _message.ShowMessage(indicator, false);
         }
     }
 }

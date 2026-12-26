@@ -73,6 +73,65 @@ internal sealed class FormattedText
         return rows;
     }
 
+    /// <summary>Source rows with the styles of parsed inline content, keeping the source layout and offsets.</summary>
+    public TextRows Source(FormattedKind kind, string text, int width)
+    {
+        Entry entry = Find(kind, text);
+        var spans = new List<(int Start, int End, InlineStyle Style, string? Color)>();
+        foreach (RenderBlock block in entry.Document.Blocks)
+        {
+            foreach (InlineSpan span in block.InlineSpans)
+            {
+                InlineStyle style = span.Kind switch
+                {
+                    InlineSpanKind.Strong => InlineStyle.Strong,
+                    InlineSpanKind.Emphasis => InlineStyle.Emphasis,
+                    InlineSpanKind.Code => InlineStyle.Code,
+                    _ => InlineStyle.None,
+                };
+                string? color = span.Opener.StartsWith('[') ? PadTextColors.Format.RoleOf(span.Opener) : null;
+                if (style != InlineStyle.None || color is not null)
+                {
+                    spans.Add((OffsetOf(entry, block.Start + span.InnerStart),
+                        OffsetOf(entry, block.Start + span.InnerEnd), style, color));
+                }
+            }
+        }
+
+        TextRows source = TextRows.Source(text, width);
+        var rows = new TextRow[source.Count];
+        for (int row = 0; row < rows.Length; row++)
+        {
+            TextRow original = source.Rows[row];
+            Glyph[] glyphs = original.Glyphs.Select(glyph =>
+            {
+                InlineStyle style = InlineStyle.None;
+                string? color = null;
+                int colorStart = -1;
+                if (glyph.Offset < text.Length && text[glyph.Offset] != '\n')
+                {
+                    foreach ((int start, int end, InlineStyle flags, string? name) in spans)
+                    {
+                        if (start <= glyph.Offset && glyph.Offset < end)
+                        {
+                            style |= flags;
+                            if (name is not null && start >= colorStart)
+                            {
+                                color = name;
+                                colorStart = start;
+                            }
+                        }
+                    }
+                }
+
+                return glyph with { Style = glyph.Style with { Inline = style }, Color = color };
+            }).ToArray();
+            rows[row] = original with { Glyphs = glyphs };
+        }
+
+        return new TextRows(rows);
+    }
+
     /// <summary>A text for the change of its formatting: its offsets, read as it is shown.</summary>
     public FormatSource FormatSource(FormattedKind kind, string text)
     {
@@ -82,6 +141,28 @@ internal sealed class FormattedText
             At = offset => OffsetOf(entry, offset),
             From = _prefix.Length + (kind == FormattedKind.Cell ? CellStart.Length : 0),
         };
+    }
+
+    /// <summary>The innermost inline span containing the exact source caret.</summary>
+    public (int Start, int End)? ActiveSpan(FormattedKind kind, string text, int caret)
+    {
+        Entry entry = Find(kind, text);
+        (int Start, int End)? found = null;
+        foreach (RenderBlock block in entry.Document.Blocks)
+        {
+            foreach (InlineSpan span in block.InlineSpans)
+            {
+                int start = OffsetOf(entry, block.Start + span.InnerStart);
+                int end = OffsetOf(entry, block.Start + span.InnerEnd);
+                if (start <= caret && caret <= end && start < end
+                    && (found is null || end - start < found.Value.End - found.Value.Start))
+                {
+                    found = (start, end);
+                }
+            }
+        }
+
+        return found;
     }
 
     private static string Prefix(string header) =>
@@ -97,7 +178,7 @@ internal sealed class FormattedText
 
         if (!_old.TryGetValue(key, out entry))
         {
-            entry = new Entry(Parse(kind, text), Offsets(kind, text));
+            entry = new Entry(Parse(kind, text), Offsets(kind, text), kind == FormattedKind.Block ? text.Length : Source(kind, text).Length);
         }
 
         if (_size > Capacity)
@@ -178,9 +259,15 @@ internal sealed class FormattedText
     {
         List<(int Start, int End, string Name)> colors = Colors(entry.Document);
         DocumentLayout layout = DocumentLayout.Build(entry.Document, width + Gutter, new LayoutCache());
-        var rows = new TextRow[Math.Max(0, layout.LineCount - skipped)];
+        var rows = new TextRow[Math.Max(1, layout.LineCount - skipped)];
         for (int line = 0; line < rows.Length; line++)
         {
+            if (line + skipped >= layout.LineCount)
+            {
+                rows[line] = TextRow.Empty;
+                continue;
+            }
+
             ImmutableArray<Cell> cells = layout.Line(line + skipped).Cells;
             int start = layout.BaseOffset(line + skipped);
             var glyphs = new List<Glyph>(Math.Max(0, cells.Length - Gutter));
@@ -189,13 +276,17 @@ internal sealed class FormattedText
             for (int index = Gutter; index < cells.Length; index++)
             {
                 Cell cell = cells[index];
-                int offset = cell.IsMapped ? OffsetOf(entry, start + cell.Offset) : -1;
+                int documentOffset = start + cell.Offset;
+                int localOffset = documentOffset - _prefix.Length;
+                int offset = cell.IsMapped && localOffset >= 0 && localOffset < entry.SourceLength ? OffsetOf(entry, documentOffset) : -1;
+                int sourceEnd = offset >= 0 && entry.Document.ExpansionEnds.TryGetValue(documentOffset, out int expansionEnd)
+                    ? OffsetOf(entry, expansionEnd) : -1;
                 string? color = cell.IsMapped && colors.Count > 0 ? ColorAt(colors, start + cell.Offset) : null;
                 rule |= cell.Style.Role == StyleRole.ThematicBreak;
                 if (cell.Text == "\t")
                 {
                     int size = 4 - (column % 4);
-                    glyphs.Add(new Glyph(" ", size, cell.Style, offset, color));
+                    glyphs.Add(new Glyph(" ", size, cell.Style, offset, color, sourceEnd));
                     column += size;
                 }
                 else if (cell.Width == 0 && cell.Text.Length > 0 && !char.IsControl(cell.Text[0]))
@@ -208,7 +299,7 @@ internal sealed class FormattedText
                 else if (cell.Text.Length > 0)
                 {
                     (string shown, int size) = TextRows.Shown(cell.Text);
-                    glyphs.Add(new Glyph(shown, size, cell.Style, offset, color));
+                    glyphs.Add(new Glyph(shown, size, cell.Style, offset, color, sourceEnd));
                     column += size;
                 }
             }
@@ -216,7 +307,12 @@ internal sealed class FormattedText
             rows[line] = new TextRow([.. glyphs], column, rule);
         }
 
-        return new TextRows(rows);
+        int length = OffsetOf(entry, _prefix.Length + entry.SourceLength);
+        int[] boundaries = [.. entry.Document.Blocks.SelectMany(block => block.InlineSpans.SelectMany(span =>
+            new[] { span.OuterStart, span.InnerStart, span.InnerEnd, span.OuterEnd }
+                .Select(offset => OffsetOf(entry, block.Start + offset))))
+            .Where(offset => offset >= 0 && offset <= length).Distinct()];
+        return new TextRows(rows, boundaries);
     }
 
     // Text that an include brought has no place in the source: the nearest one is taken.
@@ -257,9 +353,11 @@ internal sealed class FormattedText
         return name;
     }
 
-    private sealed class Entry(RenderDocument document, int[]? offsets)
+    private sealed class Entry(RenderDocument document, int[]? offsets, int sourceLength)
     {
         public RenderDocument Document { get; } = document;
+
+        public int SourceLength { get; } = sourceLength;
 
         /// <summary>See <see cref="FormattedText.Offsets"/>.</summary>
         public int[]? Offsets { get; } = offsets;

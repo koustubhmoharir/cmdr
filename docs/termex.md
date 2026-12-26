@@ -464,11 +464,11 @@ travel, Ctrl+A selects all of the text, items or cells, Ctrl+C, Ctrl+X and Ctrl+
 undo and redo, F2 sets the caption of the block, and Alt+O lists the captions to go to one. The palette also has column width,
 new column, remove row and column, header row and fit to content.
 
-**Formatting.** Ctrl+B makes text bold, Ctrl+I italic, and Alt+T opens a menu of colors: red, orange, yellow, green, teal, blue, purple and gray,
-each a text color with its background, and No color. Inside a text they are for the selection, or the word at the cursor; on items and cells
-for the whole text of the selected ones. Inside a text you see the
-AsciiDoc source, such as `[.red]#late#`; the colors show once you are out of it. Other AsciiDoc programs show the text as their style sheet
-has it: Asciidoctor's own has all but orange, as text colors without a background.
+**Formatting.** Ctrl+B makes text bold, Ctrl+I italic, and Alt+B previews the eight text colors.
+Choose No color to clear one. These keys affect the selection or set the style for the next characters.
+On selected items or cells they format the entire contents. Text stays formatted while editing. Left and Right
+cross hidden markup, and the active phrase is underlined. Alt+E toggles source for the current text, item or cell.
+Colors are saved as AsciiDoc roles such as `[.red]#late#`.
 
 On the canvas an arrow goes one cell, and faster while you hold it down. It stops at the edge of each block. In a terminal
 that does not report held keys every arrow is fast, and Alt+arrow goes one cell.

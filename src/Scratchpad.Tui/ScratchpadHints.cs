@@ -51,7 +51,7 @@ internal static class ScratchpadHints
         Back,
         KeyHints.Bound(PadWindow.BoldKey, "^B Bold"),
         KeyHints.Bound(PadWindow.ItalicKey, "^I Italic"),
-        KeyHints.Bound(PadWindow.ColorKey, "Alt+T Color"),
+        KeyHints.Bound(PadWindow.ColorKey, "Alt+B Color"),
         KeyHints.Bound(Key.Tab, "Tab Indent"),
         Caption);
 

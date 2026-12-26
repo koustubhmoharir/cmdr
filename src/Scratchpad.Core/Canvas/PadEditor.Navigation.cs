@@ -151,6 +151,11 @@ public sealed partial class PadEditor
             return false;
         }
 
+        if (cursor is TextCursor changed && (Cursor is not TextCursor previous || changed.Offset != previous.Offset || changed.Place != previous.Place || changed.Block != previous.Block))
+        {
+            _typingStyle = null;
+        }
+
         Cursor = cursor;
         return true;
     }
@@ -456,7 +461,29 @@ public sealed partial class PadEditor
 
         if (forward ? cursor.Offset < text.Length : cursor.Offset > 0)
         {
-            int offset = forward ? Graphemes.Next(text, cursor.Offset) : Graphemes.Previous(text, cursor.Offset);
+            int offset;
+            if (cursor.Source)
+            {
+                offset = forward ? Graphemes.Next(text, cursor.Offset) : Graphemes.Previous(text, cursor.Offset);
+            }
+            else
+            {
+                TextRows rows = Body(Find(cursor.Block)!, cursor).Unit(cursor.Place).Rows;
+                if (extend)
+                {
+                    offset = rows.VisibleStep(text, cursor.Offset, forward);
+                    // Returning over the last selected character also crosses any hidden markup at the anchor.
+                    bool towardAnchor = forward ? cursor.Offset < cursor.Anchor : cursor.Offset > cursor.Anchor;
+                    if (towardAnchor && !rows.HasVisibleBetween(text, offset, cursor.Anchor))
+                    {
+                        offset = cursor.Anchor;
+                    }
+                }
+                else
+                {
+                    offset = rows.NextBoundary(text, cursor.Offset, forward);
+                }
+            }
             return Caret(cursor, cursor.Place, offset, extend);
         }
 
@@ -469,7 +496,7 @@ public sealed partial class PadEditor
         string text = TextOf(Find(cursor.Block)!, cursor.Place);
         if (forward ? cursor.Offset < text.Length : cursor.Offset > 0)
         {
-            int offset = forward ? Graphemes.NextWord(text, cursor.Offset) : Graphemes.PreviousWord(text, cursor.Offset);
+            int offset = cursor.Source ? (forward ? Graphemes.NextWord(text, cursor.Offset) : Graphemes.PreviousWord(text, cursor.Offset)) : VisibleWord(cursor, forward);
             return Caret(cursor, cursor.Place, offset, extend);
         }
 
@@ -483,9 +510,11 @@ public sealed partial class PadEditor
 
     private bool ToRowEnd(TextCursor cursor, bool end, bool extend)
     {
-        TextRows rows = Body(Find(cursor.Block)!, cursor.Place).Unit(cursor.Place).Rows;
+        TextRows rows = Body(Find(cursor.Block)!, cursor).Unit(cursor.Place).Rows;
         int row = rows.PositionOf(cursor.Offset).Row;
-        return Caret(cursor, cursor.Place, end ? rows.LastOffset(row) : rows.FirstOffset(row), extend);
+        string text = TextOf(Find(cursor.Block)!, cursor.Place);
+        return Caret(cursor, cursor.Place, cursor.Source ? (end ? rows.LastOffset(row) : rows.FirstOffset(row))
+            : rows.FormattedOffsetAt(row, end ? int.MaxValue : 0, text), extend);
     }
 
     private bool Page(int step, bool extend) => Cursor is TextCursor text
@@ -496,7 +525,7 @@ public sealed partial class PadEditor
     {
         PadBlock block = Find(cursor.Block)!;
         TextPlace place = cursor.Place;
-        BodyUnit unit = Body(block, place).Unit(place);
+        BodyUnit unit = Body(block, cursor.Source ? place : null, cursor.Source ? null : place).Unit(place);
         (int row, int column) = unit.Rows.PositionOf(cursor.Offset);
         int wanted = cursor.Wanted ?? unit.Left + column;
         int offset = cursor.Offset;
@@ -505,7 +534,7 @@ public sealed partial class PadEditor
             int room = step > 0 ? unit.Rows.Count - 1 - row : row;
             if (count <= room)
             {
-                offset = unit.Rows.OffsetAt(row + (step * count), wanted - unit.Left);
+                offset = cursor.Source ? unit.Rows.OffsetAt(row + (step * count), wanted - unit.Left) : unit.Rows.FormattedOffsetAt(row + (step * count), wanted - unit.Left, TextOf(block, place));
                 break;
             }
 
@@ -517,7 +546,7 @@ public sealed partial class PadEditor
                 }
                 else if (room > 0 || place != cursor.Place)
                 {
-                    offset = unit.Rows.OffsetAt(row + (step * room), wanted - unit.Left);
+                    offset = cursor.Source ? unit.Rows.OffsetAt(row + (step * room), wanted - unit.Left) : unit.Rows.FormattedOffsetAt(row + (step * room), wanted - unit.Left, TextOf(block, place));
                 }
 
                 break;
@@ -525,11 +554,11 @@ public sealed partial class PadEditor
 
             count -= room + 1;
             place = next;
-            unit = Body(block, place).Unit(place);
+            unit = Body(block, cursor.Source ? place : null, cursor.Source ? null : place).Unit(place);
             row = step > 0 ? 0 : unit.Rows.Count - 1;
             if (count == 0)
             {
-                offset = unit.Rows.OffsetAt(row, wanted - unit.Left);
+                offset = cursor.Source ? unit.Rows.OffsetAt(row, wanted - unit.Left) : unit.Rows.FormattedOffsetAt(row, wanted - unit.Left, TextOf(block, place));
                 break;
             }
         }

@@ -31,7 +31,7 @@ internal sealed partial class PadWindow
     internal static readonly Key ItalicKey = Key.I.WithCtrl;
 
     /// <summary>The menu of colours for text.</summary>
-    internal static readonly Key ColorKey = Key.T.WithAlt;
+    internal static readonly Key ColorKey = Key.B.WithAlt;
 
     /// <summary>The message when a new block is asked for where there is something.</summary>
     internal const string NotEmptyPlace = "Not on an empty place";
@@ -85,7 +85,7 @@ internal sealed partial class PadWindow
 
         if (!_editor.Type(key.AsRune.ToString()) && _editor.Cursor is TextCursor or CanvasCursor or GridCursor)
         {
-            ShowMessage(TooLargeForPad, error: true);
+            ShowMessage(_editor.LastEditError ?? TooLargeForPad, error: true);
         }
 
         return true;
@@ -219,6 +219,10 @@ internal sealed partial class PadWindow
         else if (key == BoldKey)
         {
             Format(_editor.ToggleBold);
+        }
+        else if (key == Key.E.WithAlt && _editor.Cursor is TextCursor)
+        {
+            _editor.ToggleSource();
         }
         else if (key == ColorKey)
         {

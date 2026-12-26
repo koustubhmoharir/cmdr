@@ -90,7 +90,7 @@ public sealed class DrawingTests
     }
 
     [Fact]
-    public void On_an_edge_only_that_side_is_in_the_accent_colour_and_inside_the_cursor_is_a_bar_on_the_source()
+    public void On_an_edge_only_that_side_is_in_the_accent_colour_and_inside_the_cursor_is_a_bar_on_formatted_text()
     {
         PadRig.Run(Small, Steps);
 
@@ -105,7 +105,9 @@ public sealed class DrawingTests
 
             rig.Press(Key.CursorRight, Key.Enter);
             screen = rig.Screen();
-            Assert.Equal("    │Ship *Friday*, see it.  │    │Name  │Qty│", screen.Text(3));
+            Assert.Equal("    │Ship Friday, see it.    │    │Name  │Qty│", screen.Text(3));
+            rig.Press(Key.E.WithAlt);
+            Assert.Equal("    │Ship *Friday*, see it.  │    │Name  │Qty│", rig.Screen().Text(3));
             Assert.Equal(CursorStyle.BlinkingBar, rig.Window.Canvas.Cursor.Style);
             yield break;
         }

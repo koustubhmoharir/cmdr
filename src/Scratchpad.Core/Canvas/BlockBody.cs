@@ -49,6 +49,8 @@ internal sealed class BlockBody
     /// <summary>The place whose source is shown, or null.</summary>
     public TextPlace? Inside { get; private init; }
 
+    public TextPlace? Focus { get; private init; }
+
     public BodyUnit Unit(TextPlace place) => place.Kind switch
     {
         TextPlaceKind.Whole => new BodyUnit(0, 0, Text!),
@@ -73,14 +75,14 @@ internal sealed class BlockBody
     /// <summary>
     /// Lays a block out. The text at <paramref name="inside"/> shows its source, the others are formatted.
     /// </summary>
-    public static BlockBody Lay(PadBlock block, FormattedText formatted, TextPlace? inside)
+    public static BlockBody Lay(PadBlock block, FormattedText formatted, TextPlace? inside, TextPlace? focus = null)
     {
         int inner = block.Width is { } given ? given - 2 : FormattedText.Unbounded;
         BlockBody body = block switch
         {
-            TextBlock text => LayText(text, formatted, inside, inner),
-            ListBlock list => LayList(list, formatted, inside, inner),
-            _ => LayGrid((GridBlock)block, formatted, inside),
+            TextBlock text => LayText(text, formatted, inside, inner, focus),
+            ListBlock list => LayList(list, formatted, inside, inner, focus),
+            _ => LayGrid((GridBlock)block, formatted, inside, focus),
         };
 
         int caption = block.Caption is null ? 0 : CaptionWidth(block.Caption) + 4;
@@ -92,15 +94,16 @@ internal sealed class BlockBody
 
     private static int CaptionWidth(string caption) => Canvas.Graphemes.Of(caption).Sum(grapheme => TextRows.Shown(grapheme).Width);
 
-    private static BlockBody LayText(TextBlock block, FormattedText formatted, TextPlace? inside, int inner)
+    private static BlockBody LayText(TextBlock block, FormattedText formatted, TextPlace? inside, int inner, TextPlace? focus)
     {
         TextRows rows = inside is null
             ? formatted.Get(FormattedKind.Block, block.Content, inner)
-            : TextRows.Source(block.Content, inner);
-        return new BlockBody { Block = block, Text = rows, Width = rows.Width, Height = Math.Max(1, rows.Count), Inside = inside };
+            : formatted.Source(FormattedKind.Block, block.Content, inner);
+        if (focus == TextPlace.Whole && inside is null) rows = rows.WithCaretRoom(block.Content, inner);
+        return new BlockBody { Block = block, Text = rows, Width = rows.Width, Height = Math.Max(1, rows.Count), Inside = inside, Focus = focus };
     }
 
-    private static BlockBody LayList(ListBlock block, FormattedText formatted, TextPlace? inside, int inner)
+    private static BlockBody LayList(ListBlock block, FormattedText formatted, TextPlace? inside, int inner, TextPlace? focus)
     {
         var items = new BodyUnit[block.Items.Length];
         int top = 0;
@@ -113,17 +116,18 @@ internal sealed class BlockBody
             int indent = Math.Min(2 * Math.Min(item.Level, PadLimits.MaxSize / 4), Math.Max(0, inner - 3));
             int room = Math.Max(1, inner - indent - 2);
             TextRows rows = inside == TextPlace.Item(index)
-                ? TextRows.Source(item.Text, room)
+                ? formatted.Source(FormattedKind.Item, item.Text, room)
                 : formatted.Get(FormattedKind.Item, item.Text, room);
+            if (focus == TextPlace.Item(index) && inside is null) rows = rows.WithCaretRoom(item.Text, room);
             items[index] = new BodyUnit(indent + 2, top, rows);
             top += Math.Max(1, rows.Count);
             width = Math.Max(width, indent + 2 + rows.Width);
         }
 
-        return new BlockBody { Block = block, Items = items, Width = width, Height = Math.Max(1, top), Inside = inside };
+        return new BlockBody { Block = block, Items = items, Width = width, Height = Math.Max(1, top), Inside = inside, Focus = focus };
     }
 
-    private static BlockBody LayGrid(GridBlock block, FormattedText formatted, TextPlace? inside)
+    private static BlockBody LayGrid(GridBlock block, FormattedText formatted, TextPlace? inside, TextPlace? focus)
     {
         int columns = block.ColumnWidths.Length;
         int count = block.Rows.Length;
@@ -142,8 +146,9 @@ internal sealed class BlockBody
                 int room = block.ColumnWidths[column] ?? FormattedText.Unbounded;
                 string text = block.Rows[row][column];
                 TextRows rows = inside == TextPlace.Cell(row, column)
-                    ? TextRows.Source(text, room)
+                    ? formatted.Source(FormattedKind.Cell, text, room)
                     : formatted.Get(FormattedKind.Cell, text, room);
+                if (focus == TextPlace.Cell(row, column) && inside is null) rows = rows.WithCaretRoom(text, room);
                 cells[(row * columns) + column] = rows;
                 heights[row] = Math.Max(Math.Max(1, heights[row]), rows.Count);
                 if (block.ColumnWidths[column] is null)
@@ -176,6 +181,7 @@ internal sealed class BlockBody
             Width = lefts[^1] + widths[^1],
             Height = count == 0 ? 1 : tops[^1] + heights[^1],
             Inside = inside,
+            Focus = focus,
         };
     }
 }

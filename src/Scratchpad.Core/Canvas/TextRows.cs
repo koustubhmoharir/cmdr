@@ -10,7 +10,7 @@ namespace Scratchpad.Core.Canvas;
 /// <param name="Style">The look.</param>
 /// <param name="Offset">The offset of the source character; -1 for what a formatted text shows without one.</param>
 /// <param name="Color">The name of its colour combination (see <see cref="PadTextColors"/>), or null.</param>
-internal readonly record struct Glyph(string Text, int Width, CellStyle Style, int Offset, string? Color = null);
+internal readonly record struct Glyph(string Text, int Width, CellStyle Style, int Offset, string? Color = null, int SourceEnd = -1);
 
 /// <summary>One shown row of a text. A source row has one glyph for every place the caret can be on it.</summary>
 /// <param name="Glyphs">The glyphs from the left.</param>
@@ -25,10 +25,12 @@ internal sealed record TextRow(Glyph[] Glyphs, int Width, bool IsRule = false)
 internal sealed class TextRows
 {
     private readonly int[] _firstOffsets;
+    private readonly int[] _virtualBoundaries;
 
-    public TextRows(TextRow[] rows)
+    public TextRows(TextRow[] rows, int[]? virtualBoundaries = null)
     {
         Rows = rows;
+        _virtualBoundaries = virtualBoundaries ?? [];
         foreach (TextRow row in rows)
         {
             Width = Math.Max(Width, row.IsRule ? 0 : row.Width);
@@ -47,20 +49,31 @@ internal sealed class TextRows
     /// <summary>The row and column of the caret at an offset of source rows.</summary>
     public (int Row, int Column) PositionOf(int offset)
     {
-        int row = Array.BinarySearch(_firstOffsets, offset);
-        row = row >= 0 ? row : Math.Max(0, ~row - 1);
-        int column = 0;
-        foreach (Glyph glyph in Rows[row].Glyphs)
+        int foundRow = 0;
+        int foundColumn = 0;
+        for (int row = 0; row < Rows.Length; row++)
         {
-            if (glyph.Offset >= offset)
+            int column = 0;
+            foreach (Glyph glyph in Rows[row].Glyphs)
             {
-                break;
+                if (glyph.Offset >= 0 && glyph.Offset >= offset)
+                {
+                    if (row > 0 && column == 0 && glyph.Offset > offset)
+                    {
+                        return (foundRow, foundColumn);
+                    }
+
+                    return (row, column);
+                }
+
+                column += glyph.Width;
             }
 
-            column += glyph.Width;
+            foundRow = row;
+            foundColumn = column;
         }
 
-        return (row, column);
+        return (foundRow, foundColumn);
     }
 
     /// <summary>The offset of the caret on a row at a column, or before it: the last glyph that starts at or before it.</summary>
@@ -104,6 +117,7 @@ internal sealed class TextRows
 
         int at = 0;
         int last = -1;
+        int lastEnd = -1;
         foreach (Glyph glyph in Rows[row].Glyphs)
         {
             at += glyph.Width;
@@ -115,6 +129,7 @@ internal sealed class TextRows
                 }
 
                 last = glyph.Offset;
+                lastEnd = glyph.SourceEnd;
             }
         }
 
@@ -129,12 +144,96 @@ internal sealed class TextRows
         end = end < 0 ? text.Length : end;
 
         // The line can go on in the next row.
-        return next >= 0 && next <= end ? Graphemes.Next(text, last) : end;
+        return next >= 0 && next <= end ? (lastEnd >= 0 ? lastEnd : Graphemes.Next(text, last)) : end;
     }
 
-    public int FirstOffset(int row) => _firstOffsets[row];
+    public int FirstOffset(int row) => Math.Max(0, _firstOffsets[row]);
 
-    public int LastOffset(int row) => Rows[row].Glyphs[^1].Offset;
+    public int LastOffset(int row) => Rows[row].Glyphs.Length == 0 ? 0 : Rows[row].Glyphs[^1].Offset;
+
+    /// <summary>Adds a place for the caret at the end of a formatted text.</summary>
+    public TextRows WithCaretRoom(string text, int width)
+    {
+        var rows = Rows.ToList();
+        if (rows.Count == 0) rows.Add(TextRow.Empty);
+        TextRow last = rows[^1];
+        var caret = new Glyph(" ", 1, new CellStyle(StyleRole.Body), text.Length);
+        if (last.Width >= width)
+        {
+            rows.Add(new TextRow([caret], 1));
+        }
+        else
+        {
+            rows[^1] = last with { Glyphs = [.. last.Glyphs, caret], Width = last.Width + 1 };
+        }
+
+        return new TextRows([.. rows], _virtualBoundaries);
+    }
+
+    /// <summary>Source boundaries on either side of visible characters, including both sides of hidden markup.</summary>
+    public int NextBoundary(string text, int offset, bool forward)
+    {
+        int result = forward ? text.Length : 0;
+        void Consider(int value)
+        {
+            if (forward ? value > offset && value < result : value < offset && value > result)
+                result = value;
+        }
+
+        foreach (int boundary in _virtualBoundaries) Consider(boundary);
+        foreach (var (start, end) in VisibleRanges(text))
+        {
+            Consider(start);
+            Consider(end);
+        }
+        return result;
+    }
+
+    /// <summary>Moves across one visible grapheme, skipping any markup between it and the caret.</summary>
+    public int VisibleStep(string text, int offset, bool forward)
+    {
+        int result = forward ? text.Length : 0;
+        bool found = false;
+        foreach ((int start, int end) in VisibleRanges(text))
+        {
+            if (forward && end > offset && (!found || end < result))
+            {
+                result = end;
+                found = true;
+            }
+            else if (!forward && start < offset && (!found || start > result))
+            {
+                result = start;
+                found = true;
+            }
+        }
+
+        return found ? result : offset;
+    }
+
+    /// <summary>Whether two source positions have a visible character between them.</summary>
+    public bool HasVisibleBetween(string text, int first, int second)
+    {
+        int low = Math.Min(first, second);
+        int high = Math.Max(first, second);
+        return VisibleRanges(text).Any(range => range.Start < high && range.End > low);
+    }
+
+    private IEnumerable<(int Start, int End)> VisibleRanges(string text)
+    {
+        foreach (Glyph glyph in Rows.SelectMany(row => row.Glyphs))
+        {
+            if (glyph.Offset >= 0 && glyph.Offset < text.Length)
+            {
+                yield return (glyph.Offset, glyph.SourceEnd >= 0 ? glyph.SourceEnd : Graphemes.Next(text, glyph.Offset));
+            }
+        }
+
+        for (int index = 0; index < text.Length; index++)
+        {
+            if (text[index] == '\n') yield return (index, index + 1);
+        }
+    }
 
     /// <summary>
     /// The source of a text in rows of at most a width: words stay whole where they can, with the blank after them. Every

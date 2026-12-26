@@ -22,6 +22,7 @@ public class FormatTests
             editor.Enter();
         }
 
+        editor.ToggleSource();
         editor.ToStart();
         for (int step = 0; step < (anchor < 0 ? caret : anchor); step++)
         {

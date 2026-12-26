@@ -394,8 +394,8 @@ public sealed class PadBlockView
             return;
         }
 
-        bool source = _body.Inside == place;
-        var inside = _cursor as TextCursor;
+        var inside = _cursor is TextCursor cursor && cursor.Place == place ? cursor : null;
+        bool source = inside?.Source == true;
         TextRow line = rows.Rows[row];
         if (line.IsRule && line.Glyphs.Length > 0)
         {
@@ -416,7 +416,7 @@ public sealed class PadBlockView
             }
 
             PadCellFlags marks = flags;
-            if (source && inside is not null
+            if (inside is not null
                 && glyph.Offset >= Math.Min(inside.Offset, inside.Anchor) && glyph.Offset < Math.Max(inside.Offset, inside.Anchor))
             {
                 marks |= PadCellFlags.Selected;
@@ -424,13 +424,14 @@ public sealed class PadBlockView
 
             // A character that does not fit its grid column is not shown.
             Glyph shown = at + glyph.Width > end ? glyph with { Text = " ", Width = end - at } : glyph;
-            Glyph(columns, at, shown, source ? PadCellKind.Source : PadCellKind.Content, marks);
+            bool active = inside?.ActiveSpan is { } span && glyph.Offset >= span.Start && glyph.Offset < span.End;
+            Glyph(columns, at, shown, source ? PadCellKind.Source : PadCellKind.Content, marks, active);
             at += glyph.Width;
         }
     }
 
     /// <summary>Puts a glyph at a column of the content. A wide character that the block cuts is shown as blanks.</summary>
-    private void Glyph(PadCell?[] columns, int column, Glyph glyph, PadCellKind kind, PadCellFlags flags)
+    private void Glyph(PadCell?[] columns, int column, Glyph glyph, PadCellKind kind, PadCellFlags flags, bool active = false)
     {
         int from = column - _scrollX;
         int to = from + glyph.Width;
@@ -438,13 +439,13 @@ public sealed class PadBlockView
         {
             for (int at = Math.Max(0, from); at < Math.Min(columns.Length, to); at++)
             {
-                columns[at] = new PadCell(" ", 1, glyph.Style, kind, flags, glyph.Color);
+                columns[at] = new PadCell(" ", 1, glyph.Style, kind, flags, glyph.Color, active);
             }
 
             return;
         }
 
-        columns[from] = new PadCell(glyph.Text, glyph.Width, glyph.Style, kind, flags, glyph.Color);
+        columns[from] = new PadCell(glyph.Text, glyph.Width, glyph.Style, kind, flags, glyph.Color, active);
         for (int at = from + 1; at < to; at++)
         {
             columns[at] = null;

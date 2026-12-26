@@ -45,6 +45,28 @@ public sealed partial class PadEditor
     private int? _entered;
 
     private Fresh? _fresh;
+    private Mdedit.Core.Editing.AsciidocStyle? _typingStyle;
+
+    /// <summary>The reason the latest text edit could not be applied, if any.</summary>
+    public string? LastEditError { get; private set; }
+
+    /// <summary>Whether the current text is shown as source.</summary>
+    public bool IsSource => Cursor is TextCursor { Source: true };
+
+    /// <summary>The current typing style.</summary>
+    public string TypingIndicator
+    {
+        get
+        {
+            if (Cursor is not TextCursor { Source: false } cursor || Find(cursor.Block) is not { } block) return string.Empty;
+            var style = _typingStyle ?? Mdedit.Core.Editing.AsciidocEditing.StyleAt(
+                _formatted.FormatSource(KindOf(cursor.Place), TextOf(block, cursor.Place)), cursor.Offset);
+            return string.Join(" ", new[] { style.Bold ? "Bold" : null, style.Italic ? "Italic" : null, style.Color }.Where(part => part is not null));
+        }
+    }
+
+    /// <summary>Switches the current text between formatted and source views.</summary>
+    public bool ToggleSource() => Cursor is TextCursor text && Command(Run.None, () => Select(text with { Source = !text.Source }));
 
     /// <summary>Opens a pad with the cursor on the canvas cell (0, 0), or on the block there.</summary>
     /// <param name="pad">The scratchpad.</param>
@@ -180,6 +202,7 @@ public sealed partial class PadEditor
     /// <param name="jump">Whether the command is a jump, which keeps the way back.</param>
     private bool Command(Run run, Func<bool> action, bool jump = false)
     {
+        LastEditError = null;
         Pad padBefore = Pad;
         PadCursor cursorBefore = Cursor;
         _merge = run != Run.None && run == _run;
@@ -217,6 +240,12 @@ public sealed partial class PadEditor
     private void Show(bool padChanged)
     {
         _layout = null;
+        if (Cursor is TextCursor current && Find(current.Block) is { } holder)
+        {
+            string value = TextOf(holder, current.Place);
+            Cursor = current with { ActiveSpan = current.Source ? null : _formatted.ActiveSpan(KindOf(current.Place), value, current.Offset) };
+        }
+
         if (Cursor is GridCursor grid)
         {
             _lastCells[grid.Block] = (grid.Row, grid.Column);
@@ -335,7 +364,7 @@ public sealed partial class PadEditor
     private IEnumerable<PadBlock> InOrder() => Pad.Blocks.OrderBy(block => block.Y).ThenBy(block => block.X);
 
     /// <summary>The layout of a block, with the source of the text at <paramref name="inside"/>.</summary>
-    private BlockBody Body(PadBlock block, TextPlace? inside = null)
+    private BlockBody Body(PadBlock block, TextPlace? inside = null, TextPlace? focus = null)
     {
         if (Pad.Header != _header)
         {
@@ -345,7 +374,7 @@ public sealed partial class PadEditor
             _insideBody = null;
         }
 
-        if (inside is null)
+        if (inside is null && focus is null)
         {
             if (!_bodies.TryGetValue(block, out BlockBody? body))
             {
@@ -356,9 +385,9 @@ public sealed partial class PadEditor
             return body;
         }
 
-        if (_insideBody is null || !ReferenceEquals(_insideBody.Block, block) || _insideBody.Inside != inside)
+        if (_insideBody is null || !ReferenceEquals(_insideBody.Block, block) || _insideBody.Inside != inside || _insideBody.Focus != focus)
         {
-            _insideBody = BlockBody.Lay(block, _formatted, inside);
+            _insideBody = BlockBody.Lay(block, _formatted, inside, focus);
         }
 
         return _insideBody;
@@ -366,7 +395,8 @@ public sealed partial class PadEditor
 
     /// <summary>The layout of the cursor's block as the cursor shows it.</summary>
     private BlockBody Body(PadBlock block, PadCursor cursor) =>
-        Body(block, cursor is TextCursor text && text.Block == block.Id ? text.Place : null);
+        Body(block, cursor is TextCursor { Source: true } text && text.Block == block.Id ? text.Place : null,
+            cursor is TextCursor { Source: false } formatted && formatted.Block == block.Id ? formatted.Place : null);
 
     private PadRect Rect(PadBlock block) => Body(block).Rect;
 

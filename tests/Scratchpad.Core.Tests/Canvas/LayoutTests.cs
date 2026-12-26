@@ -137,6 +137,7 @@ public class LayoutTests
         Shows(editor, "╭─────╮", "│• one│", "│• two│", "╰─────╯");
 
         editor.Enter();
+        editor.ToggleSource();
         Shows(editor, "╭────────╮", "│• *one* │", "│• two   │", "╰────────╯");
 
         PadCell[] row = [.. editor.Layout.Blocks[0].Row(1)];
@@ -149,6 +150,7 @@ public class LayoutTests
     public void Source_keeps_every_character_and_has_room_for_the_caret()
     {
         PadEditor editor = Open(Text("a  b\tc\0d\u200Be  ")).Into();
+        editor.ToggleSource();
         editor.ToEnd();
 
         Shows(editor, "╭────────────────╮", "│a  b    c␀d \u200Be   │", "╰────────────────╯");
@@ -441,7 +443,7 @@ public class LayoutTests
         editor.Into().Enter();
         editor.Type("x");
         _ = editor.Layout;
-        Assert.Equal(4, editor.ParseCount);
+        Assert.Equal(5, editor.ParseCount);
 
         editor.Esc();
         _ = editor.Layout;

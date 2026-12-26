@@ -33,13 +33,46 @@ public sealed class KeyTests
     }
 
     [Fact]
+    public void Color_menu_previews_every_role_including_the_selected_one()
+    {
+        PadRig.Run(Three, Steps, width: 80, height: 25);
+
+        static IEnumerable<bool> Steps(PadRig rig)
+        {
+            rig.Press(Key.Enter, Key.End);
+            using var watch = new Csvedit.Tests.DialogWatch(rig.App, "Color preview", top => top is CommandPaletteDialog, _ =>
+            {
+                rig.App.LayoutAndDraw();
+                var screen = rig.Screen();
+                foreach (string name in PadTextColors.Names)
+                {
+                    string label = char.ToUpperInvariant(name[0]) + name[1..];
+                    var preview = screen.At(label);
+                    var expected = PadColors.Combination(name);
+                    Assert.Equal(expected.Text, preview.Foreground);
+                    Assert.Equal(expected.Background, preview.Background);
+                }
+                rig.App.Keyboard.RaiseKeyDownEvent(Key.Enter);
+            });
+            rig.Press(Key.B.WithAlt);
+            watch.Finish();
+            Assert.Equal("alpha beta", Text(rig));
+            rig.Press(Key.X);
+            Assert.Contains("[.red]", Text(rig));
+            rig.Press(Key.E.WithAlt);
+            Assert.True(Assert.IsType<TextCursor>(rig.Cursor).Source);
+            yield break;
+        }
+    }
+
+    [Fact]
     public void Text_items_and_cells_are_formatted_with_keys_and_colored_from_a_menu()
     {
         PadRig.Run(Three, Steps, width: 80);
 
         static IEnumerable<bool> Steps(PadRig rig)
         {
-            rig.Press(Key.Enter, Key.End, Key.B.WithCtrl);
+            rig.Press(Key.Enter, Key.End, Key.CursorLeft.WithCtrl.WithShift, Key.B.WithCtrl);
             Assert.Equal("alpha *beta*", Text(rig));
             rig.Press(Key.I.WithCtrl);
             Assert.Equal("alpha *_beta_*", Text(rig));

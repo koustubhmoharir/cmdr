@@ -1,3 +1,4 @@
+using Mdedit.Core.Editing;
 using System.Text;
 
 namespace Scratchpad.Core.Canvas;
@@ -47,7 +48,8 @@ public sealed partial class PadEditor
         }
 
         string old = TextOf(Find(text.Block)!, text.Place);
-        return Splice(text, Graphemes.PreviousWord(old, text.Offset), text.Offset, string.Empty);
+        int from = text.Source ? Graphemes.PreviousWord(old, text.Offset) : VisibleWord(text, false);
+        return text.Source ? Splice(text, from, text.Offset, string.Empty) : ReplaceVisible(text, from, text.Offset, string.Empty);
     });
 
     /// <summary>Ctrl+Delete inside a text.</summary>
@@ -56,7 +58,8 @@ public sealed partial class PadEditor
         string old = TextOf(Find(text.Block)!, text.Place);
         return text.Offset != text.Anchor || text.Offset == old.Length
             ? DeleteForward(text)
-            : Splice(text, text.Offset, Graphemes.NextWord(old, text.Offset), string.Empty);
+            : text.Source ? Splice(text, text.Offset, Graphemes.NextWord(old, text.Offset), string.Empty)
+            : ReplaceVisible(text, text.Offset, VisibleWord(text, true), string.Empty);
     });
 
     /// <summary>A new line inside a text; in a text block it keeps the indentation.</summary>
@@ -182,8 +185,9 @@ public sealed partial class PadEditor
 
         return Cursor switch
         {
-            TextCursor inside => Command(run, () => Splice(
-                inside, Math.Min(inside.Offset, inside.Anchor), Math.Max(inside.Offset, inside.Anchor), clean)),
+            TextCursor inside => Command(run, () => inside.Source
+                ? Splice(inside, Math.Min(inside.Offset, inside.Anchor), Math.Max(inside.Offset, inside.Anchor), clean)
+                : ReplaceVisible(inside, Math.Min(inside.Offset, inside.Anchor), Math.Max(inside.Offset, inside.Anchor), clean, run == Run.None)),
             CanvasCursor canvas => Command(run, () => AddBlock(canvas, new TextBlock { Content = clean }, TextPlace.Whole)),
             GridCursor cell => Command(run, () => ReplaceCell(cell, clean)),
             _ => false,
@@ -219,14 +223,97 @@ public sealed partial class PadEditor
         return Apply(Pad.With(WithText(block, cursor.Place, text)), cursor with { Offset = caret, Anchor = caret, Wanted = null });
     }
 
+    private bool ReplaceVisible(TextCursor cursor, int from, int to, string inserted, bool paste = false)
+    {
+        if (from == to && inserted.Length == 0) return false;
+        PadBlock block = Find(cursor.Block)!;
+        string old = TextOf(block, cursor.Place);
+        AsciidocPlan plan = AsciidocEditing.Replace(_formatted.FormatSource(KindOf(cursor.Place), old), from, to, inserted, _typingStyle, paste);
+        if (plan.Refusal is { } refusal)
+        {
+            LastEditError = refusal;
+            return false;
+        }
+
+        int caret = Graphemes.Snap(plan.Text, plan.Caret);
+        if (plan.Literal is { } literal)
+        {
+            int literalCaret = Graphemes.Snap(literal, plan.LiteralCaret);
+            Pad literalPad = Pad.With(WithText(block, cursor.Place, literal));
+            Pad finalPad = Pad.With(WithText(block, cursor.Place, plan.Text));
+            if (Size(literalPad) > PadLimits.MaxBytes || Size(finalPad) > PadLimits.MaxBytes)
+            {
+                return false;
+            }
+
+            _merge = false;
+            Apply(literalPad, cursor with { Offset = literalCaret, Anchor = literalCaret, Wanted = null });
+            _merge = false;
+            return Apply(finalPad, cursor with { Offset = caret, Anchor = caret, Wanted = null });
+        }
+
+        return Apply(Pad.With(WithText(block, cursor.Place, plan.Text)), cursor with { Offset = caret, Anchor = caret, Wanted = null });
+    }
+
+    private (int Start, int End)? VisibleCharacter(TextCursor cursor, bool forward)
+    {
+        string text = TextOf(Find(cursor.Block)!, cursor.Place);
+        Glyph[] glyphs = Body(Find(cursor.Block)!, cursor).Unit(cursor.Place).Rows.Rows
+            .SelectMany(row => row.Glyphs).Where(glyph => glyph.Offset >= 0 && glyph.Offset < text.Length).ToArray();
+        Glyph? found = forward ? glyphs.Cast<Glyph?>().FirstOrDefault(g => g!.Value.Offset >= cursor.Offset)
+            : glyphs.Cast<Glyph?>().LastOrDefault(g => (g!.Value.SourceEnd >= 0 ? g.Value.SourceEnd : Graphemes.Next(text, g.Value.Offset)) <= cursor.Offset);
+        return found is { } glyph ? (glyph.Offset, glyph.SourceEnd >= 0 ? glyph.SourceEnd : Graphemes.Next(text, glyph.Offset)) : null;
+    }
+
+    private int VisibleWord(TextCursor cursor, bool forward)
+    {
+        string text = TextOf(Find(cursor.Block)!, cursor.Place);
+        Glyph[] glyphs = Body(Find(cursor.Block)!, cursor).Unit(cursor.Place).Rows.Rows.SelectMany(row => row.Glyphs)
+            .Where(glyph => glyph.Offset >= 0 && glyph.Offset < text.Length).ToArray();
+        var visible = new StringBuilder();
+        var offsets = new List<int>();
+        foreach (Glyph glyph in glyphs)
+        {
+            foreach (char c in glyph.Text)
+            {
+                visible.Append(c);
+                offsets.Add(glyph.Offset);
+            }
+        }
+
+        string shown = visible.ToString();
+        int at = offsets.FindIndex(offset => offset >= cursor.Offset);
+        if (at < 0) at = shown.Length;
+        int target = forward ? Graphemes.NextWord(shown, at) : Graphemes.PreviousWord(shown, at);
+        int result = target >= offsets.Count ? (glyphs.Length == 0 ? cursor.Offset : Graphemes.Next(text, glyphs[^1].Offset)) : offsets[target];
+        if (forward && target >= offsets.Count)
+        {
+            while (result < text.Length && text[result] is ' ' or '\t') result++;
+        }
+
+        return forward ? Math.Max(cursor.Offset, result) : Math.Min(cursor.Offset, result);
+    }
+
     private bool DeleteBack(TextCursor cursor)
     {
         if (cursor.Offset != cursor.Anchor)
         {
-            return Splice(cursor, Math.Min(cursor.Offset, cursor.Anchor), Math.Max(cursor.Offset, cursor.Anchor), string.Empty);
+            int from = Math.Min(cursor.Offset, cursor.Anchor), to = Math.Max(cursor.Offset, cursor.Anchor);
+            return cursor.Source ? Splice(cursor, from, to, string.Empty) : ReplaceVisible(cursor, from, to, string.Empty);
         }
 
-        if (cursor.Offset > 0)
+        string current = TextOf(Find(cursor.Block)!, cursor.Place);
+        if (!cursor.Source && cursor.Offset > 0 && current[cursor.Offset - 1] == '\n')
+        {
+            return Splice(cursor, cursor.Offset - 1, cursor.Offset, string.Empty);
+        }
+
+        if (!cursor.Source && VisibleCharacter(cursor, false) is { } previous)
+        {
+            return ReplaceVisible(cursor, previous.Start, previous.End, string.Empty);
+        }
+
+        if (cursor.Source && cursor.Offset > 0)
         {
             string text = TextOf(Find(cursor.Block)!, cursor.Place);
             return Splice(cursor, Graphemes.Previous(text, cursor.Offset), cursor.Offset, string.Empty);
@@ -244,7 +331,17 @@ public sealed partial class PadEditor
 
         PadBlock block = Find(cursor.Block)!;
         string text = TextOf(block, cursor.Place);
-        if (cursor.Offset < text.Length)
+        if (!cursor.Source && cursor.Offset < text.Length && text[cursor.Offset] == '\n')
+        {
+            return Splice(cursor, cursor.Offset, cursor.Offset + 1, string.Empty);
+        }
+
+        if (!cursor.Source && VisibleCharacter(cursor, true) is { } next)
+        {
+            return ReplaceVisible(cursor, next.Start, next.End, string.Empty);
+        }
+
+        if (cursor.Source && cursor.Offset < text.Length)
         {
             return Splice(cursor, cursor.Offset, Graphemes.Next(text, cursor.Offset), string.Empty);
         }

@@ -295,6 +295,7 @@ public class CursorTests
     public void The_caret_moves_by_grapheme_word_and_shown_row()
     {
         PadEditor editor = Open(Text("one two, e\u0301 three four", w: 11)).Into();
+        editor.ToggleSource();
         int Offset() => ((TextCursor)editor.Cursor).Offset;
 
         // Rows: "one two, " (0), "é three " (9), "four" (18).

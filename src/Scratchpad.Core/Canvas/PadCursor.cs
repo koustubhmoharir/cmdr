@@ -96,4 +96,11 @@ public readonly record struct TextPlace(TextPlaceKind Kind, int Row, int Column)
 /// <param name="Offset">The caret, an offset at a grapheme boundary of the text.</param>
 /// <param name="Anchor">The other end of the selection; <paramref name="Offset"/> without one.</param>
 /// <param name="Wanted">The column that Up and Down keep, in the content of the block, or null.</param>
-public sealed record TextCursor(int Block, TextPlace Place, int Offset, int Anchor, int? Wanted) : ContentCursor(Block);
+public sealed record TextCursor(int Block, TextPlace Place, int Offset, int Anchor, int? Wanted) : ContentCursor(Block)
+{
+    /// <summary>Whether this text is shown as source.</summary>
+    public bool Source { get; init; }
+
+    /// <summary>The source range of the inline span under the caret, if any.</summary>
+    public (int Start, int End)? ActiveSpan { get; init; }
+}

@@ -136,10 +136,11 @@ The cursor is always at one of these places. Enter goes one level in and Esc one
   Ctrl+Delete the selected columns; the last row and column stay. Inside a cell, Ctrl+Delete deletes a word.
   The keys with a semicolon need the kitty keyboard protocol; the palette has these commands too.
 - **Alt+Shift+;** on an item adds one above.
-- **Bold, italic and colours.** Ctrl+B, Ctrl+I and Alt+T, a menu of named colour combinations. Inside a text they change the selection or the
-  word at the cursor, on items and cells the whole text of the selected ones. mdedit's formatter writes the marks and reads the result back.
-- **Source and formatted text.** Content is shown formatted. The text block, item or cell the cursor is inside shows its
-  AsciiDoc source.
+- **Bold, italic and colours.** Ctrl+B, Ctrl+I and Alt+B format a selection or set the style for subsequent typing.
+  On items and cells they change the whole text of the selected ones. Each colour in the menu previews its foreground and background.
+- **Source and formatted text.** Text stays formatted when the cursor enters a block, item or cell. Alt+E toggles its source.
+  Left and Right cross hidden delimiters at the same screen column. An underline marks the active phrase. Completing markup
+  creates a separate undo step so the first undo restores the literal characters. Autosave sees the completed edit.
 - **Typing** on the empty canvas starts a text block with its first character at the cursor. Pasting there does the same. On a grid cell it replaces the text, as in csvedit. On a list item
   and on a block it does nothing, so that a stray key does not wipe out text.
 - **F2** on a block edits its caption.

@@ -65,6 +65,16 @@ public sealed partial class PadEditor
     private string? FormatInside(TextCursor cursor, InlineFormat format, string? color)
     {
         string old = TextOf(Find(cursor.Block)!, cursor.Place);
+        if (!cursor.Source && cursor.Offset == cursor.Anchor)
+        {
+            AsciidocStyle style = _typingStyle ?? AsciidocEditing.StyleAt(_formatted.FormatSource(KindOf(cursor.Place), old), cursor.Offset);
+            _typingStyle = format.Kind == InlineFormatKind.Role ? style with { Color = color }
+                : format == InlineFormat.Bold ? style with { Bold = !style.Bold } : style with { Italic = !style.Italic };
+            _run = Run.None;
+            Show(false);
+            return null;
+        }
+
         FormatSource source = _formatted.FormatSource(KindOf(cursor.Place), old);
         int start = Math.Min(cursor.Offset, cursor.Anchor);
         int end = Math.Max(cursor.Offset, cursor.Anchor);

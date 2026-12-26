@@ -1,3 +1,4 @@
+using Mdedit.Tui;
 using System.Globalization;
 using Mdedit.Core.Editing;
 using Scratchpad.Core;
@@ -127,7 +128,9 @@ internal sealed partial class PadWindow
         {
             Add("Bold", () => Format(_editor.ToggleBold), "^B");
             Add("Italic", () => Format(_editor.ToggleItalic), "^I");
-            Add("Text color…", ShowColorMenu, "Alt+T");
+            Add("Text color…", ShowColorMenu, "Alt+B");
+            if (_editor.Cursor is TextCursor)
+                Add(_editor.IsSource ? "Formatted text" : "Edit source", () => _editor.ToggleSource(), "Alt+E");
         }
 
         if (cursor is ContentCursor)
@@ -221,10 +224,7 @@ internal sealed partial class PadWindow
 
         System.Drawing.Point at = _view.CursorScreenPosition;
         CommandPalette.ShowContext(Ui, new System.Drawing.Rectangle(at.X, at.Y, 1, 1),
-        [
-            .. PadTextColors.Names.Select(name => new PaletteCommand(char.ToUpperInvariant(name[0]) + name[1..], () => Format(() => _editor.SetColor(name)))),
-            new PaletteCommand("No color", () => Format(() => _editor.SetColor(null))),
-        ]);
+            AsciidocPalette.Commands(name => Format(() => _editor.SetColor(name))));
     }
 
     private void EditCaption()
