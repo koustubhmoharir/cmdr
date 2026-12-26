@@ -279,11 +279,12 @@ internal sealed partial class MainWindow
         EndRun();
         // The table starts where it did: an edit changes only its own text, so the block is found again by its start.
         int start = _view.Document.Blocks[block].Start;
-        _editor.Buffer.Replace(result.Start, result.Length, result.Text);
+        var history = WriteHistory(result.Start, result.Length, result.Text);
         RenderBuffer();
         RefreshDirty();
         int target = TableBlockStartingAt(start) is { } landed ? landed : block;
         _view.PlaceTableCell(target, result.Row, result.Column);
+        history.After = CaptureSnapshot();
         ShowStatus();
         return new RenderedView.TableCell(target, result.Row, result.Column);
     }

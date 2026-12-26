@@ -53,5 +53,34 @@
       {"key": "Shift+Enter", "expect": {"source": {"md": "**Comment:**\\\n¦", "adoc": "*Comment:* +\n¦"}, "view": "Comment:\n¦", "bold": "Comment:"}},
       {"key": "Backspace", "expect": {"source": {"md": "**Comment:**¦", "adoc": "*Comment:*¦"}, "view": "Comment:¦", "bold": "Comment:"}}
     ]
+  },
+  {
+    "document": "comments",
+    "formats": ["md", "adoc"],
+    "gaps": [2, 3],
+    "endings": ["LF", "CRLF"],
+    "widths": [80],
+    "start": {"source": {"md": "¦**Comment:**", "adoc": "¦*Comment:*"}, "view": "¦Comment:", "bold": "Comment:"},
+    "id": "comment-undo-redo-continued-typing",
+    "steps": [
+      {"key": "End", "expect": {"source": {"md": "**Comment:**¦", "adoc": "*Comment:*¦"}, "view": "Comment:¦", "bold": "Comment:"}},
+      {"key": "Enter", "expect": {"source": {"md": "**Comment:**\n\n¦", "adoc": "*Comment:*\n\n¦"}, "view": "Comment:\n\n¦", "bold": "Comment:"}},
+      {"type": "a", "expect": {"source": {"md": "**Comment:**\n\na¦", "adoc": "*Comment:*\n\na¦"}, "view": "Comment:\n\na¦", "bold": "Comment:"}},
+      {"type": "b", "expect": {"source": {"md": "**Comment:**\n\nab¦", "adoc": "*Comment:*\n\nab¦"}, "view": "Comment:\n\nab¦", "bold": "Comment:"}},
+      {"key": "Ctrl+Z", "expect": {"source": {"md": "**Comment:**\n\n¦", "adoc": "*Comment:*\n\n¦"}, "view": "Comment:\n\n¦", "bold": "Comment:"}},
+      {"key": "Ctrl+Z", "expect": {"source": {"md": "**Comment:**¦", "adoc": "*Comment:*¦"}, "view": "Comment:¦", "bold": "Comment:"}},
+      {"key": "Enter", "expect": {"source": {"md": "**Comment:**\n\n¦", "adoc": "*Comment:*\n\n¦"}, "view": "Comment:\n\n¦", "bold": "Comment:"}},
+      {"type": "a", "expect": {"source": {"md": "**Comment:**\n\na¦", "adoc": "*Comment:*\n\na¦"}, "view": "Comment:\n\na¦", "bold": "Comment:"}},
+      {"type": "b", "expect": {"source": {"md": "**Comment:**\n\nab¦", "adoc": "*Comment:*\n\nab¦"}, "view": "Comment:\n\nab¦", "bold": "Comment:"}},
+      {"key": "Space", "expect": {"source": {"md": "**Comment:**\n\nab ¦", "adoc": "*Comment:*\n\nab ¦"}, "view": "Comment:\n\nab ¦", "bold": "Comment:"}},
+      {"type": "c", "expect": {"source": {"md": "**Comment:**\n\nab c¦", "adoc": "*Comment:*\n\nab c¦"}, "view": "Comment:\n\nab c¦", "bold": "Comment:"}},
+      {"key": "Ctrl+Z", "expect": {"source": {"md": "**Comment:**\n\nab ¦", "adoc": "*Comment:*\n\nab ¦"}, "view": "Comment:\n\nab ¦", "bold": "Comment:"}},
+      {"key": "Ctrl+Z", "expect": {"source": {"md": "**Comment:**\n\n¦", "adoc": "*Comment:*\n\n¦"}, "view": "Comment:\n\n¦", "bold": "Comment:"}},
+      {"key": "Ctrl+Y", "expect": {"source": {"md": "**Comment:**\n\nab ¦", "adoc": "*Comment:*\n\nab ¦"}, "view": "Comment:\n\nab ¦", "bold": "Comment:"}},
+      {"type": "d", "expect": {"source": {"md": "**Comment:**\n\nab d¦", "adoc": "*Comment:*\n\nab d¦"}, "view": "Comment:\n\nab d¦", "bold": "Comment:"}},
+      {"key": "Ctrl+Z", "expect": {"source": {"md": "**Comment:**\n\nab ¦", "adoc": "*Comment:*\n\nab ¦"}, "view": "Comment:\n\nab ¦", "bold": "Comment:"}},
+      {"key": "Ctrl+Z", "expect": {"source": {"md": "**Comment:**\n\n¦", "adoc": "*Comment:*\n\n¦"}, "view": "Comment:\n\n¦", "bold": "Comment:"}},
+      {"type": "x", "expect": {"source": {"md": "**Comment:**\n\nx¦", "adoc": "*Comment:*\n\nx¦"}, "view": "Comment:\n\nx¦", "bold": "Comment:"}}
+    ]
   }
 ]

@@ -151,7 +151,7 @@
       {"type": "*", "expect": {"source": "\\*\\*¦one two", "view": "**¦one two"}},
       {"type": "a", "expect": {"source": "\\*\\*a¦one two", "view": "**a¦one two"}},
       {"type": "*", "expect": {"source": "\\*\\*a\\*¦one two", "view": "**a*¦one two"}},
-      {"type": "*", "expect": {"source": "**a**¦one two", "view": "a¦one two", "bold": "a"}},
+      {"type": "*", "expect": {"source": "**a**¦one two", "view": "a¦one two", "bold": "a"}, "literal": {"source": "\\*\\*a\\*\\*¦one two", "view": "**a**¦one two"}},
       {"key": "Ctrl+Z", "expect": {"source": "\\*\\*a\\*\\*¦one two", "view": "**a**¦one two"}},
       {"key": "Ctrl+Y", "expect": {"source": "**a**¦one two", "view": "a¦one two", "bold": "a"}}
     ]

@@ -176,13 +176,11 @@ internal sealed partial class MainWindow
         return true;
     }
 
-    private void WriteTypingPlan(MarkdownTypingPlan plan, object? shared, bool typedSpace)
+    private void WriteTypingPlan(MarkdownTypingPlan plan, EditHistory? shared, bool typedSpace)
     {
         if (plan.Live is { } live)
         {
-            var previous = EditableText.At(FormattedSource, _view.InsertionOffset, false, _view.Leaf);
-            WriteReplacement(plan.Literal, RunKind.Typing, shared, typedSpace, previous, live);
-            _view.Leaf = live;
+            WriteReplacement(plan.Literal, RunKind.Typing, shared, typedSpace, live);
             _view.SetNeedsDraw();
             return;
         }
@@ -198,18 +196,15 @@ internal sealed partial class MainWindow
     private void WriteRecognizedTyping(ViewEditResult.Replacement literal, ViewEditResult.Replacement format)
     {
         literal = SeparateFollowingParagraph(literal);
-        var stack = _editor.Buffer.UndoStack;
-        stack.StartUndoGroup(new object());
-        _editor.Buffer.Replace(literal.Start, literal.Length, literal.Text);
-        stack.EndUndoGroup();
-        stack.StartUndoGroup(new object());
-        _editor.Buffer.Replace(format.Start, format.Length, format.Text);
-        stack.EndUndoGroup();
+        var typed = WriteHistory(literal.Start, literal.Length, literal.Text);
+        typed.After = new Snapshot(literal.Caret, null, null, _fragments, _saveGeneration);
+        var recognized = WriteHistory(format.Start, format.Length, format.Text, before: typed.After);
         RenderBuffer(format.Caret);
         RefreshDirty();
         _view.SetPending(null);
         if (!IsAsciidoc && format.Text.EndsWith(' ')) ActivateEmptyPosition(format.Caret);
         EndRun();
+        recognized.After = CaptureSnapshot();
         ShowStatus();
     }
 }

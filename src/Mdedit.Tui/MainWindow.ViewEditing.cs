@@ -1,6 +1,5 @@
 using Mdedit.Core.Editing;
 using Mdedit.Core.Render;
-using Terminal.Gui.Editor.Document;
 using Terminal.Gui.Input;
 
 namespace Mdedit.Tui;
@@ -43,7 +42,7 @@ internal sealed partial class MainWindow
 
     // An undo run in progress: its kind, the group descriptor of its undo step (null while it has none, after a pending insertion), the caret
     // after its last edit, and whether its last typed character was a space.
-    private sealed record ViewRun(RunKind Kind, object? Group, int Caret, bool AfterSpace);
+    private sealed record ViewRun(RunKind Kind, EditHistory? Group, int Caret, bool AfterSpace);
 
     // The run in progress, or null when there is none.
     private ViewRun? _run;
@@ -151,7 +150,7 @@ internal sealed partial class MainWindow
             return;
         }
 
-        object? shared = SharedGroup(RunKind.Typing, breaksWord: typed != " ");
+        EditHistory? shared = SharedGroup(RunKind.Typing, breaksWord: typed != " ");
         ViewEditResult result = ViewEdit.Insert(_view.Document, _view.CursorOffset, typed, TypingPending());
         ApplyViewEdit(result, RunKind.Typing, shared, typedSpace: typed == " ");
     }
@@ -265,7 +264,7 @@ internal sealed partial class MainWindow
         }
 
         _view.SetPending(null);
-        object? shared = (edge || _view.SelectionRange is not null) ? null : SharedGroup(kind, breaksWord: false);
+        EditHistory? shared = (edge || _view.SelectionRange is not null) ? null : SharedGroup(kind, breaksWord: false);
         ApplyViewEdit(result, kind, shared, typedSpace: false);
         if (edge)
         {
@@ -322,7 +321,7 @@ internal sealed partial class MainWindow
     /// </summary>
     /// <param name="kind">The kind of the edit.</param>
     /// <param name="breaksWord">Whether the edit is a typed character other than a space.</param>
-    private object? SharedGroup(RunKind kind, bool breaksWord) =>
+    private EditHistory? SharedGroup(RunKind kind, bool breaksWord) =>
         _run is { Group: { } group } run && run.Kind == kind && run.Caret == _view.CursorOffset && !(breaksWord && run.AfterSpace)
             ? group
             : null;
@@ -336,7 +335,7 @@ internal sealed partial class MainWindow
     /// <param name="shared">The group descriptor of the run that the edit continues, or null for a new step.</param>
     /// <param name="typedSpace">Whether the typed text is a space.</param>
     /// <param name="offerSource">Offer local editing for ambiguous source edits. Explicit formatting commands report their own errors.</param>
-    private void ApplyViewEdit(ViewEditResult result, RunKind kind, object? shared, bool typedSpace, bool offerSource = true)
+    private void ApplyViewEdit(ViewEditResult result, RunKind kind, EditHistory? shared, bool typedSpace, bool offerSource = true)
     {
         // The keys and the paste are refused in read mode before they get here; this keeps a read-mode window from writing the buffer anyway.
         if (_reading)
@@ -373,35 +372,14 @@ internal sealed partial class MainWindow
     /// <param name="kind">The kind of the edit.</param>
     /// <param name="shared">The group descriptor of the run that the edit continues, or null for a new step.</param>
     /// <param name="typedSpace">Whether the typed text is a space.</param>
-    private void WriteReplacement(ViewEditResult.Replacement edit, RunKind kind, object? shared, bool typedSpace,
-        EditableText? before = null, EditableText? after = null, SourceFragments? projection = null)
+    private void WriteReplacement(ViewEditResult.Replacement edit, RunKind kind, EditHistory? shared, bool typedSpace,
+        EditableText? after = null, SourceFragments? projection = null)
     {
         edit = SeparateFollowingParagraph(edit);
-        var group = shared as EditHistory ?? new EditHistory(this, new(before ?? _view.Leaf, _fragments, _saveGeneration,
-            _view.SelectionRange != null ? _view.CursorOffset : null, _view.SelectionAnchor));
-        UndoStack stack = _editor.Buffer.UndoStack;
-        if (shared is null)
-        {
-            stack.StartUndoGroup(group);
-        }
-        else
-        {
-            stack.StartContinuedUndoGroup(group);
-        }
-
-        try
-        {
-            _editor.Buffer.Replace(edit.Start, edit.Length, edit.Text);
-            if (projection != null && projection.Length == _fragments.Length) _fragments = projection;
-            if (kind == RunKind.ParagraphSplit && edit.Length == 0 && IsParagraphSeparator(edit.Text))
-                _fragments = _fragments.Replace(edit.Start, edit.Text.Length, edit.Text, SourceOrigin.Generated);
-            group.After = new(after, _fragments, _saveGeneration);
-            if (shared is null) stack.PushOptional(group);
-        }
-        finally
-        {
-            stack.EndUndoGroup();
-        }
+        var group = WriteHistory(edit.Start, edit.Length, edit.Text, shared);
+        if (projection != null && projection.Length == _fragments.Length) _fragments = projection;
+        if (kind == RunKind.ParagraphSplit && edit.Length == 0 && IsParagraphSeparator(edit.Text))
+            _fragments = _fragments.Replace(edit.Start, edit.Text.Length, edit.Text, SourceOrigin.Generated);
         RenderBuffer(edit.Caret);
         RefreshDirty();
 
@@ -412,6 +390,8 @@ internal sealed partial class MainWindow
         {
             ActivateEmptyPosition(edit.Caret, " ");
         }
+        _view.Leaf = after;
+        group.After = CaptureSnapshot();
         _run = edit.Then is null ? new ViewRun(kind, group, _view.CursorOffset, typedSpace) : null;
         ShowStatus();
     }

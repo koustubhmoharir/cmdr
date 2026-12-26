@@ -66,6 +66,8 @@ internal sealed partial class RenderedView : View
     private int _goal;
     private int? _anchor;
     private SourceRange? _range;
+    // A word or search selection can end in hidden markup, with no caret stop.
+    internal SourceRange? ExactSelection => _range;
     private int _press;
     private bool _dragging;
 

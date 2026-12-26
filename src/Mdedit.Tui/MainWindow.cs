@@ -399,6 +399,22 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// <inheritdoc/>
     protected override bool OnKeyDown(Key key)
     {
+        if (_editing || _reading || _fragmentEditor != null || _cellField != null) return HandleWindowKey(key);
+        var outer = _command;
+        var command = _command = new EditCommand(CaptureSnapshot());
+        try
+        {
+            return HandleWindowKey(key);
+        }
+        finally
+        {
+            _command = outer;
+            if (command.Last is { } history) history.After = CaptureSnapshot();
+        }
+    }
+
+    private bool HandleWindowKey(Key key)
+    {
         if (key == Key.Q.WithCtrl)
         {
             Quit();
@@ -885,8 +901,8 @@ internal sealed partial class MainWindow : Window, ISearchHost
     }
 
     /// <summary>
-    /// Undoes or redoes the buffer from view mode, and shows the result: the view is rendered again, and the cursor goes to the place of
-    /// the change. Does nothing when there is nothing to undo or redo.
+    /// Restores the formatted editing state at the corresponding boundary of the undo group.
+    /// Source edits and reloads use the caret supplied by the buffer.
     /// </summary>
     /// <param name="redo">True to redo, false to undo.</param>
     private void UndoView(bool redo)
@@ -897,13 +913,9 @@ internal sealed partial class MainWindow : Window, ISearchHost
             return;
         }
 
-        // An older history record cannot give generated text permission to change
-        // once that text has appeared in a saved file.
-        if (_restored is { } snapshot && snapshot.Save == _saveGeneration) _fragments = snapshot.Source;
-        RenderBuffer(_restored?.SelectionCaret ?? _restored?.Leaf?.Caret ?? caret);
-        if (_restored is { SelectionCaret: int active, SelectionAnchor: int anchor })
-            _view.PlaceCaret(active, anchor);
-        else _view.Leaf = _restored?.Leaf;
+        ResetTypingFormat();
+        if (_restored is { } state) RestoreSnapshot(state);
+        else RenderBuffer(caret); // Source-mode edits and file reloads have no formatted snapshot.
         _restored = null;
         ShowStatus();
     }

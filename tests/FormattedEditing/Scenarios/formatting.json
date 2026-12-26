@@ -56,5 +56,18 @@
       {"key": "Alt+E", "expect": {"source": {"md": "**abc** ¦ def", "adoc": "*abc* ¦ def"}, "view": "abc ¦ def", "bold": "abc"}},
       {"type": "x", "expect": {"source": {"md": "**abc** x¦ def", "adoc": "*abc* x¦ def"}, "view": "abc x¦ def", "bold": "abc"}}
     ]
+  },
+  {
+    "id": "restore-typing-style",
+    "document": "draft",
+    "formats": ["md", "adoc"],
+    "start": {"source": "red fox¦", "view": "red fox¦", "typing": ""},
+    "steps": [
+      {"key": "Space", "expect": {"source": "red fox ¦", "view": "red fox ¦"}},
+      {"key": "Ctrl+B", "expect": {"source": "red fox ¦", "view": "red fox ¦", "typing": "Bold"}},
+      {"type": "x", "expect": {"source": {"md":"red fox **x¦**", "adoc":"red fox *x¦*"}, "view": "red fox x¦", "bold": "x", "active": "x", "typing": "Bold"}},
+      {"key": "Ctrl+Z", "expect": {"source": "red fox ¦", "view": "red fox ¦", "typing": "Bold"}},
+      {"type": "y", "expect": {"source": {"md":"red fox **y¦**", "adoc":"red fox *y¦*"}, "view": "red fox y¦", "bold": "y", "active": "y", "typing": "Bold"}}
+    ]
   }
 ]

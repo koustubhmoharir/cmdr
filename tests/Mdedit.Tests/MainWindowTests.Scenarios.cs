@@ -15,9 +15,9 @@ public sealed partial class MainWindowTests
     private sealed record Example(string Id, string Document, string[] Formats, State Start, Operation[] Steps,
         int[]? Widths = null, string[]? Endings = null, int[]? Gaps = null, int Row = 0);
     private sealed record Operation(State Expect, string? Key = null, string? Type = null,
-        int[]? Click = null, int? Resize = null, string? Paste = null);
+        int[]? Click = null, int? Resize = null, string? Paste = null, State? Literal = null);
     private sealed record State(JsonElement Source, string View, JsonElement Bold = default, string Italic = "",
-        string Active = "", string Mode = "formatted", bool Saved = false, string? Clipboard = null);
+        string Active = "", string Mode = "formatted", bool Saved = false, string? Clipboard = null, string? Typing = null);
 
     private static string Corpus(string folder, string name) =>
         Path.Combine(AppContext.BaseDirectory, "FormattedEditing", folder, name);
@@ -45,9 +45,17 @@ public sealed partial class MainWindowTests
     [Theory]
     [MemberData(nameof(EditingExamples))]
     public void FormattedScenario(string id, string format, int width, string ending, int gap)
+        => RunFormattedScenario(id, format, width, ending, gap, false);
+
+    [Theory]
+    [MemberData(nameof(EditingExamples))]
+    public void FormattedScenarioRoundTrip(string id, string format, int width, string ending, int gap)
+        => RunFormattedScenario(id, format, width, ending, gap, true);
+
+    private void RunFormattedScenario(string id, string format, int width, string ending, int gap, bool roundTrip)
     {
         var scenario = Examples.Value[id];
-        var trace = new ScenarioTrace($"{id}-{format}-{width}-{ending}-{gap}");
+        var trace = new ScenarioTrace($"{id}-{format}-{width}-{ending}-{gap}" + (roundTrip ? "-roundtrip" : ""));
         string newline = ending switch { "LF" => "\n", "CRLF" => "\r\n", _ => throw new InvalidDataException(ending) };
         string Variant(JsonElement value) => value.ValueKind switch
         {
@@ -68,10 +76,27 @@ public sealed partial class MainWindowTests
         OpenedFile file = Opened(name, prefix + region + suffix);
         const int height = 18;
         int number = 0;
+        State previous = scenario.Start;
+        int originalWidth = width;
+        int replayThrough = 0;
+        bool replay = false;
         var clipboard = new FakeClipboard();
         do
         {
             RunSession();
+            if (replay)
+            {
+                // Probing individual edits splits typing runs. Replay the natural
+                // prefix before the script uses its own undo stack.
+                replayThrough = number;
+                number = 0;
+                width = originalWidth;
+                previous = scenario.Start;
+                clipboard = new FakeClipboard();
+                file = Opened(name, prefix + region + suffix);
+                replay = false;
+                continue;
+            }
             if (number == scenario.Steps.Length) break;
             file = MdeditHost.Load(file.Path);
         } while (true);
@@ -102,10 +127,17 @@ public sealed partial class MainWindowTests
                 {
                     var reopen = scenario.Steps[number++];
                     Check($"{number}: Reopen", reopen.Expect);
+                    previous = reopen.Expect;
                 }
+                bool probed = false;
                 while (number < scenario.Steps.Length)
                 {
                     var step = scenario.Steps[number];
+                    if (probed && step.Key is "Ctrl+Z" or "Ctrl+Y")
+                    {
+                        replay = true;
+                        break;
+                    }
                     if (step.Key == "Reopen") break;
                     string label;
                     if (step.Paste is string pasted)
@@ -133,6 +165,25 @@ public sealed partial class MainWindowTests
                         app.Keyboard.RaiseKeyDownEvent(new Key(key));
                     }
                     Check($"{++number}: {label}", step.Expect);
+                    bool changed = Marked(previous).Replace("¦", "").Replace("«", "") !=
+                                   Marked(step.Expect).Replace("¦", "").Replace("«", "");
+                    if (roundTrip && number > replayThrough && changed && step.Key is not ("Ctrl+Z" or "Ctrl+Y" or "Ctrl+S")
+                        && previous.Mode == "formatted" && step.Expect.Mode == "formatted")
+                    {
+                        probed = true;
+                        void UndoRedo(Key key, string action, State expected)
+                        {
+                            app.Keyboard.RaiseKeyDownEvent(key);
+                            Check($"{number}: {label} / {action}", expected with { Saved = false, Clipboard = null });
+                        }
+                        if (step.Literal is State literal)
+                            UndoRedo(Key.Z.WithCtrl, "undo recognition", literal);
+                        UndoRedo(Key.Z.WithCtrl, "undo edit", previous);
+                        UndoRedo(Key.Y.WithCtrl, "redo edit", step.Literal ?? step.Expect);
+                        if (step.Literal is not null)
+                            UndoRedo(Key.Y.WithCtrl, "redo recognition", step.Expect);
+                    }
+                    previous = step.Expect;
                 }
             });
 
@@ -162,12 +213,13 @@ public sealed partial class MainWindowTests
                     source = expected, view = lines, row = scenario.Row + index, column,
                     screenColumn = Math.Min(column, width - 3), state.Mode,
                     bold = Variant(state.Bold), state.Italic, state.Active,
-                    state.Clipboard, disk = state.Saved ? expected.Replace("¦", "").Replace("«", "") : null
+                    state.Typing, state.Clipboard, disk = state.Saved ? expected.Replace("¦", "").Replace("«", "") : null
                 }, new
                 {
                     source = marked, view = actualLines, row = point.Y,
                     column = window.InEditMode ? point.X - 2 : view.CursorColumn - 2, screenColumn = point.X - 2, mode,
                     bold = Styled(TextStyle.Bold), italic = Styled(TextStyle.Italic), active = Styled(TextStyle.DoubleUnderline),
+                    typing = state.Typing == null ? null : window.TypingIndicator,
                     clipboard = state.Clipboard == null ? null : clipboard.GetClipboardData(),
                     disk = state.Saved ? File.ReadAllText(file.Path) : null
                 });

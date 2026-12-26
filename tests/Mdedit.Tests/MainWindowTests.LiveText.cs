@@ -96,6 +96,13 @@ public sealed partial class AsciidocSessionTests
                 Assert.True(saved);
                 Assert.Equal(source, File.ReadAllText(session.Path));
                 Assert.Equal(source, window.Editor.Buffer.Text);
+                Assert.Equal(7, window.View.InsertionOffset);
+                window.App.Keyboard.RaiseKeyDownEvent(new Key(Key.Z.WithCtrl));
+                Assert.Equal("one **a** **keep**\n", window.Editor.Buffer.Text);
+                Assert.Equal(9, window.View.InsertionOffset);
+                window.App.Keyboard.RaiseKeyDownEvent(new Key(Key.Y.WithCtrl));
+                Assert.Equal(source, window.Editor.Buffer.Text);
+                Assert.Equal(7, window.View.InsertionOffset);
             },
         ], text: source);
     }

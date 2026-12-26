@@ -22,8 +22,17 @@ public sealed class FormattedScenarios
     public void Product_scenario(string id)
     {
         var scenario = JsonSerializer.Deserialize<Scenario>(File.ReadAllText(Fixture("Scenarios", id + ".json")), Json)!;
-        var trace = new ScenarioTrace(scenario.Id);
-        string? document = File.ReadAllText(Fixture("Documents", scenario.Document));
+        RunPass(scenario, false);
+        RunPass(scenario, true);
+    }
+
+    private static void RunPass(Scenario scenario, bool roundTrip)
+    {
+        var trace = new ScenarioTrace(scenario.Id + (roundTrip ? "-roundtrip" : ""));
+        string initial = File.ReadAllText(Fixture("Documents", scenario.Document));
+        string? document = initial;
+        int replayThrough = -1;
+        bool probed = false;
         int index = 0;
         bool reopened = false;
         while (document is not null)
@@ -40,6 +49,16 @@ public sealed class FormattedScenarios
             while (index < scenario.Steps.Length)
             {
                 Step step = scenario.Steps[index];
+                // Rebuild the original typing groups before an explicit history command.
+                if (probed && step.Key is "CtrlZ" or "CtrlY")
+                {
+                    replayThrough = index;
+                    probed = false;
+                    document = initial;
+                    index = 0;
+                    yield break;
+                }
+                var before = Snapshot(rig);
                 if (step.Key == "Reopen" && !reopened)
                 {
                     document = rig.File();
@@ -62,29 +81,50 @@ public sealed class FormattedScenarios
                 }
                 else rig.Press(ParseKey(step.Key!));
 
+                var after = Snapshot(rig);
                 var actual = new Dictionary<string, object?>();
                 foreach (JsonProperty property in step.Expect.EnumerateObject())
                 {
                     actual[property.Name] = property.Name switch
                     {
-                        "cursor" => rig.Cursor.GetType().Name,
-                        "caretVisible" => rig.Window.Canvas.Cursor.Position is not null,
-                        "caretX" => rig.Window.Canvas.Cursor.Position?.X,
-                        "caretY" => rig.Window.Canvas.Cursor.Position?.Y,
-                        "offset" => (rig.Cursor as TextCursor)?.Offset,
-                        "anchor" => (rig.Cursor as TextCursor)?.Anchor,
-                        "text" => ((TextBlock)rig.Pad.Blocks[0]).Content,
-                        "items" => string.Join("|", ((ListBlock)rig.Pad.Blocks[1]).Items.Select(item => new string('*', item.Level + 1) + item.Text)),
-                        "cells" => string.Join("/", ((GridBlock)rig.Pad.Blocks[2]).Rows.Select(row => string.Join("|", row))),
+                        "cursor" => after.Cursor,
+                        "caretVisible" => after.CaretX.HasValue,
+                        "caretX" => after.CaretX,
+                        "caretY" => after.CaretY,
+                        "offset" => after.Offset,
+                        "anchor" => after.Anchor,
+                        "text" => after.Text,
+                        "items" => after.Items,
+                        "cells" => after.Cells,
                         "fileLine" => rig.File().ReplaceLineEndings("\n").Split('\n').FirstOrDefault(line => line.StartsWith("alpha", StringComparison.Ordinal)),
                         _ => throw new InvalidOperationException($"Unknown expectation {property.Name}")
                     };
                 }
-                trace.Check($"{index + 1}: {step.Key ?? $"type '{step.Type}'"}", step.Expect, actual);
+                if (index >= replayThrough)
+                    trace.Check($"{index + 1}: {step.Key ?? $"type '{step.Type}'"}", step.Expect, actual);
+                if (roundTrip && index > replayThrough && step.Key is not ("CtrlZ" or "CtrlY" or "Reopen" or "Save" or "BackgroundSave")
+                    && (before.Text, before.Items, before.Cells) != (after.Text, after.Items, after.Cells))
+                {
+                    rig.Press(Key.Z.WithCtrl);
+                    trace.Check($"{index + 1}: undo", before, Snapshot(rig));
+                    rig.Press(Key.Y.WithCtrl);
+                    trace.Check($"{index + 1}: redo", after, Snapshot(rig));
+                    probed = true;
+                }
                 index++;
             }
         }
     }
+
+    private sealed record PadSnapshot(string Text, string Items, string Cells, string Cursor,
+        int? Offset, int? Anchor, int? CaretX, int? CaretY);
+
+    private static PadSnapshot Snapshot(PadRig rig) => new(
+        ((TextBlock)rig.Pad.Blocks[0]).Content,
+        string.Join("|", ((ListBlock)rig.Pad.Blocks[1]).Items.Select(item => new string('*', item.Level + 1) + item.Text)),
+        string.Join("/", ((GridBlock)rig.Pad.Blocks[2]).Rows.Select(row => string.Join("|", row))),
+        rig.Cursor.GetType().Name, (rig.Cursor as TextCursor)?.Offset, (rig.Cursor as TextCursor)?.Anchor,
+        rig.Window.Canvas.Cursor.Position?.X, rig.Window.Canvas.Cursor.Position?.Y);
 
     private static Key ParseKey(string key) => key switch
     {
@@ -93,7 +133,7 @@ public sealed class FormattedScenarios
         "Left" => Key.CursorLeft, "Right" => Key.CursorRight, "Down" => Key.CursorDown, "Tab" => Key.Tab, "Esc" => Key.Esc,
         "CtrlShiftLeft" => Key.CursorLeft.WithCtrl.WithShift,
         "ShiftDown" => Key.CursorDown.WithShift, "ShiftRight" => Key.CursorRight.WithShift,
-        "CtrlB" => Key.B.WithCtrl, "CtrlI" => Key.I.WithCtrl, "CtrlZ" => Key.Z.WithCtrl,
+        "CtrlB" => Key.B.WithCtrl, "CtrlI" => Key.I.WithCtrl, "CtrlZ" => Key.Z.WithCtrl, "CtrlY" => Key.Y.WithCtrl,
         _ => throw new InvalidOperationException($"Unknown key {key}")
     };
 

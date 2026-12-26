@@ -105,7 +105,7 @@ internal sealed partial class MainWindow
         string source = _view.Document.Text;
         int line = at == 0 ? 0 : source.LastIndexOf('\n', at - 1) + 1;
         string escaped = ViewEdit.EscapeEmpty(typed, source[line..at]);
-        object? shared = SharedGroup(RunKind.Typing, breaksWord: typed != " ");
+        EditHistory? shared = SharedGroup(RunKind.Typing, breaksWord: typed != " ");
         _view.SetPending(null);
         ApplyViewEdit(new ViewEditResult.Replacement(at, 0, escaped, at + escaped.Length), RunKind.Typing, shared, typed == " ");
         if (typed == " " || _view.Document.Blocks.Length == 0)

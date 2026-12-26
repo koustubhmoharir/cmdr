@@ -622,7 +622,16 @@ preserve surrounding pieces. Only explicitly generated pieces qualify for simpli
 For example, inserting a letter immediately outside an AsciiDoc word can require doubling
 its delimiters. If the letter is removed before saving, the editor can drop the added
 characters around a freestanding word. Once saved, those delimiters stay as written.
-The view keeps the first and last editing snapshots in each buffer undo group.
+Each formatted undo group keeps the state before its first command and after its last.
+This includes the logical insertion position, selection direction, pending empty position,
+typing styles, live text and source origins. Undo and Redo restore the corresponding state.
+The buffer can report an offset inside the last character change of a typing run, so only
+source edits and reloads use that offset to place the caret. Source origins are restored
+only within the same save generation, keeping previously saved text protected.
+
+The JSON scenarios in `tests/FormattedEditing` exercise uninterrupted typing groups.
+A second pass checks Undo and Redo around individual edits against the same expected
+states, including the terminal cursor and active formatting.
 
 ### Punctuation at Markdown emphasis boundaries
 
