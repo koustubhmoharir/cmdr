@@ -601,21 +601,50 @@ window writes these as separate undo groups. Spaces and paragraph separators rea
 immediately. A pending prefix can still be reused after deletion. For edits that cannot
 be mapped safely, the local source editor commits a bounded replacement or discards its draft.
 
+### Editable text and source snapshots
+
+A parsed block supplies the initial run of prose. `EditableText` owns that active run, its
+position and the stack of formats selected by the caret. A `TextTransaction` carries the
+next immutable run and the replacement that projects it onto the source. The next key
+uses the run while its source still matches. Structure, syntax recognition, opaque
+objects and edits across runs use the language-specific planners. Reimport starts a new
+run. The layout can reflow independently of the active insertion position.
+
+For example, typing a space inside the closing marks of `**one**` leaves the space
+in the live bold run. The serializable Markdown is `**one** `. Typing the next word
+moves the closing marks around it, giving `**one two**`. Moving within the spaces
+keeps the run active. Moving out of it, changing mode or explicitly saving accepts the
+current projection. This also works for AsciiDoc role spans. Markdown output uses native
+syntax and preserves authored HTML.
+
+`SourceFragments` records the origin and saved state of source pieces. Replacements
+preserve surrounding pieces. Only explicitly generated pieces qualify for simplification.
+For example, inserting a letter immediately outside an AsciiDoc word can require doubling
+its delimiters. If the letter is removed before saving, the editor can drop the added
+characters around a freestanding word. Once saved, those delimiters stay as written.
+The view keeps the first and last editing snapshots in each buffer undo group.
+
 ### Paragraph spacing in the editable layout
 
 Both syntaxes use `DocumentLayout` to map the physical line starts between adjacent visible
-blocks. A paragraph separator occupies one display row and has no caret stop. An editable
-blank has a mapped cell after the gutter and a single caret position. The layout indexes
+blocks. A paragraph separator occupies one display row and has no caret stop. An empty row
+has one caret stop after the gutter. A whitespace-only row has a stop at each space
+and one at the end. The layout indexes
 that position in both directions. It survives reflow, undo, reopening and source switches
 without storing the key sequence that produced it. Read mode keeps normal block spacing.
 
 For example, `a\n\n\n\nb` has a separator, an empty position at offset 3, and a separator
 between the two paragraphs. A further Enter inserts one line ending. Filling the resulting
-extra line keeps the normal spacing before the next paragraph. A hard break uses Markdown
-trailing spaces or the AsciiDoc plus marker and maps the next line directly below the text.
+extra line keeps the normal spacing before the next paragraph. Shift+Enter uses a Markdown
+backslash at a paragraph end, two spaces within a line, or the AsciiDoc plus marker.
+Ordinary trailing spaces before a paragraph gap stay on the line being edited.
 Folded content and intervening source directives do not supply editable positions.
 
 ## Rendered-view editing (M6)
+
+The following sections describe earlier implementations of the source editing operations.
+The active prose run and editable layout described above supersede the original pending
+space and empty paragraph behavior.
 
 The design's "Rendered-view editing" holds the user's decisions (2026-11-26): the view is always editable, its commands
 take modifiers, Enter edits and Ctrl+Enter / Ctrl+click follow a link, typing at the end of a style continues it (not a

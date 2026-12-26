@@ -8,6 +8,10 @@ public sealed record AsciidocStyle(bool Bold = false, bool Italic = false, strin
 /// <summary>A planned source edit and its optional literal undo state.</summary>
 public sealed record AsciidocPlan(string Text, int Caret, string? Literal = null, int LiteralCaret = 0, string? Refusal = null)
 {
+    /// <summary>Insertions in application order when constrained delimiters were widened.
+    /// Retains the original source fragments between the two ends of the span.</summary>
+    public IReadOnlyList<(int At, string Value, SourceOrigin Origin)> Insertions { get; init; } = [];
+
     /// <summary>The replacement that applies this plan.</summary>
     public ViewEditResult.Replacement ChangeOf(string old)
     {
@@ -110,6 +114,7 @@ public static class AsciidocEditing
             text = new string(text.Where((_, i) => !removed[i]).ToArray());
         }
         if (typed.Length == 0) return new(text, caret);
+        List<(int, string, SourceOrigin)>? insertions = null;
         // A constrained mark ceases to delimit a word when a letter is put just outside it.
         // Widen both marks before inserting, so the original text keeps its style.
         if (start == end && char.IsLetterOrDigit(typed[0]))
@@ -121,6 +126,9 @@ public static class AsciidocEditing
                 string opener = span.Value.Opener[attributes..];
                 if (span.Value.Kind is not (InlineSpanKind.Strong or InlineSpanKind.Emphasis or InlineSpanKind.Highlight)
                     || opener.Length != 1 || span.Value.Closer != opener) continue;
+                insertions ??= [];
+                insertions.Add((span.InnerEnd, opener, SourceOrigin.Generated));
+                insertions.Add((span.InnerStart, opener, SourceOrigin.Generated));
                 text = text.Insert(span.InnerEnd, opener).Insert(span.InnerStart, opener);
                 if (span.InnerStart <= caret) caret++;
                 if (span.InnerEnd <= start) caret++;
@@ -135,7 +143,11 @@ public static class AsciidocEditing
         }
         string result = text.Insert(caret, typed);
         int resultCaret = caret + typed.Length;
-        if (style is null && start == end && !"*_`#".Contains(typed[^1])) return new(result, resultCaret);
+        if (style is null && start == end && !"*_`#".Contains(typed[^1]))
+        {
+            insertions?.Add((caret, typed, SourceOrigin.Authored));
+            return new(result, resultCaret) { Insertions = insertions ?? [] };
+        }
         string? literal = null;
         int literalCaret = 0;
         // Escape the opener in the undo state when the insertion completed a parsed construct.

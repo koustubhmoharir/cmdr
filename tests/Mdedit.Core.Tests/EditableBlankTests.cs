@@ -71,13 +71,22 @@ public sealed class EditableBlankTests
     }
 
     [Theory]
-    [InlineData("a  \n", false, 4)]
+    [InlineData("a\\\n", false, 3)]
     [InlineData("a +\n", true, 4)]
     public void Hard_break_at_end_has_a_caret_row(string source, bool asciidoc, int offset)
     {
         var layout = Layout(source, asciidoc: asciidoc);
         Assert.Equal(offset, layout.BlankOffset(1));
         Assert.Equal((1, 2), layout.PositionOf(offset));
+    }
+
+    [Theory]
+    [InlineData("a  \n")]
+    [InlineData("a\\\\\n")]
+    public void Ordinary_spaces_and_escaped_backslashes_are_not_hard_breaks(string source)
+    {
+        var layout = Layout(source);
+        Assert.DoesNotContain(Enumerable.Range(0, layout.LineCount), line => layout.BlankOffset(line) == source.Length);
     }
 
     [Theory]
@@ -139,4 +148,20 @@ public sealed class EditableBlankTests
         var layout = DocumentLayout.Build(doc, 80, new LayoutCache(), editable: true, asciidoc: true);
         Assert.Equal(source.Length, layout.BlankOffset(1));
     }
+    [Theory]
+    [InlineData("a\n\n  \n\n# heading", 3, 2)]
+    [InlineData("a\r\n\r\n  \r\n\r\n# heading", 5, 2)]
+    [InlineData("a\n\n  ", 3, 2)]
+    [InlineData("  ", 0, 0)]
+    public void Whitespace_only_rows_map_each_space_and_the_caret_after_it(string source, int start, int line)
+    {
+        var layout = Layout(source);
+        Assert.Equal(start + 2, layout.BlankOffset(line));
+        for (int i = 0; i <= 2; i++)
+        {
+            Assert.Equal((line, 2 + i), layout.PositionOf(start + i));
+            Assert.Equal(start + i, layout.OffsetAt(line, 2 + i));
+        }
+    }
+
 }

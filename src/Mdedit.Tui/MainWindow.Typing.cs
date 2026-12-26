@@ -29,9 +29,10 @@ internal sealed partial class MainWindow
         int at = _view.InsertionOffset;
         if (!TypingStateCurrent())
         {
-            _typingBold = ActiveTypingFormat(InlineSpanKind.Strong, at);
-            _typingItalic = ActiveTypingFormat(InlineSpanKind.Emphasis, at);
+            _typingBold = _view.Leaf?.HasFormat(InlineSpanKind.Strong) ?? ActiveTypingFormat(InlineSpanKind.Strong, at);
+            _typingItalic = _view.Leaf?.HasFormat(InlineSpanKind.Emphasis) ?? ActiveTypingFormat(InlineSpanKind.Emphasis, at);
         }
+        _view.Leaf = null;
         if (format.Kind == InlineFormatKind.Bold) _typingBold = !_typingBold;
         else _typingItalic = !_typingItalic;
         _typingDocument = _view.Document;
@@ -84,7 +85,10 @@ internal sealed partial class MainWindow
                 var literal = MarkdownTyping.Plan(_view.Document, at, typed).Literal;
                 string close = new string(marks.Reverse().ToArray());
                 var edit = new ViewEditResult.Replacement(at, 0, marks + literal.Text + close, at + marks.Length + literal.Text.Length);
-                ApplyViewEdit(edit, RunKind.Typing, shared: null, typedSpace: false);
+                var source = _fragments.Replace(at, 0, marks, SourceOrigin.Generated)
+                    .Replace(at + marks.Length, 0, literal.Text, SourceOrigin.Authored)
+                    .Replace(edit.Caret, 0, close, SourceOrigin.Generated);
+                WriteReplacement(edit, RunKind.Typing, shared: null, typedSpace: false, projection: source);
                 _typingDocument = _view.Document;
                 _typingOffset = _view.InsertionOffset;
                 return true;

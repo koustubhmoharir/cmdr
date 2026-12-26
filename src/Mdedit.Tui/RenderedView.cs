@@ -183,7 +183,7 @@ internal sealed partial class RenderedView : View
 
     /// <summary>The source offset of an editable blank row under the unselected caret.</summary>
     internal int? BlankCaret => EditableFormatted && HasCursor && Pending is null && SelectionRange is null
-        ? Built.BlankOffset(_line) : null;
+        && Built.BlankOffset(_line) is not null ? _offset : null;
 
     /// <summary>
     /// Whether the cursor is at the edge of its display line: on the line's first mapped cell (when <paramref name="start"/> is set), or at its end
@@ -391,8 +391,23 @@ internal sealed partial class RenderedView : View
             return false;
         }
 
+        if ((key == Key.CursorRight || key == Key.CursorLeft) &&
+            Leaf?.StepInWhitespace(key == Key.CursorRight) is { } next)
+        {
+            MovingCaret?.Invoke();
+            PlaceCaret(next.Caret, null);
+            SetInsertionOffset(next.Caret);
+            Leaf = next;
+            return true;
+        }
+        bool leaveStyle = key == Key.CursorRight && Leaf?.HasUnnormalizedStyle == true;
         int start = _offset;
         MovingCaret?.Invoke();
+        if (leaveStyle)
+        {
+            SetNeedsDraw();
+            return true;
+        }
         if (!extend)
         {
             _anchor = null;
@@ -839,6 +854,7 @@ internal sealed partial class RenderedView : View
     /// <param name="anchor">The offset the selection starts from, or null for no selection.</param>
     public void PlaceCaret(int offset, int? anchor)
     {
+        Leaf = null;
         if (!SyncLayout())
         {
             return;
@@ -1143,8 +1159,7 @@ internal sealed partial class RenderedView : View
         ImmutableArray<Cell> cells = Built.Line(line).Cells;
         if (Built.BlankOffset(line) is not null)
         {
-            int blank = EdgeMappedCell(line, first: true);
-            return blank >= 0 ? (line, blank) : null;
+            return (line, Math.Clamp(x, Built.Line(line).PrefixCells, cells.Length - 1));
         }
         int cover = CellAt(line, x);
         int start = cover >= 0 ? cover : x >= EndColumn(line) ? cells.Length : 0;

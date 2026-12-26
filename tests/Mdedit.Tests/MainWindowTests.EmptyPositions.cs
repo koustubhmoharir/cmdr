@@ -127,10 +127,128 @@ public sealed partial class MainWindowTests
             (_, w) => w.NewKeyDownEvent(Key.Enter.WithShift),
             (_, w) => Assert.Equal(1, w.View.CursorScreenPosition.Y),
             (_, w) => w.NewKeyDownEvent(Key.X));
-        Assert.Equal(EmptyParagraphMarkdown.Insert(CommentLine.Length, "  \nx"), session.Window.Editor.Buffer.Text);
+        Assert.Equal(EmptyParagraphMarkdown.Insert(CommentLine.Length, "\\\nx"), session.Window.Editor.Buffer.Text);
         Assert.Contains("x", session.Screens[^1].Line(1));
     }
 
+    [Theory]
+    [InlineData("\n")]
+    [InlineData("\r\n")]
+    public void Backspace_on_hard_break_row_removes_its_marker(string nl)
+    {
+        string source = EmptyParagraphMarkdown.Replace("\n", nl);
+        Run(Opened("notes.md", source), 80, 12,
+            (app, _) => app.Keyboard.RaiseKeyDownEvent(new Key(Key.End)),
+            (_, w) => w.NewKeyDownEvent(Key.Enter.WithShift),
+            (_, w) => w.NewKeyDownEvent(Key.Backspace),
+            (_, w) =>
+            {
+                Assert.Equal(source, w.Editor.Buffer.Text);
+                Assert.Equal(CommentLine.Length, w.View.InsertionOffset);
+            });
+    }
+
+    [Theory]
+    [InlineData("\n")]
+    [InlineData("\r\n")]
+    public void Typing_multiple_spaces_after_enter_keeps_caret_in_the_new_paragraph(string nl)
+    {
+        string source = EmptyParagraphMarkdown.Replace("\n", nl);
+        Run(Opened("notes.md", source), 80, 12,
+            (app, _) => app.Keyboard.RaiseKeyDownEvent(new Key(Key.End)),
+            (_, w) => w.NewKeyDownEvent(Key.Enter),
+            (_, w) =>
+            {
+                w.NewKeyDownEvent(new Key('a'));
+                Assert.Equal(source.Insert(CommentLine.Length, nl + nl + "a"), w.Editor.Buffer.Text);
+                Assert.Equal(CommentLine.Length + 2 * nl.Length + 1, w.View.InsertionOffset);
+                Assert.Equal(2, w.View.CursorScreenPosition.Y);
+                Assert.Equal(3, w.View.CursorColumn);
+            },
+            (_, w) =>
+            {
+                w.NewKeyDownEvent(new Key('s'));
+                Assert.Equal(source.Insert(CommentLine.Length, nl + nl + "as"), w.Editor.Buffer.Text);
+                Assert.Equal(CommentLine.Length + 2 * nl.Length + 2, w.View.InsertionOffset);
+                Assert.Equal(2, w.View.CursorScreenPosition.Y);
+                Assert.Equal(4, w.View.CursorColumn);
+            },
+            (_, w) =>
+            {
+                w.NewKeyDownEvent(new Key(' '));
+                Assert.Equal(source.Insert(CommentLine.Length, nl + nl + "as "), w.Editor.Buffer.Text);
+                Assert.Equal(CommentLine.Length + 2 * nl.Length + 3, w.View.InsertionOffset);
+                Assert.Equal(2, w.View.CursorScreenPosition.Y);
+                Assert.Equal(5, w.View.CursorColumn);
+            },
+            (_, w) =>
+            {
+                w.NewKeyDownEvent(new Key(' '));
+                Assert.Equal(source.Insert(CommentLine.Length, nl + nl + "as  "), w.Editor.Buffer.Text);
+                Assert.Equal(CommentLine.Length + 2 * nl.Length + 4, w.View.InsertionOffset);
+                Assert.Equal(2, w.View.CursorScreenPosition.Y);
+                Assert.Equal(6, w.View.CursorColumn);
+            },
+            (_, w) =>
+            {
+                w.NewKeyDownEvent(new Key('d'));
+                Assert.Equal(source.Insert(CommentLine.Length, nl + nl + "as  d"), w.Editor.Buffer.Text);
+                Assert.Equal(CommentLine.Length + 2 * nl.Length + 5, w.View.InsertionOffset);
+                Assert.Equal(2, w.View.CursorScreenPosition.Y);
+                Assert.Equal(7, w.View.CursorColumn);
+            },
+            (_, w) =>
+            {
+                w.NewKeyDownEvent(new Key('f'));
+                Assert.Equal(source.Insert(CommentLine.Length, nl + nl + "as  df"), w.Editor.Buffer.Text);
+                Assert.Equal(CommentLine.Length + 2 * nl.Length + 6, w.View.InsertionOffset);
+                Assert.Equal(2, w.View.CursorScreenPosition.Y);
+                Assert.Equal(8, w.View.CursorColumn);
+            });
+    }
+
+    [Theory]
+    [InlineData("\n")]
+    [InlineData("\r\n")]
+    public void EmptyParagraph_spaces_then_text_keep_the_caret_on_the_new_row(string nl)
+    {
+        string source = EmptyParagraphMarkdown.Replace("\n", nl);
+        Run(Opened("notes.md", source), 80, 12,
+            (app, _) => app.Keyboard.RaiseKeyDownEvent(new Key(Key.End)),
+            (_, w) => w.NewKeyDownEvent(Key.Enter),
+            (_, w) =>
+            {
+                w.NewKeyDownEvent(new Key(' '));
+                Assert.Equal(source.Insert(CommentLine.Length, nl + nl + " "), w.Editor.Buffer.Text);
+                Assert.Equal(CommentLine.Length + 2 * nl.Length + 1, w.View.InsertionOffset);
+                Assert.Equal(2, w.View.CursorScreenPosition.Y);
+                Assert.Equal(3, w.View.CursorColumn);
+            },
+            (_, w) =>
+            {
+                w.NewKeyDownEvent(new Key(' '));
+                Assert.Equal(source.Insert(CommentLine.Length, nl + nl + "  "), w.Editor.Buffer.Text);
+                Assert.Equal(CommentLine.Length + 2 * nl.Length + 2, w.View.InsertionOffset);
+                Assert.Equal(2, w.View.CursorScreenPosition.Y);
+                Assert.Equal(4, w.View.CursorColumn);
+            },
+            (_, w) =>
+            {
+                w.NewKeyDownEvent(new Key('a'));
+                Assert.Equal(source.Insert(CommentLine.Length, nl + nl + "  a"), w.Editor.Buffer.Text);
+                Assert.Equal(CommentLine.Length + 2 * nl.Length + 3, w.View.InsertionOffset);
+                Assert.Equal(2, w.View.CursorScreenPosition.Y);
+                Assert.Equal(5, w.View.CursorColumn);
+            },
+            (_, w) =>
+            {
+                w.NewKeyDownEvent(new Key('s'));
+                Assert.Equal(source.Insert(CommentLine.Length, nl + nl + "  as"), w.Editor.Buffer.Text);
+                Assert.Equal(CommentLine.Length + 2 * nl.Length + 4, w.View.InsertionOffset);
+                Assert.Equal(2, w.View.CursorScreenPosition.Y);
+                Assert.Equal(6, w.View.CursorColumn);
+            });
+    }
     [Fact]
     public void Blank_row_round_trips_through_mouse_source_and_undo()
     {

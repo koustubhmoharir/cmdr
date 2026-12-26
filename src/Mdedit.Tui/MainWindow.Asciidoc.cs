@@ -13,12 +13,13 @@ internal sealed partial class MainWindow
     private bool IsAsciidoc => _syntax is AsciidocSyntax;
     private AsciidocStyle? _asciidocStyle;
     private int AsciidocCaret => EmptyOffset ?? _view.InsertionOffset;
-    private FormatSource AsciidocSource => new(_view.Document.Text, _view.Document, s => FormatSource.Of(_syntax, s));
 
     private void SetTypingStyle(Func<AsciidocStyle, AsciidocStyle> change)
     {
+        int at = _view.Leaf?.ActiveSpan?.Start ?? AsciidocCaret;
         var style = TypingStateCurrent() && _asciidocStyle != null
-            ? _asciidocStyle : AsciidocEditing.StyleAt(AsciidocSource, AsciidocCaret);
+            ? _asciidocStyle : AsciidocEditing.StyleAt(FormattedSource, at);
+        _view.Leaf = null;
         _asciidocStyle = change(style);
         _typingBold = _asciidocStyle.Bold;
         _typingItalic = _asciidocStyle.Italic;
@@ -43,7 +44,7 @@ internal sealed partial class MainWindow
             return;
         }
 
-        var source = _editing ? FormatSource.Of(_syntax, _editor.Buffer.Text) : AsciidocSource;
+        var source = _editing ? FormatSource.Of(_syntax, _editor.Buffer.Text) : FormattedSource;
         int start = _editing ? _editor.SelectionStart : _view.SelectionRange!.Value.Start;
         int end = _editing ? _editor.SelectionEnd : _view.SelectionRange!.Value.End;
         int caret = _editing ? _editor.CaretOffset : _view.CursorOffset;
@@ -82,6 +83,14 @@ internal sealed partial class MainWindow
         {
             WriteRecognizedTyping(literal, plan.ChangeOf(plan.Literal!));
         }
+        else if (plan.Insertions.Count > 0)
+        {
+            SourceFragments source = _fragments;
+            foreach (var (at, value, origin) in plan.Insertions)
+                source = source.Replace(at, 0, value, origin);
+            WriteReplacement(plan.ChangeOf(old), kind, separate ? null : SharedGroup(kind, !space),
+                space, projection: source);
+        }
         else
         {
             ApplyViewEdit(plan.ChangeOf(old), kind, separate ? null : SharedGroup(kind, !space), space);
@@ -104,12 +113,13 @@ internal sealed partial class MainWindow
         var style = TypingStateCurrent() ? _asciidocStyle : null;
         if (paste) typed = typed.ReplaceLineEndings(_editor.LineBreak);
         if (TryAsciidocTableText(start, end, typed, paste)) return;
+        if (!paste && start == end && TryEditLeaf(typed, start)) return;
         if (style == null && typed == " " && start == end)
         {
-            var before = AsciidocEditing.StyleAt(AsciidocSource, start);
+            var before = AsciidocEditing.StyleAt(FormattedSource, start);
             if (before.Bold || before.Italic || before.Color != null) SetTypingStyle(_ => before);
         }
-        var plan = AsciidocEditing.Replace(AsciidocSource, start, end, typed, style, paste);
+        var plan = AsciidocEditing.Replace(FormattedSource, start, end, typed, style, paste);
         WriteAsciidoc(plan, RunKind.Typing, typed == " ", paste || start != end);
     }
 }

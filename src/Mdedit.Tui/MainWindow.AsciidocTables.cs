@@ -103,7 +103,7 @@ internal sealed partial class MainWindow
         }
         if (paste) typed = typed.Split(['\r', '\n'])[0];
         var style = TypingStateCurrent() ? _asciidocStyle : null;
-        var plan = AsciidocEditing.Replace(AsciidocSource, start, end, AsciidocTables.Escape(typed), style, paste);
+        var plan = AsciidocEditing.Replace(FormattedSource, start, end, AsciidocTables.Escape(typed), style, paste);
         WriteAsciidoc(plan, RunKind.Typing, typed == " ", paste || start != end);
         return true;
     }
@@ -160,7 +160,7 @@ internal sealed partial class MainWindow
             end = target.End;
         }
         if (start < end)
-            WriteAsciidoc(AsciidocEditing.Replace(AsciidocSource, start, end, ""), backward ? RunKind.Backspace : RunKind.Delete, separate: RenderedView.IsWordDeleteKey(key));
+            WriteAsciidoc(AsciidocEditing.Replace(FormattedSource, start, end, ""), backward ? RunKind.Backspace : RunKind.Delete, separate: RenderedView.IsWordDeleteKey(key));
         return true;
     }
 }

@@ -384,6 +384,11 @@ move right through **bold** and stop just after the last letter. While the word 
 the bold text. Press Right once more to type ordinary text there. Nested formatting has an additional stop.
 Shift+Arrow, word movements and deletion work on visible text and skip these extra positions.
 
+Spaces typed at the underlined end of a phrase stay active for the next word.
+For example, type a space and then `two` at the underlined end of **one** to get **one two**.
+Right leaves the phrase. If you save or switch modes while the spaces are still at the
+end, they stay in the document outside the closing marks.
+
 You can type Markdown directly. Try `**hello**`, `*hello*`, backticks around code, or `#` followed by a
 space at the beginning of a line. Completing the syntax applies the formatting. **Ctrl+Z** once restores
 the literal characters, including the markers. **Ctrl+Y** reapplies the formatting. The source uses escapes

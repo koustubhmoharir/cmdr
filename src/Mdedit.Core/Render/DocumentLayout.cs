@@ -15,7 +15,7 @@ namespace Mdedit.Core.Render;
 public sealed class DocumentLayout
 {
     private readonly ImmutableArray<DisplayLine> _lines;
-    private readonly ImmutableDictionary<int, int> _blankLines;
+    private readonly ImmutableDictionary<int, (int Line, int Column)> _editableStops;
     private readonly ImmutableArray<ImmutableArray<int>> _columns;
     private readonly ImmutableArray<int> _blockStarts;
     private readonly ImmutableArray<int> _blockEnds;
@@ -38,11 +38,11 @@ public sealed class DocumentLayout
         ImmutableArray<int> firstLines,
         ImmutableArray<int> maxEnds,
         ImmutableArray<BlockLayout> blocks,
-        ImmutableDictionary<int, int> blankLines)
+        ImmutableDictionary<int, (int Line, int Column)> editableStops)
     {
         Width = width;
         _lines = lines;
-        _blankLines = blankLines;
+        _editableStops = editableStops;
         _columns = columns;
         _units = folds.Units;
         _unitOfBlock = folds.UnitOfBlock;
@@ -94,14 +94,25 @@ public sealed class DocumentLayout
         var maxEnds = ImmutableArray.CreateBuilder<int>(doc.Blocks.Length);
         var blocks = ImmutableArray.CreateBuilder<BlockLayout>(doc.Blocks.Length);
         int maxEnd = int.MinValue;
-        var blankLines = ImmutableDictionary.CreateBuilder<int, int>();
+        var editableStops = ImmutableDictionary.CreateBuilder<int, (int Line, int Column)>();
 
         void AddBlank(int offset, int ownerStart)
         {
-            var cells = LinePrefix.Gutter().Add(new Cell(" ", 1, new CellStyle(StyleRole.Body), offset - ownerStart, -1));
-            blankLines.Add(offset, lines.Count);
-            lines.Add(new DisplayLine(cells, offset - ownerStart, false, cells.Length - 1) { EditableBlank = true });
-            columns.Add(BlockLayout.ColumnsOf(cells));
+            int end = offset;
+            while (end < doc.Text.Length && doc.Text[end] == ' ') end++;
+            var cells = LinePrefix.Gutter().ToBuilder();
+            int prefix = cells.Count;
+            int line = lines.Count;
+            for (int at = offset; at < end; at++)
+            {
+                editableStops[at] = (line, cells.Count);
+                cells.Add(new Cell(" ", 1, new CellStyle(StyleRole.Body), at - ownerStart, -1));
+            }
+            editableStops[end] = (line, cells.Count);
+            cells.Add(new Cell(" ", 1, new CellStyle(StyleRole.Body), end - ownerStart, -1));
+            var row = cells.ToImmutable();
+            lines.Add(new DisplayLine(row, end - ownerStart, false, prefix) { EditableBlank = true });
+            columns.Add(BlockLayout.ColumnsOf(row));
         }
 
         void AddSeparator(RenderBlock owner, RenderBlock next)
@@ -137,10 +148,10 @@ public sealed class DocumentLayout
         }
 
         if (editable && doc.Blocks.IsEmpty && doc.Text.Length > 0 &&
-            doc.Text.All(ch => ch is '\r' or '\n'))
+            doc.Text.All(ch => ch is ' ' or '\r' or '\n'))
         {
             var breaks = Breaks(doc.Text, 0, doc.Text.Length);
-            if (breaks is { Count: > 0 })
+            if (breaks != null)
             {
                 AddBlank(0, 0);
                 foreach (int offset in breaks) AddBlank(offset, 0);
@@ -178,6 +189,21 @@ public sealed class DocumentLayout
                 blocks.Add(layout);
                 lines.AddRange(layout.Lines);
                 columns.AddRange(layout.Columns);
+                // A caret just after projected trailing spaces belongs to this line, even if another block follows.
+                if (editable && block.HasEditableTrailingSpaces)
+                {
+                    for (int row = layout.Lines.Length - 1; row >= 0; row--)
+                    {
+                        var cells = layout.Lines[row].Cells;
+                        if (cells.IsEmpty) continue;
+                        Cell cell = cells[^1];
+                        int end = block.Start + cell.Offset + 1;
+                        if (cell.IsMapped && cell.Text == " " && end <= doc.Text.Length && doc.Text[end - 1] == ' ' &&
+                            (end == doc.Text.Length || doc.Text[end] is '\r' or '\n'))
+                            editableStops[end] = (firstLines[index] + row, layout.Columns[row][^1] + cell.Width);
+                        break;
+                    }
+                }
 
                 // The separator belongs to this block and is drawn before the next block that is not hidden, so a folded head is
                 // followed by a blank line, and the hidden blocks leave none.
@@ -208,7 +234,7 @@ public sealed class DocumentLayout
             firstLines.ToImmutable(),
             maxEnds.ToImmutable(),
             blocks.ToImmutable(),
-            blankLines.ToImmutable());
+            editableStops.ToImmutable());
     }
 
     // Gap offsets are physical line starts, including CRLF as one break. Non-whitespace indicates hidden markup.
@@ -239,9 +265,14 @@ public sealed class DocumentLayout
         return end;
     }
 
-    private static bool IsHardBreak(string text, int start, RenderBlock block, bool asciidoc) =>
-        block.Kind == BlockKind.Paragraph && start >= 2 &&
-        text.AsSpan(start - 2, 2).SequenceEqual(asciidoc ? " +" : "  ");
+    private static bool IsHardBreak(string text, int start, RenderBlock block, bool asciidoc)
+    {
+        if (block.Kind != BlockKind.Paragraph) return false;
+        if (asciidoc) return start >= 2 && text.AsSpan(start - 2, 2).SequenceEqual(" +");
+        int slash = start;
+        while (slash > 0 && text[slash - 1] == '\\') slash--;
+        return (start - slash) % 2 == 1;
+    }
 
     /// <summary>The source caret offset of an editable blank row, or null on other rows.</summary>
     public int? BlankOffset(int line)
@@ -345,7 +376,7 @@ public sealed class DocumentLayout
             return (0, 0);
         }
 
-        if (_blankLines.TryGetValue(offset, out int blankLine)) return (blankLine, _lines[blankLine].PrefixCells);
+        if (_editableStops.TryGetValue(offset, out var spaceEnd)) return spaceEnd;
 
         // Inside a hidden block, or a folded code block (whose code lines are hidden), the position is the folded head's.
         int owner = LastBlockStartingAt(offset);

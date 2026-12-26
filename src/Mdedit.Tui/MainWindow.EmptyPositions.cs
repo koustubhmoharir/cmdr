@@ -41,7 +41,11 @@ internal sealed partial class MainWindow
     private bool FollowsHardBreak(string text, int offset)
     {
         int before = BeforeBreak(text, offset);
-        return before < offset && text.AsSpan(0, before).EndsWith(IsAsciidoc ? " +" : "  ");
+        if (before == offset) return false;
+        if (IsAsciidoc) return before >= 2 && text.AsSpan(before - 2, 2).SequenceEqual(" +");
+        int slash = before;
+        while (slash > 0 && text[slash - 1] == '\\') slash--;
+        return (before - slash) % 2 == 1;
     }
 
     // An extra line left between two paragraphs by repeated Enter can have
@@ -61,14 +65,16 @@ internal sealed partial class MainWindow
     {
         string text = _view.Document.Text;
         int start = at, end = at;
-        if (backward)
+        if (backward && at > 0 && text[at - 1] == ' ') start--;
+        else if (!backward && at < text.Length && text[at] == ' ') end++;
+        else if (backward)
         {
             start = BeforeBreak(text, at);
             int previous = BeforeBreak(text, start);
             // The first empty paragraph owns its separator. Further empty lines
             // each own one line ending. A hard break owns its explicit marker.
             if (FollowsHardBreak(text, at))
-                start -= 2;
+                start -= IsAsciidoc ? 2 : 1;
             else if (previous < start && previous > 0 &&
                      (BeforeBreak(text, previous) == previous || FollowsHardBreak(text, previous)))
             {
@@ -148,7 +154,20 @@ internal sealed partial class MainWindow
         string newline = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
         _view.SetPending(null);
         EndRun();
-        ApplyViewEdit(new ViewEditResult.Replacement(at, 0, "  " + newline, at + 2 + newline.Length), RunKind.Structure, null, false);
+        int lineEnd = text.IndexOf('\n', at);
+        if (lineEnd < 0) lineEnd = text.Length;
+        if (lineEnd > at && text[lineEnd - 1] == '\r') lineEnd--;
+        string marker;
+        if (IsAsciidoc) marker = " +";
+        else if (at < lineEnd) marker = "  ";
+        else
+        {
+            int slash = at;
+            while (slash > 0 && text[slash - 1] == '\\') slash--;
+            marker = (at - slash) % 2 == 0 ? "\\" : "\\\\";
+        }
+        string insertion = marker + newline;
+        ApplyViewEdit(new ViewEditResult.Replacement(at, 0, insertion, at + insertion.Length), RunKind.Structure, null, false);
         EndRun();
     }
 

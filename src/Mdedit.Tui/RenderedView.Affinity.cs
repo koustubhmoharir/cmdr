@@ -27,6 +27,7 @@ internal sealed partial class RenderedView
         });
     }
 
+    internal EditableText? Leaf { get; set; }
     private int? _insertionOffset;
     private RenderDocument? _affinityDocument;
     private DocumentLayout? _affinityLayout;
@@ -170,6 +171,9 @@ internal sealed partial class RenderedView
         int index = BlockOfLine(_line);
         if (index < 0) return null;
         RenderBlock block = _document.Blocks[index];
+        if (Leaf is { HasUnnormalizedStyle: true, ActiveSpan: { } range } &&
+            block.InlineSpans.FirstOrDefault(s => block.Start + s.InnerStart == range.Start) is { } active)
+            return (block, [active with { InnerEnd = range.End - block.Start }]);
         int at = InsertionOffset;
         InlineSpan[] spans = block.InlineSpans.Where(span => block.Start + span.InnerStart <= at && at <= block.Start + span.InnerEnd)
             .OrderBy(span => span.OuterEnd - span.OuterStart).ToArray();

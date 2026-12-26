@@ -249,6 +249,8 @@ internal sealed partial class MainWindow : Window, ISearchHost
         _editor = new SourceEditor(language.Highlighting) { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill(), Visible = false, LineBreak = file.File.Text.Newline };
         _editor.Text = file.File.Text.Text;
         _editor.Buffer.UndoStack.ClearAll();
+        _fragments = SourceFragments.FromSaved(_editor.Buffer.Text);
+        ((IDocument)_editor.Buffer).TextChanged += TrackSource;
         bool large = IsLarge;
 
         RenderDocument document = large ? _syntax.Parse(string.Empty) : ParseView(file.File.Text.Text);
@@ -292,6 +294,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
         _view.CommandPressed += EndRun;
         _view.MovingCaret += () =>
         {
+            _view.Leaf = null;
             if (_typingDocument is null) return;
             ResetTypingFormat();
             ShowPosition();
@@ -524,6 +527,9 @@ internal sealed partial class MainWindow : Window, ISearchHost
         }
 
         // Ctrl+Z drops a pending insertion before it undoes anything; any other command ends the typing run (see ViewEditing).
+        if ((key == Key.Backspace || key == Key.W.WithCtrl || key == Key.Backspace.WithCtrl)
+            && TryDeleteInLeaf(key != Key.Backspace)) return true;
+
         if (ReleaseTypingFor(key))
         {
             return true;
@@ -638,6 +644,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// </summary>
     private void ShowEdit()
     {
+        NormalizeEditing();
         if (_editing)
         {
             return;
@@ -690,6 +697,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
 
     private void EnterReadMode()
     {
+        NormalizeEditing();
         EndRun();
         _view.SetPending(null);
         SetReading(true);
@@ -881,12 +889,18 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// <param name="redo">True to redo, false to undo.</param>
     private void UndoView(bool redo)
     {
+        _restored = null;
         if (_editor.Undo(redo) is not { } caret)
         {
             return;
         }
 
-        RenderBuffer(caret);
+        // An older history record cannot give generated text permission to change
+        // once that text has appeared in a saved file.
+        if (_restored is { } snapshot && snapshot.Save == _saveGeneration) _fragments = snapshot.Source;
+        RenderBuffer(_restored?.Leaf?.Caret ?? caret);
+        _view.Leaf = _restored?.Leaf;
+        _restored = null;
         ShowStatus();
     }
 
@@ -1266,6 +1280,8 @@ internal sealed partial class MainWindow : Window, ISearchHost
             return;
         }
 
+        NormalizeEditing();
+        SimplifyGeneratedMarks();
         RunHeld(release => _controller.SaveFlow(_editor.Buffer.Text, AskExternalChange, result =>
         {
             release();
@@ -1273,6 +1289,8 @@ internal sealed partial class MainWindow : Window, ISearchHost
             switch (result.Outcome)
             {
                 case SaveOutcome.Saved:
+                    _saveGeneration++;
+                    _fragments = _fragments.MarkSaved();
                     ShowMessage(Saved, error: false);
                     break;
                 case SaveOutcome.Reloaded:
@@ -1366,6 +1384,8 @@ internal sealed partial class MainWindow : Window, ISearchHost
             buffer.UndoStack.EndUndoGroup();
         }
 
+        _saveGeneration++;
+        _fragments = SourceFragments.FromSaved(target);
         if (!_editing)
         {
             RenderBuffer();

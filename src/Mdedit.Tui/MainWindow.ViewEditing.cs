@@ -147,6 +147,8 @@ internal sealed partial class MainWindow
             return;
         }
 
+        if (CanPlanTyping() && TryEditLeaf(typed, _view.InsertionOffset)) return;
+
         if (TryTypeMarkdown(typed))
         {
             return;
@@ -385,10 +387,11 @@ internal sealed partial class MainWindow
     /// <param name="kind">The kind of the edit.</param>
     /// <param name="shared">The group descriptor of the run that the edit continues, or null for a new step.</param>
     /// <param name="typedSpace">Whether the typed text is a space.</param>
-    private void WriteReplacement(ViewEditResult.Replacement edit, RunKind kind, object? shared, bool typedSpace)
+    private void WriteReplacement(ViewEditResult.Replacement edit, RunKind kind, object? shared, bool typedSpace,
+        EditableText? before = null, EditableText? after = null, SourceFragments? projection = null)
     {
         edit = SeparateFollowingParagraph(edit);
-        object group = shared ?? new object();
+        var group = shared as EditHistory ?? new EditHistory(this, new(before ?? _view.Leaf, _fragments, _saveGeneration));
         UndoStack stack = _editor.Buffer.UndoStack;
         if (shared is null)
         {
@@ -399,8 +402,17 @@ internal sealed partial class MainWindow
             stack.StartContinuedUndoGroup(group);
         }
 
-        _editor.Buffer.Replace(edit.Start, edit.Length, edit.Text);
-        stack.EndUndoGroup();
+        try
+        {
+            _editor.Buffer.Replace(edit.Start, edit.Length, edit.Text);
+            if (projection != null && projection.Length == _fragments.Length) _fragments = projection;
+            group.After = new(after, _fragments, _saveGeneration);
+            if (shared is null) stack.PushOptional(group);
+        }
+        finally
+        {
+            stack.EndUndoGroup();
+        }
         RenderBuffer(edit.Caret);
         RefreshDirty();
 

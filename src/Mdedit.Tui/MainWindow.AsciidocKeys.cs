@@ -71,7 +71,7 @@ internal sealed partial class MainWindow
         int at = AsciidocCaret;
         if (_view.SelectionRange is { } selection)
         {
-            var removal = AsciidocEditing.Replace(AsciidocSource, selection.Start, selection.End, "");
+            var removal = AsciidocEditing.Replace(FormattedSource, selection.Start, selection.End, "");
             doc = _syntax.Parse(removal.Text);
             at = removal.Caret;
         }
@@ -121,7 +121,7 @@ internal sealed partial class MainWindow
         if (word) range ??= _view.WordRange(!backward);
         range ??= _view.CharacterRange(backward);
         if (range is not { } span || span.Start >= span.End) return;
-        var plan = AsciidocEditing.Replace(AsciidocSource, span.Start, span.End, "");
+        var plan = AsciidocEditing.Replace(FormattedSource, span.Start, span.End, "");
         WriteAsciidoc(plan, backward ? RunKind.Backspace : RunKind.Delete, separate: separate);
     }
 }
