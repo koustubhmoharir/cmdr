@@ -1,0 +1,60 @@
+[
+  {
+    "id": "extend-style",
+    "document": "formatting",
+    "formats": ["md", "adoc"],
+    "start": {"source": {"md": "**abc**¦ def", "adoc": "*abc*¦ def"}, "view": "abc¦ def", "bold": "abc"},
+    "steps": [
+      {"key": "Left", "expect": {"source": {"md": "**abc¦** def", "adoc": "*abc¦* def"}, "view": "abc¦ def", "bold": "abc", "active": "abc"}},
+      {"key": "Space", "expect": {"source": {"md": "**abc** ¦ def", "adoc": "*abc* ¦ def"}, "view": "abc ¦ def", "bold": "abc", "active": "abc"}},
+      {"type": "x", "expect": {"source": {"md": "**abc x¦** def", "adoc": "*abc x¦* def"}, "view": "abc x¦ def", "bold": "abc x", "active": "abc x"}},
+      {"key": "Ctrl+Z", "expect": {"source": {"md": "**abc** ¦ def", "adoc": "*abc* ¦ def"}, "view": "abc ¦ def", "bold": "abc", "active": "abc"}},
+      {"type": "y", "expect": {"source": {"md": "**abc y¦** def", "adoc": "*abc y¦* def"}, "view": "abc y¦ def", "bold": "abc y", "active": "abc y"}}
+    ]
+  },
+  {
+    "id": "leave-style",
+    "document": "formatting",
+    "formats": ["md", "adoc"],
+    "start": {"source": {"md": "**abc¦** def", "adoc": "*abc¦* def"}, "view": "abc¦ def", "bold": "abc", "active": "abc"},
+    "steps": [
+      {"key": "Space", "expect": {"source": {"md": "**abc** ¦ def", "adoc": "*abc* ¦ def"}, "view": "abc ¦ def", "bold": "abc", "active": "abc"}},
+      {"key": "Right", "expect": {"source": {"md": "**abc** ¦ def", "adoc": "*abc* ¦ def"}, "view": "abc ¦ def", "bold": "abc"}},
+      {"type": "x", "expect": {"source": {"md": "**abc** x¦ def", "adoc": "*abc* x¦ def"}, "view": "abc x¦ def", "bold": "abc"}}
+    ]
+  },
+  {
+    "id": "normalize-save",
+    "document": "formatting",
+    "formats": ["md", "adoc"],
+    "start": {"source": {"md": "**abc¦** def", "adoc": "*abc¦* def"}, "view": "abc¦ def", "bold": "abc", "active": "abc"},
+    "steps": [
+      {"key": "Space", "expect": {"source": {"md": "**abc** ¦ def", "adoc": "*abc* ¦ def"}, "view": "abc ¦ def", "bold": "abc", "active": "abc"}},
+      {"key": "Ctrl+S", "expect": {"source": {"md": "**abc** ¦ def", "adoc": "*abc* ¦ def"}, "view": "abc ¦ def", "bold": "abc", "active": "", "saved": true}},
+      {"type": "x", "expect": {"source": {"md": "**abc** x¦ def", "adoc": "*abc* x¦ def"}, "view": "abc x¦ def", "bold": "abc"}}
+    ]
+  },
+  {
+    "id": "outside-italic",
+    "document": "formatting",
+    "formats": ["md", "adoc"],
+    "row": 2,
+    "start": {"source": "_word_¦", "view": "word¦", "italic": "word"},
+    "steps": [
+      {"type": "a", "expect": {"source": {"md": "*word*a¦", "adoc": "__word__a¦"}, "view": "worda¦", "italic": "word"}},
+      {"type": "b", "expect": {"source": {"md": "*word*ab¦", "adoc": "__word__ab¦"}, "view": "wordab¦", "italic": "word"}}
+    ]
+  },
+  {
+    "id": "normalize-mode",
+    "document": "formatting",
+    "formats": ["md", "adoc"],
+    "start": {"source": {"md": "**abc¦** def", "adoc": "*abc¦* def"}, "view": "abc¦ def", "bold": "abc", "active": "abc"},
+    "steps": [
+      {"key": "Space", "expect": {"source": {"md": "**abc** ¦ def", "adoc": "*abc* ¦ def"}, "view": "abc ¦ def", "bold": "abc", "active": "abc"}},
+      {"key": "Alt+E", "expect": {"source": {"md": "**abc** ¦ def", "adoc": "*abc* ¦ def"}, "view": "@source", "mode": "source", "bold": {"md": "**abc**", "adoc": "*abc*"}}},
+      {"key": "Alt+E", "expect": {"source": {"md": "**abc** ¦ def", "adoc": "*abc* ¦ def"}, "view": "abc ¦ def", "bold": "abc"}},
+      {"type": "x", "expect": {"source": {"md": "**abc** x¦ def", "adoc": "*abc* x¦ def"}, "view": "abc x¦ def", "bold": "abc"}}
+    ]
+  }
+]

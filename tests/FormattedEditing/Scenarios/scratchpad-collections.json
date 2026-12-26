@@ -1,0 +1,17 @@
+{
+  "id": "scratchpad-collections",
+  "document": "scratchpad-project.adoc",
+  "steps": [
+    {"key":"Tab", "expect":{"cursor":"OnBlockCursor"}},
+    {"key":"Enter", "expect":{"cursor":"ItemCursor"}},
+    {"key":"ShiftDown", "expect":{"cursor":"ItemCursor"}},
+    {"key":"CtrlI", "expect":{"items":"*_one_|*_two_"}},
+    {"key":"Teal", "expect":{"items":"*[.teal]#_one_#|*[.teal]#_two_#"}},
+    {"key":"Esc", "expect":{"cursor":"OnBlockCursor"}},
+    {"key":"Tab", "expect":{"cursor":"OnBlockCursor"}},
+    {"key":"Enter", "expect":{"cursor":"GridCursor"}},
+    {"key":"ShiftRight", "expect":{"cursor":"GridCursor"}},
+    {"key":"CtrlB", "expect":{"cells":"*a*|*b*/c|d"}},
+    {"key":"CtrlZ", "expect":{"cells":"a|b/c|d"}}
+  ]
+}

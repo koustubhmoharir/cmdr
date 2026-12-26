@@ -1,0 +1,16 @@
+{
+  "id": "scratchpad-edit",
+  "document": "scratchpad-project.adoc",
+  "steps": [
+    {"key":"Enter", "expect":{"cursor":"TextCursor", "offset":0}},
+    {"key":"End", "expect":{"offset":10}},
+    {"key":"CtrlShiftLeft", "expect":{"offset":6,"anchor":10}},
+    {"key":"CtrlB", "expect":{"text":"alpha *beta*"}},
+    {"key":"CtrlI", "expect":{"text":"alpha *_beta_*"}},
+    {"key":"CtrlZ", "expect":{"text":"alpha *beta*"}},
+    {"key":"CtrlZ", "expect":{"text":"alpha beta"}},
+    {"key":"End", "expect":{"offset":10}},
+    {"type":"!", "expect":{"text":"alpha beta!", "offset":11}},
+    {"key":"CtrlZ", "expect":{"text":"alpha beta", "offset":10}}
+  ]
+}

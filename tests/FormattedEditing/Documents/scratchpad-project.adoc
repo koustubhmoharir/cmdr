@@ -1,0 +1,22 @@
+= Project
+:termex-scratchpad: 1
+:hardbreaks-option:
+
+.Note
+[x=0,y=0]
+****
+alpha beta
+****
+
+.Tasks
+[x=20,y=0]
+* one
+* two
+
+.Parts
+[%noheader,x=34,y=0,cols="4,4"]
+|===
+|a |b
+
+|c |d
+|===

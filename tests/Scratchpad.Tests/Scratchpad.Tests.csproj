@@ -33,6 +33,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\FormattedEditing\ScenarioTrace.cs" Link="ScenarioTrace.cs" />
     <Compile Include="..\SharedTuiLoader.cs" Link="SharedTuiLoader.cs" />
     <Compile Include="..\Csvedit.Tests\TerminalHarness.cs" Link="TerminalHarness.cs" />
     <Compile Include="..\Csvedit.Tests\TerminalGuiCollection.cs" Link="TerminalGuiCollection.cs" />
@@ -40,4 +41,8 @@
     <Compile Include="..\Termex.Tests\UiScenario.cs" Link="UiScenario.cs" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="..\FormattedEditing\Scenarios\scratchpad*.json" Link="FormattedEditing\Scenarios\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\FormattedEditing\Documents\scratchpad*.adoc" Link="FormattedEditing\Documents\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

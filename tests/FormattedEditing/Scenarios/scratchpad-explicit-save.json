@@ -1,0 +1,20 @@
+{
+  "id": "scratchpad-explicit-save",
+  "document": "scratchpad-project.adoc",
+  "steps": [
+    {"key":"Enter", "expect":{"offset":0}},
+    {"key":"End", "expect":{"offset":10}},
+    {"key":"CtrlB", "expect":{"text":"alpha beta"}},
+    {"type": " ", "expect": {"text": "alpha beta "}},
+    {"type": "b", "expect": {"text": "alpha beta *b*"}},
+    {"type": "o", "expect": {"text": "alpha beta *bo*"}},
+    {"type": "l", "expect": {"text": "alpha beta *bol*"}},
+    {"type": "d", "expect": {"text": "alpha beta *bold*"}},
+    {"type": " ", "expect": {"text": "alpha beta *bold* "}},
+    {"key":"Save", "expect":{"fileLine":"alpha beta *bold* "}},
+    {"type": "n", "expect": {"text": "alpha beta *bold* n"}},
+    {"type": "e", "expect": {"text": "alpha beta *bold* ne"}},
+    {"type": "x", "expect": {"text": "alpha beta *bold* nex"}},
+    {"type": "t", "expect": {"text": "alpha beta *bold* next"}}
+  ]
+}

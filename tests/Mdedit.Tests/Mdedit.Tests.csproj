@@ -33,6 +33,9 @@
 
 
   <ItemGroup>
+    <Compile Include="../FormattedEditing/ScenarioTrace.cs" Link="ScenarioTrace.cs" />
+    <None Include="../FormattedEditing/**/*"
+          Exclude="../FormattedEditing/*/scratchpad*;../FormattedEditing/*.cs;../FormattedEditing/README.md" Link="FormattedEditing/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="..\SharedTuiLoader.cs" Link="SharedTuiLoader.cs" />
     <Compile Include="..\TabOrder.cs" Link="TabOrder.cs" />
   </ItemGroup>

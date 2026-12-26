@@ -1,0 +1,159 @@
+[
+  {
+    "id": "delete-two-words",
+    "document": "prose",
+    "formats": ["md"],
+    "start": {"source": "one two¦", "view": "one two¦"},
+    "steps": [
+      {"key": "Space", "expect": {"source": "one two ¦", "view": "one two ¦"}},
+      {"key": "Ctrl+W", "expect": {"source": "one ¦", "view": "one ¦"}},
+      {"key": "Ctrl+Z", "expect": {"source": "one two ¦", "view": "one two ¦"}}
+    ]
+  },
+  {
+    "id": "delete-word",
+    "document": "prose",
+    "formats": ["md", "adoc"],
+    "start": {"source": "one two¦", "view": "one two¦"},
+    "steps": [
+      {"key": "Ctrl+W", "expect": {"source": "one ¦", "view": "one ¦"}},
+      {"key": "End", "expect": {"source": "one ¦", "view": "one ¦"}},
+      {"type": "a", "expect": {"source": "one a¦", "view": "one a¦"}},
+      {"key": "Ctrl+Z", "expect": {"source": "one ¦", "view": "one ¦"}},
+      {"key": "Ctrl+Y", "expect": {"source": "one a¦", "view": "one a¦"}}
+    ]
+  },
+  {
+    "id": "delete-letter",
+    "document": "prose",
+    "formats": ["md", "adoc"],
+    "start": {"source": "one two¦", "view": "one two¦"},
+    "steps": [
+      {"key": "Backspace", "expect": {"source": "one tw¦", "view": "one tw¦"}},
+      {"key": "Backspace", "expect": {"source": "one t¦", "view": "one t¦"}},
+      {"key": "Backspace", "expect": {"source": "one ¦", "view": "one ¦"}},
+      {"type": "a", "expect": {"source": "one a¦", "view": "one a¦"}}
+    ]
+  },
+  {
+    "id": "delete-first",
+    "document": "prose",
+    "formats": ["md", "adoc"],
+    "row": 4,
+    "start": {"source": "¦x y", "view": "¦x y"},
+    "steps": [
+      {"key": "Delete", "expect": {"source": {"md": "¦ y", "adoc": "{empty}¦ y"}, "view": "¦ y"}},
+      {"type": "a", "expect": {"source": {"md": "a¦ y", "adoc": "{empty}a¦ y"}, "view": "a¦ y"}}
+    ]
+  },
+  {
+    "id": "split-between-spaces",
+    "document": "prose",
+    "formats": ["md", "adoc"],
+    "row": 2,
+    "endings": ["LF", "CRLF"],
+    "start": {"source": "abc ¦ def", "view": "abc ¦ def"},
+    "steps": [
+      {"key": "Enter", "expect": {"source": {"md": "abc \n\n¦ def", "adoc": "abc \n\n{empty}¦ def"}, "view": "abc \n\n¦ def"}},
+      {"key": "Backspace", "expect": {"source": "abc ¦ def", "view": "abc ¦ def"}},
+      {"type": "x", "expect": {"source": "abc x¦ def", "view": "abc x¦ def"}}
+    ]
+  },
+  {
+    "id": "restore-selection",
+    "document": "prose",
+    "formats": ["md", "adoc"],
+    "start": {"source": "one two¦", "view": "one two¦"},
+    "steps": [
+      {"key": "Shift+Left", "expect": {"source": "one tw¦o«", "view": "one tw¦o"}},
+      {"key": "Shift+Left", "expect": {"source": "one t¦wo«", "view": "one t¦wo"}},
+      {"type": "a", "expect": {"source": "one ta¦", "view": "one ta¦"}},
+      {"key": "Ctrl+Z", "expect": {"source": "one t¦wo«", "view": "one t¦wo"}},
+      {"type": "b", "expect": {"source": "one tb¦", "view": "one tb¦"}}
+    ]
+  },
+  {
+    "id": "delete-paragraphs",
+    "document": "boundaries",
+    "formats": ["md"],
+    "row": 2,
+    "start": {"source": "a\n\nb¦", "view": "a\n\nb¦"},
+    "steps": [
+      {"key": "Shift+Left", "expect": {"source": "a\n\n¦b«", "view": "a\n\n¦b"}},
+      {"key": "Shift+Left", "expect": {"source": "a¦\n\nb«", "view": "a¦\n\nb"}},
+      {"key": "Shift+Left", "expect": {"source": "¦a\n\nb«", "view": "¦a\n\nb"}},
+      {"key": "Delete", "expect": {"source": "¦", "view": "¦"}},
+      {"type": "x", "expect": {"source": "x¦", "view": "x¦"}}
+    ]
+  },
+  {
+    "id": "mouse-placement",
+    "document": "prose",
+    "formats": ["md", "adoc"],
+    "start": {"source": "one two¦", "view": "one two¦"},
+    "steps": [
+      {"click": [3, 0], "expect": {"source": "one¦ two", "view": "one¦ two"}},
+      {"type": "x", "expect": {"source": "onex¦ two", "view": "onex¦ two"}}
+    ]
+  },
+  {
+    "id": "resize",
+    "document": "unicode",
+    "formats": ["md", "adoc"],
+    "start": {"source": "Café 界¦", "view": "Café 界¦"},
+    "steps": [
+      {"resize": 30, "expect": {"source": "Café 界¦", "view": "Café 界¦"}},
+      {"key": "Left", "expect": {"source": "Café ¦界", "view": "Café ¦界"}},
+      {"key": "Left", "expect": {"source": "Café¦ 界", "view": "Café¦ 界"}},
+      {"key": "Backspace", "expect": {"source": "Caf¦ 界", "view": "Caf¦ 界"}}
+    ]
+  },
+  {
+    "id": "keep-opaque",
+    "document": "preservation",
+    "formats": ["md", "adoc"],
+    "start": {"source": "Keep this¦", "view": "Keep this¦"},
+    "steps": [
+      {"key": "Space", "expect": {"source": "Keep this ¦", "view": "Keep this ¦"}},
+      {"type": "x", "expect": {"source": "Keep this x¦", "view": "Keep this x¦"}},
+      {"key": "Ctrl+S", "expect": {"source": "Keep this x¦", "view": "Keep this x¦", "saved": true}}
+    ]
+  },
+  {
+    "id": "paragraph-before-structure",
+    "document": "structure",
+    "formats": ["md", "adoc"],
+    "start": {"source": "Next step¦", "view": "Next step¦"},
+    "steps": [
+      {"key": "Enter", "expect": {"source": "Next step\n\n¦", "view": "Next step\n\n¦"}},
+      {"key": "Backspace", "expect": {"source": "Next step¦", "view": "Next step¦"}}
+    ]
+  },
+  {
+    "id": "wrap-and-unwind",
+    "document": "unicode",
+    "formats": ["md", "adoc"],
+    "row": 4,
+    "start": {"source": "The quick brown fox jumps over the lazy dog.¦", "view": "The quick brown fox jumps over the lazy dog.¦"},
+    "steps": [
+      {"resize": 26, "expect": {"source": "The quick brown fox jumps over the lazy dog.¦", "view": "The quick brown fox\njumps over the lazy dog.¦"}},
+      {"key": "Backspace", "expect": {"source": "The quick brown fox jumps over the lazy dog¦", "view": "The quick brown fox\njumps over the lazy dog¦"}},
+      {"resize": 80, "expect": {"source": "The quick brown fox jumps over the lazy dog¦", "view": "The quick brown fox jumps over the lazy dog¦"}}
+    ]
+  },
+  {
+    "id": "recognize-bold",
+    "document": "prose",
+    "formats": ["md"],
+    "start": {"source": "¦one two", "view": "¦one two"},
+    "steps": [
+      {"type": "*", "expect": {"source": "\\*¦one two", "view": "*¦one two"}},
+      {"type": "*", "expect": {"source": "\\*\\*¦one two", "view": "**¦one two"}},
+      {"type": "a", "expect": {"source": "\\*\\*a¦one two", "view": "**a¦one two"}},
+      {"type": "*", "expect": {"source": "\\*\\*a\\*¦one two", "view": "**a*¦one two"}},
+      {"type": "*", "expect": {"source": "**a**¦one two", "view": "a¦one two", "bold": "a"}},
+      {"key": "Ctrl+Z", "expect": {"source": "\\*\\*a\\*\\*¦one two", "view": "**a**¦one two"}},
+      {"key": "Ctrl+Y", "expect": {"source": "**a**¦one two", "view": "a¦one two", "bold": "a"}}
+    ]
+  }
+]

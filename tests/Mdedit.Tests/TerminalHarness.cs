@@ -33,7 +33,7 @@ internal static class TerminalHarness
         using IApplication app = Application.Create();
         app.Init("ansi");
         app.Driver!.SetScreenSize(width, height);
-        return Drive(app, window, content, width, height, steps);
+        return Drive(app, window, content, steps);
     }
 
     /// <summary>
@@ -51,11 +51,18 @@ internal static class TerminalHarness
         window.Y = 0;
         window.Width = width;
         window.Height = height;
-        return Drive(app, window, window, width, height, steps);
+        return Drive(app, window, window, steps);
     }
 
-    private static List<TerminalScreen> Drive(IApplication app, Window window, View captured, int width, int height, Action[] steps)
+    private static List<TerminalScreen> Drive(IApplication app, Window window, View captured, Action[] steps)
     {
+        TerminalScreen CurrentScreen()
+        {
+            // A step may resize the terminal before the next draw.
+            var contents = app.Driver!.Contents!;
+            return Capture(app, captured, contents.GetLength(1), contents.GetLength(0));
+        }
+
         var screens = new List<TerminalScreen>();
         Exception? failure = null;
         app.AddTimeout(TimeSpan.FromMilliseconds(100), () =>
@@ -63,12 +70,12 @@ internal static class TerminalHarness
             try
             {
                 app.LayoutAndDraw();
-                screens.Add(Capture(app, captured, width, height));
+                screens.Add(CurrentScreen());
                 foreach (Action step in steps)
                 {
                     step();
                     app.LayoutAndDraw();
-                    screens.Add(Capture(app, captured, width, height));
+                    screens.Add(CurrentScreen());
                 }
             }
             catch (Exception ex)
