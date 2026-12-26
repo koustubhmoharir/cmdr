@@ -562,7 +562,7 @@ content ends in spaces or blank lines without a final line break, and any block 
 the file with no final line break (the message says to add one). A core tag on a scalar that does not read as that
 type (`!!int foo`) is refused. A stream whose only content is a bare `...` has no document.
 
-**Dependency.** `YamlDotNet` 18.1.0, referenced by `Cfgedit.Core` only and used only for verification.
+**Dependency.** `YamlDotNet` 18.1.2, referenced by `Cfgedit.Core` only and used only for verification.
 
 ## Engineering rules (from cmdr's review rounds)
 
