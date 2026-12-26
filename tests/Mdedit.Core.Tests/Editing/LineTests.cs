@@ -86,11 +86,11 @@ public sealed class LineTests
     }
 
     [Fact]
-    public void Deleting_a_selection_across_a_hard_break_where_a_whole_block_goes_removes_the_block_and_holds_a_pending_below()
+    public void Deleting_a_paragraph_across_a_hard_break_leaves_its_empty_line()
     {
         ViewEditResult.Replacement edit = EditCase.Edit("p\n\nx\\\ny", ViewEdit.ReplaceSelection(RenderDocument.Parse("p\n\nx\\\ny"), 3, 7, ""));
 
-        Assert.Equal(new EditCase.Outcome("p", 1), EditCase.Apply("p\n\nx\\\ny", edit));
-        Assert.Equal(new ViewEditResult.Pending(1, "\n\n", PendingPlacement.Below, string.Empty), edit.Then);
+        Assert.Equal(new EditCase.Outcome("p\n\n", 3), EditCase.Apply("p\n\nx\\\ny", edit));
+        Assert.Null(edit.Then);
     }
 }

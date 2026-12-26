@@ -404,12 +404,13 @@ where needed so literal markers stay literal when the file is reopened.
   Keys). A paste ends a typing run. Recognized single-line formatting has a separate undo step. In a table cell a paste takes one line, with any `|` escaped.
 - Ctrl+X copies the selection as Markdown, through the clipboard as Ctrl+C does, and deletes it as one undo step, so Ctrl+Z
   brings it back. A cut that is refused copies nothing.
-- Enter splits a paragraph or starts a new paragraph. An empty paragraph appears where you inserted it.
-  Backspace immediately after Enter removes the new paragraph. Moving away leaves the line breaks in
-  the source and lets the formatted view collapse the extra space.
-  A new list item follows the numbering of the previous
-  one and a new task starts unchecked. Enter on a new empty item ends the list. Shift+Enter inserts a hard
-  line break in prose. In a code block, Enter writes a line break. In a table it moves down a row or adds one.
+- **Enter** splits a paragraph or starts a new one. At the end of a paragraph the caret moves down two
+  rows, leaving the usual space between paragraphs. Press Enter again to leave one more blank line.
+  You can move away and return to an empty row with the arrow keys or a click. Typing there keeps the
+  text on that row. Backspace immediately after Enter reverses it. Read mode collapses extra spacing.
+- **Shift+Enter** inserts a hard line break in prose, moving down one row within the paragraph.
+- Enter in a list continues the numbering and starts new tasks unchecked. Enter on a new empty item
+  ends the list. In a code block, Enter writes a line break. In a table it moves down a row or adds one.
 - Backspace at a block's start unwraps a heading into a paragraph, unwraps the first item of a list, or joins the block to
   the text before it (the two keep the previous block's kind). Delete at a block's end joins the text after it. A line
   break inside a paragraph (a hard break) is removed by Backspace at the start of the next line or by Delete at the end of

@@ -73,7 +73,7 @@ public sealed partial class MainWindowTests
     }
 
     [Fact]
-    public void Enter_at_a_blocks_end_draws_the_line_below_and_a_caret_move_takes_it_away()
+    public void Enter_at_a_blocks_end_keeps_empty_paragraph_after_caret_moves()
     {
         OpenedFile file = Opened("notes.md", Paragraphs);
 
@@ -85,11 +85,11 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.Enter),
             (_, window) => window.NewKeyDownEvent(Key.CursorLeft));
 
-        // Once the caret moves, the virtual line is gone and the rows are as they were before Enter.
+        // The empty paragraph remains visible after the caret moves.
         Assert.Equal("One.\n\n\n\nTwo.\n", session.Window.Editor.Buffer.Text);
         Assert.Equal(Row("  One."), session.Screens[^1].Line(0));
         Assert.Equal(Row(string.Empty), session.Screens[^1].Line(1));
-        Assert.Equal(Row("  Two."), session.Screens[^1].Line(2));
+        Assert.Equal(Row("  Two."), session.Screens[^1].Line(4));
     }
 
     [Fact]

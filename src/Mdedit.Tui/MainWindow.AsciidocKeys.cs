@@ -75,6 +75,11 @@ internal sealed partial class MainWindow
             doc = _syntax.Parse(removal.Text);
             at = removal.Caret;
         }
+        if (!HasPendingPrefix && _view.BlankCaret is { } blank)
+        {
+            ExtendBlank(blank);
+            return;
+        }
         var plan = AsciidocStructure.Enter(doc, at, hard);
         if (plan == null && (HasEmptyPosition || doc.Blocks.IsEmpty))
         {
@@ -84,13 +89,6 @@ internal sealed partial class MainWindow
         if (plan == null)
         {
             EditLocalSource();
-            return;
-        }
-        if (_view.SelectionRange is null && (at == doc.Text.Length || doc.Text[at] is '\r' or '\n')
-            && plan.Caret > at && plan.Text.AsSpan(at, plan.Caret - at) is "\n\n" or "\r\n\r\n")
-        {
-            ResetTypingFormat();
-            InsertEmptyParagraph(at, plan.Text[at..plan.Caret]);
             return;
         }
         WriteAsciidoc(plan, RunKind.Structure, separate: true);

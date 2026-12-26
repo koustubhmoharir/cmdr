@@ -67,12 +67,19 @@ public sealed partial class AsciidocSessionTests
             },
             () =>
             {
-                Assert.Equal(row + 1, window.View.CursorScreenPosition.Y);
+                Assert.Equal(row + 2, window.View.CursorScreenPosition.Y);
                 window.NewKeyDownEvent(Key.Backspace);
                 Assert.Equal(text, window.Editor.Buffer.Text);
                 Assert.Equal("*Comment:*".Length, window.View.InsertionOffset);
             },
         ], text: text);
+    }
+
+    [Fact]
+    public void Empty_paragraph_and_hard_break_at_end_accept_text()
+    {
+        Assert.Equal("*Comment:*\n\nx\n\n== Next\n", Edit("*¦Comment:*\n\n== Next\n", Key.End, Key.Enter, Key.X));
+        Assert.Equal("*Comment:* +\nx\n\n== Next\n", Edit("*¦Comment:*\n\n== Next\n", Key.End, Key.Enter.WithShift, Key.X));
     }
 
     [Fact]

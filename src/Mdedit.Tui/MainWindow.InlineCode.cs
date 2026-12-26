@@ -84,7 +84,7 @@ internal sealed partial class MainWindow
         int caret = _view.CursorOffset;
         if (HasEmptyPosition || _view.IsEditableWhitespaceOffset(caret - 1))
         {
-            int at = HasEmptyPosition ? _emptySourceOffset : caret;
+            int at = EmptyOffset ?? caret;
             AskInlineCode(null, code => ApplyViewCode(InlineCode.Replace(_syntax, document, at, at, code)));
             return;
         }

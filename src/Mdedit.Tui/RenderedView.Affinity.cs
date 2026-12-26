@@ -67,6 +67,7 @@ internal sealed partial class RenderedView
     {
         _insertionOffset = null;
         if (!EditableFormatted || !HasCursor) return;
+        if (Built.BlankOffset(_line) == offset) return;
         foreach (RenderBlock block in _document.Blocks.Where(b => b.Start <= offset && offset <= b.End))
         foreach (var edge in AffinityEdges(block))
         {

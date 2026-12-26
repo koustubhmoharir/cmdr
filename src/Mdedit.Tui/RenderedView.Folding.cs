@@ -98,7 +98,7 @@ internal sealed partial class RenderedView
     }
 
     /// <summary>The index of the block whose line a display line is: the block that owns the line.</summary>
-    private int BlockOfLine(int line) => BlockAtOffset(Built.BaseOffset(line));
+    private int BlockOfLine(int line) => Built.BlankOffset(line) is not null ? -1 : BlockAtOffset(Built.BaseOffset(line));
 
     /// <summary>The index of the last block that starts at or before an offset, or -1 when none does.</summary>
     private int BlockAtOffset(int offset)

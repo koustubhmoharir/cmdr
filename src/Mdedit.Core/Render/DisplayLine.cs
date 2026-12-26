@@ -17,4 +17,8 @@ namespace Mdedit.Core.Render;
 /// bars, list markers and their indentation). The cells after them are content, which is what a horizontal scroll moves. Code
 /// wrap markers are content.
 /// </param>
-public sealed record DisplayLine(ImmutableArray<Cell> Cells, int Anchor, bool IsContinuation, int PrefixCells);
+public sealed record DisplayLine(ImmutableArray<Cell> Cells, int Anchor, bool IsContinuation, int PrefixCells)
+{
+    /// <summary>Whether the anchor represents a source-backed empty editing position.</summary>
+    internal bool EditableBlank { get; init; }
+}

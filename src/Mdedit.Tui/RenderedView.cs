@@ -181,6 +181,10 @@ internal sealed partial class RenderedView : View
     /// <summary>The absolute source offset of the cursor's cell, or 0 when there is no cursor.</summary>
     public int CursorOffset => _offset;
 
+    /// <summary>The source offset of an editable blank row under the unselected caret.</summary>
+    internal int? BlankCaret => EditableFormatted && HasCursor && Pending is null && SelectionRange is null
+        ? Built.BlankOffset(_line) : null;
+
     /// <summary>
     /// Whether the cursor is at the edge of its display line: on the line's first mapped cell (when <paramref name="start"/> is set), or at its end
     /// position. The window takes an edit there as one that may join or unwrap blocks (see <c>MainWindow.DeleteInView</c>).
@@ -1000,7 +1004,7 @@ internal sealed partial class RenderedView : View
     /// </summary>
     private bool IsBlockEnd(int line)
     {
-        if (!HasMapped(line) || Built.Line(line).Cells.Last(cell => cell.IsMapped).Style.Role == StyleRole.CodeHeader)
+        if (Built.BlankOffset(line) is not null || !HasMapped(line) || Built.Line(line).Cells.Last(cell => cell.IsMapped).Style.Role == StyleRole.CodeHeader)
         {
             return false;
         }
@@ -1008,7 +1012,7 @@ internal sealed partial class RenderedView : View
         int block = Built.BaseOffset(line);
         for (int l = line + 1; l < LineCount && Built.BaseOffset(l) == block; l++)
         {
-            if (HasMapped(l))
+            if (Built.BlankOffset(l) is null && HasMapped(l))
             {
                 return false;
             }
@@ -1031,7 +1035,7 @@ internal sealed partial class RenderedView : View
         int block = BlockOfLine(line);
         int next = line + 1;
         return block >= 0 && _document.Blocks[block].Kind == BlockKind.Paragraph
-            && Built.BaseOffset(next) == Built.BaseOffset(line) && !Built.Line(next).IsContinuation && HasMapped(next);
+            && Built.BlankOffset(next) is null && Built.BaseOffset(next) == Built.BaseOffset(line) && !Built.Line(next).IsContinuation && HasMapped(next);
     }
 
     /// <summary>Whether a line has an end position that the caret can rest on: the end of a block's last line, or a hard break's line end.</summary>
@@ -1093,6 +1097,12 @@ internal sealed partial class RenderedView : View
 
         (int line, int column) = Built.PositionOf(offset);
 
+        if (Built.BlankOffset(line) == offset)
+        {
+            int blankCell = CellFor(line, offset, column);
+            if (blankCell >= 0) return (line, blankCell);
+        }
+
         // The end offset of a block is the offset of the next character of the source, which the map places on a later line. So the end
         // position is looked for on this line and on the last line before it that has mapped cells.
         int previous = LineWithMappedBefore(line);
@@ -1131,6 +1141,11 @@ internal sealed partial class RenderedView : View
     private (int Line, int Cell)? TargetAtColumn(int line, int x)
     {
         ImmutableArray<Cell> cells = Built.Line(line).Cells;
+        if (Built.BlankOffset(line) is not null)
+        {
+            int blank = EdgeMappedCell(line, first: true);
+            return blank >= 0 ? (line, blank) : null;
+        }
         int cover = CellAt(line, x);
         int start = cover >= 0 ? cover : x >= EndColumn(line) ? cells.Length : 0;
         for (int c = start; c < cells.Length; c++)

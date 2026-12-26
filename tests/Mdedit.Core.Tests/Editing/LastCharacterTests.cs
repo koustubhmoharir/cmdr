@@ -4,27 +4,37 @@ using Mdedit.Core.Render;
 namespace Mdedit.Core.Tests.Editing;
 
 /// <summary>
-/// Removing a block's last character: the block goes with its separator and a pending block of the same shape is held where it was, which typing
-/// writes back.
+/// Removing a block's last character retains a plain paragraph's empty source line or holds other block shapes in a pending edit.
 /// </summary>
 public sealed class LastCharacterTests
 {
     [Fact]
-    public void Backspace_of_the_last_character_of_a_last_block_removes_it_and_holds_a_paragraph_below_the_previous_one()
+    public void Backspace_of_the_last_character_of_a_last_paragraph_preserves_its_empty_line()
     {
         ViewEditResult.Replacement edit = Edit("a\n\nb", ViewEdit.DeleteBackward(RenderDocument.Parse("a\n\nb"), 4));
 
-        Assert.Equal(new EditCase.Outcome("a", 1), EditCase.Apply("a\n\nb", edit));
-        Assert.Equal(new ViewEditResult.Pending(1, "\n\n", PendingPlacement.Below, string.Empty), edit.Then);
+        Assert.Equal(new EditCase.Outcome("a\n\n", 3), EditCase.Apply("a\n\nb", edit));
+        Assert.Null(edit.Then);
     }
 
     [Fact]
-    public void Delete_of_the_last_character_of_the_first_block_removes_it_and_holds_a_paragraph_above_the_next_one()
+    public void Delete_of_the_last_character_of_the_first_paragraph_preserves_its_empty_line()
     {
         ViewEditResult.Replacement edit = Edit("a\n\nb", ViewEdit.DeleteForward(RenderDocument.Parse("a\n\nb"), 0));
 
-        Assert.Equal(new EditCase.Outcome("b", 0), EditCase.Apply("a\n\nb", edit));
-        Assert.Equal(new ViewEditResult.Pending(0, string.Empty, PendingPlacement.Above, string.Empty, "\n\n"), edit.Then);
+        Assert.Equal(new EditCase.Outcome("\n\nb", 0), EditCase.Apply("a\n\nb", edit));
+        Assert.Null(edit.Then);
+    }
+
+    [Theory]
+    [InlineData("a\n\nb\n\nc", 4, "a\n\n\n\nc", 3)]
+    [InlineData("a\r\n\r\nb\r\n\r\nc", 6, "a\r\n\r\n\r\n\r\nc", 5)]
+    public void Deleting_a_middle_paragraph_preserves_both_separators(string source, int caret, string expected, int expectedCaret)
+    {
+        ViewEditResult.Replacement edit = Edit(source, ViewEdit.DeleteBackward(RenderDocument.Parse(source), caret));
+
+        Assert.Equal(new EditCase.Outcome(expected, expectedCaret), EditCase.Apply(source, edit));
+        Assert.Null(edit.Then);
     }
 
     [Fact]

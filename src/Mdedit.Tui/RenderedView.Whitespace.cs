@@ -42,7 +42,21 @@ internal sealed partial class RenderedView
             if (lineEnd < 0) lineEnd = text.Length;
             if (lineEnd > lastOffset && text[lineEnd - 1] == '\r') lineEnd--;
             bool leading = lineStart < firstOffset && text.AsSpan(lineStart, firstOffset - lineStart).IndexOfAnyExcept(' ') < 0;
-            bool trailing = lastOffset < lineEnd && text.AsSpan(lastOffset, lineEnd - lastOffset).IndexOfAnyExcept(' ') < 0;
+            int trailingEnd = lineEnd;
+            // Two trailing Markdown spaces are a hard-break marker. When a blank source line follows, the layout
+            // represents that break separately, so the marker should not also appear as editable whitespace.
+            int newline = text.IndexOf('\n', lineEnd);
+            if (!IsAsciidoc && newline >= 0 && lineEnd - lastOffset >= 2 &&
+                text.AsSpan(lineEnd - 2, 2).SequenceEqual("  "))
+            {
+                int nextEnd = text.IndexOf('\n', newline + 1);
+                if (nextEnd < 0) nextEnd = text.Length;
+                int nextLength = nextEnd - newline - 1;
+                if (nextLength > 0 && text[nextEnd - 1] == '\r') nextLength--;
+                if (text.AsSpan(newline + 1, nextLength).IndexOfAnyExcept(' ', '\t') < 0)
+                    trailingEnd -= 2;
+            }
+            bool trailing = lastOffset < trailingEnd && text.AsSpan(lastOffset, trailingEnd - lastOffset).IndexOfAnyExcept(' ') < 0;
             if (!leading && !trailing) continue;
             CellStyle style = firstMapped.Style;
             if (leading)
@@ -55,13 +69,13 @@ internal sealed partial class RenderedView
             if (trailing)
             {
                 last = runs[^1];
-                for (int offset = lastOffset; offset < lineEnd; offset++) _editableWhitespace.Add(offset);
-                var cells = Enumerable.Range(lastOffset, lineEnd - lastOffset)
+                for (int offset = lastOffset; offset < trailingEnd; offset++) _editableWhitespace.Add(offset);
+                var cells = Enumerable.Range(lastOffset, trailingEnd - lastOffset)
                     .Select(offset => new Cell(" ", 1, style, offset - block.Start, -1));
                 runs[^1] = last with { Cells = last.Cells.Concat(cells).ToImmutableArray() };
             }
             blocks[i] = block with { Runs = runs.ToImmutable(), End = Math.Max(block.End, lineEnd),
-                ContentKey = block.ContentKey + $"|editable-space:{firstOffset - lineStart}:{lineEnd - lastOffset}" };
+                ContentKey = block.ContentKey + $"|editable-space:{firstOffset - lineStart}:{trailingEnd - lastOffset}" };
         }
         return document with { Blocks = blocks.ToImmutable() };
     }

@@ -5,7 +5,7 @@ namespace Mdedit.Core.Render;
 /// <summary>
 /// The display lines of a whole document at a width, with the source map that joins them to the source. Lines are the
 /// blocks' lines in order, with one blank separator line between consecutive blocks (none between two tight blocks). A
-/// separator belongs to the block before it, so the base offset of every line is the start of its owning block.
+/// separator belongs to the block before it. Editable layouts also map empty rows in source gaps to caret positions.
 /// </summary>
 /// <remarks>
 /// Columns are screen columns: a cell occupies its width from where it starts, and a zero-width cell has the column of the
@@ -15,6 +15,7 @@ namespace Mdedit.Core.Render;
 public sealed class DocumentLayout
 {
     private readonly ImmutableArray<DisplayLine> _lines;
+    private readonly ImmutableDictionary<int, int> _blankLines;
     private readonly ImmutableArray<ImmutableArray<int>> _columns;
     private readonly ImmutableArray<int> _blockStarts;
     private readonly ImmutableArray<int> _blockEnds;
@@ -36,10 +37,12 @@ public sealed class DocumentLayout
         ImmutableArray<int> searchStarts,
         ImmutableArray<int> firstLines,
         ImmutableArray<int> maxEnds,
-        ImmutableArray<BlockLayout> blocks)
+        ImmutableArray<BlockLayout> blocks,
+        ImmutableDictionary<int, int> blankLines)
     {
         Width = width;
         _lines = lines;
+        _blankLines = blankLines;
         _columns = columns;
         _units = folds.Units;
         _unitOfBlock = folds.UnitOfBlock;
@@ -72,7 +75,8 @@ public sealed class DocumentLayout
     /// The keys (absolute start offsets) of the folded fold units. A folded unit hides the blocks after its head, and for a code
     /// unit its code lines; a key that is not the start of a unit is ignored. Null means nothing is folded.
     /// </param>
-    public static DocumentLayout Build(RenderDocument doc, int width, LayoutCache cache, IReadOnlySet<int>? folded = null, int? readingWidth = null, bool wrapCode = true)
+    public static DocumentLayout Build(RenderDocument doc, int width, LayoutCache cache, IReadOnlySet<int>? folded = null,
+        int? readingWidth = null, bool wrapCode = true, bool editable = false, bool asciidoc = false)
     {
         ArgumentNullException.ThrowIfNull(doc);
         ArgumentNullException.ThrowIfNull(cache);
@@ -90,6 +94,69 @@ public sealed class DocumentLayout
         var maxEnds = ImmutableArray.CreateBuilder<int>(doc.Blocks.Length);
         var blocks = ImmutableArray.CreateBuilder<BlockLayout>(doc.Blocks.Length);
         int maxEnd = int.MinValue;
+        var blankLines = ImmutableDictionary.CreateBuilder<int, int>();
+
+        void AddBlank(int offset, int ownerStart)
+        {
+            var cells = LinePrefix.Gutter().Add(new Cell(" ", 1, new CellStyle(StyleRole.Body), offset - ownerStart, -1));
+            blankLines.Add(offset, lines.Count);
+            lines.Add(new DisplayLine(cells, offset - ownerStart, false, cells.Length - 1) { EditableBlank = true });
+            columns.Add(BlockLayout.ColumnsOf(cells));
+        }
+
+        void AddSeparator(RenderBlock owner, RenderBlock next)
+        {
+            ImmutableArray<Cell> separator = LinePrefix.Separator(owner, next);
+            lines.Add(new DisplayLine(separator, owner.End - owner.Start, false, separator.Length));
+            columns.Add(BlockLayout.ColumnsOf(separator));
+        }
+
+        void AddGap(RenderBlock owner, RenderBlock? next, bool showBlanks)
+        {
+            int start = GapStart(doc.Text, owner.End);
+            int end = next == null ? doc.Text.Length : PhysicalLineStart(doc.Text, next.Start);
+            var breaks = showBlanks ? Breaks(doc.Text, start, end) : null;
+            int count = breaks?.Count ?? 0;
+            int first = 0;
+            if (count > 0 && IsHardBreak(doc.Text, start, owner, asciidoc))
+            {
+                // The hard break belongs to the paragraph. Lay out the remaining
+                // gap exactly as it will appear once this line contains text.
+                AddBlank(breaks![first++], owner.Start);
+                count--;
+            }
+
+            if (next != null || count >= 2) AddSeparator(owner, next ?? owner);
+            if (breaks == null) return;
+
+            // A paragraph starts after two line endings. Reserve the separator
+            // before the next block too, unless there is just one extra blank.
+            int limit = next == null ? breaks.Count : breaks.Count - (count == 3 ? 1 : 2);
+            for (int i = first + 1; i < limit; i++) AddBlank(breaks[i], owner.Start);
+            if (next != null && count >= 4) AddSeparator(owner, next);
+        }
+
+        if (editable && doc.Blocks.IsEmpty && doc.Text.Length > 0 &&
+            doc.Text.All(ch => ch is '\r' or '\n'))
+        {
+            var breaks = Breaks(doc.Text, 0, doc.Text.Length);
+            if (breaks is { Count: > 0 })
+            {
+                AddBlank(0, 0);
+                foreach (int offset in breaks) AddBlank(offset, 0);
+            }
+        }
+
+        if (editable && doc.Blocks.Length > 0 && !folds.Hidden[0])
+        {
+            var leading = Breaks(doc.Text, 0, PhysicalLineStart(doc.Text, doc.Blocks[0].Start));
+            if (leading != null && leading.Count >= 1)
+            {
+                AddBlank(0, doc.Blocks[0].Start);
+                for (int i = 0; i < leading.Count - 2; i++) AddBlank(leading[i], doc.Blocks[0].Start);
+                if (leading.Count >= 2) AddSeparator(doc.Blocks[0], doc.Blocks[0]);
+            }
+        }
 
         for (int index = 0; index < doc.Blocks.Length; index++)
         {
@@ -115,12 +182,14 @@ public sealed class DocumentLayout
                 // The separator belongs to this block and is drawn before the next block that is not hidden, so a folded head is
                 // followed by a blank line, and the hidden blocks leave none.
                 int next = NextVisible(folds.Hidden, index + 1);
-                if (next < doc.Blocks.Length && !(block.Tight && doc.Blocks[next].Tight))
+                bool showBlanks = editable && next == index + 1 && folds.FoldedLines[index] == null;
+                if (next == doc.Blocks.Length)
                 {
-                    // The separator is anchored at the end of the block before it, relative to that block's start.
-                    ImmutableArray<Cell> separator = LinePrefix.Separator(block, doc.Blocks[next]);
-                    lines.Add(new DisplayLine(separator, block.End - block.Start, false, separator.Length));
-                    columns.Add(BlockLayout.ColumnsOf(separator));
+                    if (showBlanks) AddGap(block, null, true);
+                }
+                else if (!(block.Tight && doc.Blocks[next].Tight))
+                {
+                    AddGap(block, doc.Blocks[next], showBlanks);
                 }
             }
 
@@ -138,7 +207,47 @@ public sealed class DocumentLayout
             searchStarts.ToImmutable(),
             firstLines.ToImmutable(),
             maxEnds.ToImmutable(),
-            blocks.ToImmutable());
+            blocks.ToImmutable(),
+            blankLines.ToImmutable());
+    }
+
+    // Gap offsets are physical line starts, including CRLF as one break. Non-whitespace indicates hidden markup.
+    private static List<int>? Breaks(string text, int start, int end)
+    {
+        if (start < 0 || end < start || end > text.Length) return null;
+        var result = new List<int>();
+        for (int i = start; i < end; i++)
+        {
+            if (text[i] == '\r' && i + 1 < end && text[i + 1] == '\n') { result.Add(i + 2); i++; }
+            else if (text[i] == '\n') result.Add(i + 1);
+            else if (text[i] != ' ' && text[i] != '\t') return null;
+        }
+        return result;
+    }
+
+    private static int PhysicalLineStart(string text, int offset)
+    {
+        int line = Math.Clamp(offset, 0, text.Length);
+        while (line > 0 && text[line - 1] != '\n') line--;
+        return line;
+    }
+
+    private static int GapStart(string text, int end)
+    {
+        if (end > 0 && end <= text.Length && text[end - 1] == '\n')
+            return end > 1 && text[end - 2] == '\r' ? end - 2 : end - 1;
+        return end;
+    }
+
+    private static bool IsHardBreak(string text, int start, RenderBlock block, bool asciidoc) =>
+        block.Kind == BlockKind.Paragraph && start >= 2 &&
+        text.AsSpan(start - 2, 2).SequenceEqual(asciidoc ? " +" : "  ");
+
+    /// <summary>The source caret offset of an editable blank row, or null on other rows.</summary>
+    public int? BlankOffset(int line)
+    {
+        CheckLine(line);
+        return _lines[line].EditableBlank ? BaseOffset(line) + _lines[line].Anchor : null;
     }
 
     /// <summary>The index of the first block at or after <paramref name="index"/> that is not hidden, or the block count when none is.</summary>
@@ -168,7 +277,7 @@ public sealed class DocumentLayout
     public int BaseOffset(int index)
     {
         CheckLine(index);
-        return _blockStarts[BlockOf(index)];
+        return _blockStarts.IsEmpty ? 0 : _blockStarts[BlockOf(index)];
     }
 
     /// <summary>
@@ -179,8 +288,9 @@ public sealed class DocumentLayout
     public int ScrollWidthOf(int index)
     {
         CheckLine(index);
+        if (_blockStarts.IsEmpty) return 0;
         int block = BlockOf(index);
-        bool separator = index - _firstLines[block] >= _blocks[block].Lines.Length;
+        bool separator = index < _firstLines[block] || index - _firstLines[block] >= _blocks[block].Lines.Length;
         return separator ? 0 : _blocks[block].ScrollWidth;
     }
 
@@ -234,6 +344,8 @@ public sealed class DocumentLayout
         {
             return (0, 0);
         }
+
+        if (_blankLines.TryGetValue(offset, out int blankLine)) return (blankLine, _lines[blankLine].PrefixCells);
 
         // Inside a hidden block, or a folded code block (whose code lines are hidden), the position is the folded head's.
         int owner = LastBlockStartingAt(offset);
@@ -346,6 +458,7 @@ public sealed class DocumentLayout
     public FoldUnit? FoldUnitAt(int line)
     {
         CheckLine(line);
+        if (_blockStarts.IsEmpty) return null;
         int block = BlockOf(line);
         int unit = _unitOfBlock[block];
         if (unit < 0)

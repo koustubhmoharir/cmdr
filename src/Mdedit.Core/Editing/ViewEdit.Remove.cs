@@ -4,15 +4,13 @@ using Mdedit.Core.Render;
 namespace Mdedit.Core.Editing;
 
 /// <summary>
-/// The removal of a block's last character: the block goes with its separator, and a pending block of the same shape (its heading marker, its
-/// item marker, its task box) is held where it was, so that typing writes the block back.
+/// The removal of a block's last character: plain paragraphs leave an empty source line, while other blocks keep their shape in a pending edit.
 /// </summary>
 public static partial class ViewEdit
 {
     /// <summary>
-    /// Removes a block whose last text was removed. Its separator goes with it: the separator after it when there is a block after it (the view
-    /// holds a pending block above the next one), else the one before it (a pending block below the previous one). A document's only block goes with
-    /// its own line, and an inline pending holds its prefix and marker at the line's start.
+    /// Removes a block whose last text was removed. A non-only plain paragraph retains its surrounding line endings. Other blocks
+    /// retain their shape in a pending edit; a document's only block uses an inline pending at the line's start.
     /// </summary>
     /// <param name="doc">The document.</param>
     /// <param name="index">The block whose text is gone.</param>
@@ -27,6 +25,20 @@ public static partial class ViewEdit
         bool item = block.Containers.Length > 0 && IsItem(block.Containers[^1]);
         string shape = BlockMarker(block);
         ImmutableArray<Container> chain = item ? block.Containers[..^1] : block.Containers;
+
+        // A plain paragraph can leave its source-backed empty line in place. Keeping both surrounding
+        // separators lets the editable layout map the caret there without a temporary pending block.
+        if (doc.Blocks.Length > 1 && block.Kind == BlockKind.Paragraph && block.Containers.IsEmpty)
+        {
+            int start = LineStart(text, block.Start);
+            int end = block.End;
+            if (end > start && text[end - 1] == '\n')
+            {
+                end--;
+                if (end > start && text[end - 1] == '\r') end--;
+            }
+            return CommitText(doc, text.Remove(start, end - start), start, expected);
+        }
 
         if (index + 1 < doc.Blocks.Length)
         {

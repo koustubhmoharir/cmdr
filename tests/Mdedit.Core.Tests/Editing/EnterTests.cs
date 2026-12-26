@@ -256,12 +256,12 @@ public sealed class EnterTests
     }
 
     [Fact]
-    public void Enter_over_the_last_text_of_a_block_removes_the_block_and_holds_a_pending_below_the_previous_one()
+    public void Enter_over_a_whole_paragraph_leaves_its_empty_line()
     {
         ViewEditResult.Replacement edit = EditCase.Edit("a\n\nb", ViewEdit.EnterOver(RenderDocument.Parse("a\n\nb"), 3, 4));
 
-        Assert.Equal("a", string.Concat("a\n\nb".AsSpan(0, edit.Start), edit.Text, "a\n\nb".AsSpan(edit.Start + edit.Length)));
-        Assert.Equal(new ViewEditResult.Pending(1, "\n\n", PendingPlacement.Below, string.Empty), edit.Then);
+        Assert.Equal(new EditCase.Outcome("a\n\n", 3), EditCase.Apply("a\n\nb", edit));
+        Assert.Null(edit.Then);
     }
 
     [Fact]

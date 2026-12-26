@@ -122,9 +122,8 @@ internal sealed partial class MainWindow
             return;
         }
 
-        if (_view.SelectionRange is null && HasEmptyPosition)
+        if (_view.SelectionRange is null && EmptyOffset is { } at)
         {
-            int at = _emptySourceOffset;
             string newline = _view.Document.Text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
             string normalized = text.Replace("\r\n", "\n").Replace('\r', '\n').Replace("\n", newline);
             _view.SetPending(null);

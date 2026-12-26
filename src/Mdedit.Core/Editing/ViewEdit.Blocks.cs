@@ -93,6 +93,9 @@ public static partial class ViewEdit
         }
 
         RenderDocument after = RenderDocument.Parse(string.Concat(doc.Text.AsSpan(0, edit.Start), edit.Text, doc.Text.AsSpan(edit.Start + edit.Length)));
+        // Removing all text from a paragraph already leaves an empty editable
+        // line. There is no remaining block at that position to split.
+        if (EditSite.Find(after, edit.Caret) is null && after.Blocks.Length < doc.Blocks.Length) return edit;
         ViewEditResult next = Enter(after, edit.Caret);
         return next switch
         {

@@ -23,8 +23,7 @@ namespace Mdedit.Tui;
 /// own too (see <c>MainWindow.ViewPaste.cs</c>), and a caret move that Enter makes in a table cell writes nothing and is no step.
 /// </para>
 /// <para>
-/// <b>Empty positions.</b> Enter writes a real separator. Where the parser supplies no cell, the view draws
-/// a temporary caret row. Deletion may also leave a prefix to reuse if the next key starts typing again.
+/// <b>Empty positions.</b> Enter writes a real separator. The editable layout maps the empty rows between blocks. Deletion may also leave a prefix to reuse if the next key starts typing again.
 /// </para>
 /// </remarks>
 internal sealed partial class MainWindow
@@ -107,12 +106,11 @@ internal sealed partial class MainWindow
             return false;
         }
 
-        bool stayOnPreviousLine = key == Key.CursorUp && HasEmptyPosition && _emptySeparatorStart != null;
         bool droppedPending = key == Key.Z.WithCtrl && _run is { Group: null } && _view.Pending is not null
             && !ReferenceEquals(_view.Pending, _spaceKept) && !HasEmptyPosition;
         EndRun();
         _view.SetPending(null);
-        return droppedPending || stayOnPreviousLine;
+        return droppedPending;
     }
 
     /// <summary>The last space that was held because the word after it was deleted.</summary>
@@ -187,11 +185,6 @@ internal sealed partial class MainWindow
         else if (result is ViewEditResult.Pending pending)
         {
             var edit = ViewEdit.MaterializeBlock(_view.Document, pending);
-            if (pending.Placement == PendingPlacement.Below && edit.Text is "\n\n" or "\r\n\r\n")
-            {
-                InsertEmptyParagraph(edit.Start, edit.Text);
-                return;
-            }
             ApplyViewEdit(edit, RunKind.Structure, shared: null, typedSpace: false);
             ActivateEmptyPosition(edit.Caret, pending.DisplayText, pending.Placement);
         }
@@ -212,16 +205,15 @@ internal sealed partial class MainWindow
     private void DeleteInView(bool backward)
     {
         RunKind kind = backward ? RunKind.Backspace : RunKind.Delete;
-        if (HasEmptyPosition)
+        if (!HasPendingPrefix && _view.BlankCaret is { } blank)
         {
-            int at = _emptySourceOffset;
+            DeleteBlank(blank, backward);
+            return;
+        }
+        if (HasPendingPrefix)
+        {
+            int at = _prefixOffset;
             _view.SetPending(null);
-            if (backward && _emptySeparatorStart is { } separator)
-            {
-                ApplyViewEdit(new ViewEditResult.Replacement(separator, at - separator, string.Empty, separator), kind, null, false);
-                EndRun();
-                return;
-            }
             if (backward && at > 0)
             {
                 string text = _view.Document.Text;
@@ -395,6 +387,7 @@ internal sealed partial class MainWindow
     /// <param name="typedSpace">Whether the typed text is a space.</param>
     private void WriteReplacement(ViewEditResult.Replacement edit, RunKind kind, object? shared, bool typedSpace)
     {
+        edit = SeparateFollowingParagraph(edit);
         object group = shared ?? new object();
         UndoStack stack = _editor.Buffer.UndoStack;
         if (shared is null)

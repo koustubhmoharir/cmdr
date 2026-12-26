@@ -36,6 +36,7 @@ internal sealed partial class RenderedView
 
     private int? _readingWidth = 100;
     private bool _wrapCode = true;
+    internal bool IsAsciidoc { get; init; }
 
     internal void SetReadingWidth(int? readingWidth, bool wrapCode)
     {
@@ -53,7 +54,7 @@ internal sealed partial class RenderedView
     /// </summary>
     private DocumentLayout BuildLayout(int width)
     {
-        DocumentLayout layout = DocumentLayout.Build(EditableFormatted ? WithEditableWhitespace(_document) : _document, width, _cache, _folded, _readingWidth, _wrapCode);
+        DocumentLayout layout = DocumentLayout.Build(EditableFormatted ? WithEditableWhitespace(_document) : _document, width, _cache, _folded, _readingWidth, _wrapCode, editable: EditableFormatted, asciidoc: IsAsciidoc);
         SetScrollRanges(layout);
         return layout;
     }
@@ -113,6 +114,7 @@ internal sealed partial class RenderedView
     /// <summary>The horizontal offset of a line's block: 0 when the block does not scroll, or the line has no content (a blank separator).</summary>
     private int ShiftOf(int line)
     {
+        if (Built.BlankOffset(line) is not null) return 0;
         int key = Built.BaseOffset(line);
         return _maxShift.ContainsKey(key) && ContentWidthOf(Built.Line(line)) > 0 ? _shift.GetValueOrDefault(key) : 0;
     }
@@ -169,6 +171,7 @@ internal sealed partial class RenderedView
     /// <param name="delta">The columns to move by; negative to the left.</param>
     private bool ScrollBlock(int line, int delta)
     {
+        if (Built.BlankOffset(line) is not null) return false;
         int key = Built.BaseOffset(line);
         if (!_maxShift.TryGetValue(key, out int max) || ContentWidthOf(Built.Line(line)) == 0)
         {
@@ -208,6 +211,7 @@ internal sealed partial class RenderedView
     /// <param name="width">The span's width in columns, at least 1.</param>
     private void EnsureColumnVisible(int line, int column, int width)
     {
+        if (Built.BlankOffset(line) is not null) return;
         DisplayLine display = Built.Line(line);
         int prefix = PrefixWidthOf(display);
         int key = Built.BaseOffset(line);

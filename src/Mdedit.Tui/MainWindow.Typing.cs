@@ -185,6 +185,7 @@ internal sealed partial class MainWindow
     // The intermediate state belongs to undo history. Render only the completed formatting.
     private void WriteRecognizedTyping(ViewEditResult.Replacement literal, ViewEditResult.Replacement format)
     {
+        literal = SeparateFollowingParagraph(literal);
         var stack = _editor.Buffer.UndoStack;
         stack.StartUndoGroup(new object());
         _editor.Buffer.Replace(literal.Start, literal.Length, literal.Text);

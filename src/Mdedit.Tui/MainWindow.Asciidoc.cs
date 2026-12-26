@@ -12,7 +12,7 @@ internal sealed partial class MainWindow
 {
     private bool IsAsciidoc => _syntax is AsciidocSyntax;
     private AsciidocStyle? _asciidocStyle;
-    private int AsciidocCaret => HasEmptyPosition ? _emptySourceOffset : _view.InsertionOffset;
+    private int AsciidocCaret => EmptyOffset ?? _view.InsertionOffset;
     private FormatSource AsciidocSource => new(_view.Document.Text, _view.Document, s => FormatSource.Of(_syntax, s));
 
     private void SetTypingStyle(Func<AsciidocStyle, AsciidocStyle> change)

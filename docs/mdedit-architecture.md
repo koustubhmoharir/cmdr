@@ -598,9 +598,22 @@ Generated references have source ranges for atomic edits. Included text stays re
 
 `MarkdownTyping` plans a literal insertion followed by an optional formatting replacement. The
 window writes these as separate undo groups. Spaces and paragraph separators reach the buffer
-immediately. Where the parser has no cell for a new paragraph, a temporary row displays its
-source-backed caret. A pending prefix can still be reused after deletion. For edits that cannot
+immediately. A pending prefix can still be reused after deletion. For edits that cannot
 be mapped safely, the local source editor commits a bounded replacement or discards its draft.
+
+### Paragraph spacing in the editable layout
+
+Both syntaxes use `DocumentLayout` to map the physical line starts between adjacent visible
+blocks. A paragraph separator occupies one display row and has no caret stop. An editable
+blank has a mapped cell after the gutter and a single caret position. The layout indexes
+that position in both directions. It survives reflow, undo, reopening and source switches
+without storing the key sequence that produced it. Read mode keeps normal block spacing.
+
+For example, `a\n\n\n\nb` has a separator, an empty position at offset 3, and a separator
+between the two paragraphs. A further Enter inserts one line ending. Filling the resulting
+extra line keeps the normal spacing before the next paragraph. A hard break uses Markdown
+trailing spaces or the AsciiDoc plus marker and maps the next line directly below the text.
+Folded content and intervening source directives do not supply editable positions.
 
 ## Rendered-view editing (M6)
 
@@ -754,7 +767,8 @@ pure functions, one replacement, a reparse and a verification, a refusal otherwi
 - **Inside a block**: Backspace at the start of a line after a hard break removes the break (backslash or trailing spaces)
   and joins the lines; Delete at the end of such a line does the same; in a code block they join the lines. A selection
   across lines of one block is removed with the breaks between them.
-- **A block's last character**: removing it removes the block with its separator, and holds a pending block of the same
+- **A block's last character** leaves the surrounding separators intact for a plain paragraph.
+  For a heading or item, removal holds a pending block of the same
   shape where it was (a heading's marker, an item's marker), so typing writes the block back and a caret move leaves it
   gone. This replaces M6a's refusal.
 - **Pending results** gain a placement: `Inline` (M6a's held spaces), `Below` (a new line under the caret's screen line)
@@ -784,7 +798,7 @@ of a new ordered item is the old number plus one, and an Above item keeps the ol
 a task item's new item is unchecked (`[ ] `, drawn as `[ ] `); Backspace at a heading's start removes its `#` marker; a hard break or code line join
 removes the break and the next line's prefix with nothing between; a soft break removal does the same, which fixes the M6a bug where deleting a soft
 break inside a quote or a list item left the next line's prefix behind; a refusal with an empty message means nothing is before or after the block; a
-block whose last character is removed goes with its separator, and the pending holds its marker (a heading's `#`, a task box) so that typing writes it
+heading or item whose last character is removed goes with its separator, and the pending holds its marker (a heading's `#`, a task box) so that typing writes it
 back. A split escapes the new block's first text where it would be block syntax (a list marker, a heading, a quote, a rule; a number's `.` or `)`
 after its digits), as typing there would: the backslash goes before that character, and the caret follows the text. The spaces on either side of a split
 are not written, since Markdown would strip them at the edges of the two blocks. A typed space into a pending block

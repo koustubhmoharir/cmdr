@@ -62,7 +62,7 @@ internal sealed partial class RenderedView
     }
 
     /// <summary>Whether the document has no block, so that it has no caret stop: its caret is on the empty line the view draws.</summary>
-    private bool IsEmptyDocument => _document.Blocks.Length == 0;
+    private bool IsEmptyDocument => _document.Blocks.Length == 0 && LineCount == 0;
 
     /// <summary>Whether the view draws a virtual line: an empty document's line, or a block pending with a cursor (see the remarks of the class).</summary>
     private bool HasVirtualLine => IsEmptyDocument || (Pending is { Placement: not PendingPlacement.Inline } && HasCursor);
