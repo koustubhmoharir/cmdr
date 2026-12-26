@@ -171,7 +171,7 @@ internal sealed partial class MainWindow
         if (_view.SelectionRange is null && EnterAtEmptyPosition()) return;
 
         ViewEditResult result = _view.SelectionRange is { } selection
-            ? ViewEdit.EnterOver(_view.Document, selection.Start, selection.End)
+            ? ViewEdit.EnterOver(_view.SelectionDocument(selection.Start, selection.End), selection.Start, selection.End)
             : ViewEdit.Enter(_view.Document, _view.CursorOffset, _view.Pending);
         _view.SetPending(null);
         if (result is ViewEditResult.Replacement { Then.Placement: not PendingPlacement.Inline } combined)

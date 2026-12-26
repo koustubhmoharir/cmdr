@@ -15,7 +15,7 @@ internal sealed partial class RenderedView
     // A word or selection may include edge spaces absent from the parser's runs.
     // Use the same cells the user selected, keeping unrelated blocks canonical
     // for the post-edit structure check.
-    private RenderDocument SelectionDocument(int start, int end)
+    internal RenderDocument SelectionDocument(int start, int end)
     {
         if (!_editableWhitespace.Any(offset => start <= offset && offset < end)) return _document;
         var projected = EditableWhitespace.Project(_document, markdown: !IsAsciidoc);

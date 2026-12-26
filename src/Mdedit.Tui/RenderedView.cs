@@ -1750,7 +1750,10 @@ internal sealed partial class RenderedView : View
             }
             else
             {
-                attribute = MdColors.For(cell.Style, normal);
+                var style = cell.Style;
+                if (cell.IsMapped && Leaf is { } leaf)
+                    style = style with { Inline = style.Inline | leaf.AdditionalStyle(baseOffset + cell.Offset) };
+                attribute = MdColors.For(style, normal);
             }
 
             if (cell.IsMapped && colors != null && colors.TryGetValue(cell.Offset, out var color))

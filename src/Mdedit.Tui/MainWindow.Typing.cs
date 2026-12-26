@@ -170,7 +170,7 @@ internal sealed partial class MainWindow
     {
         if (!CanPlanTyping()) return false;
         var plan = PlanMarkdownPaste(_view.InsertionOffset, text);
-        if (plan.Format is null) return false;
+        if (plan.Format is null && plan.Literal.Length == 0) return false;
         WriteTypingPlan(plan, null, false);
         EndRun();
         return true;
@@ -178,6 +178,14 @@ internal sealed partial class MainWindow
 
     private void WriteTypingPlan(MarkdownTypingPlan plan, object? shared, bool typedSpace)
     {
+        if (plan.Live is { } live)
+        {
+            var previous = EditableText.At(FormattedSource, _view.InsertionOffset, false, _view.Leaf);
+            WriteReplacement(plan.Literal, RunKind.Typing, shared, typedSpace, previous, live);
+            _view.Leaf = live;
+            _view.SetNeedsDraw();
+            return;
+        }
         if (plan.Format is not { } format)
         {
             ApplyViewEdit(plan.Literal, RunKind.Typing, shared, typedSpace);

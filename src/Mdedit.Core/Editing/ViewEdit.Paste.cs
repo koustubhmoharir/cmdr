@@ -44,13 +44,35 @@ public static partial class ViewEdit
             return PasteAt(doc, start, text, pending);
         }
 
+        int first = EditSite.BlockAt(doc, start), last = EditSite.BlockAt(doc, end);
+        // Plain paragraphs map directly. Replacing the whole paragraph must
+        // not delete its container and choose a different target for the paste.
+        if (first >= 0 && last >= first && doc.Blocks[first..(last + 1)].All(block =>
+            block.Kind == BlockKind.Paragraph && block.Containers.IsEmpty && block.InlineSpans.IsEmpty &&
+            doc.Text.AsSpan(block.Start, block.End - block.Start).SequenceEqual(BlockText.Of(block))))
+        {
+            string inserted = text.ReplaceLineEndings(LineEnding.Of(doc.Text));
+            return CheckedPaste(doc, doc.Text.Remove(start, end - start).Insert(start, inserted),
+                start + inserted.Length, first, doc.Blocks.Length - last - 1);
+        }
+
         ViewEditResult removal = ReplaceSelection(doc, start, end, string.Empty);
         if (removal is not ViewEditResult.Replacement cut)
         {
             return removal;
         }
 
-        RenderDocument after = RenderDocument.Parse(string.Concat(doc.Text.AsSpan(0, cut.Start), cut.Text, doc.Text.AsSpan(cut.Start + cut.Length)));
+        string remaining = string.Concat(doc.Text.AsSpan(0, cut.Start), cut.Text, doc.Text.AsSpan(cut.Start + cut.Length));
+        if (cut.Then == null && first >= 0 && first == last && doc.Blocks[first].Kind != BlockKind.Table)
+        {
+            RenderBlock block = doc.Blocks[first];
+            string prefix = EditSource.Continuation(block.Containers) + (block.Kind == BlockKind.Code && IsIndentedCode(doc, block) ? "    " : string.Empty);
+            string inserted = Lines(Regex.Split(text, "\r\n|\r|\n"), LineEnding.Of(doc.Text), prefix);
+            string combined = remaining.Insert(cut.Caret, inserted);
+            return CheckedPaste(doc, combined, cut.Caret + inserted.Length, first, doc.Blocks.Length - first - 1);
+        }
+
+        RenderDocument after = RenderDocument.Parse(remaining);
         ViewEditResult paste = PasteAt(after, cut.Caret, text, cut.Then);
         return paste is ViewEditResult.Replacement pasted ? Combine(doc, cut, pasted) : paste;
     }
@@ -94,24 +116,28 @@ public static partial class ViewEdit
             return Written(doc, at, body + above.Tail, at + body.Length, prefix: over.BlockIndex, suffix: doc.Blocks.Length - over.BlockIndex);
         }
 
-        if (EditSite.Find(doc, caret) is not { } site)
+        Site? site = EditSite.Find(doc, caret);
+        int blockIndex = site?.BlockIndex ?? EditSite.BlockAt(doc, caret);
+        if (blockIndex < 0)
         {
             return Refuse(EditMessages.NoPlace);
         }
 
-        RenderBlock block = doc.Blocks[site.BlockIndex];
+        RenderBlock block = doc.Blocks[blockIndex];
         string held = pending is { Placement: PendingPlacement.Inline } inline && inline.Offset == caret ? inline.SourceText : string.Empty;
         if (block.Kind == BlockKind.Table)
         {
             // A value copied from a cell or a line often ends in a line break, which is dropped; any other break makes it more than one line.
             string[] cell = lines.Length == 2 && lines[1].Length == 0 ? lines[..1] : lines;
-            return cell.Length > 1 ? Refuse(EditMessages.CellOneLine) : PasteCell(doc, site, held + Escaped(cell[0]));
+            if (cell.Length > 1) return Refuse(EditMessages.CellOneLine);
+            return site is null ? Refuse(EditMessages.NoPlace) : PasteCell(doc, site, held + Escaped(cell[0]));
         }
 
-        int insertion = InsertionAt(doc, site);
+        int insertion = block.Kind is BlockKind.Paragraph or BlockKind.Heading
+            ? EditSite.EscapeStart(doc, block, caret) : site != null ? InsertionAt(doc, site) : caret;
         string prefix = EditSource.Continuation(block.Containers) + (block.Kind == BlockKind.Code && IsIndentedCode(doc, block) ? "    " : string.Empty);
         string written = held + Lines(lines, newline, prefix);
-        return Written(doc, insertion, written, insertion + written.Length, prefix: site.BlockIndex, suffix: doc.Blocks.Length - site.BlockIndex - 1);
+        return Written(doc, insertion, written, insertion + written.Length, prefix: blockIndex, suffix: doc.Blocks.Length - blockIndex - 1);
     }
 
     /// <summary>
@@ -127,7 +153,11 @@ public static partial class ViewEdit
     /// <param name="suffix">The number of blocks after the pasted range, which must be unchanged.</param>
     private static ViewEditResult Written(RenderDocument doc, int at, string written, int caret, int prefix, int suffix)
     {
-        string text = doc.Text.Insert(at, written);
+        return CheckedPaste(doc, doc.Text.Insert(at, written), caret, prefix, suffix);
+    }
+
+    private static ViewEditResult CheckedPaste(RenderDocument doc, string text, int caret, int prefix, int suffix)
+    {
         if (!Surrounded(doc, RenderDocument.Parse(text), prefix, suffix))
         {
             return Refuse(EditMessages.CantEdit);

@@ -38,6 +38,37 @@ public sealed class EditableText
         displaced = closing.Length == 0 ? 0 : text.Length - text.AsSpan().TrimEnd(' ').Length;
     }
 
+    // The unstyled run owns any still-live punctuation on its neighbouring
+    // span. Keeping the original fragment lets deletion undo the displacement
+    // exactly, including the author's choice of emphasis delimiters.
+    private sealed record Edge(string Original, string Projected, int Start, bool Before, int Count, InlineStyle Style);
+    private Edge? Boundary { get; init; }
+
+    internal static EditableText OutsideEmphasis(string original, string projected, int start, bool before,
+        string inserted, int count, InlineStyle style) =>
+        new(new object(), inserted, inserted.Length, before ? start : start + projected.Length, [], "", false, false)
+        {
+            Boundary = new(original, projected, start, before, count, style)
+        };
+
+    public InlineStyle AdditionalStyle(int offset)
+    {
+        if (Boundary is not { } edge) return InlineStyle.None;
+        int first = edge.Before ? Caret : start - edge.Count;
+        return first <= offset && offset < first + edge.Count ? edge.Style : InlineStyle.None;
+    }
+
+    public ViewEditResult.Replacement? DeleteAdjacentText(int? wordStart)
+    {
+        if (Boundary is not { } edge || Position == 0) return null;
+        int from = wordStart ?? start + StringInfo.ParseCombiningCharacters(Text)[^1];
+        if (from != start) return null;
+        string current = edge.Before ? Text + edge.Projected : edge.Projected + Text;
+        var change = TextChange.Of(current, edge.Original);
+        return new(edge.Start + change.Start, change.Length, change.Text,
+            edge.Before ? edge.Start : edge.Start + edge.Original.Length);
+    }
+
     public object Identity { get; }
     public string Text { get; }
     public int Position { get; }
@@ -72,7 +103,7 @@ public sealed class EditableText
             {
                 if (caret <= outer) right = Math.Min(right, outer);
                 else left = Math.Max(left, end);
-                if ((caret == outer || caret == end) && (asciidoc || span.Opener.StartsWith('_'))) constrained = true;
+                if ((caret == outer || caret == end) && (asciidoc || span.Kind is InlineSpanKind.Emphasis or InlineSpanKind.Strong)) constrained = true;
                 continue;
             }
             if (caret < first || caret > last || span.Kind is not (InlineSpanKind.Strong or
@@ -99,6 +130,12 @@ public sealed class EditableText
     public TextTransaction? Insert(string typed)
     {
         if (typed.Length == 0 || typed.Any(c => c is '\r' or '\n' or '\t')) return null;
+        // A separator before the opener restores its original flanking.
+        if (Boundary is { Before: true } edge && typed == " ")
+        {
+            var next = new EditableText(Identity, Text + typed, Position + 1, start, formats, "", true, false);
+            return new(new(Caret, edge.Projected.Length, typed + edge.Original, next.Caret), next);
+        }
         if (!HasUnnormalizedStyle && (typed.Any(c => !char.IsLetterOrDigit(c) && c != ' ') ||
             constrainedEdge && typed[0] != ' ')) return null;
         if (typed[0] == ' ' && closing.Length == 0 && (Position == 0 ||
@@ -118,7 +155,13 @@ public sealed class EditableText
 
     public TextTransaction? Backspace()
     {
-        if (Position == 0 || closing.Length == 0) return null;
+        if (Position == 0) return null;
+        if (Boundary != null)
+        {
+            int from = StringInfo.ParseCombiningCharacters(Text)[^1];
+            return Replace(from, Position - from, "");
+        }
+        if (closing.Length == 0) return null;
         if (Position > Text.Length - displaced) return Replace(Position - 1, 1, "");
         int previous = StringInfo.ParseCombiningCharacters(Text[..Position])[^1];
         return DeleteBackTo(start + previous);
@@ -139,7 +182,7 @@ public sealed class EditableText
     {
         string changed = Text.Remove(at, length).Insert(at, inserted);
         var ranges = Array.ConvertAll(formats, m => m with { End = m.End + inserted.Length - length });
-        var after = new EditableText(Identity, changed, at + inserted.Length, start, ranges, closing, false, asciidoc);
+        var after = new EditableText(Identity, changed, at + inserted.Length, start, ranges, closing, false, asciidoc) { Boundary = Boundary };
         // Diff only the affected tail. Identical surrounding source, including authored
         // HTML and alternate delimiter spellings, is never passed through a serializer.
         if (displaced == 0 && after.displaced == 0)

@@ -389,6 +389,11 @@ For example, type a space and then `two` at the underlined end of **one** to get
 Right leaves the phrase. If you save or switch modes while the spaces are still at the
 end, they stay in the document outside the closing marks.
 
+Some Markdown styles need a word boundary. If you type `a` directly after **Comment:**
+with the underline off, the colon stays bold while you type. Moving away, saving or switching
+modes leaves the colon outside the bold phrase so the Markdown remains valid as `**Comment**:a`.
+Deleting the new text before leaving restores the original formatting.
+
 You can type Markdown directly. Try `**hello**`, `*hello*`, backticks around code, or `#` followed by a
 space at the beginning of a line. Completing the syntax applies the formatting. **Ctrl+Z** once restores
 the literal characters, including the markers. **Ctrl+Y** reapplies the formatting. The source uses escapes

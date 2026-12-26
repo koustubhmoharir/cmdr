@@ -5,7 +5,10 @@ using Mdedit.Core.Render;
 namespace Mdedit.Core.Editing;
 
 /// <summary>The literal insertion and, when a completed construct is recognized, its formatting edit.</summary>
-public sealed record MarkdownTypingPlan(ViewEditResult.Replacement Literal, ViewEditResult.Replacement? Format);
+public sealed record MarkdownTypingPlan(ViewEditResult.Replacement Literal, ViewEditResult.Replacement? Format)
+{
+    public EditableText? Live { get; init; }
+}
 
 /// <summary>Plans literal typing followed by an optional Markdown recognition edit.</summary>
 public static class MarkdownTyping
@@ -34,8 +37,8 @@ public static class MarkdownTyping
         }
         string literalText = inserted.ToString();
         var literal = new ViewEditResult.Replacement(insertionOffset, 0, literalText, insertionOffset + literalText.Length);
-        if (preserveAdjacent && !raw && block != null && typed.Length > 0 && PreserveAdjacentUnderscore(document, block, insertionOffset, literalText) is { } preserved)
-            return new(preserved, null);
+        if (preserveAdjacent && !raw && block != null && typed.Length > 0 && AdjacentEmphasis(document, block, insertionOffset, literalText) is { } preserved)
+            return preserved;
 
         if (raw || typed.Length == 0 || (typed.Length == 1 && !"*_~` )".Contains(typed[0])) ||
             (block != null && block.Kind is not (BlockKind.Paragraph or BlockKind.Heading)))
@@ -98,39 +101,77 @@ public static class MarkdownTyping
         return new(literal, new ViewEditResult.Replacement(start, caret - start, replacement, start + replacement.Length));
     }
 
-    /// <summary>Changes underscore delimiters only when adjacent typing would otherwise break the existing span.</summary>
-    private static ViewEditResult.Replacement? PreserveAdjacentUnderscore(RenderDocument document, RenderBlock block, int at, string inserted)
+    // Delimiter flanking is a serialization constraint. A word immediately outside
+    // _word_ needs asterisks. At **word:** even an asterisk cannot close before
+    // a letter. Keep the punctuation styled in the live run and project it just
+    // outside the marks until the caret leaves or the boundary becomes legal.
+    private static MarkdownTypingPlan? AdjacentEmphasis(RenderDocument document, RenderBlock block, int at, string inserted)
     {
-        foreach (InlineSpan span in block.InlineSpans)
+        foreach (var span in block.InlineSpans)
         {
-            if (span.Kind is not (InlineSpanKind.Emphasis or InlineSpanKind.Strong) ||
-                span.Opener is not ("_" or "__") || span.Closer != span.Opener)
-                continue;
-
-            int start = block.Start + span.OuterStart;
-            int end = block.Start + span.OuterEnd;
+            if (span.Kind is not (InlineSpanKind.Emphasis or InlineSpanKind.Strong)) continue;
+            int start = block.Start + span.OuterStart, end = block.Start + span.OuterEnd;
             if (at != start && at != end) continue;
-
             bool before = at == start;
-            string literal = document.Text.Insert(at, inserted);
-            int shiftedStart = start + (before ? inserted.Length : 0);
-            if (HasSpan(literal, shiftedStart, end - start, span.Kind)) continue;
+            char adjacent = before ? inserted[^1] : inserted[0];
+            if (char.IsWhiteSpace(adjacent)) continue;
+            int shifted = start + (before ? inserted.Length : 0);
+            if (HasSpan(RenderDocument.Parse(document.Text.Insert(at, inserted)), shifted, end - start, span.Kind)) continue;
 
-            string marker = new('*', span.Opener.Length);
-            string inner = document.Text[(block.Start + span.InnerStart)..(block.Start + span.InnerEnd)];
-            string formatted = marker + inner + marker;
-            string replacement = before ? inserted + formatted : formatted + inserted;
-            string candidate = document.Text[..start] + replacement + document.Text[end..];
-            if (!HasSpan(candidate, shiftedStart, formatted.Length, span.Kind)) continue;
+            // Treat coextensive nested marks as a stack. Punctuation belongs
+            // to the entire stack, including both marks in ***word!***.
+            var stack = new List<InlineSpan> { span };
+            while (block.InlineSpans.FirstOrDefault(s => s.OuterStart == stack[^1].InnerStart &&
+                s.OuterEnd == stack[^1].InnerEnd && s.Kind is InlineSpanKind.Strong or InlineSpanKind.Emphasis) is { } child)
+                stack.Add(child);
+
+            string original = document.Text[start..end];
+            int open = stack[^1].InnerStart - span.OuterStart;
+            int close = span.OuterEnd - stack[^1].InnerEnd;
+            string inner = original[open..^close];
+            int count = 0;
+            while (count < inner.Length)
+            {
+                char c = before ? inner[count] : inner[inner.Length - count - 1];
+                if (!char.IsPunctuation(c) && !char.IsSymbol(c) && !char.IsWhiteSpace(c)) break;
+                count++;
+            }
+
+            int left = before ? count : 0;
+            int right = before ? inner.Length : inner.Length - count;
+            string content = inner[left..right];
+            // Keep authored delimiters around the remaining word where possible.
+            string formatted = count == 0 ? new string('*', open) + inner + new string('*', close)
+                : content.Length == 0 ? "" : original[..open] + content + original[^close..];
+            string projected = inner[..left] + formatted + inner[right..];
+            string replacement = before ? inserted + projected : projected + inserted;
+            var candidate = RenderDocument.Parse(document.Text[..start] + replacement + document.Text[end..]);
+            if (formatted.Length > 0 && stack.Any(s => !HasSpan(candidate, shifted + left + s.OuterStart - span.OuterStart,
+                s.OuterEnd - s.OuterStart - count, s.Kind))) continue;
+            if (!PreservesText(document, candidate, block, at, inserted)) continue;
 
             int caret = before ? start + inserted.Length : start + replacement.Length;
-            return new ViewEditResult.Replacement(start, end - start, replacement, caret);
+            var change = TextChange.Of(original, replacement);
+            var plan = new MarkdownTypingPlan(new(start + change.Start, change.Length, change.Text, caret), null);
+            if (count == 0) return plan;
+            var style = InlineStyle.None;
+            foreach (var mark in stack)
+                style |= mark.Kind == InlineSpanKind.Strong ? InlineStyle.Strong : InlineStyle.Emphasis;
+            return plan with { Live = EditableText.OutsideEmphasis(original, projected, start, before, inserted, count, style) };
         }
-
         return null;
     }
 
-    private static bool HasSpan(string source, int start, int length, InlineSpanKind kind) =>
-        RenderDocument.Parse(source).Blocks.Any(block => block.InlineSpans.Any(span => span.Kind == kind &&
+    private static bool PreservesText(RenderDocument document, RenderDocument candidate, RenderBlock block, int at, string inserted)
+    {
+        var (before, after) = BlockText.Split(block, at);
+        var shapes = BlockShape.Of(document).ToArray();
+        int index = document.Blocks.IndexOf(block);
+        shapes[index] = shapes[index] with { Text = before + inserted + after };
+        return EditVerifier.Holds(shapes, candidate);
+    }
+
+    private static bool HasSpan(RenderDocument source, int start, int length, InlineSpanKind kind) =>
+        source.Blocks.Any(block => block.InlineSpans.Any(span => span.Kind == kind &&
             block.Start + span.OuterStart == start && block.Start + span.OuterEnd == start + length));
 }

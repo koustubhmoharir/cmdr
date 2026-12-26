@@ -145,14 +145,14 @@ internal sealed partial class MainWindow
         _view.SetPending(null);
         RenderDocument document = _view.Document;
         ViewEditResult result = _view.SelectionRange is { } selection
-            ? ViewEdit.Paste(document, selection.Start, selection.End, text, pending)
-            : ViewEdit.Paste(document, _view.CursorOffset, _view.CursorOffset, text, pending);
+            ? ViewEdit.Paste(_view.SelectionDocument(selection.Start, selection.End), selection.Start, selection.End, text, pending)
+            : ViewEdit.Paste(document, _view.InsertionOffset, _view.InsertionOffset, text, pending);
         if (result is ViewEditResult.Refusal { Message.Length: 0 })
         {
             return;
         }
 
-        ApplyViewEdit(result, RunKind.ParagraphSplit, shared: null, typedSpace: false);
+        ApplyViewEdit(result, RunKind.Structure, shared: null, typedSpace: false);
         EndRun();
     }
 

@@ -60,9 +60,15 @@ internal sealed partial class MainWindow
             HasEmptyPosition || (IsAsciidoc && ProtectedAsciidoc())) return false;
         var leaf = EditableText.At(FormattedSource, _view.InsertionOffset, IsAsciidoc, _view.Leaf);
         if (leaf == null) return false;
-        var deletion = word
-            ? _view.WordRange(false) is { } range ? leaf.DeleteBackTo(range.Start) : null
-            : leaf.Backspace();
+        int? wordStart = word ? _view.WordRange(false)?.Start : null;
+        if (word && wordStart == null) return false;
+        if (leaf.DeleteAdjacentText(wordStart) is { } restore)
+        {
+            WriteReplacement(restore, RunKind.Backspace, SharedGroup(RunKind.Backspace, false), false, leaf);
+            EndRun();
+            return true;
+        }
+        var deletion = wordStart is int from ? leaf.DeleteBackTo(from) : leaf.Backspace();
         if (deletion == null) return false;
         if (word) EndRun();
         WriteLeaf(leaf, deletion, RunKind.Backspace, false);
