@@ -20,6 +20,9 @@ internal static class MdColors
     /// <summary>The colour of a level 1 heading.</summary>
     public static readonly Color HeadingOne = new(0xE5, 0xC0, 0x7B);
 
+    internal static readonly Color ActiveInline = new(0xE5, 0xC0, 0x7B);
+    internal static readonly Color ActiveNested = new(0xC6, 0x78, 0xDD);
+
     /// <summary>The colour of a level 2 heading.</summary>
     public static readonly Color HeadingTwo = new(0x61, 0xAF, 0xEF);
 

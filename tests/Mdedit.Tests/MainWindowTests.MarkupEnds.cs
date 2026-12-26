@@ -23,6 +23,8 @@ public sealed partial class MainWindowTests
                 app.Keyboard.RaiseKeyDownEvent(new Key('d'));
                 Assert.Equal(text + "\nd\n", window.Editor.Buffer.Text);
                 app.Keyboard.RaiseKeyDownEvent(Key.Z.WithCtrl);
+                Assert.Equal(text + "\n\n", window.Editor.Buffer.Text);
+                app.Keyboard.RaiseKeyDownEvent(Key.Z.WithCtrl);
                 Assert.Equal(text, window.Editor.Buffer.Text);
             },
             (_, window) => window.View.PlaceCaret(Index(text, "c") + 1, null),
@@ -31,6 +33,8 @@ public sealed partial class MainWindowTests
             {
                 AnswerInlineCode(app, "e", shown);
                 Assert.Equal(text + "\n`e`\n", window.Editor.Buffer.Text);
+                app.Keyboard.RaiseKeyDownEvent(Key.Z.WithCtrl);
+                Assert.Equal(text + "\n\n", window.Editor.Buffer.Text);
                 app.Keyboard.RaiseKeyDownEvent(Key.Z.WithCtrl);
             });
 

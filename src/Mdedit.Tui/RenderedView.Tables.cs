@@ -53,7 +53,7 @@ internal sealed partial class RenderedView
     /// </summary>
     private DocumentLayout BuildLayout(int width)
     {
-        DocumentLayout layout = DocumentLayout.Build(_document, width, _cache, _folded, _readingWidth, _wrapCode);
+        DocumentLayout layout = DocumentLayout.Build(EditableMarkdown ? WithEditableWhitespace(_document) : _document, width, _cache, _folded, _readingWidth, _wrapCode);
         SetScrollRanges(layout);
         return layout;
     }

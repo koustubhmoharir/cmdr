@@ -33,6 +33,26 @@ public sealed partial class MainWindowTests
     private const string WithCode = "Before.\n\n```\nfirst\nsecond\n```\n\nAfter.\n";
 
     [Fact]
+    public void Paste_preserves_all_formatting_on_a_line()
+    {
+        const string pasted = "**one** and *two*";
+        Session session = Run(Opened("notes.md", Sentence), PasteWidth, PasteHeight,
+            (_, window) => window.View.PlaceCaret(Index(Sentence, "beta"), null),
+            (app, _) => app.RaisePasteEvent(pasted));
+        Assert.Equal("Alpha " + pasted + "beta gamma.\n", session.Window.Editor.Buffer.Text);
+    }
+
+    [Fact]
+    public void Paste_after_enter_uses_the_new_empty_position()
+    {
+        Session session = Run(Opened("notes.md", "one\n"), PasteWidth, PasteHeight,
+            (_, window) => window.View.PlaceCaret(3, null),
+            (app, _) => app.Keyboard.RaiseKeyDownEvent(Key.Enter),
+            (app, _) => app.RaisePasteEvent("two"));
+        Assert.Equal("one\n\ntwo\n", session.Window.Editor.Buffer.Text);
+    }
+
+    [Fact]
     public void A_bracketed_paste_of_one_line_is_written_as_Markdown_source_at_the_caret()
     {
         Session session = Run(

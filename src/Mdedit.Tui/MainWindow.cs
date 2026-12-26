@@ -290,6 +290,12 @@ internal sealed partial class MainWindow : Window, ISearchHost
         _view.RowsChanged += _gutter.Refresh;
         _view.KeyPressed += ClearMessage;
         _view.CommandPressed += EndRun;
+        _view.MovingCaret += () =>
+        {
+            if (_typingDocument is null) return;
+            ResetTypingFormat();
+            ShowPosition();
+        };
         _view.ContextMenuRequested += ShowContextMenu;
         _view.PasteRequested += PasteInView;
         _view.LinkActivated += FollowLink;
@@ -393,6 +399,12 @@ internal sealed partial class MainWindow : Window, ISearchHost
         if (key == Key.Q.WithCtrl)
         {
             Quit();
+            return true;
+        }
+
+        if (_fragmentEditor is not null)
+        {
+            if (key == Key.S.WithCtrl) Save();
             return true;
         }
 
@@ -514,6 +526,8 @@ internal sealed partial class MainWindow : Window, ISearchHost
             return true;
         }
 
+        if (!_reading && TryIndentInView(key)) return true;
+
         // The table keys come before the links, so that Alt+Left moves the column in a table.
         if (HandleTableKey(key))
         {
@@ -625,13 +639,16 @@ internal sealed partial class MainWindow : Window, ISearchHost
             RenderBuffer();
         }
 
-        int offset = _view.CursorOffset;
+        int offset = HasEmptyPosition ? _emptySourceOffset :
+            _view.SelectionRange is null ? _view.InsertionOffset : _view.CursorOffset;
         int? anchor = _view.SelectionAnchor;
         _search.Close();
         EndRun();
         _view.SetPending(null);
         _editing = true;
         _reading = false;
+        ResetTypingFormat();
+        _view.EditableMarkdown = false;
         _view.Visible = false;
         _editor.Visible = true;
         _editor.SetFocus();
@@ -685,7 +702,10 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// <summary>Sets read mode on or off, with the hints and the status that follow it.</summary>
     private void SetReading(bool reading)
     {
+        ResetTypingFormat();
         _reading = reading;
+        _view.EditableMarkdown = !reading && _syntax.CanEditView;
+        _view.SetNeedsDraw();
         ShowPosition();
         ShowHints();
         ShowStatus();
@@ -762,10 +782,12 @@ internal sealed partial class MainWindow : Window, ISearchHost
 
         _editing = false;
         _reading = !_syntax.CanEditView;
+        _view.EditableMarkdown = !_reading;
         _editor.Visible = false;
         _view.Visible = true;
         _view.SetFocus();
         _view.PlaceCaret(offset, anchor);
+        if (anchor is null) _view.SetInsertionOffset(offset);
         ShowPosition();
         ShowHints();
         ShowStatus();
@@ -776,11 +798,11 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// Renders the view from the buffer's text, and gives the view the new document (see <see cref="RenderedView.SetDocument"/>). The outline
     /// and the search follow the document.
     /// </summary>
-    private void RenderBuffer()
+    private void RenderBuffer(int? editCaret = null)
     {
         RenderDocument document = ParseView(_editor.Buffer.Text);
         _outline = Outline.Of(document);
-        _view.SetDocument(document);
+        _view.SetDocument(document, editCaret);
         _search.Refresh();
         _renderedVersion = _editor.Version;
     }
@@ -856,8 +878,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
             return;
         }
 
-        RenderBuffer();
-        _view.PlaceCaret(caret, null);
+        RenderBuffer(caret);
         ShowStatus();
     }
 
@@ -903,7 +924,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// </summary>
     private void ShowPosition()
     {
-        string mode = _editing ? "[edit]" : _reading ? "[view]" : string.Empty;
+        string mode = _editing ? "[edit]" : _reading ? "[view]" : TypingIndicator;
         _message.SetPosition(mode.Length == 0 ? _position : mode + PositionGap + _position);
     }
 
@@ -1227,7 +1248,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// <param name="done">Receives true when the file was saved. May be <c>null</c>.</param>
     private void Save(Action<bool>? done = null)
     {
-        if (_flowing || DialogScope.Of(this)?.HasOpenDialog == true)
+        if (_flowing || DialogScope.Of(this)?.HasOpenDialog == true || !CommitFragment())
         {
             done?.Invoke(false);
             return;
@@ -1404,7 +1425,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// active in its tab with this window in the application's top runnable. A dialog is a runnable on top of it, or a layer of the tab (see
     /// <see cref="DialogScope"/>), so none of them is interrupted by a reload.
     /// </summary>
-    private bool IsIdle => !_flowing && _cellField is null && _active && HasTopAncestor() && DialogScope.Of(this)?.HasOpenDialog != true;
+    private bool IsIdle => !_flowing && _cellField is null && _fragmentEditor is null && _active && HasTopAncestor() && DialogScope.Of(this)?.HasOpenDialog != true;
 
     private bool HasTopAncestor()
     {
@@ -1473,6 +1494,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
     internal void SaveSession(Action<bool> done) => Save(done);
     internal bool PrepareSession()
     {
+        if (!CommitFragment()) return false;
         if (_cellField is null) return true;
         OnCellFieldAction(CellFieldAction.Commit);
         return _cellField is null;

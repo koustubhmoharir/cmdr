@@ -56,6 +56,12 @@ internal sealed partial class MainWindow
 
     private void FormatInView(InlineFormat format)
     {
+        if (_view.SelectionRange is null && (CanPlanTyping() || HasEmptyPosition))
+        {
+            ToggleTypingFormat(format);
+            return;
+        }
+
         EndRun();
         _view.SetPending(null);
         string text = _view.Document.Text;

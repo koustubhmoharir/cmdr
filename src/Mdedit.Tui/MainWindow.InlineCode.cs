@@ -82,6 +82,12 @@ internal sealed partial class MainWindow
 
         EndRun();
         int caret = _view.CursorOffset;
+        if (HasEmptyPosition || _view.IsEditableWhitespaceOffset(caret - 1))
+        {
+            int at = HasEmptyPosition ? _emptySourceOffset : caret;
+            AskInlineCode(null, code => ApplyViewCode(InlineCode.Replace(_syntax, document, at, at, code)));
+            return;
+        }
 
         // A held space or a new block is written in front of the code, so the caret is then in no code.
         ViewEditResult.Pending? pending = _view.Pending;
@@ -148,7 +154,7 @@ internal sealed partial class MainWindow
             return;
         }
 
-        ApplyViewEdit(result, RunKind.Structure, shared: null, typedSpace: false);
+        ApplyViewEdit(result, RunKind.Structure, shared: null, typedSpace: false, offerSource: false);
         if (result is ViewEditResult.Replacement edit)
         {
             _view.PlaceCaret(InlineCode.ViewStop(_view.Document, edit.Caret), null);

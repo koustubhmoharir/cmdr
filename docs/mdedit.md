@@ -133,6 +133,8 @@ The keys of the rendered view. Read mode adds the bare keys and refuses the edit
 | Alt+1–Alt+6 / Alt+0 | Show the headings down to that level, folding the deeper sections; Alt+0 folds every section and code block, or unfolds them all when one is folded |
 | Letters, digits, punctuation, Space | Type the character at the caret (see Editing in the view). In read mode they are the bare keys of Read mode instead, and nothing is typed |
 | Enter | Split the block at the caret, or start a new block below or above it, or replace the selection (see Editing in the view). In a table cell, Enter moves the caret down a row, or adds a row below the last one |
+| Shift+Enter | Insert a hard line break in prose with no selection |
+| Tab, Shift+Tab | Indent or outdent a list item or a line of fenced code. In a table, move between cells |
 | F2 | In a table cell, open the cell's field (see Tables) |
 | Backspace / Delete | Delete the character before / after the caret, or the selection; at a block's start / end they join or unwrap blocks (see Editing in the view) |
 | Ctrl+Backspace or Ctrl+W / Ctrl+Delete | Delete the word before / after the caret, or the selection. Each word is one undo step |
@@ -273,6 +275,9 @@ copying, folding, links and the outline. The differences:
 
 ## Edit mode
 
+In Markdown source, headings, emphasis, links and code carry their formatting. Delimiters are dimmed.
+Fenced code can use the language's token colors. Very large documents use the simpler line highlighter.
+
 Alt+E switches to edit mode: the source text in an editor, with the caret on the source character under the view's caret.
 A selection in the view is the selection in the editor, and it comes back the same way. The editor is a plain text box with
 the usual keys: typing, the arrows and Shift+arrows, Home and End, Tab inserts a tab, and Enter and paste write the file's
@@ -359,11 +364,19 @@ be read is reported once on the message line, and not again until the file chang
 
 ## Editing in the view
 
-The rendered view is editable, and the view shows each change as it is made. What works now:
+Press **e** in read mode to edit formatted Markdown. You can change the text without switching to source.
 
-- Typing puts a character at the caret, in the style of the text before it: typed before the space after a bold word, it
-  goes inside the bold. Typed at the end of a link, it does not extend the link. A character that would be Markdown markup
-  is written escaped (a typed `*` is written `\*`).
+At the edge of a formatted phrase, **Left** and **Right** step across the hidden markup. The cursor stays
+in the same column for that step. A blue highlight shows which phrase will grow when you type. For example,
+move right through **bold** and stop just after the last letter. While the word is highlighted, typing extends
+the bold text. Press Right once more to type ordinary text there. Nested formatting has an additional stop.
+Shift+Arrow, word movements and deletion work on visible text and skip these extra positions.
+
+You can type Markdown directly. Try `**hello**`, `*hello*`, backticks around code, or `#` followed by a
+space at the beginning of a line. Completing the syntax applies the formatting. **Ctrl+Z** once restores
+the literal characters, including the markers. **Ctrl+Y** reapplies the formatting. The source uses escapes
+where needed so literal markers stay literal when the file is reopened.
+
 - Backspace deletes the character before the caret, and Delete the one after it. A bold or italic span left with no text
   goes with its markers, and a link left with no text goes with its destination.
 - A selection inside one block, such as a paragraph or a heading, is replaced by what is typed, or deleted by Backspace or Delete.
@@ -376,45 +389,32 @@ The rendered view is editable, and the view shows each change as it is made. Wha
 - Paste inserts Markdown source: the text is written as it is, not escaped, so a pasted `**x**` is bold. Its lines end with
   the document's line ending, and each line after the first takes the container of the block it lands in (a quote's bars,
   a list item's indent). A paste over a selection replaces it. The terminal's paste and Ctrl+V both paste this way (see
-  Keys). A paste is one undo step, and it ends a typing run. In a table cell a paste takes one line, with any `|` escaped.
+  Keys). A paste ends a typing run. Recognized single-line formatting has a separate undo step. In a table cell a paste takes one line, with any `|` escaped.
 - Ctrl+X copies the selection as Markdown, through the clipboard as Ctrl+C does, and deletes it as one undo step, so Ctrl+Z
   brings it back. A cut that is refused copies nothing.
-- Enter splits the block at the caret: a paragraph, a heading or a list item becomes two of the same kind (a new list item is
-  numbered after the old one, and a task item starts unchecked). At the end of a block, Enter holds a new block below it, a
-  paragraph or, after a list item, a new item; at its start, it holds one above. The new block is drawn on a line of its
-  own, and it is written when a character is typed. Enter on a new item that is still empty ends the list, and Enter on a
-  new paragraph in a quote ends the quote. In a code block, Enter writes a line break. In a table cell it moves the caret
-  down a row, or adds a row below the last one (see Tables).
+- Enter splits a paragraph or starts a new paragraph. A new list item follows the numbering of the previous
+  one and a new task starts unchecked. Enter on a new empty item ends the list. Shift+Enter inserts a hard
+  line break in prose. In a code block, Enter writes a line break. In a table it moves down a row or adds one.
 - Backspace at a block's start unwraps a heading into a paragraph, unwraps the first item of a list, or joins the block to
   the text before it (the two keep the previous block's kind). Delete at a block's end joins the text after it. A line
   break inside a paragraph (a hard break) is removed by Backspace at the start of the next line or by Delete at the end of
   the line, which joins the two lines.
-- A space that would not show (at the start or end of a paragraph) is held until the next character is typed, so that
-  the file gets no empty space. Moving the caret drops it, and so does Backspace or Delete, which then deletes
-  nothing else. The same goes for a new block that Enter holds.
+- Spaces and new paragraphs are written to the document immediately. Moving the caret leaves them in the file.
 - Ctrl+Z and Ctrl+Y undo and redo. Typed characters with no move between them are one undo step, so are consecutive
   Backspaces and consecutive Deletes, and a word with the space after it is one step. Each Enter is a step of its own, and
   so is a Backspace or Delete at the start or end of a line, since it joins or unwraps blocks.
-- An edit that the view cannot write as it reads is refused with a message, and nothing changes. Typing on the heading of a
-  folded section or code block is refused (unfold it first).
+- Unfold a folded heading or code block before editing it. Table cells take one line. Use F2 for the cell source.
 
-Some edits are still refused with a message, and Alt+E edits the source for them, in the same tab and with the same
-undo history:
+### Editing a fragment
 
-- A join or unwrap next to a code block, a table, an HTML block, or a block nested differently is refused.
-- Enter at the start or end of a line inside a paragraph (next to a hard break), and Enter inside a link's text, are refused.
-- Backspace at the start of a list item nested in another item is refused; only a top-level item unwraps into a paragraph.
-- Backspace at the start of a block inside a quote unwraps it only when the quote is the block's only container.
-- A table cell takes one line: a paste with a line break into a cell is refused.
-- A row shorter than the header has no caret place in its missing columns, so Enter there is refused.
-- A cell has no caret place after its last character, so text cannot be typed at a cell's end: Right from the last character
-  goes to the next cell. Typing at a cell's start writes into that cell.
-- Deleting a selection that covers a bold or italic span's text and both its markers is refused ("Can't type here").
-- After typing in an aligned table, Ctrl+Z puts the caret in the next cell, not in the cell that was typed in: the undo of a
-  table's rewrite places the caret at the end of the restored text.
-- Enter over a selection inside a table cell is refused when the Enter after the removal is.
-- A join across blocks whose last block continues over lines with container prefixes (a quote or a list) is refused.
-- What a paste renders (a list marker in the middle of a paragraph, say) is not checked: the paste writes the source as given.
+Choose **Edit block source** in the command palette to edit the current block or the blocks covered by
+a selection. **Edit link** edits the link under the cursor, including its destination and title. The rest
+of the document stays formatted. Ctrl+Enter applies the change as one undo step. Esc discards the fragment
+edit. Saving applies the fragment first.
+
+Some structural edits, such as splitting a link or joining blocks with incompatible containers, open this
+local editor so you can make the change explicitly. For a change that includes a table or folded content,
+open the relevant cell or unfold the section first. Alt+E still shows the full source.
 
 ## Bold and italic
 
@@ -422,7 +422,9 @@ Ctrl+B makes text bold and Ctrl+I italic, in the editable view and in edit mode,
 
 - **With a selection**, the selected text gets the format, or loses it when all of it has it already. It stays selected, so the other key can follow.
   Over several paragraphs, items or cells, each gets its own marks.
-- **Without one**, it is the word at the caret.
+- **Without a selection in formatted prose**, the key toggles the style for typing. The status line shows
+  the styles you turned on. Use the same key to turn a style off, or move the cursor to resume the style
+  at its new position. In the source editor the key formats the word at the caret.
 - **In edit mode, where there is no word**, the marks are written with the caret between them. The same key at the end of what you typed there goes
   behind the closing mark, and between empty marks it removes them.
 

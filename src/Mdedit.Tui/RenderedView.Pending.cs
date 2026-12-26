@@ -194,7 +194,7 @@ internal sealed partial class RenderedView
     /// <summary>Whether a key edits the text in the view: a typed character (see <see cref="IsTyping"/>), Enter, Backspace, Delete, or a key that deletes a word.</summary>
     /// <param name="key">The key.</param>
     internal static bool IsEditKey(Key key) => IsTyping(key) || key == Key.Enter || key == Key.Backspace || key == Key.Delete
-        || IsWordDeleteKey(key);
+        || key == Key.Enter.WithShift || IsWordDeleteKey(key);
 
     /// <summary>
     /// Whether a key deletes the word before the caret (Ctrl+Backspace and Ctrl+W, as in the source editor: many terminals cannot send the first) or

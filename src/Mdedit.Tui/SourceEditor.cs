@@ -76,6 +76,10 @@ internal sealed class SourceEditor : TextArea
         ApplyWrap();
         GutterOptions = GutterOptions.Folding;
         HighlightingDefinition = highlighting;
+        if (ReferenceEquals(highlighting, SyntaxHighlighting.Markdown))
+        {
+            LineTransformers.Add(new MarkdownSourceTransformer(this));
+        }
         Buffer.TextChanged += (_, _) =>
         {
             _version++;

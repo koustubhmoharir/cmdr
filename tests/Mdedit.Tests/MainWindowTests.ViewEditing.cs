@@ -15,7 +15,7 @@ public sealed partial class MainWindowTests
     // A paragraph with bold text: "bold" is at 7 to 10, its closing stars at 11 and 12, the space after the span is at 13, and "word" is at 14.
     private const string Strong = "Some **bold** word here.\n";
 
-    // A paragraph with plain text, for the pending space at its start and at its end.
+    // A paragraph with plain text, for the space at its start and at its end.
     private const string Prose = "Some text.\n";
 
     [Fact]
@@ -30,8 +30,8 @@ public sealed partial class MainWindowTests
             (_, window) => window.View.PlaceCaret(13, null),
             (_, window) => window.NewKeyDownEvent(new Key('X')));
 
-        // The caret is after the bold text, and the typed character takes its style: it goes in before the closing stars.
-        Assert.Equal("Some **boldX** word here.\n", session.Window.Editor.Buffer.Text);
+        // The caret at the closing edge types after the bold span.
+        Assert.Equal("Some **bold**X word here.\n", session.Window.Editor.Buffer.Text);
     }
 
     [Fact]
@@ -113,7 +113,7 @@ public sealed partial class MainWindowTests
     }
 
     [Fact]
-    public void A_space_at_the_start_of_a_paragraph_is_drawn_as_pending_and_moves_the_line_right()
+    public void A_space_at_the_start_of_a_paragraph_is_saved_and_moves_the_line_right()
     {
         OpenedFile file = Opened("notes.md", Prose);
 
@@ -124,13 +124,13 @@ public sealed partial class MainWindowTests
             (_, window) => window.View.PlaceCaret(0, null),
             (_, window) => window.NewKeyDownEvent(Key.Space));
 
-        // Nothing is written, and the line is drawn with the space before it.
-        Assert.Equal(Prose, session.Window.Editor.Buffer.Text);
+        // The space is written immediately.
+        Assert.Equal(" Some text.\n", session.Window.Editor.Buffer.Text);
         Assert.Equal(Row("   Some text."), session.Screens[^1].Line(0));
     }
 
     [Fact]
-    public void The_pending_space_is_written_with_the_next_character()
+    public void The_next_character_follows_a_trailing_space()
     {
         OpenedFile file = Opened("notes.md", Prose);
 
@@ -146,7 +146,7 @@ public sealed partial class MainWindowTests
     }
 
     [Fact]
-    public void Moving_the_caret_drops_the_pending_space()
+    public void Moving_the_caret_preserves_the_trailing_space()
     {
         OpenedFile file = Opened("notes.md", Prose);
 
@@ -160,11 +160,11 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.CursorRight),
             (_, window) => window.NewKeyDownEvent(new Key('a')));
 
-        Assert.Equal("Some text.a\n", session.Window.Editor.Buffer.Text);
+        Assert.Equal("Some text. a\n", session.Window.Editor.Buffer.Text);
     }
 
     [Fact]
-    public void Ctrl_Z_with_a_pending_space_drops_it_and_undoes_nothing()
+    public void Ctrl_Z_undoes_the_word_and_its_trailing_space_together()
     {
         OpenedFile file = Opened("notes.md", Prose);
         var texts = new List<string>();
@@ -181,8 +181,8 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.Z.WithCtrl),
             (_, window) => texts.Add(window.Editor.Buffer.Text));
 
-        // The first undo drops the pending space and keeps the typed x; the second takes the x away.
-        Assert.Equal(new[] { "Some text.x\n", Prose }, texts);
+        // Typing the letter and its trailing space is one undo step.
+        Assert.Equal(new[] { Prose, Prose }, texts);
         Assert.Equal(Prose, session.Window.Editor.Buffer.Text);
     }
 

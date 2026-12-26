@@ -104,7 +104,7 @@ public static partial class ViewEdit
     }
 
     /// <summary>The result of two edits made one after the other, as one replacement of the original text.</summary>
-    private static ViewEditResult Combine(RenderDocument doc, ViewEditResult.Replacement first, ViewEditResult.Replacement second)
+    private static ViewEditResult.Replacement Combine(RenderDocument doc, ViewEditResult.Replacement first, ViewEditResult.Replacement second)
     {
         string middle = string.Concat(doc.Text.AsSpan(0, first.Start), first.Text);
         string after = string.Concat(middle, doc.Text.AsSpan(first.Start + first.Length));

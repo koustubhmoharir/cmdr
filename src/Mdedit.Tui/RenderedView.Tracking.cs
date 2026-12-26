@@ -26,13 +26,14 @@ internal sealed partial class RenderedView
     /// the same way, at the start of its block. The search matches are not recomputed here (the search does that on its own change).
     /// </summary>
     /// <param name="document">The new document.</param>
+    /// <param name="editCaret">The final insertion point for an edit, or null for a general reflow.</param>
     /// <exception cref="ArgumentNullException"><paramref name="document"/> is <c>null</c>.</exception>
-    public void SetDocument(RenderDocument document)
+    public void SetDocument(RenderDocument document, int? editCaret = null)
     {
         ArgumentNullException.ThrowIfNull(document);
 
         // A new document (an edit's render, or an undo) drops the pending insertion, whose offsets were the old document's.
-        SetPending(null);
+        if (Pending is not null) SetPending(null);
         bool visible = IsCursorVisible();
         bool hadCursor = HasCursor;
         int anchor = visible || !hadCursor ? _offset : TopOffset;
@@ -46,7 +47,22 @@ internal sealed partial class RenderedView
         _range = null;
 
         int width = Viewport.Width;
-        if (width > 0 && _layout is not null)
+        if (width > 0 && editCaret is { } caret)
+        {
+            // An edit can move a word to the previous row. Keep the viewport and scroll only
+            // if the final insertion point needs it, without first jumping to the old offset.
+            _layout = BuildLayout(width);
+            ClampTop();
+            _anchor = null;
+            PlaceAt(caret);
+            SetInsertionOffset(caret);
+            _goal = _column;
+            EnsureCaretColumnVisible();
+            EnsureVisible();
+            SyncTracking();
+            UpdateCursor();
+        }
+        else if (width > 0 && _layout is not null)
         {
             Rebuild(width, Math.Min(anchor, length), row, hadCursor);
         }

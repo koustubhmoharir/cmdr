@@ -579,6 +579,20 @@ in a backslash before a typed `|` (`a\|b`) is refused by the verification, since
 - Edit mode has no table operations (the source is edited directly).
 - Window code in `MainWindow.Tables.cs` (partial) and `TableCellField.cs`.
 
+## Formatted Markdown editing
+
+The current Markdown editor extends the M6 design below. `RenderedView` keeps a mapped cell for
+selection and deletion and an exact source insertion offset for typing. At hidden markup boundaries
+Left and Right can change the offset and active phrase colour without changing the screen column.
+The active style is drawn over the existing layout. Editing rebuilds the layout at the final caret
+position so scrolling never follows an intermediate position.
+
+`MarkdownTyping` plans a literal insertion followed by an optional formatting replacement. The
+window writes these as separate undo groups. Spaces and paragraph separators reach the buffer
+immediately. Where the parser has no cell for a new paragraph, a temporary row displays its
+source-backed caret. A pending prefix can still be reused after deletion. For edits that cannot
+be mapped safely, the local source editor commits a bounded replacement or discards its draft.
+
 ## Rendered-view editing (M6)
 
 The design's "Rendered-view editing" holds the user's decisions (2026-11-26): the view is always editable, its commands

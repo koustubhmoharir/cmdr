@@ -107,6 +107,9 @@ internal sealed partial class RenderedView : View
     /// </summary>
     public event Action? CommandPressed;
 
+    /// <summary>A mouse placement or keyboard move ends explicit typing styles, even at a hidden delimiter.</summary>
+    internal event Action? MovingCaret;
+
     /// <summary>
     /// Raised by a right-click on the view, with the mouse's screen position, so that the window can open its context menu there. The
     /// cursor and the selection are settled before it is raised (a right-click outside the selection places the cursor).
@@ -385,12 +388,21 @@ internal sealed partial class RenderedView : View
         }
 
         int start = _offset;
+        MovingCaret?.Invoke();
         if (!extend)
         {
             _anchor = null;
         }
 
         _range = null;
+
+        bool affinityMove = EditableMarkdown && !extend && (move == Key.CursorLeft || move == Key.CursorRight);
+        if (!affinityMove) _insertionOffset = null;
+
+        if (affinityMove && MoveAffinity(move == Key.CursorRight ? 1 : -1))
+        {
+            return true;
+        }
 
         if (move == Key.CursorLeft)
         {
@@ -470,6 +482,7 @@ internal sealed partial class RenderedView : View
         if (PlacesCursor(mouse))
         {
             CommandPressed?.Invoke();
+            MovingCaret?.Invoke();
         }
 
         // The rows are mapped while the pending insertion is still drawn, so that a press on the virtual line and below it lands where it is drawn.
@@ -1133,6 +1146,7 @@ internal sealed partial class RenderedView : View
     /// </summary>
     private void PlaceCell(int line, int cell, bool keepGoal)
     {
+        _insertionOffset = null;
         _line = line;
         _cell = cell;
         _column = cell < Built.Line(line).Cells.Length ? ColumnsOf(line)[cell] : EndColumn(line);
@@ -1663,6 +1677,7 @@ internal sealed partial class RenderedView : View
         Array.Fill(texts, " ");
         Array.Fill(attributes, normal);
 
+        var activeAffinity = ActiveAffinity();
         string? alert = null;
         int column = 0;
         int contentColumn = 0;
@@ -1696,6 +1711,7 @@ internal sealed partial class RenderedView : View
                 attribute = MdColors.For(cell.Style, normal);
             }
 
+            attribute = AffinityHighlight(attribute, cell, baseOffset, activeAffinity);
             attribute = Highlight(attribute, cell, c, baseOffset, selection, first, last);
             if (!isPrefix && start < prefix)
             {

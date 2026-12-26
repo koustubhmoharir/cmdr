@@ -24,11 +24,21 @@ namespace Mdedit.Tui;
 /// cut also write the application clipboard, when there is one, so that Ctrl+V pastes them back in the same session.
 /// </para>
 /// <para>
-/// <b>Undo.</b> A paste and a cut are each one undo step, and each ends the typing run. A cut that is refused (or too large to copy) changes nothing.
+/// <b>Undo.</b> Pastes and cuts end the typing run. A recognized single-line paste has a separate formatting step. A cut that is refused (or too large to copy) changes nothing.
 /// </para>
 /// </remarks>
 internal sealed partial class MainWindow
 {
+    // Recognition can match only the last construct on a pasted line. Restore the entire
+    // original paste so earlier formatting, escapes and punctuation survive unchanged.
+    private MarkdownTypingPlan PlanMarkdownPaste(int at, string text)
+    {
+        var plan = MarkdownTyping.Plan(_view.Document, at, text);
+        if (plan.Format is null || plan.Format.Start < at || plan.Literal.Text == text)
+            return plan with { Format = null };
+        return plan with { Format = new ViewEditResult.Replacement(at, plan.Literal.Text.Length, text, at + text.Length) };
+    }
+
     /// <summary>The message of Ctrl+V when the application has no clipboard to read.</summary>
     internal const string ClipboardUnavailable = "The clipboard isn't available here; use the terminal's paste";
 
@@ -102,6 +112,26 @@ internal sealed partial class MainWindow
         }
 
         if (text.Length == 0 || RefusedOnFoldedHead())
+        {
+            return;
+        }
+
+        if (_view.SelectionRange is null && HasEmptyPosition)
+        {
+            int at = _emptySourceOffset;
+            string newline = _view.Document.Text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+            string normalized = text.Replace("\r\n", "\n").Replace('\r', '\n').Replace("\n", newline);
+            _view.SetPending(null);
+            if (!normalized.Contains('\n') && PlanMarkdownPaste(at, normalized) is { Format: not null } plan)
+                WriteTypingPlan(plan, null, false);
+            else
+                ApplyViewEdit(new ViewEditResult.Replacement(at, 0, normalized, at + normalized.Length), RunKind.Structure, null, false);
+            EndRun();
+            return;
+        }
+
+        if (_view.SelectionRange is null && _view.Pending is null && !text.Contains('\n') && !text.Contains('\r')
+            && TryPasteMarkdown(text))
         {
             return;
         }

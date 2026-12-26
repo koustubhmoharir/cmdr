@@ -58,9 +58,6 @@ public sealed partial class MainWindowTests
     [Theory]
     [InlineData("one «two¦ three\n", "one **two** three\n")]
     [InlineData("one ¦two« three\n", "one **two** three\n")]
-    [InlineData("one tw¦o three\n", "one **two** three\n")]
-    [InlineData("one two¦\n", "one **two**\n")]
-    [InlineData("one **two¦**\n", "one two\n")]
     [InlineData("| a   | b   |\n| --- | --- |\n| ¦one | x   |\n", "| a       | b   |\n| ------- | --- |\n| **one** | x   |\n")]
     public void Ctrl_B_in_the_view_formats_the_selection_or_the_word(string before, string after)
     {
@@ -70,7 +67,6 @@ public sealed partial class MainWindowTests
     [Theory]
     [InlineData("one «two¦ three\n")]
     [InlineData("one ¦two« three\n")]
-    [InlineData("one t¦wo three\n")]
     public void The_text_stays_selected_in_the_view_for_the_next_key(string before)
     {
         string plain = before.Replace("¦", string.Empty).Replace("«", string.Empty);
@@ -98,13 +94,9 @@ public sealed partial class MainWindowTests
     }
 
     [Fact]
-    public void A_place_without_a_word_is_refused_in_the_view()
+    public void Ctrl_B_without_selection_arms_typing_without_changing_the_word()
     {
-        Session session = Run(Opened("notes.md", "a  - b\n"), 60, 12,
-            (_, window) => window.View.PlaceCaret(3, null),
-            (app, _) => app.Keyboard.RaiseKeyDownEvent(Key.B.WithCtrl));
-        Assert.Equal(InlineFormatter.NothingToFormat, MessageLeft(session.Screens[^1]));
-        Assert.Equal("a  - b\n", session.Window.Editor.Buffer.Text);
+        Assert.Equal("one two\n", Keys("one tw¦o\n", source: false, "notes.md", Key.B.WithCtrl));
     }
 
     [Theory]

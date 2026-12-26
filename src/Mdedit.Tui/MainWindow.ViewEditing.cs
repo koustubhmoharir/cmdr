@@ -6,10 +6,8 @@ using Terminal.Gui.Input;
 namespace Mdedit.Tui;
 
 /// <summary>
-/// Editing in the view, in view mode: typed characters, Enter, Backspace and Delete are the edits of <see cref="ViewEdit"/>. Each replacement is
-/// applied to the buffer as one change and the view is rendered from it, with the caret where the edit put it. A pending insertion (see
-/// <see cref="RenderedView.Pending"/>) is handed back to the next typed character or Enter. A refusal shows its message and changes nothing; a
-/// refusal with an empty message changes nothing and shows nothing.
+/// Formatted editing uses exact source insertion points for typing and mapped cells for deletion and selection.
+/// A structural edit that cannot be expressed safely can open a local source editor.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -25,13 +23,8 @@ namespace Mdedit.Tui;
 /// own too (see <c>MainWindow.ViewPaste.cs</c>), and a caret move that Enter makes in a table cell writes nothing and is no step.
 /// </para>
 /// <para>
-/// <b>Pending insertions.</b> A typed space that would not show is held by the view, with no step of its own; the next typed character writes it
-/// in front of its own text, so the held space joins that character's step. A block pending (from Enter) is written by the next typed character.
-/// </para>
-/// <para>
-/// <b>The empty document.</b> A document with no block has a caret at its start, which every typed character writes into: when the view holds no
-/// pending, the window gives <see cref="ViewEdit"/> an empty inline pending there (see <see cref="TypingPending"/>). Enter, Backspace and Delete do
-/// nothing in it.
+/// <b>Empty positions.</b> Enter writes a real separator. Where the parser supplies no cell, the view draws
+/// a temporary caret row. Deletion may also leave a prefix to reuse if the next key starts typing again.
 /// </para>
 /// </remarks>
 internal sealed partial class MainWindow
@@ -80,6 +73,12 @@ internal sealed partial class MainWindow
             return true;
         }
 
+        if (key == Key.Enter.WithShift)
+        {
+            HardBreakInView();
+            return true;
+        }
+
         if (key == Key.Enter)
         {
             EnterInView();
@@ -103,12 +102,13 @@ internal sealed partial class MainWindow
     /// <param name="key">The key.</param>
     private bool ReleaseTypingFor(Key key)
     {
-        if (RenderedView.IsEditKey(key))
+        if (RenderedView.IsEditKey(key) || key == Key.V.WithCtrl)
         {
             return false;
         }
 
-        bool droppedPending = key == Key.Z.WithCtrl && _view.Pending is not null && !ReferenceEquals(_view.Pending, _spaceKept);
+        bool droppedPending = key == Key.Z.WithCtrl && _run is { Group: null } && _view.Pending is not null
+            && !ReferenceEquals(_view.Pending, _spaceKept) && !HasEmptyPosition;
         EndRun();
         _view.SetPending(null);
         return droppedPending;
@@ -143,43 +143,86 @@ internal sealed partial class MainWindow
             return;
         }
 
+        if (TryTypeAtEmptyPosition(typed))
+        {
+            return;
+        }
+
+        if (TryTypeMarkdown(typed))
+        {
+            return;
+        }
+
         object? shared = SharedGroup(RunKind.Typing, breaksWord: typed != " ");
         ViewEditResult result = ViewEdit.Insert(_view.Document, _view.CursorOffset, typed, TypingPending());
         ApplyViewEdit(result, RunKind.Typing, shared, typedSpace: typed == " ");
     }
 
     /// <summary>
-    /// Enter: splits the block at the caret, holds a new block below or above it, ends a list or a quote, or replaces the selection first (see
-    /// <see cref="ViewEdit.Enter"/> and <see cref="ViewEdit.EnterOver"/>). Each Enter is an undo step of its own, and it ends the typing run. Nothing
-    /// happens in a document with no block.
+    /// Enter writes a block separator, splits the current block, or ends a list or quote.
+    /// It can replace a selection and always ends the current typing run.
     /// </summary>
     private void EnterInView()
     {
         EndRun();
-        if (RefusedOnFoldedHead() || _view.Document.Blocks.Length == 0)
+        if (RefusedOnFoldedHead())
         {
             return;
         }
+
+        if (_view.SelectionRange is null && EnterAtEmptyPosition()) return;
 
         ViewEditResult result = _view.SelectionRange is { } selection
             ? ViewEdit.EnterOver(_view.Document, selection.Start, selection.End)
             : ViewEdit.Enter(_view.Document, _view.CursorOffset, _view.Pending);
         _view.SetPending(null);
-        ApplyViewEdit(result, RunKind.Structure, shared: null, typedSpace: false);
+        if (result is ViewEditResult.Replacement { Then.Placement: not PendingPlacement.Inline } combined)
+        {
+            var pendingBlock = combined.Then!;
+            var edit = ViewEdit.MaterializeFollowingBlock(_view.Document, combined);
+            ApplyViewEdit(edit, RunKind.Structure, null, false);
+            ActivateEmptyPosition(edit.Caret, pendingBlock.DisplayText, pendingBlock.Placement);
+        }
+        else if (result is ViewEditResult.Pending pending)
+        {
+            var edit = ViewEdit.MaterializeBlock(_view.Document, pending);
+            ApplyViewEdit(edit, RunKind.Structure, shared: null, typedSpace: false);
+            ActivateEmptyPosition(edit.Caret, pending.DisplayText, pending.Placement);
+        }
+        else
+        {
+            ApplyViewEdit(result, RunKind.Structure, shared: null, typedSpace: false);
+        }
         EndRun();
     }
 
     /// <summary>
     /// Deletes the mapped character before the caret (Backspace) or after it (Delete), or the selection. An edit at the edge of a display line
     /// (Backspace at the first character of a line, Delete at its end) may join or unwrap blocks, so it is a step of its own; any other one
-    /// continues the run. A refusal with an empty message does nothing: the pending insertion stays and nothing is shown. Nothing happens in a
-    /// document with no block. With a pending insertion (a held space, or the new block of an Enter) the key takes that back and does nothing else,
-    /// since what it would delete is not written yet.
+    /// continues the run. A source-backed empty position deletes from the buffer. A temporary
+    /// prefix left after deletion can simply be dismissed.
     /// </summary>
     /// <param name="backward">True for Backspace.</param>
     private void DeleteInView(bool backward)
     {
         RunKind kind = backward ? RunKind.Backspace : RunKind.Delete;
+        if (HasEmptyPosition)
+        {
+            int at = _emptySourceOffset;
+            _view.SetPending(null);
+            if (backward && at > 0)
+            {
+                string text = _view.Document.Text;
+                int line = text.LastIndexOf('\n', at - 1) + 1;
+                string prefix = text[line..at];
+                bool emptyItem = System.Text.RegularExpressions.Regex.IsMatch(prefix, @"^[ \t]*(?:[-+*]|\d{1,9}[.)]|>)[ \t]+$");
+                int count = at >= 2 && (text.Substring(at - 2, 2) == "\r\n" || char.IsSurrogatePair(text[at - 2], text[at - 1])) ? 2 : 1;
+                int start = emptyItem ? (line > 0 ? line - (line >= 2 && text[line - 2] == '\r' ? 2 : 1) : line) : at - count;
+                ApplyViewEdit(new ViewEditResult.Replacement(start, at - start, string.Empty, start), kind, null, false);
+            }
+            EndRun();
+            return;
+        }
         if (_view.Pending is not null)
         {
             _view.SetPending(null);
@@ -189,6 +232,14 @@ internal sealed partial class MainWindow
 
         if (RefusedOnFoldedHead() || _view.Document.Blocks.Length == 0)
         {
+            return;
+        }
+
+        int whitespace = _view.InsertionOffset - (backward ? 1 : 0);
+        if (_view.SelectionRange is null && _view.IsEditableWhitespaceOffset(whitespace))
+        {
+            ApplyViewEdit(new ViewEditResult.Replacement(whitespace, 1, string.Empty, whitespace), kind, null, false);
+            EndRun();
             return;
         }
 
@@ -292,7 +343,8 @@ internal sealed partial class MainWindow
     /// <param name="kind">The kind of the edit.</param>
     /// <param name="shared">The group descriptor of the run that the edit continues, or null for a new step.</param>
     /// <param name="typedSpace">Whether the typed text is a space.</param>
-    private void ApplyViewEdit(ViewEditResult result, RunKind kind, object? shared, bool typedSpace)
+    /// <param name="offerSource">Offer local editing for ambiguous source edits. Explicit formatting commands report their own errors.</param>
+    private void ApplyViewEdit(ViewEditResult result, RunKind kind, object? shared, bool typedSpace, bool offerSource = true)
     {
         // The keys and the paste are refused in read mode before they get here; this keeps a read-mode window from writing the buffer anyway.
         if (_reading)
@@ -305,6 +357,7 @@ internal sealed partial class MainWindow
         {
             case ViewEditResult.Refusal refusal:
                 EndRun();
+                if (offerSource && refusal.Message.Length != 0 && EditLocalSource()) break;
                 ShowMessage(refusal.Message, error: true);
                 break;
             case ViewEditResult.Pending pending:
@@ -343,13 +396,16 @@ internal sealed partial class MainWindow
 
         _editor.Buffer.Replace(edit.Start, edit.Length, edit.Text);
         stack.EndUndoGroup();
-        RenderBuffer();
+        RenderBuffer(edit.Caret);
         RefreshDirty();
-        _view.PlaceCaret(edit.Caret, null);
 
         // A pending block that the edit holds (the block its last character was) is drawn where the caret is, and the next typed character writes it.
         // A run does not go on from it: the next edit starts a step of its own.
         _view.SetPending(edit.Then);
+        if (typedSpace && edit.Then is null && _view.InsertionOffset != edit.Caret && !_view.IsEditableWhitespaceOffset(edit.Caret - 1))
+        {
+            ActivateEmptyPosition(edit.Caret, " ");
+        }
         _run = edit.Then is null ? new ViewRun(kind, group, _view.CursorOffset, typedSpace) : null;
         ShowStatus();
     }

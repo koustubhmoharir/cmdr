@@ -27,6 +27,7 @@ internal sealed partial class MainWindow
             _view.SetDocument(_view.Document);
             _editing = saved.Mode == "source";
             _reading = !_editing && (saved.Mode == "read" || !_syntax.CanEditView);
+            _view.EditableMarkdown = !_reading && !_editing;
             _editor.Visible = _editing;
             _view.Visible = !_editing;
             if (_editing)

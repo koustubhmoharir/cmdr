@@ -70,7 +70,8 @@ public sealed partial class MainWindowTests
             });
 
         Assert.Equal(string.Empty, title);
-        Assert.Equal(MdeditHints.ViewCommands(onLink: false, inTable: false).Count + 2, labels.Count);
+        Assert.Equal(MdeditHints.ViewCommands(onLink: false, inTable: false).Count + 3, labels.Count);
+        Assert.Contains(labels, label => label.StartsWith("Edit block source", StringComparison.Ordinal));
         Assert.StartsWith("Edit source", labels[0], StringComparison.Ordinal);
         Assert.EndsWith("Alt+E", labels[0], StringComparison.Ordinal);
         Assert.Contains(labels, label => label.StartsWith("Line numbers", StringComparison.Ordinal) && label.EndsWith("Alt+L", StringComparison.Ordinal));

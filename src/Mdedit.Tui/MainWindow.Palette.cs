@@ -17,6 +17,11 @@ internal sealed partial class MainWindow
     {
         var commands = ModeCommands().ToList();
         if (!_editing) commands.Add(new("Word wrap", SourceEditor.WrapKey, "Alt+W"));
+        if (!_editing && !_reading && _syntax.CanEditView && _view.TableCellAtCaret() is null && !_view.CursorOnFoldedHead)
+        {
+            commands.Add(new("Edit block source", () => EditLocalSource()));
+            if (_view.CaretLink is not null) commands.Add(new("Edit link", () => OpenFragment(link: true)));
+        }
         commands.Add(new("Reading width", ChooseReadingWidth));
         return commands;
     }

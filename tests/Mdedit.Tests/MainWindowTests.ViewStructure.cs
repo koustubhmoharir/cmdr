@@ -18,6 +18,60 @@ public sealed partial class MainWindowTests
     private const string HeadingDoc = "# Title\n\nText.\n";
     private const string Paragraphs = "One.\n\nTwo.\n";
 
+    [Theory]
+    [InlineData("#", "# x")]
+    [InlineData("-", "- x")]
+    [InlineData(">", "> x")]
+    [InlineData("1.", "1. x")]
+    public void Durable_empty_marker_accepts_text_and_undo(string marker, string expected)
+    {
+        var actions = new List<Action<Terminal.Gui.App.IApplication, MainWindow>>();
+        foreach (char c in marker + " x")
+            actions.Add((_, window) => window.NewKeyDownEvent(new Key(c)));
+        actions.Add((_, window) => Assert.Equal(expected, window.Editor.Buffer.Text));
+        actions.Add((_, window) => window.NewKeyDownEvent(Key.Z.WithCtrl));
+        actions.Add((_, window) => Assert.Equal(expected[..^1], window.Editor.Buffer.Text));
+        Run(Opened("notes.md", string.Empty), 40, 12, actions.ToArray());
+    }
+
+    [Theory]
+    [InlineData("#")]
+    [InlineData("-")]
+    [InlineData(">")]
+    [InlineData("1.")]
+    public void Durable_empty_marker_after_paragraph_accepts_text(string marker)
+    {
+        var actions = new List<Action<Terminal.Gui.App.IApplication, MainWindow>>
+        {
+            (_, window) => window.View.PlaceCaret(3, null),
+            (_, window) => window.NewKeyDownEvent(Key.Enter),
+        };
+        foreach (char c in marker + " x")
+            actions.Add((_, window) => window.NewKeyDownEvent(new Key(c)));
+        actions.Add((_, window) => Assert.Equal("One\n\n" + marker + " x\n", window.Editor.Buffer.Text));
+        Run(Opened("notes.md", "One\n"), 40, 12, actions.ToArray());
+    }
+
+    [Fact]
+    public void Durable_enter_writes_a_list_marker_before_typing()
+    {
+        var file = Opened("notes.md", Items);
+        Session session = Run(file, 40, 12,
+            (_, window) => window.View.PlaceCaret(Index(Items, "two") + 3, null),
+            (_, window) => window.NewKeyDownEvent(Key.Enter));
+        Assert.Equal("- one\n- two\n- \n", session.Window.Editor.Buffer.Text);
+    }
+
+    [Fact]
+    public void Durable_enter_in_empty_document_is_undoable()
+    {
+        var file = Opened("notes.md", string.Empty);
+        Session session = Run(file, 40, 12,
+            (_, window) => window.NewKeyDownEvent(Key.Enter),
+            (_, window) => window.NewKeyDownEvent(Key.Z.WithCtrl));
+        Assert.Equal(string.Empty, session.Window.Editor.Buffer.Text);
+    }
+
     [Fact]
     public void Enter_at_a_blocks_end_draws_the_line_below_and_a_caret_move_takes_it_away()
     {
@@ -32,7 +86,7 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.CursorLeft));
 
         // Once the caret moves, the virtual line is gone and the rows are as they were before Enter.
-        Assert.Equal(Paragraphs, session.Window.Editor.Buffer.Text);
+        Assert.Equal("One.\n\n\n\nTwo.\n", session.Window.Editor.Buffer.Text);
         Assert.Equal(Row("  One."), session.Screens[^1].Line(0));
         Assert.Equal(Row(string.Empty), session.Screens[^1].Line(1));
         Assert.Equal(Row("  Two."), session.Screens[^1].Line(2));
@@ -51,7 +105,7 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(new Key('H')),
             (_, window) => window.NewKeyDownEvent(new Key('i')));
 
-        Assert.Equal("Hi", session.Window.Editor.Buffer.Text);
+        Assert.Equal("\nHi", session.Window.Editor.Buffer.Text);
     }
 
     [Fact]
@@ -280,11 +334,10 @@ public sealed partial class MainWindowTests
             (_, window) => window.View.PlaceCaret(Index(Linked, "two") + 1, null),
             (_, window) => window.NewKeyDownEvent(Key.Enter));
 
-        // The engine refuses a split inside a link's text (see the report of M6b), so Enter changes nothing and the link is not followed.
+        // Enter opens editing for the link without navigating or changing the source.
         Assert.Empty(session.Host.Navigations);
         Assert.Equal(Index(Linked, "two") + 1, session.Window.View.CursorOffset);
         Assert.Equal(Linked, session.Window.Editor.Buffer.Text);
-        Assert.StartsWith("Can't edit this here", session.Screens[^1].Text(10), StringComparison.Ordinal);
     }
 
     [Fact]
