@@ -189,18 +189,22 @@ public sealed class DocumentLayout
                 blocks.Add(layout);
                 lines.AddRange(layout.Lines);
                 columns.AddRange(layout.Columns);
-                // A caret just after projected trailing spaces belongs to this line, even if another block follows.
-                if (editable && block.HasEditableTrailingSpaces)
+                // The insertion stop after the final grapheme has no cell of its own.
+                // Index it alongside blank rows so a gap of any size cannot redirect
+                // the caret to the first mapped character of the following block.
+                if (editable && folds.FoldedLines[index] == null &&
+                    block.Kind is BlockKind.Paragraph or BlockKind.Heading)
                 {
                     for (int row = layout.Lines.Length - 1; row >= 0; row--)
                     {
                         var cells = layout.Lines[row].Cells;
-                        if (cells.IsEmpty) continue;
-                        Cell cell = cells[^1];
-                        int end = block.Start + cell.Offset + 1;
-                        if (cell.IsMapped && cell.Text == " " && end <= doc.Text.Length && doc.Text[end - 1] == ' ' &&
-                            (end == doc.Text.Length || doc.Text[end] is '\r' or '\n'))
-                            editableStops[end] = (firstLines[index] + row, layout.Columns[row][^1] + cell.Width);
+                        int last = cells.Length - 1;
+                        while (last >= 0 && !cells[last].IsMapped) last--;
+                        if (last < 0) continue;
+                        int at = block.Start + cells[last].Offset;
+                        int end = at + SourceCells.Length(doc, at);
+                        if (end > at && (end == doc.Text.Length || doc.Text[end] is '\r' or '\n'))
+                            editableStops[end] = (firstLines[index] + row, layout.Columns[row][^1] + cells[^1].Width);
                         break;
                     }
                 }
@@ -364,7 +368,8 @@ public sealed class DocumentLayout
     }
 
     /// <summary>
-    /// The screen position of a source offset: the cell with exactly that offset (the first in document order); otherwise the
+    /// Editable layouts resolve exact insertion stops on blank rows and at prose line ends first.
+    /// Otherwise use the first cell with exactly that source offset, then the
     /// first mapped cell with a greater offset, so that a caret on markup lands on the text after it; otherwise the end of the
     /// last line. An empty document is (0, 0).
     /// </summary>
@@ -376,7 +381,7 @@ public sealed class DocumentLayout
             return (0, 0);
         }
 
-        if (_editableStops.TryGetValue(offset, out var spaceEnd)) return spaceEnd;
+        if (_editableStops.TryGetValue(offset, out var stop)) return stop;
 
         // Inside a hidden block, or a folded code block (whose code lines are hidden), the position is the folded head's.
         int owner = LastBlockStartingAt(offset);

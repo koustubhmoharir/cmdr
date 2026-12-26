@@ -1,15 +1,14 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
-using Mdedit.Core.Render;
 
-namespace Mdedit.Tui;
+namespace Mdedit.Core.Render;
 
 /// <summary>
 /// The length in the source of the rendered cell that starts at an offset: the whole reference of an HTML entity, else the grapheme
 /// cluster of the source. A selection's end and a word's end are the offset of their last cell plus this length, the same rule the
 /// search uses for its matches (see <see cref="RenderSearch"/>).
 /// </summary>
-internal static class SourceCells
+public static class SourceCells
 {
     /// <summary>An HTML entity in the source: a named, decimal or hexadecimal reference, with its semicolon.</summary>
     private static readonly Regex EntityPattern = new(@"\G&(?:#[0-9]+|#[xX][0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9]*);", RegexOptions.CultureInvariant);

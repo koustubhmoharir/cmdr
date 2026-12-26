@@ -58,6 +58,4 @@ public sealed record RenderBlock(
     /// blocks apart. Empty for Markdown.
     /// </summary>
     public string ContentKey { get; init; } = string.Empty;
-
-    internal bool HasEditableTrailingSpaces { get; init; }
 }

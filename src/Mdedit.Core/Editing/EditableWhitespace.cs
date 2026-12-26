@@ -65,7 +65,6 @@ public static class EditableWhitespace
                 runs[^1] = runs[^1] with { Cells = runs[^1].Cells.Concat(cells).ToImmutableArray() };
             }
             blocks[i] = block with { Runs = runs.ToImmutable(), End = Math.Max(block.End, lineEnd),
-                HasEditableTrailingSpaces = trailing,
                 ContentKey = block.ContentKey + $"|editable-space:{(leading ? firstOffset - lineStart : 0)}:{(trailing ? lineEnd - lastOffset : 0)}" };
         }
         return document with { Blocks = blocks.ToImmutable() };

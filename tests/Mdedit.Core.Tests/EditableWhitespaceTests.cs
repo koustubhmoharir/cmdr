@@ -5,6 +5,37 @@ namespace Mdedit.Core.Tests;
 
 public sealed class EditableWhitespaceTests
 {
+    public static IEnumerable<object[]> ParagraphEndCases()
+    {
+        foreach (bool asciidoc in new[] { false, true })
+        foreach (string newline in new[] { "\n", "\r\n" })
+        foreach (int breaks in new[] { 2, 3, 4, 6 })
+        foreach ((string paragraph, string lastGlyph, int glyphWidth, int width) in new[]
+        {
+            ("short text", "t", 1, 80),
+            ("a paragraph that wraps before e\u0301", "e\u0301", 1, 16),
+            ("a paragraph that wraps before 界", "界", 2, 16),
+        })
+            yield return new object[] { asciidoc, newline, breaks, paragraph, lastGlyph, glyphWidth, width };
+    }
+
+    [Theory]
+    [MemberData(nameof(ParagraphEndCases))]
+    public void Paragraph_end_stays_after_its_last_glyph_before_blank_lines_and_heading(
+        bool asciidoc, string newline, int breaks, string paragraph, string lastGlyph, int glyphWidth, int width)
+    {
+        string heading = asciidoc ? "= Heading" : "# Heading";
+        string source = paragraph + string.Concat(Enumerable.Repeat(newline, breaks)) + heading;
+        RenderDocument document = asciidoc ? AsciidocSyntax.Instance.Parse(source) : RenderDocument.Parse(source);
+        DocumentLayout layout = DocumentLayout.Build(EditableWhitespace.Project(document), width, new LayoutCache(), editable: true);
+
+        var glyph = layout.PositionOf(paragraph.Length - lastGlyph.Length);
+        var end = layout.PositionOf(paragraph.Length);
+        if (width < 80) Assert.True(glyph.Line > 0);
+        Assert.Equal((glyph.Line, glyph.Column + glyphWidth), end);
+        Assert.Equal(paragraph.Length, layout.OffsetAt(end.Line, end.Column));
+    }
+
     [Theory]
     [InlineData("word  ", 4, 6)]
     [InlineData("word   \n\n# Heading", 4, 7)]

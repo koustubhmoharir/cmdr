@@ -629,8 +629,11 @@ The view keeps the first and last editing snapshots in each buffer undo group.
 Both syntaxes use `DocumentLayout` to map the physical line starts between adjacent visible
 blocks. A paragraph separator occupies one display row and has no caret stop. An empty row
 has one caret stop after the gutter. A whitespace-only row has a stop at each space
-and one at the end. The layout indexes
-that position in both directions. It survives reflow, undo, reopening and source switches
+and one at the end. The layout also indexes the insertion point after the final
+visible character of a prose line ending at a source newline or EOF. That position
+has no glyph of its own. Looking for the next mapped character can cross an entire
+gap and put the cursor in the following paragraph. The mapping survives reflow,
+undo, reopening and source switches
 without storing the key sequence that produced it. Read mode keeps normal block spacing.
 
 For example, `a\n\n\n\nb` has a separator, an empty position at offset 3, and a separator

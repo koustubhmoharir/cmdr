@@ -8,6 +8,54 @@ public sealed partial class MainWindowTests
     private const string EmptyParagraphMarkdown = CommentLine + "\n\n### 5. A suggested empty text gives different blanks\n\n**Workbook:**\n";
 
     [Theory]
+    [InlineData("\n", 2)]
+    [InlineData("\n", 3)]
+    [InlineData("\n", 4)]
+    [InlineData("\n", 6)]
+    [InlineData("\r\n", 2)]
+    [InlineData("\r\n", 3)]
+    [InlineData("\r\n", 4)]
+    [InlineData("\r\n", 6)]
+    public void Typing_after_bold_before_blank_gap_keeps_caret_on_same_row(string nl, int gap)
+    {
+        string source = CommentLine + string.Concat(Enumerable.Repeat(nl, gap))
+            + "### 5. A suggested empty text gives different blanks";
+        int x = 0, y = 0;
+        Run(Opened("notes.md", source), 80, 12,
+            (app, _) => app.Keyboard.RaiseKeyDownEvent(new Key(Key.End)),
+            (_, w) =>
+            {
+                Assert.Equal(CommentLine.Length, w.View.InsertionOffset);
+                x = w.View.CursorScreenPosition.X;
+                y = w.View.CursorScreenPosition.Y;
+                w.NewKeyDownEvent(new Key(' '));
+            },
+            (_, w) =>
+            {
+                Assert.Equal(source.Insert(CommentLine.Length, " "), w.Editor.Buffer.Text);
+                Assert.Equal(CommentLine.Length + 1, w.View.InsertionOffset);
+                Assert.Equal(x + 1, w.View.CursorScreenPosition.X);
+                Assert.Equal(y, w.View.CursorScreenPosition.Y);
+                w.NewKeyDownEvent(new Key('a'));
+            },
+            (_, w) =>
+            {
+                Assert.Equal(source.Insert(CommentLine.Length, " a"), w.Editor.Buffer.Text);
+                Assert.Equal(CommentLine.Length + 2, w.View.InsertionOffset);
+                Assert.Equal(x + 2, w.View.CursorScreenPosition.X);
+                Assert.Equal(y, w.View.CursorScreenPosition.Y);
+                w.NewKeyDownEvent(new Key('s'));
+            },
+            (_, w) =>
+            {
+                Assert.Equal(source.Insert(CommentLine.Length, " as"), w.Editor.Buffer.Text);
+                Assert.Equal(CommentLine.Length + 3, w.View.InsertionOffset);
+                Assert.Equal(x + 3, w.View.CursorScreenPosition.X);
+                Assert.Equal(y, w.View.CursorScreenPosition.Y);
+            });
+    }
+
+    [Theory]
     [InlineData("\n")]
     [InlineData("\r\n")]
     public void EmptyParagraph_placement_and_typing_preserve_rows(string nl)
