@@ -87,6 +87,10 @@ The cursor is always at one of these places. Enter goes one level in and Esc one
   top edge at the column it came by.
 - **Edges.** Shift with an arrow across the edge moves the edge; with an arrow along it, nothing happens. On a corner the
   cursor is on both edges, and each arrow moves the one it crosses. Resizing sets `w` or `h`. "Fit to content" removes them.
+  Shift+Enter on a right edge fits the width to the content, and on a bottom edge the height at the block's width; on a corner
+  the width comes first. A size up to 120 columns or 40 rows follows the content again; a larger one is set to 120 or 40, and
+  the content wraps or scrolls in it. The cursor stays on its edge, and it is one step of undo. On a left or top edge it does
+  nothing.
 - **Overlaps.** The block the cursor is on is drawn in front and keeps the cursor while it is on any cell of the block, its
   edges included. Off the block, the cursor is on whatever is in front there.
 - **Inside** a list or grid, moving past the start or end of an item or cell goes on in the next one, still inside. Up and Down
@@ -123,7 +127,7 @@ The cursor is always at one of these places. Enter goes one level in and Esc one
 | Place | Enter | Shift+Enter | Tab, Shift+Tab | Alt+; | Delete |
 | --- | --- | --- | --- | --- | --- |
 | Canvas | | | Next, previous block | Menu: text, list, grid | |
-| On an edge | Onto the block | | Next, previous block | | |
+| On an edge | Onto the block | Right or bottom edge: fit to content | Next, previous block | | |
 | On a block | In | | Next, previous block | | Remove the block |
 | On a list item | In | | Its level | New item below | Remove the item and those under it |
 | On a grid cell | In | | Next, previous cell | New row below | Clear the text |

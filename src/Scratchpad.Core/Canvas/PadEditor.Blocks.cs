@@ -43,6 +43,50 @@ public sealed partial class PadEditor
     /// <summary>Removes the given width and height of the block that the cursor is on or in.</summary>
     public bool FitToContent() => ChangeFrame(block => block with { Width = null, Height = null });
 
+    /// <summary>Whether the cursor is on a right or bottom edge, where Shift+Enter fits the block to its content.</summary>
+    public bool CanFitEdge => Cursor is EdgeCursor edge && Find(edge.Block) is { } block
+        && (Rect(block).EdgesAt(edge.Cell) & (PadEdges.Right | PadEdges.Bottom)) != 0;
+
+    /// <summary>
+    /// Fits the block on the cursor's right or bottom edge to its content: the width on a right edge, the height on a bottom edge, and on a
+    /// corner the width first, so that the height is that of the content at it. One undo step, and the cursor stays on its edge. False where
+    /// the cursor is not on such an edge, or nothing changes.
+    /// </summary>
+    public bool FitEdge()
+    {
+        if (!CanFitEdge)
+        {
+            return false;
+        }
+
+        PadPoint cell = ((EdgeCursor)Cursor).Cell;
+        return ChangeFrame(block => FitEdges(block, cell));
+    }
+
+    /// <summary>
+    /// The block with the sides at <paramref name="cell"/> fitted. A block that fits within the most a fit gives follows its content again;
+    /// a larger one is given the most, and its content wraps or scrolls in it.
+    /// </summary>
+    private PadBlock FitEdges(PadBlock block, PadPoint cell)
+    {
+        PadEdges edges = Rect(block).EdgesAt(cell);
+        if ((edges & PadEdges.Right) != 0)
+        {
+            // Laid out without a width, so that the natural width is the content's, caption included.
+            int natural = Rect(block with { Width = null }).Width;
+            block = block with { Width = natural <= PadLimits.MaxFitWidth ? null : PadLimits.MaxFitWidth };
+        }
+
+        if ((edges & PadEdges.Bottom) != 0)
+        {
+            // At the width the block has now, which the step above may have set.
+            int natural = Rect(block with { Height = null }).Height;
+            block = block with { Height = natural <= PadLimits.MaxFitHeight ? null : PadLimits.MaxFitHeight };
+        }
+
+        return block;
+    }
+
     private bool ChangeFrame(Func<PadBlock, PadBlock> change) => Cursor is BlockBoundCursor && Command(Run.None, () =>
     {
         PadBlock block = Find(((BlockBoundCursor)Cursor).Block)!;

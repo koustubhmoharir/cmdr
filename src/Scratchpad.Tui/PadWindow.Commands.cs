@@ -52,6 +52,11 @@ internal sealed partial class PadWindow
                     Add("Move edge down", () => _editor.Move(PadDirection.Down, true), "⇧↓");
                 }
 
+                if (_editor.CanFitEdge)
+                {
+                    Add("Fit edge to content", () => _editor.FitEdge(), "⇧Enter");
+                }
+
                 break;
 
             case OnBlockCursor:

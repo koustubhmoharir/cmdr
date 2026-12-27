@@ -194,7 +194,15 @@ internal sealed partial class PadWindow
         }
         else if (key == Key.Enter.WithShift)
         {
-            _editor.NewLine();
+            // On an edge there is no line to make, so the key fits the block to its content.
+            if (_editor.Cursor is EdgeCursor)
+            {
+                _editor.FitEdge();
+            }
+            else
+            {
+                _editor.NewLine();
+            }
         }
         else if (key == Key.Esc)
         {

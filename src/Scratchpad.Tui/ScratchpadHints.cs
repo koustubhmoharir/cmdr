@@ -23,6 +23,14 @@ internal static class ScratchpadHints
         Caption,
         Outline);
 
+    /// <summary>An edge that Shift+Enter fits to content: a right or bottom one.</summary>
+    public static Hint FitEdge { get; } = KeyHints.Join(
+        KeyHints.Bound(Key.Enter, "Enter Onto block"),
+        KeyHints.Plain("⇧←↑→↓ Resize"),
+        KeyHints.Bound(Key.Enter.WithShift, "⇧Enter Fit"),
+        Caption,
+        Outline);
+
     public static Hint Block { get; } = KeyHints.Join(
         KeyHints.Bound(Key.Enter, "Enter Go in"),
         KeyHints.Plain("⇧←↑→↓ Move"),
@@ -70,10 +78,12 @@ internal static class ScratchpadHints
     /// <summary>The palette's key and the quit key, at the right edge.</summary>
     public static Hint Right { get; } = KeyHints.Join(CommandPalette.Hint, KeyHints.Bound(Key.Q.WithCtrl, "^Q Quit"));
 
-    public static Hint For(PadCursor cursor) => cursor switch
+    /// <param name="cursor">The cursor.</param>
+    /// <param name="canFit">Whether the cursor is on an edge that Shift+Enter fits to its content.</param>
+    public static Hint For(PadCursor cursor, bool canFit) => cursor switch
     {
         CanvasCursor => Canvas,
-        EdgeCursor => Edge,
+        EdgeCursor => canFit ? FitEdge : Edge,
         OnBlockCursor => Block,
         ItemCursor => Item,
         GridCursor => Cell,

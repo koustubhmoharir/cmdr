@@ -255,7 +255,7 @@ internal sealed partial class PadWindow : Window
         _ => _saver.Failure is { } reason ? $"Not saved: {reason}" : null,
     };
 
-    private void ShowHints() => _hints.Show(ScratchpadHints.For(_editor.Cursor), ScratchpadHints.Right);
+    private void ShowHints() => _hints.Show(ScratchpadHints.For(_editor.Cursor, _editor.CanFitEdge), ScratchpadHints.Right);
 
     private void ShowMessage(string text, bool error)
     {

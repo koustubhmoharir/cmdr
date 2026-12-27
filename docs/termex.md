@@ -462,7 +462,7 @@ The last but one row shows the keys that matter where it is, and Ctrl+F1 lists e
 | Place | Keys |
 |---|---|
 | Canvas | Type or paste to start a text there. Alt+; opens a menu: Text, List, Grid. Tab and Shift+Tab go to the next and previous block |
-| Edge | Shift+arrows move the edge (resize). Enter goes onto the block |
+| Edge | Shift+arrows move the edge (resize). Shift+Enter on a right or bottom edge fits the block to its content. Enter goes onto the block |
 | Block | Enter goes in. Shift+arrows move the block. Delete removes it. Tab and Shift+Tab go to the next and previous block |
 | Item | Enter edits. Alt+; adds an item below, Alt+Shift+; above. Delete removes. Alt+Up/Down move, Alt+Left/Right or Shift+Tab/Tab change the level. Esc goes out |
 | Cell | Enter edits. A pasted block starts at the top left selected cell and adds the rows and columns it needs; a single value fills the selected cells. Alt+; adds a row below, Alt+Shift+; above. Ctrl+; adds a column right, Ctrl+Shift+; left. Delete clears. Alt+Delete removes the row, Ctrl+Delete the column. Alt+arrows move the row or column. Tab goes to the next cell. Esc goes out |
