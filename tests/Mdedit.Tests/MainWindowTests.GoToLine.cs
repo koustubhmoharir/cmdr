@@ -377,9 +377,10 @@ public sealed partial class MainWindowTests
     {
         OpenedFile file = Opened("notes.md", Lined);
 
+        // The view row with Read mode and the palette and quit keys at the right needs 124 columns to show Go to line.
         Session session = Run(
             file,
-            120,
+            130,
             12,
             (_, window) => window.NewKeyDownEvent(Key.E.WithAlt));
 

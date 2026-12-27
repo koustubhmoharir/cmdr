@@ -260,17 +260,18 @@ public sealed partial class MainWindowTests
     }
 
     [Fact]
-    public void The_edit_hints_at_80_columns_include_Alt_Z_Fold_after_Alt_W_Wrap()
+    public void The_edit_hints_at_80_columns_include_Alt_R_Read_after_Alt_E_View_and_Alt_W_Wrap()
     {
         OpenedFile file = Opened("notes.md", Small);
 
+        // Read mode is the second hint, so at 80 columns the row is cut inside Alt+Z Fold.
         Session session = Run(
             file,
             80,
             12,
             (_, window) => window.NewKeyDownEvent(Key.E.WithAlt));
 
-        Assert.Contains("Alt+E View  ^S Save  ^F Find  Alt+W Wrap  Alt+Z Fold", session.Screens[^1].Text(11), StringComparison.Ordinal);
+        Assert.Contains("Alt+E View  Alt+R Read  ^S Save  ^F Find  Alt+W Wrap", session.Screens[^1].Text(11), StringComparison.Ordinal);
     }
 
     [Fact]

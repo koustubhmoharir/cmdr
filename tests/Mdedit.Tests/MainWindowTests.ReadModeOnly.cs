@@ -246,7 +246,8 @@ public sealed partial class MainWindowTests
         IEnumerable<Key?> edit = MdeditHints.EditCommands(syntax).Select(command => command.Key);
 
         Assert.All(MdeditHints.Read.Targets, target => Assert.Contains(target.Key, read));
-        Assert.All(MdeditHints.Edit.Targets, target => Assert.Contains(target.Key, edit));
+        Assert.All(MdeditHints.EditFor(syntax).Targets, target => Assert.Contains(target.Key, edit));
+        Assert.DoesNotContain("Alt+R Read", MdeditHints.EditFor(syntax).Text, StringComparison.Ordinal);
     }
 
     [Fact]

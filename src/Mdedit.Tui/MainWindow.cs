@@ -977,7 +977,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
     }
 
     /// <summary>The key hints of the current mode, with the palette's key and Quit at the right.</summary>
-    private void ShowHints() => _hints.Show(_editing ? MdeditHints.Edit : _reading ? MdeditHints.Read : MdeditHints.View, MdeditHints.Right);
+    private void ShowHints() => _hints.Show(_editing ? MdeditHints.EditFor(_syntax) : _reading ? MdeditHints.Read : MdeditHints.View, MdeditHints.Right);
 
     // ----- Line numbers -----
 

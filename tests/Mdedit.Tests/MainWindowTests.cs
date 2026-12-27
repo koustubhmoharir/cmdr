@@ -154,9 +154,28 @@ public sealed partial class MainWindowTests : IDisposable
 
         TerminalScreen screen = Run(file, 40, 12).Screens[0];
 
-        // At 40 columns the palette's key and the quit key take 21 columns, and the gap two more, so the row is cut inside Save; the cut keeps its
+        // At 40 columns the palette's key and the quit key take 21 columns, and the gap two more, so the row is cut inside Read; the cut keeps its
         // first characters.
-        Assert.Equal(Status("Alt+E Source  ^S…", "^F1 Commands  ^Q Quit"), screen.Text(11));
+        Assert.Equal(Status("Alt+E Source  Al…", "^F1 Commands  ^Q Quit"), screen.Text(11));
+    }
+
+    [Theory]
+    [InlineData("notes.md")]
+    [InlineData("notes.adoc")]
+    public void Read_mode_is_hinted_after_the_source_key_in_view_and_edit_mode_of_Markdown_and_AsciiDoc(string name)
+    {
+        OpenedFile file = Opened(name, Small);
+
+        Session session = Run(
+            file,
+            120,
+            12,
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt));
+
+        Assert.Contains("Alt+E Source  Alt+R Read", session.Screens[0].Text(11), StringComparison.Ordinal);
+        Assert.Contains("Alt+E View  Alt+R Read", session.Screens[1].Text(11), StringComparison.Ordinal);
+        Assert.Contains("Alt+E Source  Alt+R Read", session.Screens[^1].Text(11), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -259,14 +278,14 @@ public sealed partial class MainWindowTests : IDisposable
     }
 
     [Fact]
-    public void At_80_columns_the_hints_are_Source_Save_Find_Copy_Fold_and_Outline_cut_inside_its_name_and_Quit_at_the_right_edge()
+    public void At_80_columns_the_hints_are_Source_Read_Save_Find_and_Copy_and_Fold_cut_inside_its_name_and_Quit_at_the_right_edge()
     {
         OpenedFile file = Opened("notes.md", Small);
 
         TerminalScreen screen = Run(file, 80, 12).Screens[0];
 
-        // The palette's key and the quit key take 21 of the 80 columns, and the gap two, so the left part has 57: Outline is cut inside its name.
-        Assert.Equal("Alt+E Source  ^S Save  ^F Find  ^C Copy  Alt+Z Fold  Alt…  ^F1 Commands  ^Q Quit", screen.Text(11));
+        // The palette's key and the quit key take 21 of the 80 columns, and the gap two, so the left part has 56: Fold is cut inside its name.
+        Assert.Equal("Alt+E Source  Alt+R Read  ^S Save  ^F Find  ^C Copy  Alt…  ^F1 Commands  ^Q Quit", screen.Text(11));
     }
 
     [Fact]

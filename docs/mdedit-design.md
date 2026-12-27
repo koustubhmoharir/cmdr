@@ -94,7 +94,7 @@ README.md                                              12%  120 lines
  8   • the Terminal.Gui submodule
 
 Install
-Alt+E Source  ^S Save  ^F Find  ^C Copy  Alt+Z Fold  Alt+O Outline  ^Q Quit
+Alt+E Source  Alt+R Read  ^S Save  ^F Find  ^C Copy  Alt+Z Fold  ^Q Quit
 ```
 
 - **No pane border:** the document takes every column, and every row between the title bar and the message line.

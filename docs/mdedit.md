@@ -42,7 +42,7 @@ install.md                                     All  8 lines
 7   • Add the binary to your PATH
 
 Install › Linux
-Alt+E Source  ^S Save  ^F Find  ^C Copy  Alt+Z Fold  ^O Browse  ^Q Quit
+Alt+E Source  Alt+R Read  ^S Save  ^F Find  ^C Copy  Alt+Z Fold  ^O Browse  ^Q Quit
 ```
 
 - **Mode and position** (the right part of the message line): ` [view]` in read mode, nothing in the editable view, and
@@ -329,7 +329,7 @@ own line ending (a CRLF file gets CRLF).
 - **Search.** The matches are the source text, markup included: `**b` finds the start of bold text. They follow the edits while
   the bar is open. The search text carries over when the mode changes, and the active match does not: the bar closes when the
   mode changes, and Ctrl+F, F3 or Shift+F3 in the other mode searches again with the same text.
-- **Hints.** View mode shows `Alt+E Source` and `^S Save` first. Edit mode shows `Alt+E View`, `^S Save`, `^F Find`, `Alt+W Wrap`, `Alt+Z Fold`, `Alt+O Outline`, `^G Go to line` and `Alt+L Lines`, as many as fit. `^F1 Commands` and `^Q Quit` stay at the right edge in both modes.
+- **Hints.** View mode shows `Alt+E Source`, `Alt+R Read` and `^S Save` first. Edit mode shows `Alt+E View`, `Alt+R Read`, `^S Save`, `^F Find`, `Alt+W Wrap`, `Alt+Z Fold`, `Alt+O Outline`, `^G Go to line` and `Alt+L Lines`, as many as fit. `^F1 Commands` and `^Q Quit` stay at the right edge in both modes.
 - **Folds and tables** keep their state through edits: a folded section stays folded where it moved when text is inserted
   above it, and a table keeps its scroll.
 - **The caret's screen row** is not kept across Alt+E: the editor's scroll position cannot be set from outside, so the caret

@@ -12,11 +12,12 @@ namespace Mdedit.Tui;
 internal static class MdeditHints
 {
     /// <summary>
-    /// The key hints of the viewer, the most important first, so that the row keeps them when it is cut: Source, Save, Find, Copy, Fold,
+    /// The key hints of the viewer, the most important first, so that the row keeps them when it is cut: Source, Read, Save, Find, Copy, Fold,
     /// Outline, Browse, Go to line, Lines. The quit key is the right part (see <see cref="Quit"/>), so it stays on the row when the left part is cut.
     /// </summary>
     public static Hint View { get; } = KeyHints.Join(
         KeyHints.Bound(MainWindow.ModeKey, "Alt+E Source"),
+        KeyHints.Bound(MainWindow.ReadKey, "Alt+R Read"),
         KeyHints.Bound(Key.S.WithCtrl, "^S Save"),
         KeyHints.Bound(Key.F.WithCtrl, "^F Find"),
         KeyHints.Bound(Key.C.WithCtrl, "^C Copy"),
@@ -39,19 +40,42 @@ internal static class MdeditHints
         ]);
 
     /// <summary>
-    /// The key hints of edit mode: the view, the save, the find, the word wrap, the fold, the outline, go to line and the line numbers, then the
-    /// file path (the rarest, so it is cut first), then the quit key at the right.
+    /// The key hints of edit mode for a syntax that can edit its view: the view, read mode, the save, the find, the word wrap, the fold, the
+    /// outline, go to line and the line numbers, then the file path (the rarest, so it is cut first), then the quit key at the right.
     /// </summary>
-    public static Hint Edit { get; } = KeyHints.Join(
-        KeyHints.Bound(MainWindow.ModeKey, "Alt+E View"),
-        KeyHints.Bound(Key.S.WithCtrl, "^S Save"),
-        KeyHints.Bound(Key.F.WithCtrl, "^F Find"),
-        KeyHints.Bound(SourceEditor.WrapKey, "Alt+W Wrap"),
-        KeyHints.Bound(SourceEditor.FoldKey, "Alt+Z Fold"),
-        KeyHints.Bound(MainWindow.OutlineKey, "Alt+O Outline"),
-        KeyHints.Bound(MainWindow.GoToLineKey, "^G Go to line"),
-        KeyHints.Bound(MainWindow.LineNumbersKey, "Alt+L Lines"),
-        KeyHints.Bound(MainWindow.FilePathKey, "⇧F1 Path"));
+    public static Hint Edit { get; } = EditRow(readMode: true);
+
+    /// <summary>
+    /// The key hints of edit mode for a syntax that cannot edit its view: the same row without read mode, as there Alt+R would do what Alt+E does
+    /// (see <see cref="ReadKeys.For"/>).
+    /// </summary>
+    public static Hint EditWithoutRead { get; } = EditRow(readMode: false);
+
+    /// <summary>The key hints of edit mode for a syntax: read mode is in the row only where the view can be edited, as in the palette.</summary>
+    /// <param name="syntax">The syntax of the document.</param>
+    public static Hint EditFor(IDocumentSyntax syntax) => syntax.CanEditView ? Edit : EditWithoutRead;
+
+    private static Hint EditRow(bool readMode)
+    {
+        var parts = new List<Hint> { KeyHints.Bound(MainWindow.ModeKey, "Alt+E View") };
+        if (readMode)
+        {
+            parts.Add(KeyHints.Bound(MainWindow.ReadKey, "Alt+R Read"));
+        }
+
+        parts.AddRange(
+        [
+            KeyHints.Bound(Key.S.WithCtrl, "^S Save"),
+            KeyHints.Bound(Key.F.WithCtrl, "^F Find"),
+            KeyHints.Bound(SourceEditor.WrapKey, "Alt+W Wrap"),
+            KeyHints.Bound(SourceEditor.FoldKey, "Alt+Z Fold"),
+            KeyHints.Bound(MainWindow.OutlineKey, "Alt+O Outline"),
+            KeyHints.Bound(MainWindow.GoToLineKey, "^G Go to line"),
+            KeyHints.Bound(MainWindow.LineNumbersKey, "Alt+L Lines"),
+            KeyHints.Bound(MainWindow.FilePathKey, "⇧F1 Path"),
+        ]);
+        return KeyHints.Join([.. parts]);
+    }
 
     /// <summary>The quit key, shown at the right edge of the viewer's hints.</summary>
     public static Hint Quit { get; } = KeyHints.Bound(Key.Q.WithCtrl, "^Q Quit");
