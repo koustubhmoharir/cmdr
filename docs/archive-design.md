@@ -1,6 +1,6 @@
 # Archives in termex: design
 
-Status: agreed on 2026-12-28. Step 1 is being built.
+Status: agreed on 2026-12-28. Step 1 is done.
 
 An archive is a file, not a directory, and termex does not show it as one. There are two features: extracting an archive from the
 browser, and an archive tab to look into one and change it.
@@ -47,6 +47,7 @@ Choose layout
   Create intermediate directories option.
 - **Reading:** a zip has a list of its entries, but a tar.gz must be read to its end. The dialog opens at once, says
   `Reading foo.tar.gz…`, and shows the layouts when the list is known. Closing it stops the reading.
+- **Left out:** when entries are unsafe or not supported, a line below the layouts says how many.
 - **Colours:** the archive's name is in the file colour, folder names in the folder colour, the counts in a colour of their own, labels in
   the section colour, and `without a top-level directory` and warnings in the warning colour.
 

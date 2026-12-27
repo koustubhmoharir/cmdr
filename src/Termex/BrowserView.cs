@@ -70,6 +70,9 @@ internal sealed partial class BrowserView : View
     /// </summary>
     internal Action<string, IReadOnlyList<DialogField>, string[], Action<int?>> Choose { get; set; }
 
+    /// <summary>Reads an archive for Extract. Null reads it with <see cref="ArchiveContents.Read"/>; a test replaces it.</summary>
+    internal Func<string, CancellationToken, ArchiveContents>? ReadArchive { get; set; }
+
     /// <summary>Why an item cannot go to the Trash, or null when it can. Its exceptions are no warning. Replaced by tests.</summary>
     internal Func<string, string?> TrashUnavailable { get; set; } = TrashBin.Unavailable;
 
@@ -386,6 +389,7 @@ internal sealed partial class BrowserView : View
         if (key == Key.Delete.WithShift) return Run(() => Delete(permanent: true));
         if (key == Key.C.WithAlt) return Run(() => CopyOrMove(FileJobKind.Copy));
         if (key == Key.M.WithAlt) return Run(() => CopyOrMove(FileJobKind.Move));
+        if (key == Key.X.WithAlt) return Run(Extract);
         if (key == Key.F5) return Run(RefreshActive);
         if (key == Key.Enter.WithCtrl) return Run(OpenWithSelected);
         return false;

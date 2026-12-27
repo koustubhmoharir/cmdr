@@ -82,7 +82,12 @@ internal sealed class SingleQuestion : Dialog<int?>, IScopedDialog
     private bool _overwriteChildren;
     private SingleQuestion(IApplication app, ConflictBatch batch, FileConflict item, string? dateFormat)
     {
-        Title = batch.IsRename ? "Rename: already exists" : batch.Kind == FileJobKind.Move ? "Move: already exists" : "Copy: already exists";
+        Title = batch.IsRename ? "Rename: already exists" : batch.Kind switch
+        {
+            FileJobKind.Move => "Move: already exists",
+            FileJobKind.Extract => "Extract: already exists",
+            _ => "Copy: already exists",
+        };
         Width = Dim.Func(_ => Math.Min(86, SuperView?.Viewport.Width ?? app.Screen.Width));
         Height = Dim.Func(_ => Math.Min(16, SuperView?.Viewport.Height ?? app.Screen.Height));
         int row = 0;

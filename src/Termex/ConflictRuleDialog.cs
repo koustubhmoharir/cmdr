@@ -17,7 +17,12 @@ internal sealed class ConflictRuleDialog : Dialog<int?>, IScopedDialog
 
     private ConflictRuleDialog(IApplication app, ConflictBatch batch)
     {
-        Title = batch.IsRename ? "Rename conflicts" : batch.Kind == FileJobKind.Move ? "Move conflicts" : "Copy conflicts";
+        Title = batch.IsRename ? "Rename conflicts" : batch.Kind switch
+        {
+            FileJobKind.Move => "Move conflicts",
+            FileJobKind.Extract => "Extract conflicts",
+            _ => "Copy conflicts",
+        };
         Width = Dim.Func(_ => Math.Max(1, Math.Min(64, SuperView?.Viewport.Width ?? app.Screen.Width)));
         Height = Dim.Func(_ => Math.Max(1, Math.Min(batch.IsPending ? 13 : 12, SuperView?.Viewport.Height ?? app.Screen.Height)));
         int files = batch.Items.Count(i => !i.SourceIsFolder);

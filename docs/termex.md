@@ -136,6 +136,7 @@ The temporary browser supports navigation, New file, New scratchpad and Open wit
 | Delete | Move the marked entries, or the one under the cursor, to the Trash (Recycle Bin on Windows), or delete them permanently |
 | Shift+Delete | The same, with Delete permanently as the default |
 | Alt+C / Alt+M | Copy / move them: to the other side of a split, or else to a folder you type |
+| Alt+X | Extract the archive under the cursor (zip, tar, tar.gz) into a folder you choose. See Extract an archive |
 | F6 | In a permanent browser, split it and go to the new side, or close the side you are in. In a temporary browser, move focus between browser and editor |
 | Ctrl+T | Move the temporary browser into a new leftmost permanent browser tab |
 | Shift+F6 | Open a new browser tab before the others, and go there |
@@ -403,6 +404,37 @@ It offers Move to Trash, Delete permanently and Cancel. Shift+Delete offers the 
 default. When the job ends, termex asks once about the items that could not go to the Trash: delete them
 permanently, or leave them where they are. On Linux the Trash is the freedesktop.org one: `~/.local/share/Trash`, or
 `.Trash-<uid>` at the top of another file system.
+
+### Extract an archive
+
+Alt+X, or **Extract…** in the menus, unpacks the archive under the cursor. Archives are zip, tar and tar.gz files; termex
+decides by what the file contains, so a zip with another name also works. The menus offer Extract only for an archive file.
+Marks are not used: the one under the cursor is extracted. On a folder, Alt+X says that Extract needs an archive file.
+
+The dialog reads the archive first and says what it holds:
+
+```
+foo-1.2.zip contains directory: foo-1.2 with 214 items
+Target location: [~/downloads                ]
+[ ] Create intermediate directories (Alt+I)
+
+Choose layout
+(•) target/foo-1.2/<214 items>
+( ) target/<214 items>
+( ) target/[foo-1.2    ]/<214 items>
+```
+
+The layouts are: keep the top-level folder, put its contents straight into the target, or put everything into a new
+folder whose name you can edit. An archive without a top-level folder offers only the last and the one that puts the
+items straight into the target. A tar.gz must be read to its end, so the layouts appear when the reading is done, and
+Extract waits for it. Tab moves between the target, the option, the layouts and the buttons. Up and Down choose a layout,
+Enter extracts, and Esc closes the dialog, or first the list of suggestions.
+
+Entries that are unsafe or not supported are left out, and the dialog says how many: a path that leaves the target, a link
+that points outside the archive, a device or a name that the system does not allow. The rest is extracted. A damaged
+archive, or a cancelled extraction, places nothing in the target. Extraction runs in the background like a copy, and the
+result is moved into the target only when it is complete, so a conflict with an existing item is asked about as it is
+for a move.
 
 ### Resolving name conflicts
 

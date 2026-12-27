@@ -66,6 +66,7 @@ internal sealed partial class BrowserView
             string moveText = Other is null ? "Move…" : "Move to other side";
             change.Add(new PaletteCommand(copyText, () => CopyOrMove(FileJobKind.Copy), "Alt+C"));
             change.Add(new PaletteCommand(moveText, () => CopyOrMove(FileJobKind.Move), "Alt+M"));
+            if (IsArchive(list.Current)) change.Add(new PaletteCommand("Extract…", Extract, "Alt+X"));
             change.Add(new PaletteCommand("Delete", () => Delete(false), "Del"));
             change.Add(new PaletteCommand("Delete permanently", () => Delete(true), "Shift+Del"));
         }
@@ -630,6 +631,37 @@ internal sealed partial class BrowserView
             chosen(resolved, given.CreateParents);
             return null;
         });
+    }
+
+    // Whether an entry is a file that the menus offer Extract for: one whose name has an archive's extension.
+    private static bool IsArchive(FolderEntry? entry) =>
+        entry is { IsFolder: false } && FileCategories.Of(FileCategories.ExtensionOf(entry.Name)) == FileCategory.Archive;
+
+    // Extract…: the archive under the cursor, and never the marks, is unpacked into a folder that the dialog asks for. The target starts in the other
+    // side's folder when split, else in the browser's folder. Alt+X offers it for any file, since the content decides, so a folder is refused here.
+    private void Extract()
+    {
+        FileListView list = _active.List;
+        if (list.CurrentIsHeader || list.Current is not { } entry) { _host.ShowInfo("Extract needs an archive file."); return; }
+        if (entry.IsFolder || Directory.Exists(entry.FullPath)) { _host.ShowInfo("Extract needs an archive file."); return; }
+
+        string folder = Other?.Folder ?? list.Folder;
+        string path = entry.FullPath;
+        ExtractDialog.Ask(_app, this, path, folder, dialog => FinishExtract(path, dialog), ReadArchive);
+    }
+
+    // The dialog closed: a read that failed is shown, and an answer starts the job. The marks are not cleared, since the job takes only the archive.
+    private void FinishExtract(string path, ExtractDialog dialog)
+    {
+        if (dialog.ReadError is { } error)
+        {
+            _host.ShowError(this, error);
+            return;
+        }
+
+        if (dialog.Result is not { } answer) { return; }
+
+        _host.StartFileJob(this, new FileJobRequest(FileJobKind.Extract, [path], answer.Target) { CreateDestination = answer.CreateParents, Extract = answer.Options });
     }
 
     // The first refusal is shown, and no entry is changed. True when every entry may go ahead.

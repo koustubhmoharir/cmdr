@@ -16,6 +16,8 @@ public static class PickerColors
     private static readonly Color FolderNameDark = new(0x2B, 0x66, 0x33);
     private static readonly Color MatchBright = new(0xFF, 0x9F, 0x43);
     private static readonly Color MatchDark = new(0xB8, 0x50, 0x00);
+    private static readonly Color CountBright = new(0xC6, 0xA0, 0xE8);
+    private static readonly Color CountDark = new(0x7A, 0x3F, 0xA8);
 
     /// <summary>
     /// The directory. A muted grey (between the two backgrounds' extremes) that stays behind the file name on both kinds of terminal.
@@ -59,6 +61,12 @@ public static class PickerColors
     /// <param name="terminalDefaults">The terminal's default attribute, used when <paramref name="background"/> is transparent.</param>
     public static Color Match(Color background, Attribute? terminalDefaults = null) =>
         ColorContrast.Pick(MatchBright, MatchDark, Resolve(background, terminalDefaults));
+
+    /// <summary>The colour of the item counts of an archive, such as <c>214 items</c>: a violet that stands out from the names, as they do.</summary>
+    /// <param name="background">The background the count is drawn on.</param>
+    /// <param name="terminalDefaults">The terminal's default attribute, used when <paramref name="background"/> is transparent.</param>
+    public static Color Count(Color background, Attribute? terminalDefaults = null) =>
+        ColorContrast.Pick(CountBright, CountDark, Resolve(background, terminalDefaults));
 
     // The background a colour is picked on: the terminal's own when the background is transparent. Internal so that the extension colours (see
     // FileCategoryColors) pick by the same background as the names.
