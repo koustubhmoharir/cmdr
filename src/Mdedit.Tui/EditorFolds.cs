@@ -129,7 +129,8 @@ internal sealed class EditorFolds
     /// its end.
     /// </summary>
     /// <param name="offset">The offset of the match's start.</param>
-    public void UnfoldHiding(int offset)
+    /// <returns>True when a folding was unfolded, so that the lines below it moved.</returns>
+    public bool UnfoldHiding(int offset)
     {
         bool unfolded = false;
         Batch(() =>
@@ -149,6 +150,8 @@ internal sealed class EditorFolds
         {
             GiveViewState();
         }
+
+        return unfolded;
     }
 
     /// <summary>

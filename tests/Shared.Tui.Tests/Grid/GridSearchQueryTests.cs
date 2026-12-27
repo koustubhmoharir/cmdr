@@ -27,6 +27,18 @@ public sealed class GridSearchQueryTests
     }
 
     [Fact]
+    public void A_move_to_a_match_asks_for_its_row_to_be_centred_at_the_next_scroll_once()
+    {
+        var fixture = new Fixture();
+
+        fixture.Controller.SetQuery(new SearchQuery("match", false, false, false));
+        fixture.Controller.Find(next: true);
+
+        Assert.True(fixture.Model.Position.TakeCentredRowRequest());
+        Assert.False(fixture.Model.Position.TakeCentredRowRequest());
+    }
+
+    [Fact]
     public void SetQuery_while_the_bar_is_open_recompiles_the_pattern_and_the_highlights_at_once()
     {
         var fixture = new Fixture();

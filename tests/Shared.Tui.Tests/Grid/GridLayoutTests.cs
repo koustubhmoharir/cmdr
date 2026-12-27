@@ -13,6 +13,60 @@ public sealed class GridLayoutTests
     private static GridLayout Layout(string[] headers, string[][] rows, (int Row, int Column)[]? dim = null, int[]? right = null) =>
         new(new FakeGridData(headers, rows, dim ?? [], right ?? []));
 
+    // A grid of forty rows of one column, "0" to "39".
+    private static GridLayout FortyRows() => Layout(["a"], Enumerable.Range(0, 40).Select(r => new[] { $"{r}" }).ToArray());
+
+    [Fact]
+    public void A_centre_request_shows_an_off_screen_cursor_row_in_the_middle_and_is_taken_once()
+    {
+        GridLayout layout = FortyRows();
+        int height = layout.HeaderRows + 10;
+        var position = new GridPosition { Row = 30 };
+        position.RequestCentredRow();
+
+        layout.ScrollToCursor(position, 20, height);
+
+        // Row 30 is the sixth of the ten rows: the first row shown is 25, so the rows 25 to 34 are shown.
+        Assert.Equal(25, position.FirstRow);
+
+        // A later move with no request scrolls by the least amount, as before.
+        position.Row = 36;
+        layout.ScrollToCursor(position, 20, height);
+        Assert.Equal(27, position.FirstRow);
+    }
+
+    [Fact]
+    public void A_centre_request_for_a_cursor_row_on_the_screen_keeps_the_first_row()
+    {
+        GridLayout layout = FortyRows();
+        int height = layout.HeaderRows + 10;
+        var position = new GridPosition { Row = 7, FirstRow = 5 };
+        position.RequestCentredRow();
+
+        layout.ScrollToCursor(position, 20, height);
+
+        Assert.Equal(5, position.FirstRow);
+
+        // The request was taken by that scroll, so a row below the screen scrolls by the least amount, not to the middle.
+        position.Row = 20;
+        layout.ScrollToCursor(position, 20, height);
+        Assert.Equal(11, position.FirstRow);
+    }
+
+    [Fact]
+    public void A_centre_request_near_the_end_of_the_rows_stops_at_the_last_full_page()
+    {
+        GridLayout layout = FortyRows();
+        int height = layout.HeaderRows + 10;
+        var position = new GridPosition { Row = 39 };
+        position.RequestCentredRow();
+
+        layout.ScrollToCursor(position, 20, height);
+
+        // The middle would start at 34, but the last full page of ten rows starts at 30.
+        Assert.Equal(30, position.FirstRow);
+    }
+
     [Fact]
     public void Widths_come_from_the_header_and_the_first_200_rows_only_and_are_clamped_to_3_to_40()
     {

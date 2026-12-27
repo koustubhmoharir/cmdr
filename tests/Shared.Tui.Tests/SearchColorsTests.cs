@@ -9,21 +9,21 @@ public sealed class SearchColorsTests
     private static readonly Attribute Normal = new(new Color(200, 201, 202), new Color(10, 11, 12), TextStyle.None);
 
     [Fact]
-    public void Match_is_black_on_bright_yellow()
+    public void Match_is_black_on_cyan()
     {
         Attribute attr = SearchColors.Match(Normal);
 
         Assert.Equal(new Color(ColorName16.Black), attr.Foreground);
-        Assert.Equal(new Color(ColorName16.BrightYellow), attr.Background);
+        Assert.Equal(new Color(ColorName16.Cyan), attr.Background);
     }
 
     [Fact]
-    public void Active_is_black_on_bright_cyan()
+    public void Active_is_black_on_bright_yellow()
     {
         Attribute attr = SearchColors.Active(Normal);
 
         Assert.Equal(new Color(ColorName16.Black), attr.Foreground);
-        Assert.Equal(new Color(ColorName16.BrightCyan), attr.Background);
+        Assert.Equal(new Color(ColorName16.BrightYellow), attr.Background);
     }
 
     [Fact]

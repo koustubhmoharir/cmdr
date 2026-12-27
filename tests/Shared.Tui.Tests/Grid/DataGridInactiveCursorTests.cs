@@ -101,6 +101,34 @@ public sealed class DataGridInactiveCursorTests
             screens.Select(screen => screen.Cells[CursorLine][ColumnA].Attribute.Background).ToArray());
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_cursor_cell_that_matches_a_search_takes_the_active_match_colours_whether_or_not_the_grid_is_active(bool active)
+    {
+        var grid = new DataGrid { Active = active };
+        grid.Show(Model());
+        grid.SetHighlight((row, column) => row == 0 && column == 0);
+
+        TerminalScreen screen = Run(grid)[^1];
+
+        Assert.Equal(new Color(ColorName16.BrightYellow), screen.Cells[CursorLine][ColumnA].Attribute.Background);
+        Assert.Equal(new Color(ColorName16.Black), screen.Cells[CursorLine][ColumnA].Attribute.Foreground);
+    }
+
+    [Fact]
+    public void A_matching_cell_that_is_not_the_cursor_takes_the_match_colours_and_the_cursor_row_band_is_kept()
+    {
+        var grid = new DataGrid();
+        grid.Show(Model());
+        grid.SetHighlight((row, column) => row == 1 && column == 0);
+
+        TerminalScreen screen = Run(grid)[^1];
+
+        Assert.Equal(new Color(ColorName16.Cyan), screen.Cells[OtherLine][ColumnA].Attribute.Background);
+        Assert.Equal(new Color(ColorName16.Black), screen.Cells[OtherLine][ColumnA].Attribute.Foreground);
+    }
+
     // A grid of three columns: the cell at row r and column c reads "rc", with the given dim cells, and the rows are four.
     private static FakeGridModel Model((int Row, int Column)[]? dim = null) => new(new FakeGridData(
         ["a", "b", "c"],

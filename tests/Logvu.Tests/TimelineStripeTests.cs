@@ -24,7 +24,7 @@ public sealed class TimelineStripeTests
     private const int Width = 40;
     private const int Height = 6;
 
-    private static readonly Color BrightYellow = new(ColorName16.BrightYellow);
+    private static readonly Color MatchBackground = new(ColorName16.Cyan);
 
     [Fact]
     public void Every_other_event_row_is_striped_by_screen_row_and_the_header_is_not()
@@ -66,7 +66,7 @@ public sealed class TimelineStripeTests
         TerminalScreen screen = Draw(view)[0];
 
         Color stripe = RowStripe.For(screen.Normal, null);
-        Assert.Equal(BrightYellow, screen.At("needle").Background);
+        Assert.Equal(MatchBackground, screen.At("needle").Background);
         Assert.Equal(stripe, screen.At("here").Background);
         Assert.Equal(stripe, screen.Cells[2][Width - 1].Attribute.Background);
     }

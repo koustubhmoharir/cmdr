@@ -109,6 +109,35 @@ internal sealed partial class RenderedView
         _centreAtDraw = true;
     });
 
+    /// <summary>
+    /// Selects an exact source range for a move of the search, as <see cref="SelectRange"/> does. The middle of the rows is taken when the range's
+    /// line was not on the screen before the move, so that the match reads in context; a match that was on the screen is not scrolled to the middle.
+    /// A match in folded content counts as not on the screen: unfolding what hides it moves the lines below it, so the match's line is only where
+    /// it is after the unfold, and the middle is taken then.
+    /// </summary>
+    /// <param name="range">The range, in absolute source offsets.</param>
+    public void SelectRangeForSearch(SourceRange range) => WhenLaidOut(() =>
+    {
+        bool onScreen = IsOffsetOnScreen(range.Start);
+        SelectRange(range);
+        if (!onScreen)
+        {
+            _centreAtDraw = true;
+        }
+    });
+
+    // Whether the source offset is on a row of the viewport now: not hidden by a fold, and its display line in the rows that are shown.
+    private bool IsOffsetOnScreen(int offset)
+    {
+        if (IsHiddenByFold(BlockAtOffset(offset)))
+        {
+            return false;
+        }
+
+        (int Line, int Cell)? caret = ResolveCaret(offset);
+        return caret is { } at && at.Line >= _top && at.Line < _top + ViewportHeight;
+    }
+
     // Runs a go-to now when the view has a layout, and otherwise keeps it for the first layout (see TakePendingGoTo).
     private void WhenLaidOut(Action goTo, (int Caret, int Top)? position = null)
     {

@@ -17,7 +17,8 @@ namespace Shared.Tui;
 /// <para>
 /// <b>Moves.</b> <see cref="Find"/> goes to the next match after the selection's end, or the previous one before its start (the caret when
 /// nothing is selected), and wraps at either end, which the status says. A match is selected and scrolled into view; one that the scroll had to bring
-/// into view is shown in the middle of the rows.
+/// into view, or that a bar opened by the move would hide, is shown in the middle of the rows. Every match is painted while the bar is open, in the
+/// searched area only (see <see cref="Sync"/>).
 /// </para>
 /// <para>
 /// <b>Opening.</b> A selection on one line seeds the field with its text; otherwise the field holds the last query. The matches are cached for the
@@ -42,8 +43,14 @@ public sealed class TextAreaSearch
 
     private const string Wrapped = ", wrapped";
 
+    /// <summary>The highlights of an area that the search does not show: none.</summary>
+    private static readonly IReadOnlyList<SearchMatch> NoHighlights = [];
+
     private readonly Func<TextArea?> _text;
     private readonly Action<bool> _showBar;
+
+    // The text area that the matches are painted in (see Sync), or null.
+    private TextArea? _highlighted;
     private SearchQuery _lastQuery = new(string.Empty, false, false, false);
     private SearchPattern? _pattern;
     private string? _error;
@@ -160,7 +167,9 @@ public sealed class TextAreaSearch
     /// <param name="next">True for the next match, false for the previous one.</param>
     public void Find(bool next)
     {
-        if (!_open)
+        // A move that opens the bar takes a row of the text, which the selection does not know yet (see Select).
+        bool opening = !_open;
+        if (opening)
         {
             if (_lastQuery.Text.Length == 0)
             {
@@ -174,6 +183,7 @@ public sealed class TextAreaSearch
         TextArea? text = _text();
         if (text is null || _pattern is null)
         {
+            Sync();
             return;
         }
 
@@ -181,6 +191,7 @@ public sealed class TextAreaSearch
         if (matches.Count == 0)
         {
             Bar.SetStatus(_pattern.TimedOut ? TimedOut : NoMatches);
+            Sync();
             return;
         }
 
@@ -193,7 +204,7 @@ public sealed class TextAreaSearch
         }
 
         _origin = matches[index].Start;
-        Select(text, matches, index, wrapped);
+        Select(text, matches, index, wrapped, opening);
     }
 
     /// <summary>
@@ -214,6 +225,7 @@ public sealed class TextAreaSearch
 
         text.ClearSelection();
         text.CaretOffset = offset;
+        bool opening = !_open;
         Show(focusBar: false, seed: false);
         if (query.Text.Length > 0)
         {
@@ -227,11 +239,12 @@ public sealed class TextAreaSearch
         if (index < 0)
         {
             RefreshStatus();
+            Sync();
             return false;
         }
 
         _origin = matches[index].Start;
-        Select(text, matches, index, wrapped: false);
+        Select(text, matches, index, wrapped: false, opening);
         return true;
     }
 
@@ -264,6 +277,34 @@ public sealed class TextAreaSearch
         }
 
         _showBar(false);
+        Sync();
+    }
+
+    /// <summary>
+    /// Shows the highlights of the matches in the searched text area while the bar is open, and removes them from the area that is no longer
+    /// searched, so that no area keeps a highlight after the search closed or moved to another area. Each area gets the matches only while it is
+    /// the one returned by the text function, so an area that stops being searched shows nothing even before this removes its highlights. Call it
+    /// when the area that the text function returns may have changed; the searches call it themselves.
+    /// </summary>
+    public void Sync()
+    {
+        TextArea? text = _open ? _text() : null;
+        if (!ReferenceEquals(text, _highlighted))
+        {
+            if (_highlighted is { } previous)
+            {
+                previous.MatchSource = null;
+            }
+
+            _highlighted = text;
+            if (text is not null)
+            {
+                text.MatchSource = () => ReferenceEquals(_text(), text) ? Matches : NoHighlights;
+            }
+        }
+
+        // The matches can change without the caret moving, for example when a query finds nothing, so the area is drawn again.
+        _highlighted?.SetNeedsDraw();
     }
 
     /// <summary>
@@ -313,6 +354,7 @@ public sealed class TextAreaSearch
             RefreshStatus();
         }
 
+        Sync();
         if (focusBar)
         {
             Bar.FocusField(selectAll: true);
@@ -333,6 +375,7 @@ public sealed class TextAreaSearch
         if (_pattern is null || text is null)
         {
             Bar.SetStatus(_error ?? string.Empty);
+            Sync();
             return;
         }
 
@@ -340,6 +383,7 @@ public sealed class TextAreaSearch
         if (matches.Count == 0)
         {
             Bar.SetStatus(_pattern.TimedOut ? TimedOut : NoMatches);
+            Sync();
             return;
         }
 
@@ -397,7 +441,9 @@ public sealed class TextAreaSearch
     /// <param name="matches">The matches.</param>
     /// <param name="index">The index of the match to select.</param>
     /// <param name="wrapped">Whether the move wrapped past an end of the text.</param>
-    private void Select(TextArea text, IReadOnlyList<SearchMatch> matches, int index, bool wrapped)
+    /// <param name="barOpened">Whether the move opened the bar. The bar takes a row of the text when it is laid out, after this move, so a match on the
+    /// last row of the text would be hidden under it; such a match is brought to the middle, as a match that the scroll brought into view is.</param>
+    private void Select(TextArea text, IReadOnlyList<SearchMatch> matches, int index, bool wrapped, bool barOpened = false)
     {
         SearchMatch match = matches[index];
         int top = text.Viewport.Y;
@@ -406,8 +452,13 @@ public sealed class TextAreaSearch
         {
             text.CenterCaretRow();
         }
+        else if (barOpened && text.Viewport.Height > 1 && text.CaretVisibleRow - text.Viewport.Y >= text.Viewport.Height - 1)
+        {
+            text.CenterCaretRow();
+        }
 
         Bar.SetStatus($"{index + 1} of {matches.Count}" + (wrapped ? Wrapped : string.Empty));
+        Sync();
     }
 
     /// <summary>The text of the selection when it is on one line and not empty, else null.</summary>

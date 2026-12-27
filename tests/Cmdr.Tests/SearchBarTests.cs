@@ -523,7 +523,12 @@ public sealed class SearchBarTests
             Terminal.Gui.Drawing.Attribute on = AttributeAt(app, row, text.IndexOf(" Aa ", StringComparison.Ordinal) + 1);
             Terminal.Gui.Drawing.Attribute off = AttributeAt(app, row, text.IndexOf(" Word ", StringComparison.Ordinal) + 1);
 
-            Assert.Equal(SearchColors.Active(normal), on);
+            // An option that is on keeps its own look, black on bright cyan: it is not a match, so it is not the active match's colour.
+            var onLook = new Terminal.Gui.Drawing.Attribute(
+                new Terminal.Gui.Drawing.Color(Terminal.Gui.Drawing.ColorName16.Black),
+                new Terminal.Gui.Drawing.Color(Terminal.Gui.Drawing.ColorName16.BrightCyan),
+                normal.Style & ~Terminal.Gui.Drawing.TextStyle.Reverse);
+            Assert.Equal(onLook, on);
             Assert.Equal(normal, off);
             Assert.False(normal.Style.HasFlag(Terminal.Gui.Drawing.TextStyle.Italic));
             Assert.False(on.Style.HasFlag(Terminal.Gui.Drawing.TextStyle.Italic));

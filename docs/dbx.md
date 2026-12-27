@@ -209,8 +209,9 @@ With no column selected, the search covers every column.
 
 Ctrl+F opens the search bar above the hints row, with its field focused. Its text is matched against the whole value of
 each cell of the scope (the selected columns, or all of them), and NULL never matches. The matches on the screen are
-highlighted as the text is typed. Enter, Tab and Shift+Tab go back to the results and find the next match, F3 finds the
-next one and Shift+F3 the previous one, both in the bar and in the results; the search goes from the cursor in row order
+highlighted as the text is typed: in cyan, and a matching cell under the cursor in bright yellow. Enter, Tab and Shift+Tab go
+back to the results and find the next match, F3 finds the next one and Shift+F3 the previous one, both in the bar and in
+the results; a match that is off the screen is shown in the middle of the rows. The search goes from the cursor in row order
 and wraps at the end with "Search wrapped" (and says "No matches" when there is none). Esc in the bar clears its text
 and then closes it; Esc in the results closes it too. Closing keeps the query: F3 and Shift+F3 with the bar closed
 reopen it with the last query, without focusing it. The search stays open when the result set or the query tab

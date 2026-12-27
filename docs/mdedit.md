@@ -327,8 +327,9 @@ own line ending (a CRLF file gets CRLF).
 - **Mode and position.** ` [edit]` on the message line's right part, then the caret's `line:col` and the number of lines.
 - **Line numbers.** The editor's own line-number column, beside its fold column.
 - **Search.** The matches are the source text, markup included: `**b` finds the start of bold text. They follow the edits while
-  the bar is open. The search text carries over when the mode changes, and the active match does not: the bar closes when the
-  mode changes, and Ctrl+F, F3 or Shift+F3 in the other mode searches again with the same text.
+  the bar is open, and every match is drawn in cyan with the active one in bright yellow. A move to a match that is off the
+  screen shows its line in the middle of the rows. The search text carries over when the mode changes, and the active match
+  does not: the bar closes when the mode changes, and Ctrl+F, F3 or Shift+F3 in the other mode searches again with the same text.
 - **Hints.** View mode shows `Alt+E Source`, `Alt+R Read` and `^S Save` first. Edit mode shows `Alt+E View`, `Alt+R Read`, `^S Save`, `^F Find`, `Alt+W Wrap`, `Alt+Z Fold`, `Alt+O Outline`, `^G Go to line` and `Alt+L Lines`, as many as fit. `^F1 Commands` and `^Q Quit` stay at the right edge in both modes.
 - **Folds and tables** keep their state through edits: a folded section stays folded where it moved when text is inserted
   above it, and a table keeps its scroll.

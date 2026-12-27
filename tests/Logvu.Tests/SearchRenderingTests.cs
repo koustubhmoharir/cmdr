@@ -18,7 +18,7 @@ namespace Logvu.Tests;
 [Collection("Terminal GUI")]
 public sealed class SearchRenderingTests
 {
-    private static readonly Color BrightYellow = new(ColorName16.BrightYellow);
+    private static readonly Color MatchBackground = new(ColorName16.Cyan);
 
     [Fact]
     public void Matches_in_the_message_cells_are_drawn_in_the_match_colors()
@@ -54,7 +54,7 @@ public sealed class SearchRenderingTests
 
         TerminalScreen screen = Draw(view)[0];
 
-        Assert.DoesNotContain(screen.Cells.SelectMany(row => row), cell => cell.Attribute.Background == BrightYellow);
+        Assert.DoesNotContain(screen.Cells.SelectMany(row => row), cell => cell.Attribute.Background == MatchBackground);
     }
 
     [Fact]
@@ -77,7 +77,7 @@ public sealed class SearchRenderingTests
         TerminalScreen screen = Draw(view)[0];
 
         Attribute match = screen.At("two");
-        Assert.Equal(BrightYellow, match.Background);
+        Assert.Equal(MatchBackground, match.Background);
         Assert.Equal(new Color(ColorName16.Black), match.Foreground);
     }
 
@@ -91,7 +91,7 @@ public sealed class SearchRenderingTests
 
         List<TerminalScreen> screens = TerminalHarness.Run(view, 40, 30);
 
-        int highlighted = screens[0].Cells.Sum(row => row.Count(cell => cell.Attribute.Background == BrightYellow));
+        int highlighted = screens[0].Cells.Sum(row => row.Count(cell => cell.Attribute.Background == MatchBackground));
         Assert.Equal(12 * "alpha".Length, highlighted);
     }
 

@@ -362,7 +362,8 @@ public sealed partial class GridLayout
     /// <summary>
     /// Shows the cursor or the moving edge of a keyboard selection in a view of <paramref name="width"/> by <paramref name="height"/>: the header takes the
     /// first row, and a column scrolls whole, so the cursor's column is shown in full when it fits. The frozen columns do not scroll: the
-    /// scrolling part starts after them, and a cursor in a frozen column scrolls nothing.
+    /// scrolling part starts after them, and a cursor in a frozen column scrolls nothing. A row that a search asked to centre (see
+    /// <see cref="GridPosition.RequestCentredRow"/>) is shown in the middle of the rows when it is off the screen.
     /// </summary>
     /// <param name="position">The position to scroll.</param>
     /// <param name="width">The width of the view in columns.</param>
@@ -370,8 +371,17 @@ public sealed partial class GridLayout
     public void ScrollToCursor(GridPosition position, int width, int height)
     {
         ArgumentNullException.ThrowIfNull(position);
+
+        // A search's request is taken on every scroll, so that it is one-time: when the row is off the screen it is centred, otherwise the
+        // rows stay as they are.
+        bool centre = position.TakeCentredRowRequest();
         int rows = Math.Max(1, height - HeaderRows);
-        if (position.ScrollRow < position.FirstRow)
+        bool offScreen = position.ScrollRow < position.FirstRow || position.ScrollRow >= position.FirstRow + rows;
+        if (centre && offScreen)
+        {
+            position.FirstRow = position.ScrollRow - (rows / 2);
+        }
+        else if (position.ScrollRow < position.FirstRow)
         {
             position.FirstRow = position.ScrollRow;
         }

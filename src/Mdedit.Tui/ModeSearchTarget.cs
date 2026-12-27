@@ -38,31 +38,47 @@ internal sealed class ModeSearchTarget(RenderedView view, SourceEditor editor, E
         return new RenderSearchResult(matches, pattern.TimedOut);
     }
 
-    /// <summary>Gives the view its highlights in view mode; the editor has none.</summary>
+    /// <summary>
+    /// Gives the matches to the mode that is shown: the view in view mode, the editor's highlights in edit mode. The mode that is not shown gets
+    /// none, whatever the mode was before, so a change of mode never leaves old highlights on the other document: both are set on every call.
+    /// </summary>
     /// <inheritdoc/>
     public void ShowMatches(IReadOnlyList<SourceRange> matches, int active)
     {
-        if (!editing())
+        if (editing())
         {
-            view.SetMatches(matches, active);
+            view.SetMatches(new List<SourceRange>(), -1);
+            IReadOnlyList<SearchMatch> highlights = matches.Select(range => new SearchMatch(range.Start, range.End - range.Start)).ToList();
+            editor.MatchSource = () => highlights;
+            return;
         }
+
+        view.SetMatches(matches, active);
+        editor.MatchSource = null;
     }
 
     /// <summary>
     /// Selects the match: the view's cursor goes to its start, and the editor's selection runs from the match to its start, with the caret
-    /// there. What hides the match in edit mode is unfolded first, as the view does.
+    /// there. What hides the match in edit mode is unfolded first, as the view does. The view scrolls by the least amount, and takes the middle of
+    /// the rows when the match's line was not on the screen before the move (see <see cref="RenderedView.SelectRangeForSearch"/>). The editor
+    /// takes the middle when the move scrolled it, or when the unfold moved the lines below the match.
     /// </summary>
     /// <inheritdoc/>
     public void Select(SourceRange range)
     {
         if (!editing())
         {
-            view.SelectRange(range);
+            view.SelectRangeForSearch(range);
             return;
         }
 
-        folds.UnfoldHiding(range.Start);
+        int top = editor.Viewport.Y;
+        bool unfolded = folds.UnfoldHiding(range.Start);
         editor.SelectMatch(range.Start, range.End);
+        if (unfolded || editor.Viewport.Y != top)
+        {
+            editor.CenterCaretRow();
+        }
     }
 
     /// <summary>The view shows the match's row in the middle; the editor's caret row is centred at its next draw.</summary>

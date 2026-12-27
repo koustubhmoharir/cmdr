@@ -373,7 +373,11 @@ internal sealed class TreeView : View, IMenuAnchor
     /// </summary>
     /// <param name="path">The node.</param>
     /// <param name="part">The part's index in the node's parts.</param>
-    internal bool RevealPart(NodePath path, int part)
+    /// <param name="centre">
+    /// True for a search's move: the row is brought to the middle of the rows when it was not wholly on the screen, after its ancestors were expanded.
+    /// A row on the screen is only scrolled into view, as the other moves do.
+    /// </param>
+    internal bool RevealPart(NodePath path, int part, bool centre = false)
     {
         DocNode? node = _document?.Resolve(path);
         if (node is null)
@@ -392,7 +396,39 @@ internal sealed class TreeView : View, IMenuAnchor
             Rebuild();
         }
 
-        return MoveCursorTo(path, false, part);
+        // The row's place is taken after the expansion, since that moves the rows below the ancestors.
+        int row = IndexOf(path, false);
+        bool onScreen = row >= 0 && IsWhollyOnScreen(row);
+        bool moved = MoveCursorTo(path, false, part);
+        if (centre && moved && !onScreen)
+        {
+            CentreCursorRow();
+            SetNeedsDraw();
+        }
+
+        return moved;
+    }
+
+    /// <summary>Whether a row's lines are all in the viewport now.</summary>
+    /// <param name="row">The row.</param>
+    private bool IsWhollyOnScreen(int row)
+    {
+        int start = LineStartOf(row);
+        int count = LayoutOf(row).Lines.Count;
+        return start >= _top && start + count <= _top + ViewportHeight;
+    }
+
+    /// <summary>
+    /// Moves the top line so that the cursor's row is in the middle of the rows, as far as the tree allows: never past either end. A row that is
+    /// taller than the view shows from its first line, so that its start is read first.
+    /// </summary>
+    private void CentreCursorRow()
+    {
+        int start = LineStartOf(_row);
+        int count = LayoutOf(_row).Lines.Count;
+        int height = ViewportHeight;
+        _top = count >= height ? start : start + (count / 2) - (height / 2);
+        ClampTop();
     }
 
     /// <summary>Handles a key of the tree. Returns <c>false</c> for a key the tree does not bind.</summary>

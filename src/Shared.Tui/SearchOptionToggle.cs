@@ -52,11 +52,19 @@ public sealed class SearchOptionToggle : View
     protected override bool OnDrawingContent(DrawContext? context)
     {
         Attribute normal = GetAttributeForRole(VisualRole.Normal);
-        SetAttribute(On ? SearchColors.Active(normal) : normal);
+        SetAttribute(On ? OnAttribute(normal) : normal);
         Move(0, 0);
         AddStr(_label);
         return true;
     }
+
+    /// <summary>
+    /// The look of an option that is on: black on bright cyan, keeping the style of <paramref name="normal"/> without Reverse. It is not a match, so
+    /// it does not use <see cref="SearchColors.Active"/>, which is the active match's colour and may change.
+    /// </summary>
+    /// <param name="normal">The normal attribute of the toggle.</param>
+    private static Attribute OnAttribute(Attribute normal) =>
+        new(ColorName16.Black, ColorName16.BrightCyan, normal.Style & ~TextStyle.Reverse);
 
     /// <inheritdoc/>
     protected override bool OnMouseEvent(Mouse mouse)

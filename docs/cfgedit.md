@@ -91,7 +91,7 @@ first attribute. The title bar on the first row shows the file name, then `[form
 | `t` | Change a JSON value's type. Changing to array wraps the value: `"a": 1` becomes `"a": [1]` (a null becomes `[]`). A one-element array changed to its element's type unwraps: `"a": [1]` becomes `"a": 1` |
 | `d` | Duplicate the node. The copy goes right after it, with its attached comments, and the cursor moves to the copy. A copied key gets a number: `port` gives `port2`, `server1` gives `server2`, then the next free number |
 | `T` | Open the table editor |
-| `/`, Ctrl+F | Find in keys, names and values; n / F3 next, N / Shift+F3 previous. Enter goes to the next match; Esc closes the search |
+| `/`, Ctrl+F | Find in keys, names and values; n / F3 next, N / Shift+F3 previous. Enter goes to the next match; Esc closes the search. A match off the screen is shown in the middle of the rows |
 | `c` / `Y` | Copy the value / the path to the clipboard |
 | Ctrl+Z, `u` / Ctrl+Y | Undo / redo |
 | Alt+E | Switch between the tree and the text |
@@ -236,7 +236,8 @@ too: its other lines keep theirs, and new line breaks use the one the file uses 
 four columns wide.
 
 Ctrl+F opens a search of the text in the row where the tree's search bar opens. F3 goes to the next match and Shift+F3
-to the previous one, and Esc closes the bar, giving the row back to the text. Switching between the text and the tree
+to the previous one, and Esc closes the bar, giving the row back to the text. Every match is drawn in cyan, the active one
+in bright yellow. Switching between the text and the tree
 closes the text search. Ctrl+F1 from the search field lists the text commands, Find among them.
 
 ## `.env` files

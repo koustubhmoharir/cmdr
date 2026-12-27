@@ -637,7 +637,7 @@ public sealed class TextAreaSearchTests
     }
 
     [Fact]
-    public void CenterCaretRow_is_dropped_when_the_caret_moves_before_the_draw()
+    public void CenterCaretRow_is_kept_when_the_caret_moves_before_the_draw_and_the_draw_centres_the_last_caret()
     {
         using var f = new Fixture(Lines, height: 6);
 
@@ -651,11 +651,279 @@ public sealed class TextAreaSearchTests
             },
             () =>
             {
-                // The caret moved on, so no middle was asked for: the caret is on the bottom row, as the scroll to it leaves it.
-                Assert.NotEqual(2, f.Area.CaretVisibleRow - f.Area.Viewport.Y);
+                // The request outlives the move, so the row the caret ends on is the one in the middle.
+                Assert.Equal(2, f.Area.CaretVisibleRow - f.Area.Viewport.Y);
                 Assert.Equal(8 * 30, f.Area.CaretOffset);
+                Assert.False(f.Area.CentreWaiting);
             });
     }
+
+    [Fact]
+    public void Two_moves_in_one_batch_centre_the_row_of_the_second_when_it_is_on_the_row_of_the_first()
+    {
+        // The first move (from the query) scrolls to line 30 and asks for its middle. The second move, to the other "hit" on that line, does not
+        // scroll, so it does not ask again: the request of the first move must still be taken at the draw, not dropped for the caret's move.
+        using var f = new Fixture(string.Join('\n', Enumerable.Range(0, 40).Select(i => i == 30 ? "hit hit" : $"row {i}")), height: 6);
+
+        f.Run(
+            () =>
+            {
+                f.Area.SetFocus();
+                f.Search.Open(focusBar: false);
+                f.Bar.SetQuery(new SearchQuery("hit", false, false, false));
+                f.Search.Find(next: true);
+            });
+
+        // Line 30 in a view of 5 rows, centred at the draw: the top is line 28, so the line is the third row.
+        Assert.Equal("hit", f.Area.SelectedText);
+        Assert.Equal(28, f.Area.Viewport.Y);
+    }
+
+    [Fact]
+    public void Opening_the_bar_with_a_move_centres_a_match_on_the_row_the_bar_takes()
+    {
+        using var f = new Fixture(string.Concat(Enumerable.Range(0, 20).Select(n => $"row {n}\n")), height: 6, barTakesRow: true);
+
+        // The last query is "row 5", on line 5, the last row of the six-row view; the bar opens with the move and takes that row.
+        f.Run(
+            () =>
+            {
+                f.Search.Open(focusBar: false);
+                f.Bar.SetQuery(new SearchQuery("row 5", false, false, false));
+                f.Search.Close();
+            },
+            () => f.Search.Find(next: true));
+
+        // Five rows with the bar: the match is on line 5, which is then the third row, so the top is line 3.
+        Assert.True(f.Search.IsOpen);
+        Assert.Equal("row 5", f.Area.SelectedText);
+        Assert.Equal(3, f.Area.Viewport.Y);
+    }
+
+    [Fact]
+    public void A_match_on_the_screen_when_the_bar_opens_is_not_scrolled()
+    {
+        using var f = new Fixture(string.Concat(Enumerable.Range(0, 20).Select(n => $"row {n}\n")), height: 6, barTakesRow: true);
+
+        // The match is on line 1, the top row of the view, and the bar takes the last row: nothing needs to move.
+        f.Run(
+            () =>
+            {
+                f.Search.Open(focusBar: false);
+                f.Bar.SetQuery(new SearchQuery("row 1", false, false, false));
+                f.Search.Close();
+            },
+            () => f.Search.Find(next: true));
+
+        Assert.Equal(0, f.Area.Viewport.Y);
+    }
+
+    [Fact]
+    public void Matches_are_painted_in_the_match_colours_and_the_selected_match_in_the_active_colours()
+    {
+        var area = new TextArea { Text = "one two one" };
+        area.MatchSource = () => [new SearchMatch(0, 3), new SearchMatch(8, 3)];
+
+        List<TerminalScreen> screens = TerminalHarness.Run(area, 40, 4, () => area.SelectRange(8, 3));
+
+        TerminalScreen before = screens[0];
+        Assert.Equal(SearchColors.Match(before.Normal), before.Cells[0][0].Attribute);
+        Assert.Equal(SearchColors.Match(before.Normal), before.Cells[0][8].Attribute);
+        Assert.Equal(before.Normal, before.Cells[0][4].Attribute);
+
+        TerminalScreen after = screens[1];
+        Assert.Equal(SearchColors.Match(after.Normal), after.Cells[0][0].Attribute);
+        // The selection's own style (bold, in the editor) is kept, so the active match is compared by its colours.
+        Assert.Equal(Colours(SearchColors.Active(after.Normal)), Colours(after.Cells[0][8].Attribute));
+        Assert.Equal(Colours(SearchColors.Active(after.Normal)), Colours(after.Cells[0][10].Attribute));
+    }
+
+    [Fact]
+    public void A_selection_that_is_not_a_match_keeps_its_colour_where_it_covers_a_match()
+    {
+        var area = new TextArea { Text = "one two one" };
+        area.MatchSource = () => [new SearchMatch(0, 3)];
+
+        // The selection "ne " covers the end of the first match: its two letters keep the selection's colour, the "o" does not.
+        List<TerminalScreen> screens = TerminalHarness.Run(area, 40, 4, () => area.SelectRange(1, 3));
+
+        TerminalScreen screen = screens[1];
+        Assert.Equal(SearchColors.Match(screen.Normal), screen.Cells[0][0].Attribute);
+        Assert.Equal(screen.Cells[0][3].Attribute, screen.Cells[0][1].Attribute);
+        Assert.Equal(screen.Cells[0][3].Attribute, screen.Cells[0][2].Attribute);
+        Assert.NotEqual(SearchColors.Match(screen.Normal), screen.Cells[0][1].Attribute);
+    }
+
+    [Fact]
+    public void Clearing_the_match_source_removes_the_highlights_from_a_plain_text_that_was_drawn_before()
+    {
+        // The editor caches the lines it draws when nothing else changes them. A line drawn plain before the highlights must not keep them.
+        var area = new TextArea { Text = "one two one" };
+
+        List<TerminalScreen> screens = TerminalHarness.Run(
+            area,
+            40,
+            4,
+            () => area.MatchSource = () => [new SearchMatch(0, 3), new SearchMatch(8, 3)],
+            () => area.MatchSource = null,
+            () => area.MatchSource = () => [new SearchMatch(4, 3)]);
+
+        Assert.Equal(SearchColors.Match(screens[1].Normal), screens[1].Cells[0][0].Attribute);
+        Assert.Equal(screens[0].Cells[0][0].Attribute, screens[2].Cells[0][0].Attribute);
+        Assert.Equal(screens[0].Cells[0][8].Attribute, screens[2].Cells[0][8].Attribute);
+        Assert.Equal(SearchColors.Match(screens[3].Normal), screens[3].Cells[0][4].Attribute);
+        Assert.Equal(screens[0].Cells[0][0].Attribute, screens[3].Cells[0][0].Attribute);
+    }
+
+    [Fact]
+    public void A_match_across_a_wrapped_line_and_a_line_break_is_painted_on_each_of_its_cells()
+    {
+        var area = new TextArea { Text = "alpha beta gamma", WordWrap = true };
+        area.MatchSource = () => [new SearchMatch(6, 8)];
+
+        List<TerminalScreen> screens = TerminalHarness.Run(area, 8, 5);
+
+        Assert.Equal("betagam", Highlighted(screens[0]));
+    }
+
+    [Fact]
+    public void A_match_across_two_lines_is_painted_on_both_lines()
+    {
+        var area = new TextArea { Text = "ab\ncd\nef" };
+        area.MatchSource = () => [new SearchMatch(1, 6)];
+
+        List<TerminalScreen> screens = TerminalHarness.Run(area, 20, 5);
+
+        Assert.Equal("bcde", Highlighted(screens[0]));
+    }
+
+    [Fact]
+    public void A_match_after_a_tab_is_painted_where_the_tab_has_put_it()
+    {
+        var area = new TextArea { Text = "x\tone" };
+        area.MatchSource = () => [new SearchMatch(2, 3)];
+
+        List<TerminalScreen> screens = TerminalHarness.Run(area, 20, 4);
+
+        Assert.Equal("one", Highlighted(screens[0]));
+    }
+
+    [Fact]
+    public void Every_line_of_a_text_with_many_matches_is_painted_so_the_first_match_is_found_by_its_offset()
+    {
+        string text = string.Concat(Enumerable.Repeat("hit\n", 30));
+        var matches = Enumerable.Range(0, 30).Select(line => new SearchMatch(line * 4, 3)).ToList();
+        var area = new TextArea { Text = text };
+        area.MatchSource = () => matches;
+
+        List<TerminalScreen> screens = TerminalHarness.Run(area, 20, 30);
+
+        Assert.All(Enumerable.Range(0, 30), row => Assert.Equal(SearchColors.Match(screens[0].Normal), screens[0].Cells[row][0].Attribute));
+    }
+
+    [Fact]
+    public void Search_matches_are_painted_while_the_bar_is_open_and_removed_when_it_closes()
+    {
+        using var f = new Fixture("one two one");
+
+        List<TerminalScreen> screens = f.Run(
+            () =>
+            {
+                f.Area.SetFocus();
+                f.Press(Key.F.WithCtrl);
+                f.Type("one");
+            },
+            () =>
+            {
+                f.Search.Close();
+                f.Area.ClearSelection();
+            });
+
+        Assert.Equal(Colours(SearchColors.Active(screens[1].Normal)), Colours(screens[1].Cells[0][0].Attribute));
+        Assert.Equal(SearchColors.Match(screens[1].Normal), screens[1].Cells[0][8].Attribute);
+        Assert.Equal(screens[0].Cells[0][0].Attribute, screens[2].Cells[0][0].Attribute);
+        Assert.Equal(screens[0].Cells[0][8].Attribute, screens[2].Cells[0][8].Attribute);
+    }
+
+    [Fact]
+    public void Changing_the_query_changes_the_painted_matches()
+    {
+        using var f = new Fixture("one two one");
+
+        List<TerminalScreen> screens = f.Run(
+            () =>
+            {
+                f.Area.SetFocus();
+                f.Press(Key.F.WithCtrl);
+                f.Type("one");
+            },
+            () => f.Type("x"));
+
+        Assert.Equal(SearchColors.Match(screens[1].Normal), screens[1].Cells[0][8].Attribute);
+
+        // "onex" matches nothing, so no move happens and the selection stays on the first match; the other match is drawn plain.
+        Assert.Equal(screens[0].Cells[0][8].Attribute, screens[2].Cells[0][8].Attribute);
+        Assert.NotEqual(SearchColors.Match(screens[2].Normal).Background, screens[2].Cells[0][8].Attribute.Background);
+    }
+
+    [Fact]
+    public void Reloading_the_text_with_the_bar_open_neither_throws_nor_paints_offsets_past_the_end()
+    {
+        using var f = new Fixture("one two one, one more one");
+
+        List<TerminalScreen> screens = f.Run(
+            () =>
+            {
+                f.Area.SetFocus();
+                f.Press(Key.F.WithCtrl);
+                f.Type("one");
+            },
+            () => f.Area.LoadText("o"),
+            () => f.Search.Find(next: true),
+            () => f.Area.LoadText("one again, one"));
+
+        // The reload clears the selection, so the new text's matches are all drawn in the match colour.
+        Assert.Equal("No matches", f.Bar.Status);
+        Assert.Equal(SearchColors.Match(screens[^1].Normal), screens[^1].Cells[0][0].Attribute);
+        Assert.Equal(SearchColors.Match(screens[^1].Normal), screens[^1].Cells[0][11].Attribute);
+    }
+
+    [Fact]
+    public void Only_the_searched_area_is_painted_and_a_stale_one_gets_no_highlights()
+    {
+        var first = new TextArea { Text = "one" };
+        var second = new TextArea { Text = "one" };
+        TextArea current = first;
+        var search = new TextAreaSearch(() => current, _ => { });
+
+        search.Open(focusBar: false);
+        search.Bar.SetQuery(new SearchQuery("one", false, false, false));
+        Assert.NotNull(first.MatchSource);
+        Assert.Null(second.MatchSource);
+
+        current = second;
+        // Before the search is told, the stale area paints nothing, since it is no longer the searched one.
+        Assert.Empty(first.MatchSource!());
+        search.Sync();
+
+        Assert.Null(first.MatchSource);
+        Assert.NotNull(second.MatchSource);
+        Assert.Single(second.MatchSource!());
+
+        search.Close();
+        Assert.Null(second.MatchSource);
+    }
+
+    /// <summary>The foreground and background of an attribute: the colours a highlight sets, without the style the cell keeps from its selection.</summary>
+    private static (Color Foreground, Color Background) Colours(Terminal.Gui.Drawing.Attribute attribute) => (attribute.Foreground, attribute.Background);
+
+    /// <summary>The text of the cells that are painted in a match colour, without the blanks, in reading order.</summary>
+    private static string Highlighted(TerminalScreen screen) => string.Concat(
+        screen.Cells.SelectMany(row => row)
+            .Where(cell => cell.Attribute.Background == SearchColors.Match(screen.Normal).Background
+                || cell.Attribute.Background == SearchColors.Active(screen.Normal).Background)
+            .Where(cell => !string.IsNullOrWhiteSpace(cell.Grapheme))
+            .Select(cell => cell.Grapheme));
 
     /// <summary>A text area in a window with its search bar on the last row, run on the application's loop.</summary>
     private sealed class Fixture : IDisposable
@@ -668,7 +936,11 @@ public sealed class TextAreaSearchTests
         /// <summary>Creates the fixture with the text in the area.</summary>
         /// <param name="text">The text of the area.</param>
         /// <param name="height">The height of the window, in rows.</param>
-        public Fixture(string text, int height = 6)
+        /// <param name="barTakesRow">
+        /// True when the area gives its last row to the bar while the bar is open, as the windows do; otherwise the bar's row is always the area's
+        /// last row, and the area keeps its height.
+        /// </param>
+        public Fixture(string text, int height = 6, bool barTakesRow = false)
         {
             _width = 60;
             _height = height;
@@ -676,10 +948,19 @@ public sealed class TextAreaSearchTests
             _app.Init("ansi");
             _app.Driver!.SetScreenSize(_width, _height);
 
-            Area = new TextArea { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill(1), Text = text };
+            Area = new TextArea { X = 0, Y = 0, Width = Dim.Fill(), Height = barTakesRow ? Dim.Fill() : Dim.Fill(1), Text = text };
             Area.CaretOffset = 0;
             _window = new Host { X = 0, Y = 0, Width = _width, Height = _height, BorderStyle = LineStyle.None };
-            Search = new TextAreaSearch(() => Area, open => Bar.Visible = open);
+            Search = new TextAreaSearch(
+                () => Area,
+                open =>
+                {
+                    Bar.Visible = open;
+                    if (barTakesRow)
+                    {
+                        Area.Height = open ? Dim.Fill(1) : Dim.Fill();
+                    }
+                });
             Search.Bar.X = 0;
             Search.Bar.Y = Pos.AnchorEnd(1);
             Search.Bar.Width = Dim.Fill();
@@ -710,8 +991,8 @@ public sealed class TextAreaSearchTests
             }
         }
 
-        /// <summary>Runs the window with the steps on the application's loop.</summary>
-        public void Run(params Action[] steps) => TerminalHarness.RunWindow(_app, _window, _width, _height, steps);
+        /// <summary>Runs the window with the steps on the application's loop, and returns the screens: the first, then one after each step.</summary>
+        public List<TerminalScreen> Run(params Action[] steps) => TerminalHarness.RunWindow(_app, _window, _width, _height, steps);
 
         public void Dispose() => _app.Dispose();
     }

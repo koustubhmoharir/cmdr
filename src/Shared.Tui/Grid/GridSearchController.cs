@@ -50,7 +50,7 @@ public interface IGridSearchHost
 /// </para>
 /// <para>
 /// <b>Highlights.</b> The grid asks, at each draw, only for the cells on the screen, so a search costs nothing per keystroke for the rows that
-/// are not shown. A match is drawn in the match colours; the cursor's cell keeps the cursor's colours.
+/// are not shown. A match is drawn in the match colours; the cursor's cell, when it is a match, in the active colours.
 /// </para>
 /// <para>
 /// <b>Moves.</b> The next match is the first one after the cursor cell, in row order and then column order; the previous one the last one
@@ -209,6 +209,7 @@ public sealed class GridSearchController
         model.Position.Row = match.Row;
         model.Position.Column = match.Column;
         model.Position.ClearRange();
+        model.Position.RequestCentredRow();
         _host.RedrawGrid();
         if (wrapped)
         {
@@ -287,6 +288,7 @@ public sealed class GridSearchController
         model.Position.Row = match.Row;
         model.Position.Column = match.Column;
         model.Position.ClearRange();
+        model.Position.RequestCentredRow();
         _host.RedrawGrid();
         _host.ShowMessage(wrapped ? Wrapped : string.Empty);
     }

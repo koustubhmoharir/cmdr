@@ -175,7 +175,7 @@ internal sealed class TreeSearch
         bool wrapped = found is null;
         DocMatch target = found ?? (next ? matches[0] : matches[^1]);
         _active = target;
-        _tree.RevealPart(target.Node.Path, target.Part);
+        _tree.RevealPart(target.Node.Path, target.Part, centre: true);
         Apply();
         if (wrapped)
         {

@@ -673,11 +673,18 @@ public sealed class DataGrid : View
                 // A selected cell takes the selection's background; the cursor's cell keeps the cursor's colours.
                 bool selectedCell = !isCursor && range is { } selected && selected.Contains(row, segment.Column);
 
-                // A match of a search is drawn in the match colours, whole cell. The cursor's cell keeps the cursor's colours.
+                // A match of a search is drawn in the match colours, whole cell. The cursor's cell keeps the cursor's colours unless it is a match:
+                // then it takes the active match's colours whether or not the grid has the focus, over the cursor, the inactive cursor and the band.
                 bool matched = !isCursor && segment.Column >= 0 && _highlight?.Invoke(row, segment.Column) == true;
+                bool cursorMatched = isCursor && segment.Column >= 0 && _highlight?.Invoke(row, segment.Column) == true;
                 Attribute Paint(Attribute value)
                 {
                     if (ReferenceCell == (row, segment.Column)) return reference;
+
+                    if (cursorMatched)
+                    {
+                        return SearchColors.Active(value);
+                    }
 
                     if (selectedCell)
                     {

@@ -1,4 +1,5 @@
 using System.Reflection;
+using Shared.Core;
 using Terminal.Gui.Drawing;
 using Terminal.Gui.Editor;
 using Terminal.Gui.Editor.Document;
@@ -53,8 +54,12 @@ public class TextArea : Terminal.Gui.Editor.Editor
     private string _lineBreak = "\n";
     private bool _tabInserts;
 
-    // The caret offset that CenterCaretRow asked to centre, until the next draw with a height (see OnDrawingContent). Null when none waits.
-    private int? _centreCaret;
+    // The painter of MatchSource and the transformer that is installed with it, so that the editor does not cache the lines it paints.
+    private readonly MatchHighlightRenderer _matchRenderer = new();
+    private readonly NoChangeTransformer _matchTransformer = new();
+
+    // Whether CenterCaretRow asked for the caret's row to be centred at the next draw with a height (see OnDrawingContent).
+    private bool _centreWaiting;
     private (int Left, int Top)? _pendingViewport;
 
     /// <summary>The viewport position requested for the next draw, or the current position.</summary>
@@ -63,7 +68,7 @@ public class TextArea : Terminal.Gui.Editor.Editor
     /// <summary>Restores a viewport position once the editor has a layout.</summary>
     public void RestoreViewport(int left, int top)
     {
-        _centreCaret = null;
+        _centreWaiting = false;
         _pendingViewport = (Math.Max(0, left), Math.Max(0, top));
         SetNeedsDraw();
     }
@@ -260,6 +265,40 @@ public class TextArea : Terminal.Gui.Editor.Editor
     }
 
     /// <summary>
+    /// The matches to paint in the box, or null for none. While it is set, every visible part of a match is drawn in <see cref="SearchColors.Match"/>,
+    /// and the match that is the selection in <see cref="SearchColors.Active"/> (see <see cref="MatchHighlightRenderer"/>). Setting it redraws the box.
+    /// The list is read at each draw, so it is kept cached by its owner for an unchanged text. Setting it to null removes the highlights at once.
+    /// </summary>
+    public Func<IReadOnlyList<SearchMatch>>? MatchSource
+    {
+        get => _matchRenderer.Source;
+        set
+        {
+            _matchRenderer.Source = value;
+            if (value is null)
+            {
+                BackgroundRenderers.Remove(_matchRenderer);
+                LineTransformers.Remove(_matchTransformer);
+            }
+            else
+            {
+                if (!BackgroundRenderers.Contains(_matchRenderer))
+                {
+                    BackgroundRenderers.Add(_matchRenderer);
+                }
+
+                // The transformer keeps the editor from caching the lines it draws, which would keep the highlights when the matches go away.
+                if (!LineTransformers.Contains(_matchTransformer))
+                {
+                    LineTransformers.Add(_matchTransformer);
+                }
+            }
+
+            SetNeedsDraw();
+        }
+    }
+
+    /// <summary>
     /// Loads the text as the text of a newly opened file. When the text differs from the text in the box, the text is set and
     /// the undo history is cleared, so that an undo cannot bring back the text the box had before the load. When it is the same, the text and
     /// the undo history are left as they are, and no change is raised. In both cases the caret goes to the start of the text, with no
@@ -280,7 +319,7 @@ public class TextArea : Terminal.Gui.Editor.Editor
         ClearAdditionalCarets();
         ClearSelection();
         CaretOffset = 0;
-        _centreCaret = null;
+        _centreWaiting = false;
         _pendingViewport = null;
         if (Viewport.X != 0 || Viewport.Y != 0)
         {
@@ -309,16 +348,24 @@ public class TextArea : Terminal.Gui.Editor.Editor
     /// <summary>
     /// Shows the caret's row in the middle of the rows of the text, as far as the text allows: the top row moves so that the caret's row is in the
     /// middle, and never past either end of the text. The move is made at the next draw that has a height, after the layout, so that a search bar
-    /// opened just before it takes its row first. The request is dropped when the caret moves or the text is loaded before that draw.
+    /// opened just before it takes its row first. The request is not dropped by a caret move made before that draw: several moves in one batch,
+    /// before the first draw, end with the last caret's row in the middle, so a match that a later move reached on the same row is not left at the edge.
+    /// The request is consumed by that draw, so a later move of the caret does not centre.
     /// </summary>
     public void CenterCaretRow()
     {
         _pendingViewport = null;
-        _centreCaret = CaretOffset;
+        _centreWaiting = true;
         SetNeedsDraw();
     }
 
-    /// <summary>Makes the request of <see cref="CenterCaretRow"/> when the caret is still where it was asked for, once the box has a height.</summary>
+    /// <summary>
+    /// Whether a <see cref="CenterCaretRow"/> request waits for the next draw with a height. A search that moves the caret several times before the
+    /// draw uses it to see that the request is still due.
+    /// </summary>
+    public bool CentreWaiting => _centreWaiting;
+
+    /// <summary>Makes the request of <see cref="CenterCaretRow"/> once the box has a height: the caret's row at that draw is centred.</summary>
     /// <inheritdoc/>
     protected override bool OnDrawingContent(DrawContext? context)
     {
@@ -332,17 +379,14 @@ public class TextArea : Terminal.Gui.Editor.Editor
             };
         }
 
-        if (_centreCaret is { } caret && Viewport.Height > 0)
+        if (_centreWaiting && Viewport.Height > 0)
         {
-            _centreCaret = null;
-            if (CaretOffset == caret)
+            _centreWaiting = false;
+            int rows = Viewport.Height;
+            int top = Math.Clamp(CaretVisibleRow - rows / 2, 0, Math.Max(0, GetContentHeight() - rows));
+            if (top != Viewport.Y)
             {
-                int rows = Viewport.Height;
-                int top = Math.Clamp(CaretVisibleRow - rows / 2, 0, Math.Max(0, GetContentHeight() - rows));
-                if (top != Viewport.Y)
-                {
-                    Viewport = Viewport with { Y = top };
-                }
+                Viewport = Viewport with { Y = top };
             }
         }
 

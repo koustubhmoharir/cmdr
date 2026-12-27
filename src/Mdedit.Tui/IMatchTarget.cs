@@ -17,8 +17,8 @@ internal interface IMatchTarget
     RenderSearchResult Find(SearchPattern pattern);
 
     /// <summary>
-    /// Shows the matches and the active one (its index, or -1 for none). The view draws every match; the editor shows only the selection of the
-    /// active match, so it has nothing to draw.
+    /// Shows the matches and the active one (its index, or -1 for none). The view draws every match; the editor draws every match too, and its
+    /// selection is the active match. The mode that is not shown is given no matches.
     /// </summary>
     /// <param name="matches">The matches, in document order.</param>
     /// <param name="active">The index of the active match, or -1.</param>

@@ -20,8 +20,8 @@ public sealed partial class MainWindowTests
 
     private const int BarRow = 0;
 
-    private static readonly Color MatchBackground = new(ColorName16.BrightYellow);
-    private static readonly Color ActiveBackground = new(ColorName16.BrightCyan);
+    private static readonly Color MatchBackground = new(ColorName16.Cyan);
+    private static readonly Color ActiveBackground = new(ColorName16.BrightYellow);
 
     [Fact]
     public void Ctrl_F_opens_the_bar_above_the_document_with_the_focus_in_it()
@@ -227,7 +227,107 @@ public sealed partial class MainWindowTests
         Assert.True(session.Window.Search.Bar.Query.Regex);
     }
 
+    [Fact]
+    public void In_source_mode_every_match_is_drawn_and_the_active_one_in_the_active_colour()
+    {
+        OpenedFile file = Opened("notes.md", Found);
+
+        Session session = Run(
+            file,
+            40,
+            12,
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
+            (_, window) => window.NewKeyDownEvent(Key.F.WithCtrl),
+            (_, window) => Type(window, "web"),
+            (_, window) => window.NewKeyDownEvent(Key.Enter));
+
+        TerminalScreen after = session.Screens[^1];
+        Assert.True(session.Window.InEditMode);
+        Assert.Equal(new[] { "web", "web" }, Highlighted(after));
+        Assert.Equal(ActiveBackground, AttributeOf(after, "web.").Background);
+        Assert.Equal(MatchBackground, AttributeOf(after, "web here").Background);
+    }
+
+    [Fact]
+    public void Switching_modes_with_the_search_open_leaves_no_highlight_in_either_mode()
+    {
+        OpenedFile file = Opened("notes.md", Found);
+
+        Session session = Run(
+            file,
+            40,
+            12,
+            (_, window) => window.NewKeyDownEvent(Key.F.WithCtrl),
+            (_, window) => Type(window, "web"),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt));
+
+        Assert.Equal(2, Highlighted(session.Screens[2]).Count);
+        Assert.Empty(Highlighted(session.Screens[^2]));
+        Assert.Empty(Highlighted(session.Screens[^1]));
+        Assert.False(session.Window.Search.IsOpen);
+    }
+
+    [Fact]
+    public void A_move_to_a_match_off_the_screen_shows_its_line_in_the_middle_of_the_view()
+    {
+        OpenedFile file = Opened("long.md", LongDocument);
+
+        Session session = Run(
+            file,
+            40,
+            12,
+            (_, window) => window.NewKeyDownEvent(Key.F.WithCtrl),
+            (_, window) => Type(window, "30 web"),
+            (_, window) => window.NewKeyDownEvent(Key.Enter));
+
+        // The view has nine rows under the bar (rows 1 to 9), so the middle one is row 5.
+        Assert.Equal(5, session.Screens[^1].RowOf("Para 30 web."));
+    }
+
+    [Fact]
+    public void A_move_to_a_match_on_the_screen_does_not_scroll_the_view()
+    {
+        OpenedFile file = Opened("long.md", LongDocument);
+
+        Session session = Run(
+            file,
+            40,
+            12,
+            (_, window) => window.NewKeyDownEvent(Key.F.WithCtrl),
+            (_, window) => Type(window, "web"),
+            (_, window) => window.NewKeyDownEvent(Key.Enter));
+
+        // "Para 2 web." is the first match and is on the screen from the top, so the top stays where it was.
+        Assert.Equal(1, session.Screens[^1].RowOf("Para 1."));
+        Assert.Equal(3, session.Screens[^1].RowOf("Para 2 web."));
+    }
+
+    [Fact]
+    public void In_source_mode_a_move_to_a_match_off_the_screen_shows_its_line_in_the_middle_of_the_editor()
+    {
+        OpenedFile file = Opened("long.md", LongDocument);
+
+        Session session = Run(
+            file,
+            40,
+            12,
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
+            (_, window) => window.NewKeyDownEvent(Key.F.WithCtrl),
+            (_, window) => Type(window, "30 web"),
+            (_, window) => window.NewKeyDownEvent(Key.Enter));
+
+        Assert.Equal(5, session.Screens[^1].RowOf("Para 30 web."));
+    }
+
     // ----- Helpers -----
+
+    // Forty paragraphs, one of them (30) holding a match, with a blank line after each.
+    private const string LongDocument = "Para 1.\n\nPara 2 web.\n\n"
+        + "Para 3.\n\nPara 4.\n\nPara 5.\n\nPara 6.\n\nPara 7.\n\nPara 8.\n\nPara 9.\n\nPara 10.\n\n"
+        + "Para 11.\n\nPara 12.\n\nPara 13.\n\nPara 14.\n\nPara 15.\n\nPara 16.\n\nPara 17.\n\nPara 18.\n\nPara 19.\n\nPara 20.\n\n"
+        + "Para 21.\n\nPara 22.\n\nPara 23.\n\nPara 24.\n\nPara 25.\n\nPara 26.\n\nPara 27.\n\nPara 28.\n\nPara 29.\n\n"
+        + "Para 30 web.\n\nPara 31.\n\nPara 32.\n\nPara 33.\n\nPara 34.\n\nPara 35.\n\nPara 36.\n\nPara 37.\n\nPara 38.\n\n";
 
     private static void Type(MainWindow window, string text)
     {

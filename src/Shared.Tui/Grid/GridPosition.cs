@@ -72,6 +72,24 @@ public sealed class GridPosition
     internal int ScrollRow => FollowRangeEnd ? AnchorRow ?? Row : Row;
     internal int ScrollColumn => FollowRangeEnd ? AnchorColumn ?? Column : Column;
 
+    // A search's move asked for the cursor's row to be centred at the next scroll (see RequestCentredRow).
+    private bool _centreRow;
+
+    /// <summary>
+    /// Asks for the cursor's row to be centred at the next scroll, when the row is off the screen then. A search uses it for the match it moves to, so
+    /// that the rows around the match show. It is a one-time request: the next scroll takes it, whether or not the row was off the screen, so that a
+    /// later move of the cursor does not centre.
+    /// </summary>
+    public void RequestCentredRow() => _centreRow = true;
+
+    /// <summary>Takes the request of <see cref="RequestCentredRow"/>: true once for each request.</summary>
+    internal bool TakeCentredRowRequest()
+    {
+        bool requested = _centreRow;
+        _centreRow = false;
+        return requested;
+    }
+
     /// <summary>Drops the range selection: the cursor cell alone is selected from then on.</summary>
     public void ClearRange()
     {

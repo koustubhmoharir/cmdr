@@ -453,6 +453,10 @@ acting, or captures a snapshot and acts only on that.
     the band is compared. It is ignored on the legacy Windows console and in inline mode.
   - Measured (Linux, 160×50, varied text, ~9 frames/s): 100 lines/s ~8.4 KB/frame before, ~5.1 KB with the copy, ~2.1 KB
     with scrolling too; 10 lines/s ~4.7 KB with the copy alone, ~0.26 KB with scrolling. Windows Terminal is expected to behave the same (VT scroll regions) but is not yet verified.
+- **Search colours**: `SearchColors` paints every match in black on cyan and the active match in black on bright yellow, both keeping the
+  text's style; the option toggle that is on keeps black on bright cyan, which is not a match colour. A move to a match that was off
+  the screen shows its row in the middle of the rows (the grids through `GridPosition.RequestCentredRow`, the text areas through
+  `TextArea.CenterCaretRow`), while a match already on the screen does not scroll.
 - **Search**: `SearchPattern` compiles the bar's query (literal text is escaped; whole word wraps the pattern in
   `(?<!\w)(?:…)(?!\w)` rather than `\b`, so punctuation at the ends works). Literal text has no match timeout (it cannot
   backtrack badly); a regex uses `RegexOptions.NonBacktracking` (linear) when it can, otherwise the backtracking engine with a 1 s

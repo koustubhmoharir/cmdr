@@ -361,6 +361,33 @@ public sealed class TreeViewTests
     }
 
     [Fact]
+    public void A_search_move_to_a_row_off_the_screen_shows_it_in_the_middle_of_the_rows()
+    {
+        // The root is line 0 and the 26th child is line 26 of 42 lines, in a view of 12 rows: the middle puts the child on row 6, so the top is line 20.
+        string text = "<root>" + string.Concat(Enumerable.Range(0, 40).Select(i => $"<x i=\"{i}\"/>")) + "</root>";
+        TreeView view = View(text, "xml");
+        var target = new NodePath([new ElementStep("root", 0), new ElementStep("x", 25)]);
+
+        DrawAt(view, 60, 12, v => v.RevealPart(target, 0, centre: true));
+
+        Assert.Equal(20, view.TopLine);
+        Assert.Equal(26, view.CursorRow);
+    }
+
+    [Fact]
+    public void A_search_move_to_a_row_on_the_screen_does_not_scroll_it_to_the_middle()
+    {
+        string text = "<root>" + string.Concat(Enumerable.Range(0, 40).Select(i => $"<x i=\"{i}\"/>")) + "</root>";
+        TreeView view = View(text, "xml");
+        var target = new NodePath([new ElementStep("root", 0), new ElementStep("x", 3)]);
+
+        DrawAt(view, 60, 12, v => v.RevealPart(target, 0, centre: true));
+
+        Assert.Equal(0, view.TopLine);
+        Assert.Equal(4, view.CursorRow);
+    }
+
+    [Fact]
     public void Page_down_with_wrapped_rows_moves_by_display_lines_not_rows()
     {
         // The attribute row wraps to several display lines. Page down moves the top by the view's height in display lines.

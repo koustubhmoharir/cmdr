@@ -305,8 +305,8 @@ file is not checked for write access, so csvedit does not hold it open for writi
 Ctrl+F opens the search bar above the grid. It searches the selected columns (click column names, or Ctrl+Space),
 or every column when none is selected, with the options of the bar: case, whole word, regular expression. Exact,
 starts-with and ends-with searches are regular expressions: `^Paris$`, `^Par`, `ris$`. Enter goes to the next match and
-F3 / Shift+F3 to the next / previous one, wrapping at the ends; the search runs in the background over the whole file,
-and Esc stops it. Alt+N (in the grid or the search bar) or the palette's "Count matching rows" counts the rows that match.
+F3 / Shift+F3 to the next / previous one, wrapping at the ends; a match that is off the screen is shown in the middle of the
+rows. The search runs in the background over the whole file, and Esc stops it. Alt+N (in the grid or the search bar) or the palette's "Count matching rows" counts the rows that match.
 
 ### Replace
 

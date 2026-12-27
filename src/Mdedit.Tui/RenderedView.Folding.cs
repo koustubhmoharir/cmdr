@@ -267,6 +267,34 @@ internal sealed partial class RenderedView
         PositionChanged?.Invoke();
     }
 
+    /// <summary>Whether a folded unit hides a block: the body of a folded section, or a folded block's own lines. Its head is not hidden.</summary>
+    /// <param name="block">The index of the block, or a negative index for none.</param>
+    private bool IsHiddenByFold(int block)
+    {
+        if (block < 0 || _folded.Count == 0)
+        {
+            return false;
+        }
+
+        foreach (FoldUnit unit in _document.FoldUnits)
+        {
+            if (!_folded.Contains(unit.Start))
+            {
+                continue;
+            }
+
+            bool hidden = unit.Kind == FoldUnitKind.Section
+                ? block > unit.HeadBlock && block < unit.EndBlock
+                : block == unit.HeadBlock;
+            if (hidden)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>
     /// Unfolds the units that hide a source offset, so that a match in folded content can be selected. Returns true when a unit was
     /// unfolded.

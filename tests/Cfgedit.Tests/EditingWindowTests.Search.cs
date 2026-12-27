@@ -19,8 +19,8 @@ public sealed partial class EditingWindowTests
     private const int BarRow = 0;
     private const int MessageRow = 22;
 
-    private static readonly Color MatchBackground = new(ColorName16.BrightYellow);
-    private static readonly Color ActiveBackground = new(ColorName16.BrightCyan);
+    private static readonly Color MatchBackground = new(ColorName16.Cyan);
+    private static readonly Color ActiveBackground = new(ColorName16.BrightYellow);
     private const string BarHint = "F3 next \x00B7 Shift+F3 prev";
 
     /// <summary>
