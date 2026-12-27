@@ -598,7 +598,7 @@ Generated references have source ranges for atomic edits. Included text stays re
 
 `MarkdownTyping` plans a literal insertion followed by an optional formatting replacement. The
 window writes these as separate undo groups. Spaces and paragraph separators reach the buffer
-immediately. A pending prefix can still be reused after deletion. For edits that cannot
+immediately. A pending row remains only where the source has no place for the caret yet. For edits that cannot
 be mapped safely, the local source editor commits a bounded replacement or discards its draft.
 
 ### Editable text and source snapshots
@@ -632,6 +632,21 @@ only within the same save generation, keeping previously saved text protected.
 The JSON scenarios in `tests/FormattedEditing` exercise uninterrupted typing groups.
 A second pass checks Undo and Redo around individual edits against the same expected
 states, including the terminal cursor and active formatting.
+
+### Insertion points, neighbouring spans and splits
+
+`EditSite.InsertionOffset` gives the one place where text for a caret is written: before an escape
+rather than inside it, after a task box, and among the characters of a code span rather than in its
+padding. `EditableText` records whether a span that needs a word boundary touches either end of its
+run, and leaves an insertion against such an end to the language planner. For AsciiDoc,
+`AsciidocEditing` reads the result of an insertion or deletion and doubles the marks of a span beside
+it when the span no longer reads. The added marks are generated source, which saving simplifies.
+
+`BlockSplit` holds what Enter and Shift+Enter share between the languages: the place of the split, the
+marks that close and reopen the formats around it, and the line break that it replaces. Like Markdown
+edits, those of `AsciidocStructure` are parsed again and compared with the expected blocks. A split
+first tries the plain result, then one protected by `{empty}`, and refuses if neither reads as expected.
+The scratchpad plans the list keys of a text block with the same code, on the text behind the pad's header.
 
 ### Punctuation at Markdown emphasis boundaries
 
@@ -678,9 +693,12 @@ in `sessions.json`, `clipboard.json` and `structures.json` exercise these transi
 
 Both syntaxes use `DocumentLayout` to map the physical line starts between adjacent visible
 blocks. A paragraph separator occupies one display row and has no caret stop. An empty row
-has one caret stop after the gutter. A whitespace-only row has a stop at each space
+has one caret stop after the gutter. An empty list item, a quote line and the new line of a hard
+break have theirs after the prefix that the row draws. The two sides of the `{empty}` that holds an
+AsciiDoc item open are one stop. A whitespace-only row has a stop at each space
 and one at the end. The layout also indexes the insertion point after the final
-visible character of a prose line ending at a source newline or EOF. That position
+visible character of a prose block, and gives the hidden markup after it, such as a closing
+mark or a hard break's marker, the same place. That position
 has no glyph of its own. Looking for the next mapped character can cross an entire
 gap and put the cursor in the following paragraph. The mapping survives reflow,
 undo, reopening and source switches

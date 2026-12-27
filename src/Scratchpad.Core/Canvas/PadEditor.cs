@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
 using System.Text;
 using Mdedit.Core;
+using Mdedit.Core.Editing;
 using Mdedit.Core.Render;
 
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Scratchpad.Core.Tests")]
@@ -310,6 +311,11 @@ public sealed partial class PadEditor
             return true;
         }
 
+        if (!KeepsTableShape(pad, cursor))
+        {
+            return false;
+        }
+
         if (Size(pad) is var size && size > PadLimits.MaxBytes && size > Size(Pad))
         {
             return false;
@@ -334,6 +340,21 @@ public sealed partial class PadEditor
         }
 
         return true;
+    }
+
+    // Keys in the formatted text of a table change the text of one cell and nothing else.
+    private bool KeepsTableShape(Pad pad, PadCursor after)
+    {
+        if (Cursor is not TextCursor { Source: false, Place.Kind: TextPlaceKind.Whole } cursor || after is not TextCursor next
+            || next.Block != cursor.Block || pad.Blocks.FirstOrDefault(block => block.Id == next.Block) is not TextBlock changed
+            || Find(cursor.Block) is not TextBlock old)
+        {
+            return true;
+        }
+
+        RenderDocument before = _formatted.Whole(old.Content);
+        return !before.Blocks.Any(block => block.Kind == BlockKind.Table)
+            || AsciidocTables.KeepsShape(before, _formatted.Whole(changed.Content), _formatted.Header.Length + cursor.Offset);
     }
 
     private void Push(Step step)

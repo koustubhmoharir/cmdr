@@ -292,10 +292,79 @@ public sealed class EnterTests
         Assert.Null(edit.Then);
     }
 
-    [Fact]
-    public void Enter_at_a_place_inside_a_line_after_a_hard_break_is_refused()
+    private static void Splits(string marked, string expected)
     {
-        Assert.Equal(EditMessages.CantEdit, EditCase.Refusal(EditCase.EnterAt("a\\\nb", 3)));
+        EditCase.Outcome outcome = EditCase.Enter(marked.Replace("¦", ""), marked.IndexOf('¦'));
+        Assert.Equal(expected, outcome.Text.Insert(outcome.Caret, "¦"));
+    }
+
+    [Theory]
+    [InlineData("a **o¦ne** b", "a **o**\n\n**¦ne** b")]
+    [InlineData("a *o¦ne* b", "a *o*\n\n*¦ne* b")]
+    [InlineData("a __o¦ne__ b", "a __o__\n\n__¦ne__ b")]
+    [InlineData("a ~~o¦ne~~ b", "a ~~o~~\n\n~~¦ne~~ b")]
+    [InlineData("a `o¦ne` b", "a `o`\n\n`¦ne` b")]
+    [InlineData("a ***o¦ne*** b", "a ***o***\n\n***¦ne*** b")]
+    [InlineData("**a _o¦ne_ b**", "**a _o_**\n\n**_¦ne_ b**")]
+    [InlineData("**on ¦e**", "**on** \n\n**¦e**")]
+    [InlineData("**on¦ e**", "**on**\n\n **¦e**")]
+    [InlineData("a **¦one** b", "a \n\n**¦one** b")]
+    [InlineData("a **one**¦ b", "a **one**\n\n¦ b")]
+    [InlineData("a **o¦ne**\r\n", "a **o**\r\n\r\n**¦ne**\r\n")]
+    [InlineData("- **a¦b**", "- **a**\n- **¦b**")]
+    [InlineData("## **a¦b**", "## **a**\n\n## **¦b**")]
+    public void Enter_inside_formatting_splits_the_phrase(string marked, string expected) => Splits(marked, expected);
+
+    [Theory]
+    [InlineData("a **o¦ne** b", "a **o  \n¦ne** b")]
+    [InlineData("**one**¦", "**one**\\\n¦")]
+    [InlineData("**one¦**", "**one**\\\n¦")]
+    [InlineData("one ¦- two", "one   \n\\¦- two")]
+    [InlineData("one¦# two", "one  \n\\¦# two")]
+    [InlineData("one¦1. two", "one  \n¦1\\. two")]
+    [InlineData("one¦> two", "one  \n\\¦> two")]
+    [InlineData("one¦+ two", "one  \n\\¦+ two")]
+    [InlineData("one¦===", "one  \n\\¦===")]
+    [InlineData("one¦---", "one  \n\\¦---")]
+    [InlineData("one¦\ntwo", "one\\\n¦two")]
+    [InlineData("> a¦b", "> a  \n> ¦b")]
+    [InlineData("1. a¦b", "1. a  \n   ¦b")]
+    [InlineData("a¦b\r\n", "a  \r\n¦b\r\n")]
+    [InlineData("## a¦b", "## a\n\n## ¦b")]
+    public void ShiftEnter_writes_a_hard_break_that_keeps_the_text(string marked, string expected)
+    {
+        string source = marked.Replace("¦", "");
+        EditCase.Outcome outcome = EditCase.Apply(source, ViewEdit.HardBreak(RenderDocument.Parse(source), marked.IndexOf('¦')));
+        Assert.Equal(expected, outcome.Text.Insert(outcome.Caret, "¦"));
+    }
+
+    [Theory]
+    [InlineData("a `co¦de` b")]
+    [InlineData("a [li¦nk](u) b")]
+    public void ShiftEnter_is_refused_where_no_break_can_be_written(string marked) => Assert.Equal(EditMessages.CantEdit,
+        EditCase.Refusal(ViewEdit.HardBreak(RenderDocument.Parse(marked.Replace("¦", "")), marked.IndexOf('¦'))));
+
+    [Theory]
+    [InlineData("[a¦b](u) c")]
+    [InlineData("![a¦b](u) c")]
+    [InlineData("[**a¦b**](u) c")]
+    public void Enter_inside_a_link_or_image_is_refused(string marked) =>
+        Assert.Equal(EditMessages.CantEdit, EditCase.Refusal(EditCase.EnterAt(marked.Replace("¦", ""), marked.IndexOf('¦'))));
+
+    [Theory]
+    [InlineData("one¦\ntwo", "one\n\n¦two")]
+    [InlineData("one\n¦two", "one\n\n¦two")]
+    [InlineData("one¦\\\ntwo", "one\n\n¦two")]
+    [InlineData("one\\\n¦two", "one\n\n¦two")]
+    [InlineData("one¦  \ntwo", "one\n\n¦two")]
+    [InlineData("one  \n¦two", "one\n\n¦two")]
+    [InlineData("one¦\\\r\ntwo", "one\r\n\r\n¦two")]
+    [InlineData("**one¦\ntwo**", "**one**\n\n**¦two**")]
+    [InlineData("> one¦\n> two", "> one\n>\n> ¦two")]
+    [InlineData("- one¦\\\n  two", "- one\n- ¦two")]
+    public void Enter_at_a_line_break_replaces_it_with_the_separator(string marked, string expected)
+    {
+        Splits(marked, expected);
     }
 
     [Fact]

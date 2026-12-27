@@ -117,6 +117,9 @@ internal sealed class Lowerer
                 break;
 
             case FencedCodeBlock fenced:
+                // Markdig ends a block without a closing fence just after its opening one, even past the end of the text.
+                int codeEnd = fenced.Lines.Count == 0 ? 0 : LineEnd(fenced.Lines.Lines[fenced.Lines.Count - 1]);
+                end = Math.Min(Math.Max(end, codeEnd), _text.Length);
                 string? language = CodeLanguages.FirstWord(fenced.Info);
                 string? languageId = CodeLanguages.Normalize(language);
                 Add(BlockKind.Code, start, end, CodeColoring.Apply(_colorizer, CodeLines(fenced, start), languageId), language: language, languageId: languageId);
@@ -144,6 +147,8 @@ internal sealed class Lowerer
                 break;
         }
     }
+
+    private static int LineEnd(StringLine line) => line.Position + line.Slice.Length;
 
     private void Item(ListBlock list, ListItemBlock item)
     {

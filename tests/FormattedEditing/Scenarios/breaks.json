@@ -1,0 +1,419 @@
+[
+  {
+    "id": "enter-inside-bold",
+    "document": "formatting",
+    "formats": [
+      "md",
+      "adoc"
+    ],
+    "row": 0,
+    "start": {
+      "source": {
+        "md": "**a¦bc** def",
+        "adoc": "*a¦bc* def"
+      },
+      "view": "a¦bc def",
+      "bold": "abc",
+      "active": "abc"
+    },
+    "steps": [
+      {
+        "key": "Enter",
+        "expect": {
+          "source": {
+            "md": "**a**\n\n**¦bc** def",
+            "adoc": "*a*\n\n*¦bc* def"
+          },
+          "view": "a\n\n¦bc def",
+          "bold": "abc",
+          "active": "bc"
+        }
+      },
+      {
+        "type": "x",
+        "expect": {
+          "source": {
+            "md": "**a**\n\n**x¦bc** def",
+            "adoc": "*a*\n\n*x¦bc* def"
+          },
+          "view": "a\n\nx¦bc def",
+          "bold": "axbc",
+          "active": "xbc"
+        }
+      },
+      {
+        "key": "Up",
+        "expect": {
+          "source": {
+            "md": "**a**¦\n\n**xbc** def",
+            "adoc": "*a*¦\n\n*xbc* def"
+          },
+          "view": "a¦\n\nxbc def",
+          "bold": "axbc"
+        }
+      },
+      {
+        "key": "Left",
+        "expect": {
+          "source": {
+            "md": "**a¦**\n\n**xbc** def",
+            "adoc": "*a¦*\n\n*xbc* def"
+          },
+          "view": "a¦\n\nxbc def",
+          "bold": "axbc",
+          "active": "a"
+        }
+      },
+      {
+        "type": "y",
+        "expect": {
+          "source": {
+            "md": "**ay¦**\n\n**xbc** def",
+            "adoc": "*ay¦*\n\n*xbc* def"
+          },
+          "view": "ay¦\n\nxbc def",
+          "bold": "ayxbc",
+          "active": "ay"
+        }
+      }
+    ],
+    "endings": [
+      "LF",
+      "CRLF"
+    ]
+  },
+  {
+    "id": "enter-before-marker",
+    "document": "draft",
+    "formats": [
+      "md",
+      "adoc"
+    ],
+    "row": 0,
+    "start": {
+      "source": "red fox¦",
+      "view": "red fox¦"
+    },
+    "steps": [
+      {
+        "paste": " - two",
+        "expect": {
+          "source": "red fox - two¦",
+          "view": "red fox - two¦"
+        }
+      },
+      {
+        "key": "Left",
+        "expect": {
+          "source": "red fox - tw¦o",
+          "view": "red fox - tw¦o"
+        }
+      },
+      {
+        "key": "Left",
+        "expect": {
+          "source": "red fox - t¦wo",
+          "view": "red fox - t¦wo"
+        }
+      },
+      {
+        "key": "Left",
+        "expect": {
+          "source": "red fox - ¦two",
+          "view": "red fox - ¦two"
+        }
+      },
+      {
+        "key": "Left",
+        "expect": {
+          "source": "red fox -¦ two",
+          "view": "red fox -¦ two"
+        }
+      },
+      {
+        "key": "Left",
+        "expect": {
+          "source": {
+            "md": "red fox ¦- two",
+            "adoc": "red fox ¦- two"
+          },
+          "view": "red fox ¦- two"
+        }
+      },
+      {
+        "key": "Enter",
+        "expect": {
+          "source": {
+            "md": "red fox \n\n\\¦- two",
+            "adoc": "red fox \n\n{empty}¦- two"
+          },
+          "view": "red fox\n\n¦- two"
+        }
+      },
+      {
+        "type": "x",
+        "expect": {
+          "source": {
+            "md": "red fox \n\nx\\¦- two",
+            "adoc": "red fox \n\n{empty}x¦- two"
+          },
+          "view": "red fox\n\nx¦- two"
+        }
+      }
+    ],
+    "endings": [
+      "LF",
+      "CRLF"
+    ]
+  },
+  {
+    "id": "shift-enter-before-marker",
+    "document": "draft",
+    "formats": [
+      "md",
+      "adoc"
+    ],
+    "row": 0,
+    "start": {
+      "source": "red fox¦",
+      "view": "red fox¦"
+    },
+    "steps": [
+      {
+        "paste": " - two",
+        "expect": {
+          "source": "red fox - two¦",
+          "view": "red fox - two¦"
+        }
+      },
+      {
+        "key": "Left",
+        "expect": {
+          "source": "red fox - tw¦o",
+          "view": "red fox - tw¦o"
+        }
+      },
+      {
+        "key": "Left",
+        "expect": {
+          "source": "red fox - t¦wo",
+          "view": "red fox - t¦wo"
+        }
+      },
+      {
+        "key": "Left",
+        "expect": {
+          "source": "red fox - ¦two",
+          "view": "red fox - ¦two"
+        }
+      },
+      {
+        "key": "Left",
+        "expect": {
+          "source": "red fox -¦ two",
+          "view": "red fox -¦ two"
+        }
+      },
+      {
+        "key": "Left",
+        "expect": {
+          "source": {
+            "md": "red fox ¦- two",
+            "adoc": "red fox ¦- two"
+          },
+          "view": "red fox ¦- two"
+        }
+      },
+      {
+        "key": "Shift+Enter",
+        "expect": {
+          "source": {
+            "md": "red fox   \n\\¦- two",
+            "adoc": "red fox  +\n¦- two"
+          },
+          "view": "red fox\n¦- two"
+        }
+      },
+      {
+        "type": "x",
+        "expect": {
+          "source": {
+            "md": "red fox   \nx\\¦- two",
+            "adoc": "red fox  +\nx¦- two"
+          },
+          "view": "red fox\nx¦- two"
+        }
+      }
+    ],
+    "endings": [
+      "LF",
+      "CRLF"
+    ]
+  },
+  {
+    "id": "enter-in-heading",
+    "document": "structure",
+    "formats": [
+      "md",
+      "adoc"
+    ],
+    "row": 2,
+    "start": {
+      "source": {
+        "md": "## Det¦ails",
+        "adoc": "== Det¦ails"
+      },
+      "view": "Det¦ails",
+      "bold": "Details"
+    },
+    "steps": [
+      {
+        "key": "Enter",
+        "expect": {
+          "source": {
+            "md": "## Det\n\n## ¦ails",
+            "adoc": "== Det\n\n== ¦ails"
+          },
+          "view": "Det\n\n¦ails",
+          "bold": "Details"
+        }
+      },
+      {
+        "type": "x",
+        "expect": {
+          "source": {
+            "md": "## Det\n\n## x¦ails",
+            "adoc": "== Det\n\n== x¦ails"
+          },
+          "view": "Det\n\nx¦ails",
+          "bold": "Detxails"
+        }
+      }
+    ]
+  },
+  {
+    "id": "shift-enter-in-heading",
+    "document": "structure",
+    "formats": [
+      "md",
+      "adoc"
+    ],
+    "row": 2,
+    "start": {
+      "source": {
+        "md": "## Det¦ails",
+        "adoc": "== Det¦ails"
+      },
+      "view": "Det¦ails",
+      "bold": "Details"
+    },
+    "steps": [
+      {
+        "key": "Shift+Enter",
+        "expect": {
+          "source": {
+            "md": "## Det\n\n## ¦ails",
+            "adoc": "== Det\n\n== ¦ails"
+          },
+          "view": "Det\n\n¦ails",
+          "bold": "Details"
+        }
+      },
+      {
+        "type": "x",
+        "expect": {
+          "source": {
+            "md": "## Det\n\n## x¦ails",
+            "adoc": "== Det\n\n== x¦ails"
+          },
+          "view": "Det\n\nx¦ails",
+          "bold": "Detxails"
+        }
+      }
+    ]
+  },
+  {
+    "id": "shift-enter-in-quote",
+    "document": "structure",
+    "formats": [
+      "md",
+      "adoc"
+    ],
+    "row": 7,
+    "endings": [
+      "LF",
+      "CRLF"
+    ],
+    "start": {
+      "source": {
+        "md": "> Quoted ¦text.",
+        "adoc": "____\nQuoted ¦text.\n____"
+      },
+      "view": "│ Quoted ¦text."
+    },
+    "steps": [
+      {
+        "key": "Shift+Enter",
+        "expect": {
+          "source": {
+            "md": "> Quoted   \n> ¦text.",
+            "adoc": "____\nQuoted  +\n¦text.\n____"
+          },
+          "view": "│ Quoted\n│ ¦text."
+        }
+      },
+      {
+        "type": "x",
+        "expect": {
+          "source": {
+            "md": "> Quoted   \n> x¦text.",
+            "adoc": "____\nQuoted  +\nx¦text.\n____"
+          },
+          "view": "│ Quoted\n│ x¦text."
+        }
+      }
+    ]
+  },
+  {
+    "id": "shift-enter-in-item",
+    "document": "lists",
+    "formats": [
+      "md",
+      "adoc"
+    ],
+    "row": 0,
+    "endings": [
+      "LF",
+      "CRLF"
+    ],
+    "start": {
+      "source": {
+        "md": "- al¦pha\n- beta",
+        "adoc": "* al¦pha\n* beta"
+      },
+      "view": "• al¦pha\n• beta"
+    },
+    "steps": [
+      {
+        "key": "Shift+Enter",
+        "expect": {
+          "source": {
+            "md": "- al  \n  ¦pha\n- beta",
+            "adoc": "* al +\n¦pha\n* beta"
+          },
+          "view": "• al\n  ¦pha\n• beta"
+        }
+      },
+      {
+        "type": "x",
+        "expect": {
+          "source": {
+            "md": "- al  \n  x¦pha\n- beta",
+            "adoc": "* al +\nx¦pha\n* beta"
+          },
+          "view": "• al\n  x¦pha\n• beta"
+        }
+      }
+    ]
+  }
+]

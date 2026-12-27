@@ -18,7 +18,13 @@ internal static class EditVerifier
     /// <param name="expected">The shapes the edit expects, in document order.</param>
     /// <param name="after">The document parsed from the edited text.</param>
     public static bool Holds(IEnumerable<BlockShape> expected, RenderDocument after) =>
-        Same(BlockShape.Canonical(BlockShape.Of(after)), BlockShape.Canonical(expected.ToImmutableArray()));
+        Holds(expected, BlockShape.Of(after));
+
+    /// <summary>Whether a document's shapes are the expected block list.</summary>
+    /// <param name="expected">The shapes the edit expects, in document order.</param>
+    /// <param name="actual">The shapes of the edited document.</param>
+    public static bool Holds(IEnumerable<BlockShape> expected, ImmutableArray<BlockShape> actual) =>
+        Same(BlockShape.Canonical(actual), BlockShape.Canonical(expected.ToImmutableArray()));
 
     /// <summary>Whether two lists of shapes are the same, block by block.</summary>
     private static bool Same(ImmutableArray<BlockShape> actual, ImmutableArray<BlockShape> wanted) =>

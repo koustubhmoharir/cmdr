@@ -133,8 +133,8 @@ public static partial class ViewEdit
             return site is null ? Refuse(EditMessages.NoPlace) : PasteCell(doc, site, held + Escaped(cell[0]));
         }
 
-        int insertion = block.Kind is BlockKind.Paragraph or BlockKind.Heading
-            ? EditSite.EscapeStart(doc, block, caret) : site != null ? InsertionAt(doc, site) : caret;
+        int insertion = EditSite.InsertionOffset(doc,
+            block.Kind is BlockKind.Paragraph or BlockKind.Heading || site == null ? caret : InsertionAt(doc, site));
         string prefix = EditSource.Continuation(block.Containers) + (block.Kind == BlockKind.Code && IsIndentedCode(doc, block) ? "    " : string.Empty);
         string written = held + Lines(lines, newline, prefix);
         return Written(doc, insertion, written, insertion + written.Length, prefix: blockIndex, suffix: doc.Blocks.Length - blockIndex - 1);

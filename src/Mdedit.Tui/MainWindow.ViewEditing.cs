@@ -205,7 +205,8 @@ internal sealed partial class MainWindow
         RunKind kind = backward ? RunKind.Backspace : RunKind.Delete;
         if (!HasPendingPrefix && _view.BlankCaret is { } blank)
         {
-            DeleteBlank(blank, backward);
+            if (EmptyPrefix(blank) is { } prefix) DeleteEmptyPrefix(blank, prefix, backward);
+            else DeleteBlank(blank, backward);
             return;
         }
         if (HasPendingPrefix)
@@ -215,12 +216,9 @@ internal sealed partial class MainWindow
             if (backward && at > 0)
             {
                 string text = _view.Document.Text;
-                int line = text.LastIndexOf('\n', at - 1) + 1;
-                string prefix = text[line..at];
-                bool emptyItem = System.Text.RegularExpressions.Regex.IsMatch(prefix, @"^[ \t]*(?:[-+*]|\d{1,9}[.)]|>)[ \t]+$");
                 int count = at >= 2 && (text.Substring(at - 2, 2) == "\r\n" || char.IsSurrogatePair(text[at - 2], text[at - 1])) ? 2 : 1;
-                int start = emptyItem ? (line > 0 ? line - (line >= 2 && text[line - 2] == '\r' ? 2 : 1) : line) : at - count;
-                ApplyViewEdit(new ViewEditResult.Replacement(start, at - start, string.Empty, start), kind, null, false);
+                if (EmptyPrefix(at) is { } prefix) DeleteEmptyPrefix(at, prefix, backward: true);
+                else ApplyViewEdit(new ViewEditResult.Replacement(at - count, count, string.Empty, at - count), kind, null, false);
             }
             EndRun();
             return;
@@ -375,7 +373,7 @@ internal sealed partial class MainWindow
     private void WriteReplacement(ViewEditResult.Replacement edit, RunKind kind, EditHistory? shared, bool typedSpace,
         EditableText? after = null, SourceFragments? projection = null)
     {
-        edit = SeparateFollowingParagraph(edit);
+        edit = edit.Text.Length == 0 ? DropSpaceProtection(edit) : SeparateFollowingParagraph(edit);
         var group = WriteHistory(edit.Start, edit.Length, edit.Text, shared);
         if (projection != null && projection.Length == _fragments.Length) _fragments = projection;
         if (kind == RunKind.ParagraphSplit && edit.Length == 0 && IsParagraphSeparator(edit.Text))
@@ -386,7 +384,11 @@ internal sealed partial class MainWindow
         // A pending block that the edit holds (the block its last character was) is drawn where the caret is, and the next typed character writes it.
         // A run does not go on from it: the next edit starts a step of its own.
         _view.SetPending(edit.Then);
-        if (typedSpace && edit.Then is null && _view.InsertionOffset != edit.Caret && !_view.IsEditableWhitespaceOffset(edit.Caret - 1))
+        if (_cellSpaces is { } held)
+        {
+            ShowCellSpaces(held.Cell, held.Count, edit.Caret);
+        }
+        else if (typedSpace && edit.Then is null && _view.InsertionOffset != edit.Caret && !_view.IsEditableWhitespaceOffset(edit.Caret - 1))
         {
             ActivateEmptyPosition(edit.Caret, " ");
         }

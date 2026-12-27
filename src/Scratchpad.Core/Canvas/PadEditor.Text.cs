@@ -1,4 +1,5 @@
 using Mdedit.Core.Editing;
+using Mdedit.Core.Render;
 using System.Text;
 
 namespace Scratchpad.Core.Canvas;
@@ -24,6 +25,7 @@ public sealed partial class PadEditor
     /// <summary>Deletes the selection or what is before the caret, or the text of grid cells.</summary>
     public bool Backspace() => Cursor switch
     {
+        TextCursor text when MarkerDeletion(text, backward: true) is { } plan => Command(Run.None, () => ApplyPlan(text, plan)),
         TextCursor text => Command(Run.Deleting, () => DeleteBack(text)),
         GridCursor cell => Command(Run.None, () => ClearCells(cell)),
         _ => false,
@@ -32,6 +34,7 @@ public sealed partial class PadEditor
     /// <summary>Deletes text, items with those under them, the text of grid cells, or a block.</summary>
     public bool Delete() => Cursor switch
     {
+        TextCursor text when MarkerDeletion(text, backward: false) is { } plan => Command(Run.None, () => ApplyPlan(text, plan)),
         TextCursor text => Command(Run.Deleting, () => DeleteForward(text)),
         ItemCursor item => Command(Run.None, () => RemoveItems(item)),
         GridCursor cell => Command(Run.None, () => ClearCells(cell)),
@@ -40,9 +43,14 @@ public sealed partial class PadEditor
     };
 
     /// <summary>Ctrl+Backspace inside a text.</summary>
-    public bool DeleteWordLeft() => Cursor is TextCursor text && Command(Run.Deleting, () =>
+    public bool DeleteWordLeft() => Cursor is TextCursor text && Command(Run.None, () =>
     {
-        if (text.Offset != text.Anchor || text.Offset == 0)
+        if (MarkerDeletion(text, backward: true) is { } plan)
+        {
+            return ApplyPlan(text, plan);
+        }
+
+        if (text.Offset != text.Anchor || text.Offset == 0 || (!text.Source && VisibleCharacter(text, false) is { IsBreak: true }))
         {
             return DeleteBack(text);
         }
@@ -53,10 +61,15 @@ public sealed partial class PadEditor
     });
 
     /// <summary>Ctrl+Delete inside a text.</summary>
-    public bool DeleteWordRight() => Cursor is TextCursor text && Command(Run.Deleting, () =>
+    public bool DeleteWordRight() => Cursor is TextCursor text && Command(Run.None, () =>
     {
+        if (MarkerDeletion(text, backward: false) is { } plan)
+        {
+            return ApplyPlan(text, plan);
+        }
+
         string old = TextOf(Find(text.Block)!, text.Place);
-        return text.Offset != text.Anchor || text.Offset == old.Length
+        return text.Offset != text.Anchor || text.Offset == old.Length || (!text.Source && VisibleCharacter(text, true) is { IsBreak: true })
             ? DeleteForward(text)
             : text.Source ? Splice(text, text.Offset, Graphemes.NextWord(old, text.Offset), string.Empty)
             : ReplaceVisible(text, text.Offset, VisibleWord(text, true), string.Empty);
@@ -114,6 +127,12 @@ public sealed partial class PadEditor
         };
         return cut ? copy : null;
     }
+
+    /// <summary>
+    /// The block as the last typed text that formatted what was there left it, and its caret, text and caret before: Backspace
+    /// right there takes the format back with the text.
+    /// </summary>
+    private (PadBlock Block, int Caret, string Text, int Before)? _brought;
 
     private static string Quoted(string cell) =>
         cell.AsSpan().IndexOfAny("\t\n\r\"") < 0 ? cell : "\"" + cell.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
@@ -211,15 +230,18 @@ public sealed partial class PadEditor
         },
     };
 
-    /// <summary>Replaces <c>[from, to)</c> of the cursor's text and puts the caret after what was inserted.</summary>
-    private bool Splice(TextCursor cursor, int from, int to, string inserted)
+    /// <summary>
+    /// Replaces <c>[from, to)</c> of the cursor's text and puts the caret at <paramref name="stay"/>, or else after what was
+    /// inserted.
+    /// </summary>
+    private bool Splice(TextCursor cursor, int from, int to, string inserted, int? stay = null)
     {
         PadBlock block = Find(cursor.Block)!;
         string old = TextOf(block, cursor.Place);
         string text = string.Concat(old.AsSpan(0, from), inserted, old.AsSpan(to));
 
         // What was inserted or left can join its neighbours to one grapheme cluster.
-        int caret = Graphemes.Snap(text, from + inserted.Length);
+        int caret = Graphemes.Snap(text, stay ?? from + inserted.Length);
         return Apply(Pad.With(WithText(block, cursor.Place, text)), cursor with { Offset = caret, Anchor = caret, Wanted = null, Editing = null });
     }
 
@@ -229,7 +251,13 @@ public sealed partial class PadEditor
         PadBlock block = Find(cursor.Block)!;
         string old = TextOf(block, cursor.Place);
         FormatSource source = _formatted.FormatSource(KindOf(cursor.Place), old);
-        if (!paste && from == to && inserted.Length > 0 &&
+        if (from == to && TakesMarkerBelow(source, old, from, inserted, cursor.Place))
+        {
+            return Splice(cursor, from, to, inserted + "\n", from + inserted.Length);
+        }
+
+        // What is typed into an item without text takes the place of its {empty}, which only the planner knows.
+        if (!paste && from == to && inserted.Length > 0 && !AsciidocEditing.HoldsEmptyItem(old, from) &&
             (cursor.Editing is { HasUnnormalizedStyle: true } || _typingStyle is null || _typingStyle == AsciidocEditing.StyleAt(source, from)))
         {
             EditableText? editing = EditableText.At(source, from, asciidoc: true, previous: cursor.Editing);
@@ -247,6 +275,17 @@ public sealed partial class PadEditor
         }
 
         int caret = Graphemes.Snap(plan.Text, plan.Caret);
+        if (plan.Widened && plan.Literal is null)
+        {
+            if (!Apply(Pad.With(WithText(block, cursor.Place, plan.Text)), cursor with { Offset = caret, Anchor = caret, Wanted = null, Editing = null }))
+            {
+                return false;
+            }
+
+            _brought = (Find(cursor.Block)!, caret, old, from);
+            return true;
+        }
+
         if (plan.Literal is { } literal)
         {
             int literalCaret = Graphemes.Snap(literal, plan.LiteralCaret);
@@ -275,38 +314,181 @@ public sealed partial class PadEditor
             cursor with { Offset = position, Anchor = position, Wanted = null, Editing = after });
     }
 
-    private (int Start, int End)? VisibleCharacter(TextCursor cursor, bool forward)
+    /// <summary>A character that a formatted text shows, with the source that it stands for.</summary>
+    private readonly record struct Shown(int Start, int End, string Text)
+    {
+        public bool IsBreak => Text == "\n";
+    }
+
+    /// <summary>What a formatted text shows, in source order: its characters and its line breaks.</summary>
+    private Shown[] ShownText(TextCursor cursor)
+    {
+        PadBlock block = Find(cursor.Block)!;
+        string text = TextOf(block, cursor.Place);
+
+        // A glyph for a line break itself is the blank that joins two lines: the break stands for it.
+        Glyph[] glyphs = Body(block, cursor).Unit(cursor.Place).Rows.Rows.SelectMany(row => row.Glyphs)
+            .Where(glyph => glyph.Offset >= 0 && glyph.Offset < text.Length && (glyph.SourceEnd >= 0 || text[glyph.Offset] != '\n'))
+            .ToArray();
+        var shown = glyphs.Select(glyph => new Shown(
+            glyph.Offset, glyph.SourceEnd >= 0 ? glyph.SourceEnd : Graphemes.Next(text, glyph.Offset), glyph.Text)).ToList();
+        Glyph[] generated = glyphs.Where(glyph => glyph.SourceEnd >= 0).ToArray();
+        for (int index = text.IndexOf('\n'); index >= 0; index = text.IndexOf('\n', index + 1))
+        {
+            if (generated.Any(glyph => glyph.Offset <= index && index < glyph.SourceEnd))
+            {
+                continue;
+            }
+
+            // The hidden marker of a hard break is a part of the break.
+            bool hard = index >= 2 && text[index - 2] == ' ' && text[index - 1] == '+' && !glyphs.Any(glyph => glyph.Offset == index - 1);
+            shown.Add(new Shown(hard ? index - 2 : index, index + 1, "\n"));
+        }
+
+        return [.. shown.OrderBy(character => character.Start)];
+    }
+
+    private Shown? VisibleCharacter(TextCursor cursor, bool forward)
+    {
+        Shown[] shown = ShownText(cursor);
+        int index = forward
+            ? Array.FindIndex(shown, character => character.End > cursor.Offset)
+            : Array.FindLastIndex(shown, character => character.End <= cursor.Offset);
+        return index < 0 ? null : shown[index];
+    }
+
+    /// <summary>Deletes a line break, unless the lines that it would join are a part of the structure.</summary>
+    private bool DeleteBreak(TextCursor cursor, Shown lineBreak, int? stay = null)
     {
         string text = TextOf(Find(cursor.Block)!, cursor.Place);
-        Glyph[] glyphs = Body(Find(cursor.Block)!, cursor).Unit(cursor.Place).Rows.Rows
-            .SelectMany(row => row.Glyphs).Where(glyph => glyph.Offset >= 0 && glyph.Offset < text.Length).ToArray();
-        Glyph? found = forward ? glyphs.Cast<Glyph?>().FirstOrDefault(g => g!.Value.Offset >= cursor.Offset)
-            : glyphs.Cast<Glyph?>().LastOrDefault(g => (g!.Value.SourceEnd >= 0 ? g.Value.SourceEnd : Graphemes.Next(text, g.Value.Offset)) <= cursor.Offset);
-        return found is { } glyph ? (glyph.Offset, glyph.SourceEnd >= 0 ? glyph.SourceEnd : Graphemes.Next(text, glyph.Offset)) : null;
+        FormatSource source = _formatted.FormatSource(KindOf(cursor.Place), text);
+        if (RunsTogether(source, text, lineBreak, forward: stay is not null))
+        {
+            return false;
+        }
+
+        int before = lineBreak.End - 1;
+        int after = text.IndexOf('\n', lineBreak.End);
+        if (StartsBlock(source, text, lineBreak.End)
+            || IsDelimiter(source, text, before == 0 ? 0 : text.LastIndexOf('\n', before - 1) + 1, before)
+            || IsDelimiter(source, text, lineBreak.End, after < 0 ? text.Length : after))
+        {
+            return false;
+        }
+
+        AsciidocPlan join = AsciidocEditing.Join(source, lineBreak.Start, lineBreak.End);
+
+        // A caret that stays before the join moves along with the marks added in front of it.
+        int caret = stay < lineBreak.Start ? stay.Value + join.Insertions.Count(mark => mark.At < stay) : join.Caret;
+        return Splice(cursor, 0, text.Length, join.Text, caret);
     }
+
+    /// <summary>
+    /// Whether deleting a line break would run a list item or heading together with the text beside it. A heading or item
+    /// after text keeps a blank line before it, and so does text after an item. Delete at the end of a line keeps them all,
+    /// as mdedit does; elsewhere only the last one stays.
+    /// </summary>
+    private static bool RunsTogether(FormatSource source, string text, Shown lineBreak, bool forward)
+    {
+        bool Blank(int from) => text.IndexOf('\n', from) is var end && text.AsSpan(from, (end < 0 ? text.Length : end) - from).IsWhiteSpace();
+        int StartOfLine(int at) => at == 0 ? 0 : text.LastIndexOf('\n', at - 1) + 1;
+
+        int above = StartOfLine(lineBreak.Start), blanks = 0;
+        bool atEnd = !text.AsSpan(above, lineBreak.Start - above).IsWhiteSpace();
+        if (!atEnd)
+        {
+            for (blanks = 1; above > 0 && Blank(above = StartOfLine(above - 1)); blanks++)
+            {
+            }
+        }
+
+        int below = lineBreak.End;
+        for (; Blank(below) && text.IndexOf('\n', below) >= 0; below = text.IndexOf('\n', below) + 1)
+        {
+            blanks++;
+        }
+
+        bool all = forward && atEnd;
+        bool afterItem = blanks > 0 && EndsItem(source, text, above);
+
+        // Backspace takes back a blank line between two items, which only spaces them out.
+        return (all || blanks == 1) && !(!forward && afterItem && EndsItem(source, text, below)) && (afterItem || StartsBlock(source, text, below));
+    }
+
+    /// <summary>
+    /// Whether text on a blank line would take the marker of the heading or item below into a paragraph, so that a blank line
+    /// has to stay between them.
+    /// </summary>
+    private bool TakesMarkerBelow(FormatSource source, string text, int at, string inserted, TextPlace place)
+    {
+        int start = at == 0 ? 0 : text.LastIndexOf('\n', at - 1) + 1, end = text.IndexOf('\n', at);
+        if (end < 0 || !text.AsSpan(start, end - start).IsWhiteSpace() || string.IsNullOrWhiteSpace(inserted) ||
+            !StartsBlock(source, text, end + 1))
+        {
+            return false;
+        }
+
+        string written = text.Insert(at, inserted);
+        return !StartsBlock(_formatted.FormatSource(KindOf(place), written), written, end + 1 + inserted.Length);
+    }
+
+    /// <summary>Whether the line at an offset has text of a list item.</summary>
+    private static bool EndsItem(FormatSource source, string text, int line)
+    {
+        int end = text.IndexOf('\n', line);
+        end = end < 0 ? text.Length : end;
+        return source.Document.Blocks.Any(block => block.Containers is [.., { Kind: ContainerKind.BulletItem or ContainerKind.OrderedItem }]
+            && source.At(block.Start) < end && source.At(block.End) > line);
+    }
+
+    /// <summary>
+    /// Whether the line at an offset starts a heading or a list item: a join would take its marker into the line before.
+    /// </summary>
+    private static bool StartsBlock(FormatSource source, string text, int line) => source.Document.Blocks.Any(block =>
+    {
+        bool heading = block.Kind == BlockKind.Heading;
+        if (!heading && !(block.IsFirstInItem && block.Containers is [.., { Kind: ContainerKind.BulletItem or ContainerKind.OrderedItem }]))
+        {
+            return false;
+        }
+
+        // An item starts at its content, a heading at its marker.
+        int content = source.At(block.Start + (heading
+            ? block.Runs.SelectMany(run => run.Cells).FirstOrDefault(cell => cell.IsMapped).Offset
+            : 0));
+        return content > line && !text.AsSpan(line, content - line).Contains('\n');
+    });
+
+    /// <summary>
+    /// Whether the line <c>[from, to)</c> is one that only marks out a block: it shows nothing and is no part of prose.
+    /// </summary>
+    private static bool IsDelimiter(FormatSource source, string text, int from, int to) =>
+        !text.AsSpan(from, to - from).IsWhiteSpace() && !source.Document.Blocks.Any(block =>
+            source.At(block.Start) < to && source.At(block.End) > from &&
+            (block.Kind is BlockKind.Paragraph or BlockKind.Heading || block.Runs.SelectMany(run => run.Cells)
+                .Any(cell => cell.IsMapped && source.At(block.Start + cell.Offset) is var at && at >= from && at < to)));
 
     private int VisibleWord(TextCursor cursor, bool forward)
     {
         string text = TextOf(Find(cursor.Block)!, cursor.Place);
-        Glyph[] glyphs = Body(Find(cursor.Block)!, cursor).Unit(cursor.Place).Rows.Rows.SelectMany(row => row.Glyphs)
-            .Where(glyph => glyph.Offset >= 0 && glyph.Offset < text.Length).ToArray();
+        Shown[] shown = ShownText(cursor);
         var visible = new StringBuilder();
-        var offsets = new List<int>();
-        foreach (Glyph glyph in glyphs)
+        var characters = new List<Shown>();
+        foreach (Shown character in shown)
         {
-            foreach (char c in glyph.Text)
+            foreach (char c in character.Text)
             {
                 visible.Append(c);
-                offsets.Add(glyph.Offset);
+                characters.Add(character);
             }
         }
 
-        string shown = visible.ToString();
-        int at = offsets.FindIndex(offset => offset >= cursor.Offset);
-        if (at < 0) at = shown.Length;
-        int target = forward ? Graphemes.NextWord(shown, at) : Graphemes.PreviousWord(shown, at);
-        int result = target >= offsets.Count ? (glyphs.Length == 0 ? cursor.Offset : Graphemes.Next(text, glyphs[^1].Offset)) : offsets[target];
-        if (forward && target >= offsets.Count)
+        string line = visible.ToString();
+        int at = characters.FindIndex(character => character.End > cursor.Offset);
+        if (at < 0) at = line.Length;
+        int target = forward ? Graphemes.NextWord(line, at) : Graphemes.PreviousWord(line, at);
+        int result = target < characters.Count ? characters[target].Start : shown.Length == 0 ? cursor.Offset : shown[^1].End;
+        if (forward && target >= characters.Count)
         {
             while (result < text.Length && text[result] is ' ' or '\t') result++;
         }
@@ -324,19 +506,21 @@ public sealed partial class PadEditor
 
         PadBlock block = Find(cursor.Block)!;
         string current = TextOf(block, cursor.Place);
+        if (_brought is var (typed, at, without, before) && ReferenceEquals(typed, block) && at == cursor.Offset)
+        {
+            return Splice(cursor, 0, current.Length, without, before);
+        }
+
         if (!cursor.Source && EditableText.At(_formatted.FormatSource(KindOf(cursor.Place), current),
                 cursor.Offset, true, cursor.Editing)?.Backspace() is { Change: ViewEditResult.Replacement change } transaction)
         {
             return ApplyEditing(cursor, block, current, change, transaction.After);
         }
-        if (!cursor.Source && cursor.Offset > 0 && current[cursor.Offset - 1] == '\n')
-        {
-            return Splice(cursor, cursor.Offset - 1, cursor.Offset, string.Empty);
-        }
-
         if (!cursor.Source && VisibleCharacter(cursor, false) is { } previous)
         {
-            return ReplaceVisible(cursor, previous.Start, previous.End, string.Empty);
+            return previous.IsBreak
+                ? DeleteBreak(cursor, previous)
+                : ReplaceVisible(cursor, previous.Start, previous.End, string.Empty);
         }
 
         if (cursor.Source && cursor.Offset > 0)
@@ -357,14 +541,12 @@ public sealed partial class PadEditor
 
         PadBlock block = Find(cursor.Block)!;
         string text = TextOf(block, cursor.Place);
-        if (!cursor.Source && cursor.Offset < text.Length && text[cursor.Offset] == '\n')
-        {
-            return Splice(cursor, cursor.Offset, cursor.Offset + 1, string.Empty);
-        }
-
         if (!cursor.Source && VisibleCharacter(cursor, true) is { } next)
         {
-            return ReplaceVisible(cursor, next.Start, next.End, string.Empty);
+            // Deleting forward leaves the caret before the marks that hide between it and the break.
+            return next.IsBreak
+                ? DeleteBreak(cursor, next, Math.Min(cursor.Offset, next.Start))
+                : ReplaceVisible(cursor, next.Start, next.End, string.Empty);
         }
 
         if (cursor.Source && cursor.Offset < text.Length)
@@ -377,6 +559,17 @@ public sealed partial class PadEditor
 
     private bool BreakLine(TextCursor cursor)
     {
+        // As in mdedit, a selection goes first and the break follows.
+        if (!cursor.Source && cursor.Offset != cursor.Anchor && cursor.Place.Kind == TextPlaceKind.Whole)
+        {
+            if (!DeleteBack(cursor))
+            {
+                return false;
+            }
+
+            cursor = (TextCursor)Cursor!;
+        }
+
         int from = Math.Min(cursor.Offset, cursor.Anchor);
         string inserted = "\n";
         if (cursor.Place.Kind == TextPlaceKind.Whole)
@@ -392,12 +585,231 @@ public sealed partial class PadEditor
             inserted += text[start..end];
         }
 
+        // A break at the start of a heading's text goes before the heading: after its marker it would take it apart.
+        if (!cursor.Source && cursor.Offset == cursor.Anchor && AtHeadingStart(cursor))
+        {
+            int line = from == 0 ? 0 : TextOf(Find(cursor.Block)!, cursor.Place).LastIndexOf('\n', from - 1) + 1;
+            return Splice(cursor, line, line, "\n", from + 1);
+        }
+
+        if (!cursor.Source && cursor.Offset == cursor.Anchor && cursor.Place.Kind == TextPlaceKind.Whole)
+        {
+            string text = TextOf(Find(cursor.Block)!, cursor.Place);
+            int header = _formatted.Header.Length;
+            RenderDocument document = _formatted.Whole(text);
+
+            // A heading is one line: the break splits it, as in mdedit.
+            if (AsciidocStructure.ItemAt(document, header + from) is null
+                && AsciidocStructure.MarkedAt(document, header + from) is var (_, content) && header + from > content
+                && AsciidocStructure.Enter(document, header + from, hard: false) is { } split
+                && split.Caret - header < split.Text.Length - header)
+            {
+                return ApplyPlan(cursor, split);
+            }
+
+            // A marker alone on its line is no item.
+            if (AsciidocEditing.FollowsItemMarker(text, from) && AsciidocStructure.ItemAt(document, header + from) is not null)
+            {
+                return Splice(cursor, from, from, "{empty}" + inserted);
+            }
+
+            if (AsciidocStructure.BreakFormats(document, header + from, inserted) is var (changed, caret))
+            {
+                return Write(cursor, changed, caret - header, caret - header);
+            }
+        }
+
+        if (!cursor.Source && cursor.Offset == cursor.Anchor)
+        {
+            string text = TextOf(Find(cursor.Block)!, cursor.Place);
+            AsciidocPlan plan = AsciidocEditing.Break(_formatted.FormatSource(KindOf(cursor.Place), text), from, inserted);
+            return Splice(cursor, 0, text.Length, plan.Text, plan.Caret);
+        }
+
         return Splice(cursor, from, Math.Max(cursor.Offset, cursor.Anchor), inserted);
+    }
+
+    private bool AtHeadingStart(TextCursor cursor)
+    {
+        if (cursor.Place.Kind != TextPlaceKind.Whole)
+        {
+            return false;
+        }
+
+        int at = _formatted.Header.Length + cursor.Offset;
+        RenderDocument document = _formatted.Whole(TextOf(Find(cursor.Block)!, cursor.Place));
+        return AsciidocStructure.ItemAt(document, at) is null && AsciidocStructure.StartOfMarkedText(document, at) is not null;
+    }
+
+    /// <summary>Enter in a list item of a text block, as mdedit does it; null elsewhere, where Enter is a new line.</summary>
+    private bool? EnterItem(TextCursor cursor)
+    {
+        if (cursor.Source)
+        {
+            return null;
+        }
+
+        string text = TextOf(Find(cursor.Block)!, cursor.Place);
+        int header = _formatted.Header.Length;
+        int from = Math.Min(cursor.Offset, cursor.Anchor);
+        RenderDocument document = _formatted.Whole(text);
+        if (AsciidocStructure.ItemAt(document, header + from) is not { } item || header + from < item.Content)
+        {
+            return null;
+        }
+
+        RenderDocument edited = document;
+        AsciidocPlan? removed = null;
+        int at = header + from;
+        if (cursor.Offset != cursor.Anchor)
+        {
+            AsciidocPlan removal = AsciidocEditing.Replace(
+                _formatted.FormatSource(FormattedKind.Block, text), from, Math.Max(cursor.Offset, cursor.Anchor), string.Empty);
+            edited = _formatted.Whole(removal.Text);
+            at = header + removal.Caret;
+            removed = new AsciidocPlan(edited.Text, at);
+        }
+
+        return ApplyPlan(cursor, AsciidocStructure.Enter(document, edited, at, hard: false, removed)
+            ?? new AsciidocPlan(document.Text, at, Refusal: EditMessages.CantEdit));
+    }
+
+    /// <summary>
+    /// Backspace or Delete where it changes a list item or heading, as in mdedit: an item without text goes, and Backspace at
+    /// the start of an item's or heading's text moves the item out a level or makes it a paragraph. Null elsewhere.
+    /// </summary>
+    private AsciidocPlan? MarkerDeletion(TextCursor cursor, bool backward)
+    {
+        if (cursor.Source || cursor.Place.Kind != TextPlaceKind.Whole || cursor.Offset != cursor.Anchor)
+        {
+            return null;
+        }
+
+        string text = TextOf(Find(cursor.Block)!, cursor.Place);
+        int header = _formatted.Header.Length;
+        RenderDocument document = _formatted.Whole(text);
+        if (AsciidocStructure.ItemAt(document, header + cursor.Offset) is not null
+            && AsciidocStructure.EmptyPrefix(text, cursor.Offset, asciidoc: true) is { } prefix)
+        {
+            return AsciidocStructure.EmptyRemoval(text, cursor.Offset, prefix, backward) is var (start, end)
+                ? new AsciidocPlan(document.Text.Remove(header + start, end - start), header + start)
+                : null;
+        }
+
+        return backward && AsciidocStructure.StartOfMarkedText(document, header + cursor.Offset) is not null
+            ? AsciidocStructure.Join(document, header + cursor.Offset, backwards: true)
+            : null;
+    }
+
+    /// <summary>Tab in list items of a text block: their level. Null where not every line is an item's.</summary>
+    private bool? LevelItems(TextCursor cursor, bool back)
+    {
+        if (cursor.Source)
+        {
+            return null;
+        }
+
+        int header = _formatted.Header.Length;
+        RenderDocument document = _formatted.Whole(TextOf(Find(cursor.Block)!, cursor.Place));
+        if (AsciidocStructure.IndentItems(document, header + Math.Min(cursor.Offset, cursor.Anchor),
+                header + Math.Max(cursor.Offset, cursor.Anchor), back) is not var (changed, markers))
+        {
+            return null;
+        }
+
+        int Moved(int offset) => offset + ((back ? -1 : 1) * markers.Count(marker => marker < header + offset));
+        return markers.Length > 0 && Write(cursor, changed, Moved(cursor.Offset), Moved(cursor.Anchor));
+    }
+
+    /// <summary>
+    /// Where a caret step to an offset ends in a list or heading. A marker is no place for the caret, since what is typed there
+    /// would take the item or heading apart: null. An item without text has one place, before its {empty}.
+    /// </summary>
+    private int? ListStop(TextCursor cursor, int offset) => ListStop(cursor, offset, out _);
+
+    /// <summary>Where a caret that is placed at an offset goes: in a marker, to the start of the text after it.</summary>
+    private int Placed(TextCursor cursor, int offset) => ListStop(cursor, offset, out int content) ?? content;
+
+    private int? ListStop(TextCursor cursor, int offset, out int content)
+    {
+        content = offset;
+        if (cursor.Place.Kind != TextPlaceKind.Whole)
+        {
+            return offset;
+        }
+
+        int header = _formatted.Header.Length;
+        string text = TextOf(Find(cursor.Block)!, cursor.Place);
+        RenderDocument document = _formatted.Whole(text);
+        if (AsciidocStructure.OnDelimiter(document, header + offset))
+        {
+            // The nearest place that is not the block's structure, rather after it than before.
+            for (int away = 1; away <= text.Length; away++)
+            {
+                foreach (int at in new[] { offset + away, offset - away })
+                {
+                    if (at >= 0 && at <= text.Length && !AsciidocStructure.OnDelimiter(document, header + at))
+                    {
+                        content = at;
+                        return null;
+                    }
+                }
+            }
+
+            return offset;
+        }
+
+        if (AsciidocStructure.MarkedAt(document, header + offset) is not { } item)
+        {
+            return offset;
+        }
+
+        content = item.Content - header;
+        if (AsciidocEditing.HoldsEmptyItem(text, content) && (offset <= content || !text[content..offset].Contains('\n')))
+        {
+            return content;
+        }
+
+        return offset < content ? null : offset;
+    }
+
+    private bool OnStructure(TextCursor cursor, int offset) => cursor.Place.Kind == TextPlaceKind.Whole
+        && AsciidocStructure.OnDelimiter(_formatted.Whole(TextOf(Find(cursor.Block)!, cursor.Place)), _formatted.Header.Length + offset);
+
+    private bool ApplyPlan(TextCursor cursor, AsciidocPlan plan)
+    {
+        if (plan.Refusal is { } refusal)
+        {
+            LastEditError = refusal;
+            return false;
+        }
+
+        int caret = plan.Caret - _formatted.Header.Length;
+        return Write(cursor, plan.Text, caret, caret);
+    }
+
+    /// <summary>Takes the text of a planned document, without the header, which no plan may change.</summary>
+    private bool Write(TextCursor cursor, string document, int offset, int anchor)
+    {
+        if (!document.StartsWith(_formatted.Header, StringComparison.Ordinal))
+        {
+            LastEditError = EditMessages.CantEdit;
+            return false;
+        }
+
+        string text = document[_formatted.Header.Length..];
+        return Apply(Pad.With(WithText(Find(cursor.Block)!, cursor.Place, text)), cursor with
+        {
+            Offset = Graphemes.Snap(text, offset),
+            Anchor = Graphemes.Snap(text, anchor),
+            Wanted = null,
+            Editing = null,
+        });
     }
 
     private bool EnterInside(TextCursor cursor) => cursor.Place.Kind switch
     {
-        TextPlaceKind.Whole => BreakLine(cursor),
+        TextPlaceKind.Whole => EnterItem(cursor) ?? BreakLine(cursor),
         TextPlaceKind.Item => SplitItem(cursor),
         _ => Neighbour(cursor.Block, cursor.Place, 1, vertical: true) is { } below
             && Caret(cursor, below, int.MaxValue, false),

@@ -18,6 +18,7 @@ public static class EditableWhitespace
         {
             RenderBlock block = blocks[i];
             if (block.Kind is not (BlockKind.Paragraph or BlockKind.Heading) || block.Runs.IsEmpty) continue;
+            block = blocks[i] = BeforeSoftBreaks(block, text, offsets);
             Run first = block.Runs[0], last = block.Runs[^1];
             int from = 0, to = last.Cells.Length - 1;
             while (from < first.Cells.Length && !first.Cells[from].IsMapped) from++;
@@ -87,5 +88,39 @@ public static class EditableWhitespace
                 ContentKey = block.ContentKey + $"|editable-space:{(leading ? firstOffset - lineStart : 0)}:{(trailing ? lineEnd - lastOffset : 0)}" };
         }
         return document with { Blocks = blocks.ToImmutable() };
+    }
+
+    // A soft break is shown as one space, and the spaces typed before it are characters too.
+    private static RenderBlock BeforeSoftBreaks(RenderBlock block, string text, ISet<int>? offsets)
+    {
+        var runs = block.Runs;
+        int added = 0;
+        for (int r = 0; r < runs.Length; r++)
+        {
+            Run run = runs[r];
+            if (run.IncludeOffset != null) continue;
+            var cells = run.Cells;
+            for (int c = cells.Length - 1; c > 0; c--)
+            {
+                Cell cell = cells[c];
+                int at = block.Start + cell.Offset;
+                if (!cell.IsMapped || cell.Text != " " || at < 0 || at >= text.Length || text[at] is not ('\n' or '\r')) continue;
+                if (text[at] == '\n' && at > 0 && text[at - 1] == '\r') at--;
+                int from = at;
+                while (from > 0 && text[from - 1] == ' ') from--;
+                Cell previous = cells[c - 1];
+                // A cell can stand for one of them already.
+                if (previous.IsMapped && block.Start + previous.Offset >= from) from = block.Start + previous.Offset + 1;
+                if (from >= at || !previous.IsMapped) continue;
+                cells = cells.InsertRange(c, Enumerable.Range(from, at - from).Select(offset =>
+                {
+                    offsets?.Add(offset);
+                    return new Cell(" ", 1, previous.Style, offset - block.Start, -1);
+                }));
+                added += at - from;
+            }
+            if (cells != run.Cells) runs = runs.SetItem(r, run with { Cells = cells });
+        }
+        return added == 0 ? block : block with { Runs = runs, ContentKey = block.ContentKey + $"|soft-space:{added}" };
     }
 }

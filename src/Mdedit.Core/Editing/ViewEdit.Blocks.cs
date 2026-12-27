@@ -60,9 +60,74 @@ public static partial class ViewEdit
             return AbovePending(doc, site.BlockIndex, caret);
         }
 
-        return site.Cell == 0 || site.Cell >= block.Runs[site.Run].Cells.Length
-            ? Refuse(EditMessages.CantEdit)
-            : Split(doc, site, caret);
+        return Split(doc, site, caret);
+    }
+
+    /// <summary>
+    /// Shift+Enter at <paramref name="at"/>: a hard line break, with the containers' prefix on the new line. The text that follows stays text, and
+    /// formats around the break stay around both lines. In a heading it is <see cref="Enter"/>. Elsewhere outside a paragraph the break is
+    /// written as it is.
+    /// </summary>
+    /// <param name="doc">The document.</param>
+    /// <param name="at">The insertion offset.</param>
+    /// <returns>A replacement, or a refusal where the break would not read as one.</returns>
+    public static ViewEditResult HardBreak(RenderDocument doc, int at)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        string text = doc.Text, newline = LineEnding.Of(text);
+        string Marker(int place)
+        {
+            int slash = place;
+            while (slash > 0 && text[slash - 1] == '\\') slash--;
+            if (place < text.Length && text[place] is not ('\r' or '\n')) return "  ";
+            return (place - slash) % 2 == 0 ? "\\" : "\\\\";
+        }
+
+        int index = doc.Blocks.Length - 1;
+        while (index >= 0 && doc.Blocks[index].Start > at) index--;
+        RenderBlock? block = index < 0 ? null : doc.Blocks[index];
+        if (block is { Kind: BlockKind.Heading } && at <= block.End) return Enter(doc, at);
+        if (block is not { Kind: BlockKind.Paragraph } || at > block.End && text.AsSpan(block.End, at - block.End).IndexOfAnyExcept(' ') >= 0)
+        {
+            string written = Marker(at) + newline;
+            return new ViewEditResult.Replacement(at, 0, written, at + written.Length);
+        }
+
+        if (BlockSplit.Point(text, block, at) is not { } point) return Refuse(EditMessages.CantEdit);
+        string after, result;
+        int caret;
+        string before = BlockText.Split(block, point).Before;
+        if (BlockSplit.LineBreakAt(doc, block, point, markdown: true) is { Hard: false } soft)
+        {
+            // The break that is here becomes hard.
+            string marker = Marker(soft.From);
+            (before, after) = (BlockText.Split(block, soft.From).Before, BlockText.Split(block, soft.To).After);
+            (result, caret) = (text.Insert(soft.From, marker), soft.To + marker.Length);
+        }
+        else
+        {
+            string continuation = EditSource.Continuation(block.Containers);
+            string insertion = Marker(point) + newline + continuation;
+            after = BlockText.Split(block, point).After;
+            int escapeAt = -1;
+            if (after.Length > 0 && after[0] != '\n')
+            {
+                LineStart(doc, block, point, continuation, out _, out escapeAt);
+                if (escapeAt >= 0 && EditSite.IsRaw(block, escapeAt)) escapeAt = -1;
+            }
+
+            result = escapeAt < 0 ? text : text.Insert(escapeAt, "\\");
+            result = result.Insert(point, insertion);
+            caret = point + insertion.Length + (escapeAt == point ? 1 : 0);
+        }
+
+        if (!BlockSplit.ReadsAsBreak(doc, index, before, after.TrimStart(' '), result, caret, static value => RenderDocument.Parse(value)))
+        {
+            return Refuse(EditMessages.CantEdit);
+        }
+
+        (int start, int length, string changed) = TextChange.Of(text, result);
+        return new ViewEditResult.Replacement(start, length, changed, caret);
     }
 
     /// <summary>
@@ -182,18 +247,26 @@ public static partial class ViewEdit
     }
 
     /// <summary>
-    /// A split of a paragraph, heading or list item at a cell in the middle of its line. The new block's first text is escaped where it would
-    /// start a block (a list marker, a heading, a quote, a rule, or a number and its delimiter), as typing there would escape it.
+    /// A split of a paragraph, heading or list item inside its text or at one of its line breaks, which the separator replaces. Formats around
+    /// the split are closed and reopened. The new block's first text is escaped where it would start a block (a list marker, a heading, a quote,
+    /// a rule, or a number and its delimiter), as typing there would escape it.
     /// </summary>
     private static ViewEditResult Split(RenderDocument doc, Site site, int caret)
     {
         RenderBlock block = doc.Blocks[site.BlockIndex];
-        int at = EditSite.EscapeStart(doc, block, block.Start + block.Runs[site.Run].Cells[site.Cell].Offset);
-        (string before, string after) = BlockText.Split(block, at);
+        bool inLine = site.Cell > 0 && site.Cell < block.Runs[site.Run].Cells.Length;
+        int at = site.Cell < block.Runs[site.Run].Cells.Length
+            ? EditSite.EscapeStart(doc, block, block.Start + block.Runs[site.Run].Cells[site.Cell].Offset)
+            : caret;
+        if (!inLine && BlockSplit.LineBreakAt(doc, block, at, markdown: true) is null || BlockSplit.At(doc, block, at, markdown: true) is not { } cut)
+        {
+            return Refuse(EditMessages.CantEdit);
+        }
+
         // Source spaces remain editable even when the normal rendering omits them at
         // paragraph edges. Verification compares the parser's visible text.
-        before = before.TrimEnd(' ');
-        after = after.TrimStart(' ');
+        string before = BlockText.Split(block, cut.From).Before.TrimEnd(' ', '\n');
+        string after = BlockText.Split(block, cut.To).After.TrimStart(' ', '\n');
         ImmutableArray<BlockShape> shapes = BlockShape.Of(doc);
         string newline = LineEnding.Of(doc.Text);
         int last = block.Containers.Length - 1;
@@ -223,10 +296,12 @@ public static partial class ViewEdit
             linePrefix += new string('#', block.HeadingLevel) + " ";
         }
 
-        LineStart(doc, block, at, linePrefix, out _, out int escapeAt);
-        string source = separator + linePrefix;
-        int caretAt = at + source.Length + (escapeAt == at ? 1 : 0);
-        string text = doc.Text[..at] + source + doc.Text[at..(escapeAt < 0 ? doc.Text.Length : escapeAt)]
+        // A reopened mark already keeps the text from starting a block.
+        int escapeAt = -1;
+        if (cut.After.Length == 0) LineStart(doc, block, cut.To, linePrefix, out _, out escapeAt);
+        string source = cut.Before + separator + linePrefix + cut.After;
+        int caretAt = cut.From + source.Length - cut.After.Length + cut.Caret(at) + (escapeAt == cut.To ? 1 : 0);
+        string text = doc.Text[..cut.From] + source + doc.Text[cut.To..(escapeAt < 0 ? doc.Text.Length : escapeAt)]
             + (escapeAt < 0 ? string.Empty : "\\" + doc.Text[escapeAt..]);
         var expected = shapes.ToList();
         expected[site.BlockIndex] = shapes[site.BlockIndex] with { Text = before };

@@ -128,6 +128,7 @@ The cursor is always at one of these places. Enter goes one level in and Esc one
 | On a list item | In | | Its level | New item below | Remove the item and those under it |
 | On a grid cell | In | | Next, previous cell | New row below | Clear the text |
 | Inside text | New line | New line | Indent, outdent | | |
+| In a list item of a text block | New item | New line | Its level | | |
 | Inside an item | New item | New line | Its level | | |
 | Inside a cell | Cell below | New line | Next, previous cell | New row below | |
 
@@ -146,6 +147,15 @@ The cursor is always at one of these places. Enter goes one level in and Esc one
 - **Typing** on the empty canvas starts a text block with its first character at the cursor. Pasting there does the same. On a grid cell it replaces the text, as in csvedit. On a list item
   and on a block it does nothing, so that a stray key does not wipe out text.
 - **F2** on a block edits its caption.
+- **Lists in a text block.** Formatted list lines behave as in mdedit, by the same code (`AsciidocStructure`). Enter adds an item
+  and on an empty one ends the list; Backspace at an item's start moves it a level out or makes it a paragraph. An empty item is
+  `* {empty}` in the source, and typing replaces the `{empty}`. The caret does not stop inside a marker.
+- **Formats and lines.** Enter or Shift+Enter inside bold, italic, code or coloured text closes the format before the new line and
+  opens it again after it, so both parts keep it. In a heading, Enter splits it as mdedit does.
+- **Rows while editing.** The text the cursor is in uses mdedit's editable layout, with a row for every blank line and a place for
+  the caret after a full row. So a text with blank lines can be taller while the cursor is in it.
+- **Deletion and lines.** A line break counts as one character, for words too. Deleting one next to the delimiter of a table or
+  listing, or in front of a list or heading that would become part of the text, does nothing.
 - **Enter in an item** splits it at the cursor. In an empty nested item it takes the item one level out. Backspace at the start
   of an item joins it to the one before. An item with items under it gets the new one as the first of them.
 - **A text block or list left empty** and without a caption is removed when the cursor leaves it.

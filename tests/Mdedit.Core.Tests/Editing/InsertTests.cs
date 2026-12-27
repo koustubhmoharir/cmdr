@@ -229,9 +229,24 @@ public sealed class InsertTests
     }
 
     [Fact]
-    public void A_backtick_typed_inside_a_code_span_is_refused_by_the_verifier()
+    public void A_backtick_typed_inside_a_code_span_is_written_with_longer_marks()
     {
-        // Raw, the backtick closes the span early; the rendered text would be "ab`", not "a`b".
-        Assert.Equal("Can't edit this here; Alt+E edits the source", EditCase.Refusal(ViewEdit.Insert(RenderDocument.Parse("`ab`"), 2, "`")));
+        var edit = Assert.IsType<ViewEditResult.Replacement>(ViewEdit.Insert(RenderDocument.Parse("`ab`"), 2, "`"));
+        Assert.Equal("``a`b``", "`ab`".Remove(edit.Start, edit.Length).Insert(edit.Start, edit.Text));
+        Assert.Equal(4, edit.Caret);
+    }
+
+    [Theory]
+    [InlineData("| `a¦b` |\n|---|", "| ``a`¦b`` |\n|---|")]
+    [InlineData("| `a\\|¦b` |\n|---|", "| ``a\\|`¦b`` |\n|---|")]
+    [InlineData("|         x |\n| --------: |\n|      `ab¦` |", "|         x |\n| --------: |\n| `` ab` ¦`` |")]
+    [InlineData("|    x    |\n| :-----: |\n|  `a¦b`  |", "|    x    |\n| :-----: |\n|  ``a`¦b``  |")]
+    public void A_backtick_typed_in_a_code_of_a_table_cell_keeps_the_row(string before, string after)
+    {
+        var doc = RenderDocument.Parse(before.Replace("¦", ""));
+        var edit = Assert.IsType<ViewEditResult.Replacement>(ViewEdit.Insert(doc, before.IndexOf('¦'), "`"));
+        string text = doc.Text.Remove(edit.Start, edit.Length).Insert(edit.Start, edit.Text);
+        Assert.Equal(after, text.Insert(edit.Caret, "¦"));
+        Assert.Equal(BlockKind.Table, Assert.Single(RenderDocument.Parse(text).Blocks).Kind);
     }
 }

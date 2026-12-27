@@ -227,9 +227,77 @@ internal static class EditSite
     /// </summary>
     /// <param name="block">The block.</param>
     /// <param name="at">The absolute source offset.</param>
-    public static bool IsRaw(RenderBlock block, int at) =>
+    public static bool IsRaw(RenderBlock block, int at) => IsRaw(block, at, static offset => offset);
+
+    private static bool IsRaw(RenderBlock block, int at, Func<int, int> map) =>
         block.Kind is BlockKind.Code or BlockKind.Html or BlockKind.Raw
-        || block.InlineSpans.Any(span => span.Kind == InlineSpanKind.Code && block.Start + span.InnerStart <= at && at <= block.Start + span.InnerEnd);
+        || block.InlineSpans.Any(span => span.Kind == InlineSpanKind.Code && map(block.Start + span.InnerStart) <= at && at <= map(block.Start + span.InnerEnd));
+
+    /// <summary>
+    /// Where text typed, pasted or formatted at a caret goes: at the text after a task box for a caret on the box, and before an
+    /// escape rather than inside it. Code has no escapes, and text for it goes among its characters.
+    /// </summary>
+    /// <param name="doc">The document.</param>
+    /// <param name="caret">The caret's source offset.</param>
+    public static int InsertionOffset(RenderDocument doc, int caret) => InsertionOffset(doc, doc.Text, static offset => offset, caret);
+
+    /// <summary>As <see cref="InsertionOffset(RenderDocument, int)"/>, with offsets in a part of a document.</summary>
+    /// <param name="source">The text.</param>
+    /// <param name="caret">The caret's offset in the text.</param>
+    public static int InsertionOffset(FormatSource source, int caret) => InsertionOffset(source.Document, source.Text, source.At, caret);
+
+    /// <summary>
+    /// How much further the caret goes after text that was written at <paramref name="at"/> for a caret at <paramref name="caret"/>.
+    /// The rendered view has no stop before what pads a code, so the caret stays behind it, where it was.
+    /// </summary>
+    /// <param name="text">The text before the edit.</param>
+    /// <param name="caret">The caret.</param>
+    /// <param name="at">Where the text was written.</param>
+    public static int PaddingAfter(string text, int caret, int at) => caret > at && text[at] is ' ' or '+' ? caret - at : 0;
+
+    private static int InsertionOffset(RenderDocument doc, string text, Func<int, int> map, int caret)
+    {
+        foreach (RenderBlock block in doc.Blocks.Where(block => map(block.Start) <= caret && caret <= map(block.End)))
+        {
+            var mapped = block.Runs.SelectMany(run => run.Cells).Where(cell => cell.IsMapped)
+                .Select(cell => (At: map(block.Start + cell.Offset), Box: cell.Style.Role == StyleRole.TaskBox)).ToArray();
+            foreach (var box in mapped.Where(cell => cell.Box && cell.At <= caret))
+            {
+                int after = mapped.Where(cell => !cell.Box && cell.At > box.At).Select(cell => cell.At).DefaultIfEmpty(map(block.End)).Min();
+                caret = Math.Max(caret, after);
+            }
+
+            if (IsRaw(block, caret, map))
+            {
+                // The blank that pads a code from its marks, or the mark of a passthrough in it, is not a part of its text.
+                bool Hidden(int at) => text[at] is ' ' or '+' && !mapped.Any(cell => cell.At == at);
+                foreach (InlineSpan span in block.InlineSpans.Where(span => span.Kind == InlineSpanKind.Code))
+                {
+                    int first = map(block.Start + span.InnerStart), last = map(block.Start + span.InnerEnd);
+                    while (caret == first && first < last && Hidden(caret))
+                    {
+                        first = ++caret;
+                    }
+
+                    while (caret == last && last > first && Hidden(caret - 1))
+                    {
+                        last = --caret;
+                    }
+                }
+
+                return caret;
+            }
+
+            while (caret > map(block.Start) && text[caret - 1] == '\\' && !mapped.Any(cell => cell.At == caret - 1))
+            {
+                caret--;
+            }
+
+            return caret;
+        }
+
+        return caret;
+    }
 
     /// <summary>
     /// The offset an insertion at a cell's source must use: before the backslash of an escape, so that the escape stays whole.

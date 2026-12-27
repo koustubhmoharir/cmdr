@@ -38,6 +38,7 @@ internal sealed class FormattedText
     private Dictionary<(FormattedKind, string), Entry> _old = [];
     private int _size;
     private string _prefix;
+    private (string Text, RenderDocument Document)? _whole;
 
     public FormattedText(string header, ICodeColorizer? colorizer, IIncludeSource? includes)
     {
@@ -53,9 +54,9 @@ internal sealed class FormattedText
     public TextRows Get(FormattedKind kind, string text, int width, bool editable = false)
     {
         Entry entry = Find(kind, text);
-        if (editable) entry = entry.Editing ??= new Entry(EditableWhitespace.Project(entry.Document), entry.Offsets, entry.SourceLength);
+        if (editable) entry = entry.Editing ??= new Entry(EditableWhitespace.Project(entry.Document), entry.Offsets, entry.SourceLength) { IsEditing = true };
         int skipped = kind == FormattedKind.Cell ? 1 : 0;
-        TextRows natural = entry.Natural ??= Lay(entry, Unbounded, skipped);
+        TextRows natural = entry.Natural ??= Lay(entry, text, Unbounded, skipped);
         if (natural.Width <= width)
         {
             return natural;
@@ -68,10 +69,24 @@ internal sealed class FormattedText
                 entry.Wrapped.Clear();
             }
 
-            entry.Wrapped[width] = rows = Lay(entry, width, skipped);
+            entry.Wrapped[width] = rows = Lay(entry, text, width, skipped);
         }
 
         return rows;
+    }
+
+    /// <summary>What a text block's text is parsed behind.</summary>
+    public string Header => _prefix;
+
+    /// <summary>A text block's text behind the header, as the document that the list keys plan on. The last one is kept.</summary>
+    public RenderDocument Whole(string text)
+    {
+        if (_whole is not { } last || last.Text != text)
+        {
+            _whole = last = (text, AsciidocSyntax.Instance.Parse(_prefix + text));
+        }
+
+        return last.Document;
     }
 
     /// <summary>Source rows with the styles of parsed inline content, keeping the source layout and offsets.</summary>
@@ -256,10 +271,11 @@ internal sealed class FormattedText
         return offsets;
     }
 
-    private TextRows Lay(Entry entry, int width, int skipped)
+    private TextRows Lay(Entry entry, string text, int width, int skipped)
     {
         List<(int Start, int End, string Name)> colors = Colors(entry.Document);
-        DocumentLayout layout = DocumentLayout.Build(entry.Document, width + Gutter, new LayoutCache());
+        DocumentLayout layout = DocumentLayout.Build(entry.Document, width + Gutter, new LayoutCache(),
+            editable: entry.IsEditing, asciidoc: entry.IsEditing);
         var rows = new TextRow[Math.Max(1, layout.LineCount - skipped)];
         for (int line = 0; line < rows.Length; line++)
         {
@@ -274,12 +290,22 @@ internal sealed class FormattedText
             var glyphs = new List<Glyph>(Math.Max(0, cells.Length - Gutter));
             int column = 0;
             bool rule = false;
+            int? stop = layout.BlankOffset(line + skipped);
+
             for (int index = Gutter; index < cells.Length; index++)
             {
                 Cell cell = cells[index];
                 int documentOffset = start + cell.Offset;
                 int localOffset = documentOffset - _prefix.Length;
                 int offset = cell.IsMapped && localOffset >= 0 && localOffset < entry.SourceLength ? OffsetOf(entry, documentOffset) : -1;
+                // The layout's stops on a blank row are blanks that the text does not have: they take no column here.
+                if (stop is not null && cell.IsMapped && cell.Text == " " && (offset < 0 || offset >= text.Length || text[offset] != ' '))
+                {
+                    continue;
+                }
+
+                // A task box is a part of the item's marker: no caret stops in it, and it is not text.
+                if (cell.Style.Role == StyleRole.TaskBox) offset = -1;
                 int sourceEnd = offset >= 0 && entry.Document.ExpansionEnds.TryGetValue(documentOffset, out int expansionEnd)
                     ? OffsetOf(entry, expansionEnd) : -1;
                 string? color = cell.IsMapped && colors.Count > 0 ? ColorAt(colors, start + cell.Offset) : null;
@@ -305,7 +331,7 @@ internal sealed class FormattedText
                 }
             }
 
-            rows[line] = new TextRow([.. glyphs], column, rule);
+            rows[line] = new TextRow([.. glyphs], column, rule) { Blank = stop is { } at ? (OffsetOf(entry, at), column) : null };
         }
 
         int length = OffsetOf(entry, _prefix.Length + entry.SourceLength);
@@ -313,7 +339,95 @@ internal sealed class FormattedText
             new[] { span.OuterStart, span.InnerStart, span.InnerEnd, span.OuterEnd }
                 .Select(offset => OffsetOf(entry, block.Start + offset))))
             .Where(offset => offset >= 0 && offset <= length).Distinct()];
-        return new TextRows(rows, boundaries);
+        return new TextRows(entry.IsEditing ? ShowAll(rows, text, width) : rows, boundaries, text);
+    }
+
+    /// <summary>
+    /// The rows of the text being edited with what a formatted layout can leave out: a row for every blank line, and the
+    /// blanks at the end of a line.
+    /// </summary>
+    private static TextRow[] ShowAll(TextRow[] rows, string text, int width)
+    {
+        List<int> starts = TextRows.LineStarts(text);
+        var lastRows = new int[starts.Count];
+        Array.Fill(lastRows, -1);
+        for (int row = 0; row < rows.Length; row++)
+        {
+            foreach (Glyph glyph in rows[row].Glyphs.Where(glyph => glyph.Offset >= 0 && glyph.Offset <= text.Length))
+            {
+                lastRows[TextRows.LineAt(starts, glyph.Offset)] = row;
+            }
+
+            if (rows[row].Blank is var (at, _)) lastRows[TextRows.LineAt(starts, at)] = row;
+        }
+
+        var shown = new List<TextRow>(rows.Length);
+        int copied = 0;
+        int previous = -1;
+        void Copy(int to)
+        {
+            while (copied < to) shown.Add(rows[copied++]);
+        }
+
+        for (int line = 0; line < starts.Count; line++)
+        {
+            int start = starts[line];
+            int end = line + 1 < starts.Count ? starts[line + 1] - 1 : text.Length;
+            if (lastRows[line] >= 0)
+            {
+                // A row that holds several lines, as one of a table, is there already.
+                if (lastRows[line] < copied) continue;
+                Copy(lastRows[line] + 1);
+                previous = AddBlanks(shown, shown.Count - 1, start, end, text, width);
+                continue;
+            }
+
+            if (!text.AsSpan(start, end - start).IsWhiteSpace()) continue;
+
+            // A line right after a list item goes on with it: the caret is where its next letter is shown.
+            int column = previous < 0 || line == 0 || string.IsNullOrWhiteSpace(text[starts[line - 1]..(start - 1)])
+                ? 0 : shown[previous].Glyphs.TakeWhile(glyph => glyph.Offset < 0).Sum(glyph => glyph.Width);
+
+            // A row that the layout left empty for it, else a new one.
+            int free = copied;
+            while (free < rows.Length && rows[free].IsRule && !HasText(rows[free])) free++;
+            if (free < rows.Length && !HasText(rows[free]))
+            {
+                Copy(free + 1);
+                shown[^1] = shown[^1] with { Blank = (end, column) };
+            }
+            else
+            {
+                shown.Add(TextRow.Empty with { Blank = (end, column) });
+            }
+
+            previous = AddBlanks(shown, shown.Count - 1, start, end, text, width);
+        }
+
+        Copy(rows.Length);
+        return [.. shown];
+
+        static bool HasText(TextRow row) => row.Blank is not null || row.Glyphs.Any(glyph => glyph.Offset >= 0);
+    }
+
+    // Returns the last row of the line, which can be a new one.
+    private static int AddBlanks(List<TextRow> rows, int row, int start, int end, string text, int width)
+    {
+        int from = end;
+        while (from > start && text[from - 1] is ' ' or '\t') from--;
+        int shown = rows[row].Glyphs.Where(glyph => glyph.Offset >= start && glyph.Offset <= end).Select(glyph => glyph.Offset + 1)
+            .DefaultIfEmpty(from).Max();
+        for (int offset = Math.Max(from, shown); offset < end; offset++)
+        {
+            var space = new Glyph(" ", 1, new CellStyle(StyleRole.Body), offset);
+            if (rows[row].Width >= width) rows.Insert(++row, new TextRow([space], 1));
+            else rows[row] = rows[row] with { Glyphs = [.. rows[row].Glyphs, space], Width = rows[row].Width + 1 };
+
+            // On a row that was blank for the line, the line now ends after its blanks.
+            if (rows[row].Blank is var (at, _)) rows[row] = rows[row] with { Blank = (at, rows[row].Width) };
+        }
+
+        return row;
     }
 
     // Text that an include brought has no place in the source: the nearest one is taken.
@@ -359,6 +473,9 @@ internal sealed class FormattedText
         public RenderDocument Document { get; } = document;
 
         public int SourceLength { get; } = sourceLength;
+
+        /// <summary>Whether this is the reading of a text that the cursor is in.</summary>
+        public bool IsEditing { get; init; }
 
         public Entry? Editing { get; set; }
 

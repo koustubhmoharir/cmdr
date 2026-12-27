@@ -185,7 +185,7 @@ internal sealed partial class RenderedView : View
 
     /// <summary>The source offset of an editable blank row under the unselected caret.</summary>
     internal int? BlankCaret => EditableFormatted && HasCursor && Pending is null && SelectionRange is null
-        && Built.BlankOffset(_line) is not null ? _offset : null;
+        && Built.BlankOffset(_line) is not null ? InsertionOffset : null;
 
     /// <summary>
     /// Whether the cursor is at the edge of its display line: on the line's first mapped cell (when <paramref name="start"/> is set), or at its end
@@ -1088,7 +1088,7 @@ internal sealed partial class RenderedView : View
     {
         ImmutableArray<Cell> cells = Built.Line(line).Cells;
         if (cell == cells.Length) return HasEndStop(line);
-        if (!cells[cell].IsMapped) return false;
+        if (!IsText(cells[cell])) return false;
         if (!EditableFormatted || _document.ExpansionEnds.IsEmpty) return true;
         int offset = Built.BaseOffset(line) + cells[cell].Offset;
         if (!_document.ExpansionEnds.ContainsKey(offset)) return true;
@@ -1132,6 +1132,12 @@ internal sealed partial class RenderedView : View
             }
         }
 
+        // Hidden markup after a block's last character is at the end of its line, never on the next block.
+        if (EditableFormatted && HasEndStop(line) && EndOffset(line) < offset && column >= Built.Line(line).Cells.Sum(cell => cell.Width))
+        {
+            return (line, Built.Line(line).Cells.Length);
+        }
+
         // A line with no stop of its own gives the stop before it, or the first one after it when none is before.
         int cell = CellFor(line, offset, column);
         return cell < 0 ? LastMappedAtOrBefore(line) ?? NextStop(line, -1) : (line, cell);
@@ -1167,7 +1173,7 @@ internal sealed partial class RenderedView : View
         int start = cover >= 0 ? cover : x >= EndColumn(line) ? cells.Length : 0;
         for (int c = start; c < cells.Length; c++)
         {
-            if (cells[c].IsMapped)
+            if (IsText(cells[c]))
             {
                 return (line, c);
             }
@@ -1240,7 +1246,7 @@ internal sealed partial class RenderedView : View
         int last = -1;
         for (int c = 0; c < cells.Length; c++)
         {
-            if (!cells[c].IsMapped)
+            if (!IsText(cells[c]))
             {
                 continue;
             }
@@ -1277,7 +1283,10 @@ internal sealed partial class RenderedView : View
         return columns;
     }
 
-    private bool HasMapped(int line) => Built.Line(line).Cells.Any(cell => cell.IsMapped);
+    private bool HasMapped(int line) => Built.Line(line).Cells.Any(IsText);
+
+    // A task box is a part of the item's marker: where the text is edited, no caret stops in it or before it.
+    private bool IsText(Cell cell) => cell.IsMapped && !(EditableFormatted && cell.Style.Role == StyleRole.TaskBox);
 
     // ----- Finding cells -----
 
@@ -1343,7 +1352,7 @@ internal sealed partial class RenderedView : View
         {
             for (int c = 0; c < cells.Length; c++)
             {
-                if (cells[c].IsMapped)
+                if (IsText(cells[c]))
                 {
                     return c;
                 }
@@ -1353,7 +1362,7 @@ internal sealed partial class RenderedView : View
         {
             for (int c = cells.Length - 1; c >= 0; c--)
             {
-                if (cells[c].IsMapped)
+                if (IsText(cells[c]))
                 {
                     return c;
                 }
@@ -1375,7 +1384,7 @@ internal sealed partial class RenderedView : View
         int bestDistance = int.MaxValue;
         for (int c = 0; c < cells.Length; c++)
         {
-            if (!cells[c].IsMapped)
+            if (!IsText(cells[c]))
             {
                 continue;
             }

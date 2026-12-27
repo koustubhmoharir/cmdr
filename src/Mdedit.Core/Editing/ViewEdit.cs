@@ -18,6 +18,15 @@ namespace Mdedit.Core.Editing;
 /// </remarks>
 public static partial class ViewEdit
 {
+    /// <summary>Where text written at a caret goes: see <c>EditSite.InsertionOffset</c>.</summary>
+    /// <param name="doc">The document.</param>
+    /// <param name="caret">The caret's source offset.</param>
+    public static int InsertionOffset(RenderDocument doc, int caret)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        return EditSite.InsertionOffset(doc, caret);
+    }
+
     /// <summary>
     /// Types text at the caret.
     /// </summary>
@@ -58,8 +67,13 @@ public static partial class ViewEdit
 
         RenderBlock block = doc.Blocks[site.BlockIndex];
         RemovalSet none = RemovalSet.Of(doc, block, []);
-        int at = InsertionAt(doc, site);
+        int at = EditSite.InsertionOffset(doc, InsertionAt(doc, site));
         string held = pending is not null && pending.Offset == caret ? pending.SourceText : string.Empty;
+        if (held.Length == 0 && typed.Contains('`') && InlineCode.TypeInside(MarkdownSyntax.Instance, doc, at, typed) is { } code)
+        {
+            return code;
+        }
+
         return Write(new EditRequest(doc, site.BlockIndex, site.Run, caret, none, at, typed, held));
     }
 

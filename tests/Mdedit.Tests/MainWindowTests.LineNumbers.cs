@@ -222,6 +222,28 @@ public sealed partial class MainWindowTests
         Assert.Equal("1 ▾ Install", screen.Text(0));
     }
 
+    // In edit mode the view keeps the document it last showed, and its gutter is still drawn when a reload has shortened the buffer.
+    [Fact]
+    public void A_reload_in_edit_mode_draws_with_the_views_old_document_and_the_view_then_numbers_the_new_one()
+    {
+        OpenedFile file = Opened("long.md", Long);
+
+        List<TerminalScreen> screens = RunNumbered(
+            file,
+            40,
+            20,
+            new DisplayOptions(),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
+            (_, window) =>
+            {
+                File.WriteAllText(file.Path, "# Short\n");
+                window.CheckExternalChange();
+            },
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt)).Screens;
+
+        Assert.Equal("1 ▾ Short", screens[^1].Text(0));
+    }
+
     // The window of the line-number tests: the display choices the test gives, and the steps of the test.
     private static Session RunNumbered(OpenedFile file, int width, int height, DisplayOptions display, params Action<IApplication, MainWindow>[] steps)
     {

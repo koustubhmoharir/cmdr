@@ -238,4 +238,268 @@ public class FormattedEditingTests
         Assert.True(editor.Move(PadDirection.Right, extend: true));
         Assert.Equal(3, ((TextCursor)editor.Cursor).Offset);
     }
+
+    [Fact]
+    public void Word_deletion_takes_a_line_break_as_a_stop_of_its_own()
+    {
+        PadEditor editor = Open(Text("one\ntwo", w: 20)).Into();
+        PlaceCaret(editor, 7);
+        foreach (string expected in new[] { "one\n¦", "one¦", "¦" })
+        {
+            Assert.True(editor.DeleteWordLeft());
+            Assert.Equal(expected, Marked(editor));
+        }
+    }
+
+    [Theory]
+    [InlineData("one\n¦two", "DeleteWordLeft", "one¦two")]
+    [InlineData("one¦\ntwo", "DeleteWordRight", "one¦two")]
+    [InlineData("one two\n\nthree¦", "DeleteWordLeft", "one two\n\n¦")]
+    [InlineData("one\n¦two", "Backspace", "one¦two")]
+    [InlineData("one¦\ntwo", "Delete", "one¦two")]
+    [InlineData("one\n\n¦two", "Backspace", "one\n¦two")]
+    [InlineData("one +\n¦two", "Backspace", "one¦two")]
+    [InlineData("one +\n¦two", "DeleteWordLeft", "one¦two")]
+    [InlineData("one¦ +\ntwo", "Delete", "one¦two")]
+    [InlineData("one¦ +\ntwo", "DeleteWordRight", "one¦two")]
+    [InlineData("one +¦\ntwo", "Delete", "one¦two")]
+    [InlineData("*one*\n*¦two*", "Backspace", "**one**¦**two**")]
+    [InlineData("*one*\n*¦two*", "DeleteWordLeft", "**one**¦**two**")]
+    [InlineData("*one¦*\ntwo", "Delete", "**one¦**two")]
+    [InlineData("*one¦*\ntwo", "DeleteWordRight", "**one¦**two")]
+    [InlineData("one\n¦\\*two*", "Backspace", "one¦\\*two*")]
+    [InlineData("one\n\\¦*two*", "Backspace", "one¦\\*two*")]
+    [InlineData("one\n¦{empty}two", "Backspace", "one¦{empty}two")]
+    [InlineData("one\n{empty}¦two", "Backspace", "one¦{empty}two")]
+    [InlineData("one\n¦{nbsp}two", "Backspace", "one¦{nbsp}two")]
+    [InlineData("one\n¦link:x[two]", "Backspace", "one¦link:x[two]")]
+    [InlineData("one\nlink:x[¦two]", "Backspace", "one¦link:x[two]")]
+    [InlineData("one\n¦[.red]#two#", "Backspace", "one¦[.red]##two##")]
+    [InlineData("one\n[.red]#¦two#", "Backspace", "one¦[.red]##two##")]
+    public void Deleting_at_a_line_break_takes_just_the_break(string before, string command, string after)
+    {
+        PadEditor editor = Open(Text(before.Replace("¦", ""), w: 20)).Into();
+        PlaceCaret(editor, before.IndexOf('¦'));
+        Assert.True(Run(editor, command));
+        Assert.Equal(after, Marked(editor));
+        Assert.True(editor.Undo());
+        Assert.Equal(before, Marked(editor));
+    }
+
+    [Theory]
+    [InlineData("one\n\n== ¦two", "one\n\n¦two")]
+    [InlineData("== *¦two*", "¦*two*")]
+    [InlineData("== ¦two\nthree", "¦two\n\nthree")]
+    public void Deleting_back_over_a_heading_marker_makes_it_a_paragraph(string before, string after)
+    {
+        PadEditor editor = Open(Text(before.Replace("¦", ""), w: 20)).Into();
+        PlaceCaret(editor, before.IndexOf('¦'));
+        Assert.True(editor.Backspace());
+        Assert.Equal(after, Marked(editor));
+        Assert.True(editor.Undo());
+        Assert.Equal(before, Marked(editor));
+    }
+
+    [Theory]
+    [InlineData("one\n¦\n* two", "Backspace")]
+    [InlineData("one\n¦\n== two", "Backspace")]
+    [InlineData("* one\n\n¦two", "Backspace")]
+    [InlineData("* one\n¦\ntwo", "Backspace")]
+    [InlineData("* one¦\n\ntwo", "Delete")]
+    [InlineData("* one¦\n\n\ntwo", "Delete")]
+    [InlineData("* one\n¦\ntwo", "Delete")]
+    [InlineData("* one¦\n\ntwo", "DeleteWordRight")]
+    public void A_blank_line_that_keeps_a_block_apart_is_not_deleted(string before, string command)
+    {
+        PadEditor editor = Open(Text(before.Replace("¦", ""), w: 20)).Into();
+        PlaceCaret(editor, before.IndexOf('¦'));
+        Assert.False(Run(editor, command));
+        Assert.Equal(before, Marked(editor));
+    }
+
+    [Theory]
+    [InlineData("one\n\n¦\n* two", "one\n¦\n* two")]
+    [InlineData("* one\n\n\n¦two", "* one\n\n¦two")]
+    public void A_blank_line_beyond_the_one_that_keeps_a_block_apart_is_deleted(string before, string after)
+    {
+        PadEditor editor = Open(Text(before.Replace("¦", ""), w: 20)).Into();
+        PlaceCaret(editor, before.IndexOf('¦'));
+        Assert.True(editor.Backspace());
+        Assert.Equal(after, Marked(editor));
+    }
+
+    [Theory]
+    [InlineData("one\n\n|===\n|¦a |b\n|===", false)]
+    [InlineData("|===\n|a |b¦\n|===", true)]
+    [InlineData("one\n\n----\n¦code\n----", false)]
+    [InlineData("----\ncode¦\n----", true)]
+    [InlineData("....\n¦code\n....", false)]
+    [InlineData("....\ncode¦\n....", true)]
+    [InlineData("====\n¦text\n====", false)]
+    [InlineData("====\ntext¦\n====", true)]
+    [InlineData("****\n¦text\n****", false)]
+    [InlineData("****\ntext¦\n****", true)]
+    [InlineData("--\n¦text\n--", false)]
+    [InlineData("--\ntext¦\n--", true)]
+    [InlineData("* one¦\n* two", true)]
+    [InlineData("one\n¦\n* two", true)]
+    [InlineData("one\n¦\n== two", true)]
+    public void A_line_break_that_holds_structure_is_not_deleted(string before, bool forward)
+    {
+        foreach (string command in forward ? new[] { "Delete", "DeleteWordRight" } : ["Backspace", "DeleteWordLeft"])
+        {
+            PadEditor editor = Open(Text(before.Replace("¦", ""), w: 20)).Into();
+            PlaceCaret(editor, before.IndexOf('¦'));
+            Assert.False(Run(editor, command));
+            Assert.Equal(before, Marked(editor));
+        }
+    }
+
+    [Theory]
+    [InlineData("----\nco\n¦de\n----", "Backspace", "----\nco¦de\n----")]
+    [InlineData("----\nco¦\nde\n----", "Delete", "----\nco¦de\n----")]
+    [InlineData("----\nco\n\n¦de\n----", "Backspace", "----\nco\n¦de\n----")]
+    [InlineData("====\none\n¦two\n====", "Backspace", "====\none¦two\n====")]
+    [InlineData("one\n¦\ntwo", "Delete", "one\n¦two")]
+    [InlineData("one¦\n// c\ntwo", "Delete", "one¦// c\ntwo")]
+    public void Lines_inside_a_block_and_prose_lines_still_join(string before, string command, string after)
+    {
+        PadEditor editor = Open(Text(before.Replace("¦", ""), w: 20)).Into();
+        PlaceCaret(editor, before.IndexOf('¦'));
+        Assert.True(Run(editor, command));
+        Assert.Equal(after, Marked(editor));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Word_moves_stop_at_line_breaks_as_in_source(bool forward)
+    {
+        const string content = "one two\n\nthree";
+        List<int> Offsets(bool source)
+        {
+            PadEditor editor = Open(Text(content, w: 20)).Into();
+            if (source) Assert.True(editor.ToggleSource());
+            PlaceCaret(editor, forward ? 0 : content.Length);
+            var offsets = new List<int>();
+            while (editor.Jump(forward ? PadDirection.Right : PadDirection.Left))
+                offsets.Add(((TextCursor)editor.Cursor).Offset);
+            return offsets;
+        }
+
+        Assert.Equal(Offsets(source: true), Offsets(source: false));
+    }
+
+    [Fact]
+    public void Word_deletion_is_an_undo_step_of_its_own()
+    {
+        PadEditor editor = Open(Text("one two", w: 20)).Into();
+        PlaceCaret(editor, 7);
+        Assert.True(editor.Backspace());
+        Assert.True(editor.DeleteWordLeft());
+        Assert.True(editor.Backspace());
+        Assert.True(editor.Backspace());
+        Assert.Equal("on¦", Marked(editor));
+        Assert.True(editor.Undo());
+        Assert.Equal("one ¦", Marked(editor));
+        Assert.True(editor.Undo());
+        Assert.Equal("one tw¦", Marked(editor));
+        Assert.True(editor.Undo());
+        Assert.Equal("one two¦", Marked(editor));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Line_breaks_in_items_and_cells_are_deleted_like_those_in_text(bool grid)
+    {
+        PadEditor editor = Open(grid ? Grid(0, 0, [10], false, ["one\ntwo"]) : List(0, 0, (0, "one\ntwo"))).Into();
+        editor.IntoText();
+        string Value() => editor.Pad.Blocks[0] is GridBlock cells ? cells.Rows[0][0] : ((ListBlock)editor.Pad.Blocks[0]).Items[0].Text;
+
+        foreach (string expected in new[] { "one\n", "one", "" })
+        {
+            Assert.True(editor.DeleteWordLeft());
+            Assert.Equal(expected, Value());
+        }
+
+        Assert.True(editor.Undo());
+        Assert.True(editor.Undo());
+        Assert.True(editor.Undo());
+        Assert.Equal("one\ntwo", Value());
+        PlaceCaret(editor, 4);
+        Assert.True(editor.Backspace());
+        Assert.Equal("onetwo", Value());
+        Assert.True(editor.Undo());
+        PlaceCaret(editor, 3);
+        Assert.True(editor.DeleteWordRight());
+        Assert.Equal("onetwo", Value());
+    }
+
+    // A command of one character types it.
+    [Theory]
+    [InlineData("x ¦*a*", "Backspace", "x¦**a**")]
+    [InlineData("*one* ¦two", "Backspace", "**one**¦two")]
+    [InlineData("¦`e`", "x", "x¦``e``")]
+    [InlineData("`a¦b`", "`", "`a`¦b`")]
+    [InlineData("\\¦*b*", "q", "q¦\\*b*")]
+    [InlineData("o ¦*a*", " q", "o  q¦**a**")]
+    public void Edits_keep_neighbouring_marks_escapes_and_code(string before, string command, string after)
+    {
+        PadEditor editor = Open(Text(before.Replace("¦", ""), w: 20)).Into();
+        PlaceCaret(editor, before.IndexOf('¦'));
+        if (command == "Backspace") Assert.True(editor.Backspace());
+        else foreach (char key in command) Assert.True(editor.Type(key.ToString()));
+        Assert.Equal(after, Marked(editor));
+        Assert.True(editor.Type("z"));
+        Assert.Equal(after.Replace("¦", "z¦"), Marked(editor));
+        while (((TextBlock)editor.Pad.Blocks[0]).Content != before.Replace("¦", "")) Assert.True(editor.Undo());
+    }
+
+    [Fact]
+    public void A_space_that_completes_a_construct_has_a_literal_undo_state()
+    {
+        PadEditor editor = Open(Text("*b*word", w: 20)).Into();
+        PlaceCaret(editor, 3);
+        Assert.True(editor.Type(" "));
+        Assert.Equal("*b* ¦word", Marked(editor));
+        Assert.True(editor.Undo());
+        Assert.Equal("\\*b* ¦word", Marked(editor));
+        Assert.True(editor.Undo());
+        Assert.Equal("*b*¦word", Marked(editor));
+    }
+
+    [Fact]
+    public void A_style_that_widens_over_code_leaves_the_caret_after_the_typed_character()
+    {
+        PadEditor editor = Open(Text("`e`", w: 20)).Into();
+        PlaceCaret(editor, 1);
+        Assert.Null(editor.ToggleBold());
+        Assert.True(editor.Type("j"));
+        Assert.Equal("*`j¦e`*", Marked(editor));
+        Assert.True(editor.Type("k"));
+        Assert.Equal("*`jk¦e`*", Marked(editor));
+        Assert.True(editor.Undo());
+        Assert.Equal("`¦e`", Marked(editor));
+    }
+
+    private static void PlaceCaret(PadEditor editor, int offset)
+    {
+        var cursor = (TextCursor)editor.Cursor;
+        if (cursor.Offset != offset || cursor.Anchor != offset)
+        {
+            Assert.True(editor.MoveTo(cursor with { Offset = offset, Anchor = offset }, default));
+        }
+    }
+
+    private static string Marked(PadEditor editor) =>
+        ((TextBlock)editor.Pad.Blocks[0]).Content.Insert(((TextCursor)editor.Cursor).Offset, "¦");
+
+    private static bool Run(PadEditor editor, string command) => command switch
+    {
+        "Backspace" => editor.Backspace(),
+        "Delete" => editor.Delete(),
+        "DeleteWordLeft" => editor.DeleteWordLeft(),
+        _ => editor.DeleteWordRight(),
+    };
 }

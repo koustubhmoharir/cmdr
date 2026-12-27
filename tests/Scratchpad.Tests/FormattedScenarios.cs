@@ -128,7 +128,7 @@ public sealed class FormattedScenarios
 
     private static Key ParseKey(string key) => key switch
     {
-        "Enter" => Key.Enter, "ShiftEnter" => Key.Enter.WithShift, "End" => Key.End, "Home" => Key.Home,
+        "Enter" => Key.Enter, "ShiftEnter" => Key.Enter.WithShift, "Backspace" => Key.Backspace, "End" => Key.End, "Home" => Key.Home,
         "CtrlA" => Key.A.WithCtrl, "CtrlC" => Key.C.WithCtrl, "CtrlX" => Key.X.WithCtrl, "CtrlV" => Key.V.WithCtrl,
         "Left" => Key.CursorLeft, "Right" => Key.CursorRight, "Down" => Key.CursorDown, "Tab" => Key.Tab, "Esc" => Key.Esc,
         "CtrlShiftLeft" => Key.CursorLeft.WithCtrl.WithShift,

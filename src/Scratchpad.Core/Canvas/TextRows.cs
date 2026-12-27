@@ -18,6 +18,9 @@ internal readonly record struct Glyph(string Text, int Width, CellStyle Style, i
 /// <param name="IsRule">Whether the row is a thematic break, which is as wide as the block.</param>
 internal sealed record TextRow(Glyph[] Glyphs, int Width, bool IsRule = false)
 {
+    /// <summary>Where the caret goes on a row that shows no character of its source line.</summary>
+    public (int Offset, int Column)? Blank { get; init; }
+
     public static TextRow Empty { get; } = new([], 0);
 }
 
@@ -27,9 +30,16 @@ internal sealed class TextRows
     private readonly int[] _firstOffsets;
     private readonly int[] _virtualBoundaries;
 
-    public TextRows(TextRow[] rows, int[]? virtualBoundaries = null)
+    /// <summary>The row and column of the caret at every offset of a formatted text; null for source rows.</summary>
+    private readonly (int Row, int Column)[]? _stops;
+
+    /// <param name="rows">The rows.</param>
+    /// <param name="virtualBoundaries">The offsets around hidden markup where the caret also stops.</param>
+    /// <param name="formatted">The text that formatted rows show, or null for source rows.</param>
+    public TextRows(TextRow[] rows, int[]? virtualBoundaries = null, string? formatted = null)
     {
         Rows = rows;
+        _stops = formatted is null ? null : Stops(rows, formatted);
         _virtualBoundaries = virtualBoundaries ?? [];
         foreach (TextRow row in rows)
         {
@@ -39,6 +49,101 @@ internal sealed class TextRows
         _firstOffsets = [.. rows.Select(row => row.Glyphs.Length > 0 ? row.Glyphs[0].Offset : -1)];
     }
 
+    private TextRows(TextRows source, TextRow[] rows, (int Row, int Column)[] stops, int width)
+    {
+        Rows = rows;
+        Width = width;
+        _stops = stops;
+        _virtualBoundaries = source._virtualBoundaries;
+        _firstOffsets = [.. rows.Select(row => row.Glyphs.Length > 0 ? row.Glyphs[0].Offset : -1)];
+    }
+
+    /// <summary>
+    /// The place of each offset: at the first character from it on that its source line shows, else at the end of that line's
+    /// last row. A line that shows nothing has the row that is blank for it, or else the place before it.
+    /// </summary>
+    private static (int Row, int Column)[] Stops(TextRow[] rows, string text)
+    {
+        List<int> starts = LineStarts(text);
+        var shown = starts.Select(_ => new List<(int Offset, int Row, int Column, int End)>()).ToArray();
+        var blank = new (int Row, int Column)?[starts.Count];
+        for (int row = 0; row < rows.Length; row++)
+        {
+            int column = 0;
+            foreach (Glyph glyph in rows[row].Glyphs)
+            {
+                if (glyph.Offset >= 0 && glyph.Offset <= text.Length)
+                {
+                    // A blank that stands for the line break does not move the end of the line.
+                    bool breaks = glyph.Offset == text.Length || text[glyph.Offset] == '\n';
+                    shown[LineAt(starts, glyph.Offset)].Add((glyph.Offset, row, column, breaks ? column : column + glyph.Width));
+                }
+
+                column += glyph.Width;
+            }
+
+            if (rows[row].Blank is var (offset, at))
+            {
+                blank[LineAt(starts, offset)] = (row, at);
+            }
+        }
+
+        var stops = new (int Row, int Column)[text.Length + 1];
+        // Hidden lines before the first text are at its start.
+        var first = shown.Select((glyphs, line) => (Glyphs: glyphs, Blank: blank[line])).FirstOrDefault(line => line.Glyphs.Count > 0 || line.Blank is not null);
+        (int Row, int Column) before = first.Blank ?? (first.Glyphs is { Count: > 0 } opening ? (opening[0].Row, opening[0].Column) : (0, 0));
+        for (int line = 0; line < starts.Count; line++)
+        {
+            var glyphs = shown[line].OrderBy(glyph => glyph.Offset).ToList();
+            // A row that is blank for the line says where it ends: a number or task box before it is not the line's text.
+            (int Row, int Column) end = blank[line] ?? before;
+            if (blank[line] is null && glyphs.Count > 0)
+            {
+                int last = glyphs.Max(glyph => glyph.Row);
+                end = (last, glyphs.Where(glyph => glyph.Row == last).Max(glyph => glyph.End));
+            }
+
+            int next = 0;
+            int until = line + 1 < starts.Count ? starts[line + 1] : text.Length + 1;
+            for (int offset = starts[line]; offset < until; offset++)
+            {
+                while (next < glyphs.Count && glyphs[next].Offset < offset) next++;
+                if (next == glyphs.Count)
+                {
+                    stops[offset] = end;
+                    continue;
+                }
+
+                // What a wrap left out is at the end of the row before it.
+                var glyph = glyphs[next];
+                stops[offset] = next > 0 && glyph.Offset > offset && glyphs[next - 1].Row < glyph.Row
+                    ? (glyphs[next - 1].Row, glyphs[next - 1].End)
+                    : (glyph.Row, glyph.Column);
+            }
+
+            before = end;
+        }
+
+        return stops;
+    }
+
+    public static List<int> LineStarts(string text)
+    {
+        var starts = new List<int> { 0 };
+        for (int index = text.IndexOf('\n'); index >= 0; index = text.IndexOf('\n', index + 1))
+        {
+            starts.Add(index + 1);
+        }
+
+        return starts;
+    }
+
+    public static int LineAt(List<int> starts, int offset)
+    {
+        int index = starts.BinarySearch(offset);
+        return index >= 0 ? index : ~index - 1;
+    }
+
     public TextRow[] Rows { get; }
 
     /// <summary>The width of the widest row, rules left out.</summary>
@@ -46,9 +151,14 @@ internal sealed class TextRows
 
     public int Count => Rows.Length;
 
-    /// <summary>The row and column of the caret at an offset of source rows.</summary>
+    /// <summary>The row and column of the caret at an offset.</summary>
     public (int Row, int Column) PositionOf(int offset)
     {
+        if (_stops is not null)
+        {
+            return _stops[Math.Clamp(offset, 0, _stops.Length - 1)];
+        }
+
         int foundRow = 0;
         int foundColumn = 0;
         for (int row = 0; row < Rows.Length; row++)
@@ -133,41 +243,70 @@ internal sealed class TextRows
             }
         }
 
-        int next = Rows.Skip(row + 1).SelectMany(below => below.Glyphs).Select(glyph => glyph.Offset).FirstOrDefault(offset => offset >= 0, -1);
+        if (Rows[row].Blank is var (blank, _))
+        {
+            return blank;
+        }
+
         if (last < 0)
         {
-            // An empty row is the line before the next text.
-            return next <= 0 ? text.Length : Math.Max(0, text.LastIndexOf('\n', Math.Min(next, text.Length) - 1));
+            // A row that shows no text stands for what is before it.
+            int before = _stops is null ? -1 : Array.FindLastIndex(_stops, stop => stop.Row < row);
+            return before < 0 ? 0 : before;
         }
 
         int end = text.IndexOf('\n', Math.Min(last, text.Length));
         end = end < 0 ? text.Length : end;
 
         // The line can go on in the next row.
-        return next >= 0 && next <= end ? (lastEnd >= 0 ? lastEnd : Graphemes.Next(text, last)) : end;
+        int next = Rows.Skip(row + 1).SelectMany(below => below.Glyphs).Select(glyph => glyph.Offset)
+            .FirstOrDefault(offset => offset > last, -1);
+        return next >= 0 && next <= end && next < text.Length && text[next] != '\n'
+            ? (lastEnd >= 0 ? lastEnd : Graphemes.Next(text, last))
+            : end;
+    }
+
+    /// <summary>The row, or else the first one after it in a direction, where the caret can be.</summary>
+    public int StopRow(int row, int step)
+    {
+        for (int at = row; at >= 0 && at < Count; at += step)
+        {
+            if (_stops is null || _stops.Any(stop => stop.Row == at))
+            {
+                return at;
+            }
+        }
+
+        return row;
     }
 
     public int FirstOffset(int row) => Math.Max(0, _firstOffsets[row]);
 
     public int LastOffset(int row) => Rows[row].Glyphs.Length == 0 ? 0 : Rows[row].Glyphs[^1].Offset;
 
-    /// <summary>Adds a place for the caret at the end of a formatted text.</summary>
+    /// <summary>
+    /// Room for the caret at the end of every line of a formatted text: a column after the widest line, and a row of its own
+    /// after a line that fills its row.
+    /// </summary>
     public TextRows WithCaretRoom(string text, int width)
     {
         var rows = Rows.ToList();
-        if (rows.Count == 0) rows.Add(TextRow.Empty);
-        TextRow last = rows[^1];
-        var caret = new Glyph(" ", 1, new CellStyle(StyleRole.Body), text.Length);
-        if (last.Width >= width)
+        var stops = _stops!.ToArray();
+        int[] ends = [.. Enumerable.Range(0, stops.Length).Where(offset => offset == text.Length || text[offset] == '\n')];
+        foreach (int end in ends.Reverse())
         {
-            rows.Add(new TextRow([caret], 1));
-        }
-        else
-        {
-            rows[^1] = last with { Glyphs = [.. last.Glyphs, caret], Width = last.Width + 1 };
+            (int row, int column) = stops[end];
+            if (column < width) continue;
+            rows.Insert(row + 1, TextRow.Empty with { Blank = (end, 0) });
+            for (int offset = 0; offset < stops.Length; offset++)
+            {
+                if (stops[offset] == (row, column)) stops[offset] = (row + 1, 0);
+                else if (stops[offset].Row > row) stops[offset].Row++;
+            }
         }
 
-        return new TextRows([.. rows], _virtualBoundaries);
+        int room = Math.Max(Width, Math.Min(width, ends.Max(end => stops[end].Column) + 1));
+        return new TextRows(this, [.. rows], stops, room);
     }
 
     /// <summary>Source boundaries on either side of visible characters, including both sides of hidden markup.</summary>

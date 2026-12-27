@@ -25,4 +25,38 @@ public sealed class MarkdownTypingTests
         Assert.Equal(caret, edit.Caret);
         Assert.Null(plan.Format);
     }
+    private static string Typed(string marked, string typed)
+    {
+        string source = marked.Replace("¦", "");
+        var edit = MarkdownTyping.Plan(RenderDocument.Parse(source), marked.IndexOf('¦'), typed).Literal;
+        return source.Remove(edit.Start, edit.Length).Insert(edit.Start, edit.Text).Insert(edit.Caret, "¦");
+    }
+
+    [Theory]
+    [InlineData("\\¦*", "q", "q¦\\*")]
+    [InlineData("\\¦*", "*", "\\*¦\\*")]
+    [InlineData("# \\¦*T", "q", "# q¦\\*T")]
+    [InlineData("- - t\\¦_", "q", "- - tq¦\\_")]
+    [InlineData("* ¦[ ] o", "x", "* [ ] x¦o")]
+    [InlineData("- ¦[ ] o", "x", "- [ ] x¦o")]
+    [InlineData("- [ ¦] \\*o", "x", "- [ ] x¦\\*o")]
+    [InlineData("`\\¦*`", "q", "`\\q¦*`")]
+    [InlineData("\\\\¦x", "q", "\\\\q¦x")]
+    public void Text_never_lands_inside_an_escape_or_a_task_box(string before, string typed, string after) =>
+        Assert.Equal(after, Typed(before, typed));
+
+    [Theory]
+    [InlineData("`` a` ¦``", "`` a`x ¦``")]
+    [InlineData("``¦ a` ``", "`` x¦a` ``")]
+    [InlineData("`a ¦`", "`a x¦`")]
+    public void Text_for_code_goes_among_its_characters(string before, string after) =>
+        Assert.Equal(after, Typed(before, "x"));
+
+    [Theory]
+    [InlineData("`a¦b`", "``a`¦b``")]
+    [InlineData("`ab¦`", "`` ab` ¦``")]
+    [InlineData("`¦ab`", "`` `¦ab ``")]
+    [InlineData("x ``a`¦b`` y", "x `a``¦b` y")]
+    public void A_backtick_typed_in_code_stays_code(string before, string after) => Assert.Equal(after, Typed(before, "`"));
+
 }

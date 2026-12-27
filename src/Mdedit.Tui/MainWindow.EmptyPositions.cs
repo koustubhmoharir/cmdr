@@ -9,8 +9,9 @@ internal sealed partial class MainWindow
     private ViewEditResult.Pending? _emptyPosition;
     private int _prefixOffset;
 
-    // Only an unfinished prefix or an unrendered inline space needs transient state.
-    // Blank paragraphs are ordinary source positions supplied by the editable layout.
+    // Only a position that the layout has no stop for needs transient state: a new block that no
+    // line holds yet, or a space that is not drawn. Blank lines, empty items and quote lines are
+    // ordinary source positions supplied by the editable layout.
     private void ActivateEmptyPosition(int sourceOffset, string display = "", PendingPlacement placement = PendingPlacement.Inline)
     {
         if (_view.BlankCaret == sourceOffset) return;
@@ -23,71 +24,113 @@ internal sealed partial class MainWindow
     private int? EmptyOffset => HasPendingPrefix ? _prefixOffset : _view.BlankCaret;
     private bool HasEmptyPosition => EmptyOffset.HasValue;
 
+    private Match? EmptyPrefix(int at) => AsciidocStructure.EmptyPrefix(_view.Document.Text, at, IsAsciidoc);
+
+    private void DeleteEmptyPrefix(int at, Match prefix, bool backward)
+    {
+        if (AsciidocStructure.EmptyRemoval(_view.Document.Text, at, prefix, backward) is not var (start, end)) return;
+        ApplyViewEdit(new ViewEditResult.Replacement(start, end - start, string.Empty, start),
+            backward ? RunKind.Backspace : RunKind.Delete, null, false);
+        EndRun();
+    }
+
     private void ExtendBlank(int at)
     {
         string newline = _editor.LineBreak;
-        if (FollowsHardBreak(_view.Document.Text, at)) newline += newline;
+        if (HardBreakBefore(_view.Document.Text, at) is not null) newline += newline;
         ApplyViewEdit(new ViewEditResult.Replacement(at, 0, newline, at + newline.Length), RunKind.Structure, null, false);
         EndRun();
     }
 
-    private static int BeforeBreak(string text, int offset) =>
-        offset == 0 || text[offset - 1] != '\n' ? offset :
-        offset >= 2 && text[offset - 2] == '\r' ? offset - 2 : offset - 1;
-
-    private static int AfterBreak(string text, int offset) =>
-        text.AsSpan(offset).StartsWith("\r\n") ? offset + 2 :
-        offset < text.Length && text[offset] == '\n' ? offset + 1 : offset;
-
-    private bool FollowsHardBreak(string text, int offset)
-    {
-        int before = BeforeBreak(text, offset);
-        if (before == offset) return false;
-        if (IsAsciidoc) return before >= 2 && text.AsSpan(before - 2, 2).SequenceEqual(" +");
-        int slash = before;
-        while (slash > 0 && text[slash - 1] == '\\') slash--;
-        return (before - slash) % 2 == 1;
-    }
+    private int? HardBreakBefore(string text, int offset) => AsciidocStructure.HardBreakBefore(text, offset, IsAsciidoc);
 
     // An extra line left between two paragraphs by repeated Enter can have
     // only one newline on its right. Filling it must not merge the next block.
+    // A line after a hard break, an empty item or a quote line needs that only
+    // when the next block would join it.
     private ViewEditResult.Replacement SeparateFollowingParagraph(ViewEditResult.Replacement edit)
     {
-        if (edit.Length != 0 || edit.Start != _view.BlankCaret || edit.Text.Length == 0 || edit.Text.EndsWith('\n'))
+        if (edit.Length != 0 || edit.Start != _view.BlankCaret || edit.Text.EndsWith('\n'))
             return edit;
         string text = _view.Document.Text;
-        int next = AfterBreak(text, edit.Start);
-        if (next == edit.Start || next == text.Length || AfterBreak(text, next) != next)
+        int next = AsciidocStructure.AfterBreak(text, edit.Start);
+        if (next == edit.Start || next == text.Length || AsciidocStructure.AfterBreak(text, next) != next)
             return edit;
-        return edit with { Text = edit.Text + text[edit.Start..next] };
+        string line = text[(edit.Start == 0 ? 0 : text.LastIndexOf('\n', edit.Start - 1) + 1)..edit.Start];
+        if ((!string.IsNullOrWhiteSpace(line) || HardBreakBefore(text, edit.Start) is not null) &&
+                KeepsApart(text.Insert(edit.Start, edit.Text), edit.Start, next + edit.Text.Length))
+            return edit;
+        // In a quote the line added is a quote line.
+        return edit with { Text = edit.Text + text[edit.Start..next] + AsciidocStructure.QuoteOf(line) };
+    }
+
+    private bool KeepsApart(string text, int at, int next) =>
+        !_syntax.Parse(text).Blocks.Any(b => b.Start <= at && next <= b.End);
+
+    // The {empty} that keeps a typed leading space visible goes with that space.
+    private ViewEditResult.Replacement DropSpaceProtection(ViewEditResult.Replacement edit)
+    {
+        const string empty = "{empty}";
+        string text = _view.Document.Text;
+        int start = edit.Start - empty.Length, end = edit.Start + edit.Length;
+        if (!IsAsciidoc || edit.Text.Length != 0 || edit.Length == 0 || start < 0 || text[edit.Start] != ' ' ||
+            !text.AsSpan(0, edit.Start).EndsWith(empty) || start > 0 && text[start - 1] != '\n' ||
+            end < text.Length && text[end] == ' ' || !_fragments.CanSimplify(start, empty.Length))
+            return edit;
+        string without = text.Remove(start, end - start);
+        bool blank = start == without.Length || without[start] is '\r' or '\n';
+        if (!blank && !Reading(without).SequenceEqual(Reading(text.Remove(edit.Start, edit.Length)))) return edit;
+        return new(start, end - start, "", start);
+    }
+
+    private IEnumerable<(BlockKind, string)> Reading(string text) => _syntax.Parse(text).Blocks.Select(b =>
+        (b.Kind, string.Concat(b.Runs.SelectMany(r => r.Cells).Where(c => c.IsMapped).Select(c => c.Text)).Trim()));
+
+    // A leading space would turn the line into a literal block. It stays a space of a paragraph behind a generated {empty}.
+    private bool TryTypeAfterLeadingSpace(string typed)
+    {
+        if (_view.SelectionRange != null) return false;
+        const string empty = "{empty}";
+        string text = _view.Document.Text;
+        int at = typed == " " ? AsciidocEditing.OutsideOpening(FormattedSource, AsciidocCaret) : AsciidocCaret;
+        int line = at == 0 ? 0 : text.LastIndexOf('\n', at - 1) + 1;
+        string typedText = text.Insert(at, typed);
+        if (line >= typedText.Length || typedText[line] != ' ') return false;
+        bool Literal(RenderDocument doc) => doc.Blocks.Any(b => b.Kind == BlockKind.Code && b.Start <= line && line <= b.End);
+        if (Literal(_view.Document) || !Literal(_syntax.Parse(typedText))) return false;
+        var plan = AsciidocEditing.Replace(FormatSource.Of(_syntax, text.Insert(line, empty)), at + empty.Length,
+            at + empty.Length, typed, TypingStateCurrent() ? _asciidocStyle : null);
+        WriteAsciidoc(plan with { Insertions = [(line, empty, SourceOrigin.Generated), .. plan.Insertions] },
+            RunKind.Typing, typed == " ");
+        return true;
     }
 
     private void DeleteBlank(int at, bool backward)
     {
         string text = _view.Document.Text;
         int start = at, end = at;
-        if (backward && at > 0 && text[at - 1] == ' ') start--;
+        // A hard break goes with its marker and its new line's prefix.
+        if (backward && HardBreakBefore(text, at) is int marker) start = marker;
+        else if (backward && at > 0 && text[at - 1] == ' ') start--;
         else if (!backward && at < text.Length && text[at] == ' ') end++;
         else if (backward)
         {
-            start = BeforeBreak(text, at);
-            int previous = BeforeBreak(text, start);
+            start = AsciidocStructure.BeforeBreak(text, at);
+            int previous = AsciidocStructure.BeforeBreak(text, start);
             // The first empty paragraph owns its separator. Further empty lines
-            // each own one line ending. A hard break owns its explicit marker.
-            if (FollowsHardBreak(text, at))
-                start -= IsAsciidoc ? 2 : 1;
-            else if (previous < start && previous > 0 &&
-                     (BeforeBreak(text, previous) == previous || FollowsHardBreak(text, previous)))
+            // each own one line ending.
+            if (previous < start && previous > 0 &&
+                     (AsciidocStructure.BeforeBreak(text, previous) == previous || HardBreakBefore(text, previous) is not null))
             {
-                int following = AfterBreak(text, at);
-                if (following == text.Length || AfterBreak(text, following) != following) start = previous;
+                int following = AsciidocStructure.AfterBreak(text, at);
+                if (following == text.Length || AsciidocStructure.AfterBreak(text, following) != following) start = previous;
             }
         }
         else
         {
-            end = AfterBreak(text, at);
-            int next = AfterBreak(text, end);
-            if (next > end && AfterBreak(text, next) == next) end = next;
+            end = AsciidocStructure.AfterBreak(text, at);
+            int next = AsciidocStructure.AfterBreak(text, end);
+            if (next > end && AsciidocStructure.AfterBreak(text, next) == next) end = next;
         }
 
         if (start == end) return;
@@ -127,9 +170,9 @@ internal sealed partial class MainWindow
         int line = at;
         const string empty = "{empty}";
         if (IsAsciidoc && text.AsSpan(0, at).EndsWith(empty)) line -= empty.Length;
-        int previous = BeforeBreak(text, line);
+        int previous = AsciidocStructure.BeforeBreak(text, line);
         if (previous == line) return false;
-        int start = BeforeBreak(text, previous);
+        int start = AsciidocStructure.BeforeBreak(text, previous);
         if (start == previous || !_fragments.CanSimplify(start, at - start)) return false;
         if (!IsParagraphSeparator(text[start..at])) return false;
         ApplyViewEdit(new ViewEditResult.Replacement(start, at - start, "", start), RunKind.Structure, null, false);
@@ -149,60 +192,61 @@ internal sealed partial class MainWindow
             EndRun();
             return true;
         }
-        if (!HasPendingPrefix && _view.BlankCaret is { } blank)
+        if (!HasPendingPrefix && _view.BlankCaret is { } blank && EmptyPrefix(blank) == null)
         {
             ExtendBlank(blank);
             return true;
         }
         string source = _view.Document.Text;
         int at = EmptyOffset ?? source.Length;
-        int line = at == 0 ? 0 : source.LastIndexOf('\n', at - 1) + 1;
-        string prefix = source[line..at];
         string newline = source.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
-        Match marker = Regex.Match(prefix, @"^([ \t]*)(?:[-+*]|\d{1,9}[.)]|>)[ \t]+$");
-        int start = marker.Success ? line : at;
-        int length = marker.Success ? at - line : 0;
-        string insertion = marker.Success ? marker.Groups[1].Value + newline : newline;
+        // A list ends in the quote that holds it; a quote line with no marker ends the quote.
+        Match? prefix = EmptyPrefix(at);
+        int start = at, caret;
+        string insertion = newline;
+        if (prefix != null)
+        {
+            bool quoted = prefix.Groups["quote"].Length > 0 && prefix.Groups["marker"].Success;
+            string quote = prefix.Groups["quote"].Value;
+            start = at - prefix.Length + (quoted ? quote.Length + 1 : 0);
+            insertion = quoted ? newline + quote + " " : (quote.Length == 0 ? prefix.Groups["indent"].Value : "") + newline;
+        }
+        caret = start + insertion.Length;
+        // The empty paragraph that ends a list stays apart from what follows as well.
+        int next = AsciidocStructure.AfterBreak(source, at);
+        if (prefix is { } item && item.Groups["marker"].Success && next > at && next < source.Length && AsciidocStructure.AfterBreak(source, next) == next)
+        {
+            int end = source.IndexOf('\n', next);
+            if (source.AsSpan(next, (end < 0 ? source.Length : end) - next).IndexOfAnyExcept(" \t\r>") >= 0)
+                insertion += newline + item.Groups["quote"].Value;
+        }
         _view.SetPending(null);
-        ApplyViewEdit(new ViewEditResult.Replacement(start, length, insertion, start + insertion.Length), RunKind.Structure, null, false);
-        ActivateEmptyPosition(start + insertion.Length, placement: _view.Document.Blocks.Length == 0 ? PendingPlacement.Inline : PendingPlacement.Below);
+        ApplyViewEdit(new ViewEditResult.Replacement(start, at - start, insertion, caret), RunKind.Structure, null, false);
+        ActivateEmptyPosition(caret, placement: _view.Document.Blocks.Length == 0 ? PendingPlacement.Inline : PendingPlacement.Below);
         return true;
     }
 
     private void HardBreakInView()
     {
         if (RefusedOnFoldedHead() || _view.SelectionRange is not null) return;
-        if (_view.BlankCaret is { } blank)
+        // An empty document is one blank line, though it has no stop for it.
+        if ((_view.Document.Blocks.IsEmpty ? 0 : _view.BlankCaret) is { } blank && EmptyPrefix(blank) == null)
         {
             ExtendBlank(blank);
             return;
         }
         int at = EmptyOffset ?? _view.InsertionOffset;
-        string text = _view.Document.Text;
         if (_view.Document.Blocks.Any(b => b.Kind == BlockKind.Table && b.Start <= at && at <= b.End)) return;
-        if (_view.Document.Blocks.Any(b => b.Kind == BlockKind.Code && b.Start <= at && at <= b.End))
+        // A code line breaks as Enter breaks it, and so does a heading, which holds one line.
+        if (_view.Document.Blocks.Any(b => b.Kind is BlockKind.Code or BlockKind.Heading && b.Start <= at && at <= b.End))
         {
             EnterInView();
             return;
         }
-        string newline = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        var result = ViewEdit.HardBreak(_view.Document, at);
         _view.SetPending(null);
         EndRun();
-        int lineEnd = text.IndexOf('\n', at);
-        if (lineEnd < 0) lineEnd = text.Length;
-        if (lineEnd > at && text[lineEnd - 1] == '\r') lineEnd--;
-        string marker;
-        if (IsAsciidoc) marker = " +";
-        else if (at < lineEnd) marker = "  ";
-        else
-        {
-            int slash = at;
-            while (slash > 0 && text[slash - 1] == '\\') slash--;
-            marker = (at - slash) % 2 == 0 ? "\\" : "\\\\";
-        }
-        string insertion = marker + newline;
-        ApplyViewEdit(new ViewEditResult.Replacement(at, 0, insertion, at + insertion.Length), RunKind.Structure, null, false);
+        ApplyViewEdit(result, RunKind.Structure, null, false);
         EndRun();
     }
-
 }

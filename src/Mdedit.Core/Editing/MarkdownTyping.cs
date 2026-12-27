@@ -20,6 +20,10 @@ public static class MarkdownTyping
         ArgumentNullException.ThrowIfNull(typed);
         ArgumentOutOfRangeException.ThrowIfNegative(insertionOffset);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(insertionOffset, document.Text.Length);
+        int requested = insertionOffset;
+        insertionOffset = EditSite.InsertionOffset(document, insertionOffset);
+        if (preserveAdjacent && typed.Contains('`') && InlineCode.TypeInside(MarkdownSyntax.Instance, document, insertionOffset, typed) is { } code)
+            return new(code, null);
         var block = document.Blocks.FirstOrDefault(b => insertionOffset >= b.Start && insertionOffset <= b.End);
         bool raw = block != null && (block.Kind is BlockKind.Code or BlockKind.Html or BlockKind.Raw ||
             block.InlineSpans.Any(s => s.Kind == InlineSpanKind.Code && insertionOffset > block.Start + s.OuterStart && insertionOffset < block.Start + s.OuterEnd));
@@ -36,7 +40,8 @@ public static class MarkdownTyping
             if (!char.IsAsciiDigit(c) && c is not (' ' or '\t')) mayStartBlock = false;
         }
         string literalText = inserted.ToString();
-        var literal = new ViewEditResult.Replacement(insertionOffset, 0, literalText, insertionOffset + literalText.Length);
+        var literal = new ViewEditResult.Replacement(insertionOffset, 0, literalText,
+            insertionOffset + literalText.Length + EditSite.PaddingAfter(document.Text, requested, insertionOffset));
         if (preserveAdjacent && !raw && block != null && typed.Length > 0 && AdjacentEmphasis(document, block, insertionOffset, literalText) is { } preserved)
             return preserved;
 

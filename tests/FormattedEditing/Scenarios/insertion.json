@@ -1,0 +1,71 @@
+[
+  {
+    "id": "span-edge-after-space",
+    "document": "draft",
+    "formats": ["md", "adoc"],
+    "start": {"source": "red fox¦", "view": "red fox¦"},
+    "steps": [
+      {"type": " ", "expect": {"source": "red fox ¦", "view": "red fox ¦"}},
+      {"type": "_", "expect": {"source": {"md": "red fox \\_¦", "adoc": "red fox _¦"}, "view": "red fox _¦"}},
+      {"type": "a", "expect": {"source": {"md": "red fox \\_a¦", "adoc": "red fox _a¦"}, "view": "red fox _a¦"}},
+      {"type": "_", "expect": {"source": "red fox _a_¦", "view": "red fox a¦", "italic": "a"}, "literal": {"source": {"md": "red fox \\_a\\_¦", "adoc": "red fox \\_a_¦"}, "view": "red fox _a_¦"}},
+      {"key": "Left", "expect": {"source": "red fox _a¦_", "view": "red fox a¦", "italic": "a", "active": "a"}},
+      {"key": "Left", "expect": {"source": "red fox _¦a_", "view": "red fox ¦a", "italic": "a", "active": "a"}},
+      {"key": "Left", "expect": {"source": "red fox ¦_a_", "view": "red fox ¦a", "italic": "a"}},
+      {"type": " ", "expect": {"source": "red fox  ¦_a_", "view": "red fox  ¦a", "italic": "a"}},
+      {"type": "q", "expect": {"source": {"md": "red fox  q¦*a*", "adoc": "red fox  q¦__a__"}, "view": "red fox  q¦a", "italic": "a"}},
+      {"type": "r", "expect": {"source": {"md": "red fox  qr¦*a*", "adoc": "red fox  qr¦__a__"}, "view": "red fox  qr¦a", "italic": "a"}}
+    ]
+  },
+  {
+    "id": "typing-beside-escapes",
+    "document": "draft",
+    "row": 2,
+    "formats": ["md", "adoc"],
+    "start": {"source": "blue jay¦", "view": "blue jay¦"},
+    "steps": [
+      {"type": " ", "expect": {"source": "blue jay ¦", "view": "blue jay ¦"}},
+      {"type": "_", "expect": {"source": {"md": "blue jay \\_¦", "adoc": "blue jay _¦"}, "view": "blue jay _¦"}},
+      {"type": "b", "expect": {"source": {"md": "blue jay \\_b¦", "adoc": "blue jay _b¦"}, "view": "blue jay _b¦"}},
+      {"type": "_", "expect": {"source": "blue jay _b_¦", "view": "blue jay b¦", "italic": "b"}, "literal": {"source": {"md": "blue jay \\_b\\_¦", "adoc": "blue jay \\_b_¦"}, "view": "blue jay _b_¦"}},
+      {"key": "Ctrl+Z", "expect": {"source": {"md": "blue jay \\_b\\_¦", "adoc": "blue jay \\_b_¦"}, "view": "blue jay _b_¦"}},
+      {"key": "Left", "expect": {"source": {"md": "blue jay \\_b\\¦_", "adoc": "blue jay \\_b¦_"}, "view": "blue jay _b¦_"}},
+      {"key": "Left", "expect": {"source": {"md": "blue jay \\_¦b\\_", "adoc": "blue jay \\_¦b_"}, "view": "blue jay _¦b_"}},
+      {"key": "Left", "expect": {"source": {"md": "blue jay \\¦_b\\_", "adoc": "blue jay \\¦_b_"}, "view": "blue jay ¦_b_"}},
+      {"type": "q", "expect": {"source": {"md": "blue jay q\\¦_b\\_", "adoc": "blue jay q\\¦_b_"}, "view": "blue jay q¦_b_"}},
+      {"type": "r", "expect": {"source": {"md": "blue jay qr\\¦_b\\_", "adoc": "blue jay qr\\¦_b_"}, "view": "blue jay qr¦_b_"}}
+    ]
+  },
+  {
+    "id": "backtick-in-code",
+    "document": "formatting",
+    "formats": ["md", "adoc"],
+    "row": 6,
+    "start": {"source": "A `literal¦`", "view": "A literal¦ and a link.", "active": "literal"},
+    "steps": [
+      {"type": "`", "expect": {"source": {"md": "A `` literal` ¦``", "adoc": "A `literal`¦`"}, "view": "A literal`¦ and a link.", "active": "literal`"}},
+      {"type": "x", "expect": {"source": {"md": "A `` literal`x ¦``", "adoc": "A `literal`x¦`"}, "view": "A literal`x¦ and a link.", "active": "literal`x"}},
+      {"key": "Ctrl+Z", "expect": {"source": "A `literal¦`", "view": "A literal¦ and a link.", "active": "literal"}}
+    ]
+  },
+  {
+    "id": "deletion-beside-span",
+    "document": "draft",
+    "formats": ["adoc"],
+    "row": 2,
+    "start": {"source": "blue jay¦", "view": "blue jay¦"},
+    "steps": [
+      {"type": " ", "expect": {"source": "blue jay ¦", "view": "blue jay ¦"}},
+      {"type": "*", "expect": {"source": "blue jay *¦", "view": "blue jay *¦"}},
+      {"type": "a", "expect": {"source": "blue jay *a¦", "view": "blue jay *a¦"}},
+      {"type": "*", "expect": {"source": "blue jay *a*¦", "view": "blue jay a¦", "bold": "a"}, "literal": {"source": "blue jay \\*a*¦", "view": "blue jay *a*¦"}},
+      {"key": "Left", "expect": {"source": "blue jay *a¦*", "view": "blue jay a¦", "bold": "a", "active": "a"}},
+      {"key": "Left", "expect": {"source": "blue jay *¦a*", "view": "blue jay ¦a", "bold": "a", "active": "a"}},
+      {"key": "Left", "expect": {"source": "blue jay ¦*a*", "view": "blue jay ¦a", "bold": "a"}},
+      {"key": "Backspace", "expect": {"source": "blue jay¦**a**", "view": "blue jay¦a", "bold": "a"}},
+      {"type": "s", "expect": {"source": "blue jays¦**a**", "view": "blue jays¦a", "bold": "a"}},
+      {"type": " ", "expect": {"source": "blue jays ¦**a**", "view": "blue jays ¦a", "bold": "a"}},
+      {"key": "Ctrl+S", "expect": {"source": "blue jays ¦*a*", "view": "blue jays ¦a", "bold": "a", "saved": true}}
+    ]
+  }
+]

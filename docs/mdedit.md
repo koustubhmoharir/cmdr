@@ -260,12 +260,14 @@ copying, folding, links and the outline. The differences:
 - **Alt+B** opens the text colour menu. Each name previews its foreground and background. Choose **No color**
   to clear the colour. The innermost recognised colour takes precedence. Other roles remain in the file.
 - **Enter** splits a paragraph or continues a list. Shift+Enter adds a hard break. Use Tab and Shift+Tab to
-  change the level of bullet and ordered items or the indentation of a listing. When an edit needs a choice
+  change the level of bullet and ordered items or the indentation of a listing. An empty item is written as `* {empty}`,
+  since AsciiDoc does not read a marker alone as an item, and a heading left without text as `== {empty}`. The text you type
+  replaces the `{empty}`; an item saved empty keeps it. The caret does not stop on a task box or on the delimiter lines of a listing or table. When an edit needs a choice
   about markup, use **Edit block source** in the palette. Ctrl+Enter applies the change and Esc discards it.
 - **Generated text** such as an attribute value or the title of a cross-reference moves and deletes as one
   unit. On a reference, use the palette to edit its expression, convert it to text, or visit a local attribute
   definition. Included file contents are read-only. Use **Open included file** to edit the original.
-- **Table editing** supports typing, F2 for cell source, Tab to navigate and Enter to move down or append a row.
+- **Table editing** takes one line of text in a cell, also from a paste. It supports typing, F2 for cell source, Tab to navigate and Enter to move down or append a row.
   Alt+T offers table commands. Complex tables open their local source for editing.
 - **What is shown** follows the rules of [Asciidoctor](https://asciidoctor.org): sections, paragraphs, nested, ordered,
   callout and description lists, listing, literal, example, sidebar, quote and open blocks, admonitions, tables, images (as
@@ -418,11 +420,15 @@ where needed so literal markers stay literal when the file is reopened.
   rows, leaving the usual space between paragraphs. Press Enter again to leave one more blank line.
   You can move away and return to an empty row with the arrow keys or a click. Typing there keeps the
   text on that row. Backspace immediately after Enter reverses it. Read mode collapses extra spacing.
-- **Shift+Enter** inserts a hard line break in prose, moving down one row within the paragraph.
+  Inside bold, italic, code or coloured text both parts keep the format. Inside a link, Enter opens the local source editor.
+- **Shift+Enter** inserts a hard line break in prose, moving down one row within the paragraph. In a list item or a quote
+  the new line stays inside it. In a heading, which has no line breaks, Shift+Enter does what Enter does.
+- Text that Enter or Shift+Enter moves to the start of a line stays text: `- two` or `# two` gets a backslash there in
+  Markdown, and an invisible `{empty}` in AsciiDoc where it needs one.
 - Enter in a list continues the numbering and starts new tasks unchecked. Enter on a new empty item
   ends the list. In a code block, Enter writes a line break. In a table it moves down a row or adds one.
-- Backspace at a block's start unwraps a heading into a paragraph, unwraps the first item of a list, or joins the block to
-  the text before it (the two keep the previous block's kind). Delete at a block's end joins the text after it. A line
+- Backspace at a block's start makes a paragraph of a heading or a list item, moves a nested item a level out, or joins the
+  block to the text before it (the two keep the previous block's kind). Deleting the last character of an item leaves the empty item. Delete at a block's end joins the text after it. A line
   break inside a paragraph (a hard break) is removed by Backspace at the start of the next line or by Delete at the end of
   the line, which joins the two lines.
 - Spaces and new paragraphs are written to the document immediately. Moving the caret leaves them in the file.

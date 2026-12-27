@@ -47,21 +47,31 @@ public sealed class LastCharacterTests
     }
 
     [Fact]
-    public void Deleting_the_last_character_of_an_item_holds_an_item_above_the_next_one_with_its_marker_in_the_tail()
+    public void Deleting_the_last_character_of_an_item_leaves_the_empty_item_above_the_next_one()
     {
         ViewEditResult.Replacement edit = Edit("- a\n- b", ViewEdit.DeleteForward(RenderDocument.Parse("- a\n- b"), 2));
 
-        Assert.Equal(new EditCase.Outcome("- b", 2), EditCase.Apply("- a\n- b", edit));
-        Assert.Equal(new ViewEditResult.Pending(2, string.Empty, PendingPlacement.Above, "• ", "\n- "), edit.Then);
+        Assert.Equal(new EditCase.Outcome("- \n- b", 2), EditCase.Apply("- a\n- b", edit));
+        Assert.Null(edit.Then);
     }
 
     [Fact]
-    public void Deleting_the_last_character_of_a_last_item_holds_an_item_below_the_previous_text()
+    public void Deleting_the_last_character_of_a_last_item_leaves_the_empty_item()
     {
         ViewEditResult.Replacement edit = Edit("x\n\n- a", ViewEdit.DeleteBackward(RenderDocument.Parse("x\n\n- a"), 6));
 
-        Assert.Equal(new EditCase.Outcome("x", 1), EditCase.Apply("x\n\n- a", edit));
-        Assert.Equal(new ViewEditResult.Pending(1, "\n\n- ", PendingPlacement.Below, "• "), edit.Then);
+        Assert.Equal(new EditCase.Outcome("x\n\n- ", 5), EditCase.Apply("x\n\n- a", edit));
+        Assert.Null(edit.Then);
+    }
+
+    // Right under a paragraph a bare marker underlines it as a heading, so the empty item is written apart from it.
+    [Fact]
+    public void Deleting_the_last_character_of_an_item_under_a_paragraph_leaves_the_empty_item_in_the_source()
+    {
+        ViewEditResult.Replacement edit = Edit("a\n- b", ViewEdit.DeleteForward(RenderDocument.Parse("a\n- b"), 4));
+
+        Assert.Equal(new EditCase.Outcome("a\n\n- ", 5), EditCase.Apply("a\n- b", edit));
+        Assert.Null(edit.Then);
     }
 
     [Fact]
@@ -74,11 +84,12 @@ public sealed class LastCharacterTests
     }
 
     [Fact]
-    public void Deleting_the_last_character_of_the_only_item_holds_its_marker_and_bullet()
+    public void Deleting_the_last_character_of_the_only_item_keeps_its_marker()
     {
         ViewEditResult.Replacement edit = Edit("- a", ViewEdit.DeleteForward(RenderDocument.Parse("- a"), 2));
 
-        Assert.Equal(new ViewEditResult.Pending(0, "- ", PendingPlacement.Inline, "• "), edit.Then);
+        Assert.Equal(new EditCase.Outcome("- ", 2), EditCase.Apply("- a", edit));
+        Assert.Null(edit.Then);
     }
 
     [Fact]

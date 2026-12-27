@@ -104,4 +104,100 @@ public sealed class AsciidocEditingTests
         var plan = AsciidocEditing.Replace(Read("*hello*"), 6, 6, " ");
         Assert.Equal("*hello* ", plan.Text);
     }
+    private static string Marked(AsciidocPlan plan) => plan.Text.Insert(plan.Caret, "¦");
+
+    [Theory]
+    [InlineData("¦`e`", "x", "x¦``e``")]
+    [InlineData("`e`¦", "x", "``e``x¦")]
+    [InlineData("*a*¦", "xy", "**a**xy¦")]
+    [InlineData("¦*a*", "b c", "b c¦**a**")]
+    [InlineData("¦*a*", "o b", "o b¦**a**")]
+    [InlineData("¦[.red]#a#", "x", "x¦[.red]##a##")]
+    [InlineData("*a*¦", " x", "*a* x¦")]
+    public void TypingAWordAgainstAConstrainedSpanWidensIt(string before, string typed, string after)
+    {
+        int at = before.IndexOf('¦');
+        Assert.Equal(after, Marked(AsciidocEditing.Replace(Read(before.Replace("¦", "")), at, at, typed)));
+    }
+
+    [Theory]
+    [InlineData("x¦ *a*", "x¦**a**")]
+    [InlineData("*one*¦ two", "**one**¦two")]
+    [InlineData("x¦ `e`", "x¦``e``")]
+    [InlineData("*a*¦ *b*", "**a**¦**b**")]
+    [InlineData("x¦, *a*", "x¦ *a*")]
+    [InlineData("x ¦, *a*", "x ¦ *a*")]
+    public void DeletingUpToAConstrainedSpanWidensIt(string before, string after)
+    {
+        int at = before.IndexOf('¦');
+        Assert.Equal(after, Marked(AsciidocEditing.Replace(Read(before.Replace("¦", "")), at, at + 1, "")));
+    }
+
+    [Theory]
+    [InlineData("x¦ *a*", "x**a**", "**a**", "*a*")]
+    [InlineData("*one*¦ two", "**one**two", "**one**", "*one*")]
+    public void WideningByDeletionIsSimplifiedOnceItIsRedundant(string before, string joined, string alone, string saved)
+    {
+        string source = before.Replace("¦", "");
+        int at = before.IndexOf('¦');
+        var plan = AsciidocEditing.Replace(Read(source), at, at + 1, "");
+        var fragments = plan.ProjectOnto(SourceFragments.FromSaved(source));
+        Assert.Equal(joined, fragments.Text);
+        Assert.Empty(AsciidocNormalization.RedundantMarks(AsciidocSyntax.Instance.Parse(joined), fragments));
+        int word = joined.IndexOf(alone, StringComparison.Ordinal) == 0 ? alone.Length : 0;
+        fragments = fragments.Replace(word, joined.Length - alone.Length, "", SourceOrigin.Authored);
+        foreach (int mark in AsciidocNormalization.RedundantMarks(AsciidocSyntax.Instance.Parse(fragments.Text), fragments))
+            fragments = fragments.Replace(mark, 1, "", SourceOrigin.Generated);
+        Assert.Equal(saved, fragments.Text);
+    }
+
+    [Theory]
+    [InlineData("q", "¦\\*b*", "q¦\\*b*")]
+    [InlineData("q", "\\¦*b*", "q¦\\*b*")]
+    [InlineData("x", "* ¦[ ] o", "* [ ] x¦o")]
+    [InlineData("x", "* [x¦] \\*o*", "* [x] x¦\\*o*")]
+    public void TextNeverLandsInsideAnEscapeOrATaskBox(string typed, string before, string after)
+    {
+        int at = before.IndexOf('¦');
+        Assert.Equal(after, Marked(AsciidocEditing.Replace(Read(before.Replace("¦", "")), at, at, typed)));
+    }
+
+    [Theory]
+    [InlineData("`a¦b`", "`a`¦b`")]
+    [InlineData("`ab¦`", "`ab`¦`")]
+    [InlineData("`¦ab`", "``¦ab`")]
+    [InlineData("`a ¦b`", "`a `¦b`")]
+    public void ABacktickTypedInCodeStaysCode(string before, string after)
+    {
+        int at = before.IndexOf('¦');
+        var plan = AsciidocEditing.Replace(Read(before.Replace("¦", "")), at, at, "`");
+        Assert.Equal(after, Marked(plan));
+        var block = Assert.Single(AsciidocSyntax.Instance.Parse(plan.Text).Blocks);
+        Assert.Equal(InlineSpanKind.Code, Assert.Single(block.InlineSpans).Kind);
+        Assert.Equal(before.Replace("`", "").Replace("¦", "`"), string.Concat(block.Runs.SelectMany(r => r.Cells).Select(c => c.Text)));
+        Assert.Null(plan.Literal);
+    }
+
+    [Theory]
+    [InlineData("*b*¦word", " ", "*b* word", "\\*b* word", 5)]
+    [InlineData("_b_¦word", ",", "_b_,word", "\\_b_,word", 5)]
+    public void ACompletionByTheNextCharacterHasLiteralUndo(string before, string typed, string text, string literal, int literalCaret)
+    {
+        int at = before.IndexOf('¦');
+        var plan = AsciidocEditing.Replace(Read(before.Replace("¦", "")), at, at, typed);
+        Assert.Equal((text, literal, literalCaret), (plan.Text, plan.Literal, plan.LiteralCaret));
+    }
+
+    [Theory]
+    [InlineData("`¦e`", true, false, null, "*`j¦e`*")]
+    [InlineData("`¦e`", false, true, null, "`_j¦e_`")]
+    [InlineData("`¦e`", false, false, "red", "[.red]#`j¦e`#")]
+    [InlineData("`a¦e` z", true, false, null, "*`aj¦e`* z")]
+    [InlineData("a ¦b", true, false, null, "a **j¦**b")]
+    public void TheCaretStaysAfterTheTypedTextWhenTheFormatWidens(string before, bool bold, bool italic, string? color, string after)
+    {
+        int at = before.IndexOf('¦');
+        Assert.Equal(after, Marked(AsciidocEditing.Replace(Read(before.Replace("¦", "")), at, at, "j", new(bold, italic, color))));
+    }
+
 }

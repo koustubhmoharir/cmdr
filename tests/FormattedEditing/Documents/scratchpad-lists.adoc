@@ -1,0 +1,19 @@
+= Lists
+:termex-scratchpad: 1
+:hardbreaks-option:
+
+[x=0,y=0]
+****
+* alpha
+* beta
+
+After the list.
+****
+
+[x=30,y=0]
+* one
+
+[%noheader,x=50,y=0,cols="4,4"]
+|===
+|a |b
+|===

@@ -1,0 +1,565 @@
+[
+ {
+  "id": "empty-item-type",
+  "document": "lists",
+  "formats": [
+   "md",
+   "adoc"
+  ],
+  "endings": [
+   "LF",
+   "CRLF"
+  ],
+  "start": {
+   "source": {
+    "md": "- beta¦",
+    "adoc": "* beta¦"
+   },
+   "view": "• alpha\n• beta¦\n\nAfter the list."
+  },
+  "steps": [
+   {
+    "key": "Enter",
+    "expect": {
+     "source": {
+      "md": "- beta\n- ¦",
+      "adoc": "* beta\n* ¦{empty}"
+     },
+     "view": "• alpha\n• beta\n• ¦\n\nAfter the list."
+    }
+   },
+   {
+    "type": "x",
+    "expect": {
+     "source": {
+      "md": "- beta\n- x¦",
+      "adoc": "* beta\n* x¦"
+     },
+     "view": "• alpha\n• beta\n• x¦\n\nAfter the list."
+    }
+   },
+   {
+    "type": "y",
+    "expect": {
+     "source": {
+      "md": "- beta\n- xy¦",
+      "adoc": "* beta\n* xy¦"
+     },
+     "view": "• alpha\n• beta\n• xy¦\n\nAfter the list."
+    }
+   }
+  ]
+ },
+ {
+  "id": "empty-item-emptied-again",
+  "document": "lists",
+  "formats": [
+   "adoc"
+  ],
+  "endings": [
+   "LF",
+   "CRLF"
+  ],
+  "start": {
+   "source": {
+    "md": "- beta¦",
+    "adoc": "* beta¦"
+   },
+   "view": "• alpha\n• beta¦\n\nAfter the list."
+  },
+  "steps": [
+   {
+    "key": "Enter",
+    "expect": {
+     "source": {
+      "md": "- beta\n- ¦",
+      "adoc": "* beta\n* ¦{empty}"
+     },
+     "view": "• alpha\n• beta\n• ¦\n\nAfter the list."
+    }
+   },
+   {
+    "type": "x",
+    "expect": {
+     "source": {
+      "md": "- beta\n- x¦",
+      "adoc": "* beta\n* x¦"
+     },
+     "view": "• alpha\n• beta\n• x¦\n\nAfter the list."
+    }
+   },
+   {
+    "key": "Backspace",
+    "expect": {
+     "source": {
+      "md": "- beta\n- ¦",
+      "adoc": "* beta\n* {empty}¦"
+     },
+     "view": "• alpha\n• beta\n• ¦\n\nAfter the list."
+    }
+   },
+   {
+    "type": "y",
+    "expect": {
+     "source": {
+      "md": "- beta\n- y¦",
+      "adoc": "* beta\n* y¦"
+     },
+     "view": "• alpha\n• beta\n• y¦\n\nAfter the list."
+    }
+   }
+  ]
+ },
+ {
+  "id": "empty-item-enter-twice",
+  "document": "lists",
+  "formats": [
+   "md",
+   "adoc"
+  ],
+  "endings": [
+   "LF",
+   "CRLF"
+  ],
+  "start": {
+   "source": {
+    "md": "- beta¦",
+    "adoc": "* beta¦"
+   },
+   "view": "• alpha\n• beta¦\n\nAfter the list."
+  },
+  "steps": [
+   {
+    "key": "Enter",
+    "expect": {
+     "source": {
+      "md": "- beta\n- ¦",
+      "adoc": "* beta\n* ¦{empty}"
+     },
+     "view": "• alpha\n• beta\n• ¦\n\nAfter the list."
+    }
+   },
+   {
+    "key": "Enter",
+    "expect": {
+     "source": {
+      "md": "- beta\n\n¦",
+      "adoc": "* beta\n\n¦"
+     },
+     "view": "• alpha\n• beta\n\n¦\n\nAfter the list."
+    }
+   },
+   {
+    "type": "x",
+    "expect": {
+     "source": {
+      "md": "- beta\n\nx¦",
+      "adoc": "* beta\n\nx¦"
+     },
+     "view": "• alpha\n• beta\n\nx¦\n\nAfter the list."
+    }
+   }
+  ]
+ },
+ {
+  "id": "empty-item-backspace",
+  "document": "lists",
+  "formats": [
+   "md",
+   "adoc"
+  ],
+  "endings": [
+   "LF",
+   "CRLF"
+  ],
+  "start": {
+   "source": {
+    "md": "- alpha¦",
+    "adoc": "* alpha¦"
+   },
+   "view": "• alpha¦\n• beta\n\nAfter the list."
+  },
+  "steps": [
+   {
+    "key": "Enter",
+    "expect": {
+     "source": {
+      "md": "- alpha\n- ¦",
+      "adoc": "* alpha\n* ¦{empty}"
+     },
+     "view": "• alpha\n• ¦\n• beta\n\nAfter the list."
+    }
+   },
+   {
+    "key": "Backspace",
+    "expect": {
+     "source": {
+      "md": "- alpha¦",
+      "adoc": "* alpha¦"
+     },
+     "view": "• alpha¦\n• beta\n\nAfter the list."
+    }
+   },
+   {
+    "type": "x",
+    "expect": {
+     "source": {
+      "md": "- alphax¦",
+      "adoc": "* alphax¦"
+     },
+     "view": "• alphax¦\n• beta\n\nAfter the list."
+    }
+   }
+  ]
+ },
+ {
+  "id": "empty-item-arrows",
+  "document": "lists",
+  "formats": [
+   "md",
+   "adoc"
+  ],
+  "endings": [
+   "LF",
+   "CRLF"
+  ],
+  "start": {
+   "source": {
+    "md": "- alpha¦",
+    "adoc": "* alpha¦"
+   },
+   "view": "• alpha¦\n• beta\n\nAfter the list."
+  },
+  "steps": [
+   {
+    "key": "Enter",
+    "expect": {
+     "source": {
+      "md": "- alpha\n- ¦",
+      "adoc": "* alpha\n* ¦{empty}"
+     },
+     "view": "• alpha\n• ¦\n• beta\n\nAfter the list."
+    }
+   },
+   {
+    "key": "Left",
+    "expect": {
+     "source": {
+      "md": "- alpha¦\n- ",
+      "adoc": "* alpha¦\n* {empty}"
+     },
+     "view": "• alpha¦\n•\n• beta\n\nAfter the list."
+    }
+   },
+   {
+    "key": "Right",
+    "expect": {
+     "source": {
+      "md": "- alpha\n- ¦",
+      "adoc": "* alpha\n* ¦{empty}"
+     },
+     "view": "• alpha\n• ¦\n• beta\n\nAfter the list."
+    }
+   },
+   {
+    "type": "x",
+    "expect": {
+     "source": {
+      "md": "- alpha\n- x¦",
+      "adoc": "* alpha\n* x¦"
+     },
+     "view": "• alpha\n• x¦\n• beta\n\nAfter the list."
+    }
+   }
+  ]
+ },
+ {
+  "id": "empty-item-vertical-arrows",
+  "document": "lists",
+  "formats": [
+   "md",
+   "adoc"
+  ],
+  "endings": [
+   "LF",
+   "CRLF"
+  ],
+  "start": {
+   "source": {
+    "md": "- alpha¦",
+    "adoc": "* alpha¦"
+   },
+   "view": "• alpha¦\n• beta\n\nAfter the list."
+  },
+  "steps": [
+   {
+    "key": "Enter",
+    "expect": {
+     "source": {
+      "md": "- alpha\n- ¦",
+      "adoc": "* alpha\n* ¦{empty}"
+     },
+     "view": "• alpha\n• ¦\n• beta\n\nAfter the list."
+    }
+   },
+   {
+    "key": "Home",
+    "expect": {
+     "source": {
+      "md": "- alpha\n- ¦",
+      "adoc": "* alpha\n* ¦{empty}"
+     },
+     "view": "• alpha\n• ¦\n• beta\n\nAfter the list."
+    }
+   },
+   {
+    "type": "x",
+    "expect": {
+     "source": {
+      "md": "- alpha\n- x¦",
+      "adoc": "* alpha\n* x¦"
+     },
+     "view": "• alpha\n• x¦\n• beta\n\nAfter the list."
+    }
+   }
+  ]
+ },
+ {
+  "id": "empty-item-space-first",
+  "document": "lists",
+  "formats": [
+   "md",
+   "adoc"
+  ],
+  "endings": [
+   "LF",
+   "CRLF"
+  ],
+  "start": {
+   "source": {
+    "md": "- alpha¦",
+    "adoc": "* alpha¦"
+   },
+   "view": "• alpha¦\n• beta\n\nAfter the list."
+  },
+  "steps": [
+   {
+    "key": "Enter",
+    "expect": {
+     "source": {
+      "md": "- alpha\n- ¦",
+      "adoc": "* alpha\n* ¦{empty}"
+     },
+     "view": "• alpha\n• ¦\n• beta\n\nAfter the list."
+    }
+   },
+   {
+    "key": "Space",
+    "expect": {
+     "source": {
+      "md": "- alpha\n-  ¦",
+      "adoc": "* alpha\n* {empty} ¦"
+     },
+     "view": "• alpha\n•  ¦\n• beta\n\nAfter the list."
+    }
+   },
+   {
+    "type": "x",
+    "expect": {
+     "source": {
+      "md": "- alpha\n-  x¦",
+      "adoc": "* alpha\n* {empty} x¦"
+     },
+     "view": "• alpha\n• x¦\n• beta\n\nAfter the list."
+    }
+   }
+  ]
+ },
+ {
+  "id": "hard-break-row-in-item",
+  "document": "lists",
+  "formats": [
+   "md",
+   "adoc"
+  ],
+  "endings": [
+   "LF",
+   "CRLF"
+  ],
+  "start": {
+   "source": {
+    "md": "- alpha¦",
+    "adoc": "* alpha¦"
+   },
+   "view": "• alpha¦\n• beta\n\nAfter the list."
+  },
+  "steps": [
+   {
+    "key": "Shift+Enter",
+    "expect": {
+     "source": {
+      "md": "- alpha\\\n  ¦",
+      "adoc": "* alpha +\n¦"
+     },
+     "view": "• alpha\n  ¦\n• beta\n\nAfter the list."
+    }
+   },
+   {
+    "key": "Backspace",
+    "expect": {
+     "source": {
+      "md": "- alpha¦",
+      "adoc": "* alpha¦"
+     },
+     "view": "• alpha¦\n• beta\n\nAfter the list."
+    }
+   },
+   {
+    "key": "Shift+Enter",
+    "expect": {
+     "source": {
+      "md": "- alpha\\\n  ¦",
+      "adoc": "* alpha +\n¦"
+     },
+     "view": "• alpha\n  ¦\n• beta\n\nAfter the list."
+    }
+   },
+   {
+    "type": "x",
+    "expect": {
+     "source": {
+      "md": "- alpha\\\n  x¦",
+      "adoc": "* alpha +\nx¦"
+     },
+     "view": "• alpha\n  x¦\n• beta\n\nAfter the list."
+    }
+   }
+  ]
+ },
+ {
+  "id": "hard-break-row-in-quote",
+  "document": "structure",
+  "formats": [
+   "md",
+   "adoc"
+  ],
+  "endings": [
+   "LF",
+   "CRLF"
+  ],
+  "start": {
+   "source": "Quoted text.¦",
+   "view": "Next step\n\nDetails\n\n• first\n• second\n\n│ Quoted text.¦",
+   "bold": "Details"
+  },
+  "steps": [
+   {
+    "key": "Shift+Enter",
+    "expect": {
+     "source": {
+      "md": "Quoted text.\\\n> ¦",
+      "adoc": "Quoted text. +\n¦"
+     },
+     "view": "Next step\n\nDetails\n\n• first\n• second\n\n│ Quoted text.\n│ ¦",
+     "bold": "Details"
+    }
+   },
+   {
+    "type": "x",
+    "expect": {
+     "source": {
+      "md": "Quoted text.\\\n> x¦",
+      "adoc": "Quoted text. +\nx¦"
+     },
+     "view": "Next step\n\nDetails\n\n• first\n• second\n\n│ Quoted text.\n│ x¦",
+     "bold": "Details"
+    }
+   }
+  ]
+ },
+ {
+  "id": "empty-quote-line",
+  "document": "structure",
+  "formats": [
+   "md"
+  ],
+  "endings": [
+   "LF",
+   "CRLF"
+  ],
+  "start": {
+   "source": "> Quoted text.¦",
+   "view": "Next step\n\nDetails\n\n• first\n• second\n\n│ Quoted text.¦",
+   "bold": "Details"
+  },
+  "steps": [
+   {
+    "key": "Enter",
+    "expect": {
+     "source": "> Quoted text.\n>\n> ¦",
+     "view": "Next step\n\nDetails\n\n• first\n• second\n\n│ Quoted text.\n│\n│ ¦",
+     "bold": "Details"
+    }
+   },
+   {
+    "type": "x",
+    "expect": {
+     "source": "> Quoted text.\n>\n> x¦",
+     "view": "Next step\n\nDetails\n\n• first\n• second\n\n│ Quoted text.\n│\n│ x¦",
+     "bold": "Details"
+    }
+   }
+  ]
+ },
+ {
+  "id": "empty-item-enter-ends-a-list-in-the-middle",
+  "document": "lists",
+  "formats": [
+   "md",
+   "adoc"
+  ],
+  "endings": [
+   "LF",
+   "CRLF"
+  ],
+  "start": {
+   "source": {
+    "md": "- alpha¦",
+    "adoc": "* alpha¦"
+   },
+   "view": "• alpha¦\n• beta\n\nAfter the list."
+  },
+  "steps": [
+   {
+    "key": "Enter",
+    "expect": {
+     "source": {
+      "md": "- alpha\n- ¦",
+      "adoc": "* alpha\n* ¦{empty}"
+     },
+     "view": "• alpha\n• ¦\n• beta\n\nAfter the list."
+    }
+   },
+   {
+    "key": "Enter",
+    "expect": {
+     "source": {
+      "md": "- alpha\n\n¦\n",
+      "adoc": "* alpha\n\n¦\n"
+     },
+     "view": "• alpha\n\n¦\n\n• beta\n\nAfter the list."
+    }
+   },
+   {
+    "type": "x",
+    "expect": {
+     "source": {
+      "md": "- alpha\n\nx¦\n",
+      "adoc": "* alpha\n\nx¦\n"
+     },
+     "view": "• alpha\n\nx¦\n\n• beta\n\nAfter the list."
+    }
+   }
+  ]
+ }
+]

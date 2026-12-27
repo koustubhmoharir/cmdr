@@ -56,4 +56,29 @@ public sealed class AsciidocTableEditTests
         var document = AsciidocSyntax.Instance.Parse(text);
         Assert.Null(AsciidocTables.Parse(text, document.Blocks[0]));
     }
+
+    [Theory]
+    [InlineData("", "")]
+    [InlineData("a", "a")]
+    [InlineData("a\n", "a")]
+    [InlineData("a\r\n", "a")]
+    [InlineData("a\r", "a")]
+    [InlineData("a\nb", null)]
+    [InlineData("a\n\n", null)]
+    [InlineData("\na", null)]
+    public void A_cell_takes_one_line(string text, string? line) => Assert.Equal(line, AsciidocTables.OneLine(text));
+
+    [Theory]
+    [InlineData("|a|b", 1, 2, 2, "|ax|b", "|ax |b")]
+    [InlineData("| |b", 2, 2, 2, "| x|b", "| x |b")]
+    [InlineData("|a |b", 1, 2, 2, "|ax |b", "|ax |b")]
+    [InlineData("|ac|b", 1, 3, 2, "|axc|b", "|axc|b")]
+    [InlineData("| q*b*|c", 2, 6, 5, "| q|c", "| q |c")]
+    [InlineData("|a|b", 1, 2, 2, "||b", "||b")]
+    [InlineData("|a|b", 1, 2, 2, "|a|b", "|a|b")]
+    public void Edited_cell_text_stays_apart_from_the_next_delimiter(string old, int start, int cellEnd, int end, string edited, string expected)
+    {
+        var plan = AsciidocTables.Separate(new(edited, 0), old, new(start, cellEnd), end);
+        Assert.Equal(expected, plan.Text);
+    }
 }

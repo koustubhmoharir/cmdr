@@ -1,0 +1,12 @@
+{
+  "id": "scratchpad-hard-break-row-in-item",
+  "document": "scratchpad-lists.adoc",
+  "steps": [
+    {"key": "Enter", "expect": {"cursor": "TextCursor", "offset": 2}},
+    {"key": "End", "expect": {"text": "* alpha\n* beta\n\nAfter the list.", "offset": 7, "caretX": 12, "caretY": 3}},
+    {"key": "ShiftEnter", "expect": {"text": "* alpha\n\n* beta\n\nAfter the list.", "offset": 8, "caretX": 7, "caretY": 4}},
+    {"key": "Backspace", "expect": {"text": "* alpha\n* beta\n\nAfter the list.", "offset": 7, "caretX": 12, "caretY": 3}},
+    {"key": "ShiftEnter", "expect": {"text": "* alpha\n\n* beta\n\nAfter the list.", "offset": 8, "caretX": 7, "caretY": 4}},
+    {"type": "x", "expect": {"text": "* alpha\nx\n* beta\n\nAfter the list.", "offset": 9, "caretX": 8, "caretY": 4}}
+  ]
+}

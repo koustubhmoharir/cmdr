@@ -69,6 +69,12 @@ internal sealed partial class RenderedView
         _insertionOffset = null;
         if (!EditableFormatted || !HasCursor) return;
         if (Built.BlankOffset(_line) == offset) return;
+        // Both sides of the {empty} that holds an item open are one stop.
+        if (Built.BlankOffset(_line) is not null && offset > _offset && _document.Text.AsSpan(_offset, offset - _offset) is "{empty}")
+        {
+            ChooseInsertionOffset(offset);
+            return;
+        }
         foreach (RenderBlock block in _document.Blocks.Where(b => b.Start <= offset && offset <= b.End))
         foreach (var edge in AffinityEdges(block))
         {
@@ -144,7 +150,7 @@ internal sealed partial class RenderedView
 
     private bool MoveAffinity(int direction)
     {
-        int[] options = Affinities();
+        int[] options = Built.BlankOffset(_line) is null ? Affinities() : [];
         int current = InsertionOffset;
         int? next = direction > 0 ? options.Where(x => x > current).Cast<int?>().FirstOrDefault()
             : options.Where(x => x < current).Cast<int?>().LastOrDefault();

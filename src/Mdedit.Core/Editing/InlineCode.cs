@@ -89,6 +89,59 @@ public static class InlineCode
     }
 
     /// <summary>
+    /// Types text with a backtick at a caret inside inline code, where it is a character of the code: the code is written again with
+    /// the marks that its new content needs, and the caret goes after the typed text. Null when the caret is not in code.
+    /// </summary>
+    /// <param name="syntax">The syntax of the document.</param>
+    /// <param name="doc">The document.</param>
+    /// <param name="caret">The caret's source offset.</param>
+    /// <param name="typed">The typed text.</param>
+    public static ViewEditResult.Replacement? TypeInside(IDocumentSyntax syntax, RenderDocument doc, int caret, string typed)
+    {
+        ArgumentNullException.ThrowIfNull(syntax);
+        ArgumentNullException.ThrowIfNull(doc);
+        ArgumentNullException.ThrowIfNull(typed);
+        foreach (RenderBlock block in doc.Blocks)
+        {
+            foreach (InlineSpan span in block.InlineSpans.Where(span => span.Kind == InlineSpanKind.Code
+                && block.Start + span.InnerStart <= caret && caret <= block.Start + span.InnerEnd))
+            {
+                Cell[] cells = CodeCells(block, span).ToArray();
+                int at = ShownText(doc, block, cells.Where(cell => block.Start + cell.Offset < caret)).Length;
+                string code = ShownText(doc, block, cells).Insert(at, typed);
+                int start = block.Start + MarkStart(span);
+                if (Replace(syntax, doc, start, block.Start + span.OuterEnd, code, alignTables: true) is not ViewEditResult.Replacement edit)
+                {
+                    return null;
+                }
+
+                RenderDocument after = syntax.Parse(string.Concat(doc.Text.AsSpan(0, edit.Start), edit.Text, doc.Text.AsSpan(edit.Start + edit.Length)));
+
+                // Found by its end, which the edit tells: an aligned table column moves its start with the padding.
+                var (changed, found) = after.Blocks
+                    .SelectMany(b => b.InlineSpans.Where(s => s.Kind == InlineSpanKind.Code && b.Start + s.OuterEnd == edit.Caret).Select(s => (b, s)))
+                    .FirstOrDefault();
+                if (found is null)
+                {
+                    return null;
+                }
+
+                Cell[] written = CodeCells(changed, found).ToArray();
+                int before = at + typed.Length, index = 0;
+                for (; index < written.Length && before > 0; index++)
+                {
+                    before -= written[index].Text.Length;
+                }
+
+                // At the end, the caret goes to the end of the span, which the rendered view has a stop for.
+                return edit with { Caret = changed.Start + (index < written.Length ? written[index].Offset : found.InnerEnd) };
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// Inserts code at a caret of the rendered view: where typed text goes, but after a code that typed text would join. A pending
     /// insertion is written with it: a held space in front of the code, and a new block around it.
     /// </summary>

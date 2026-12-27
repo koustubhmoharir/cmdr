@@ -62,6 +62,8 @@ internal sealed partial class MainWindow
         if (emptyOffset is not null) _view.SetPending(null);
         if (stateCurrent && (_typingBold is not null || _typingItalic is not null))
         {
+            // Marks and text that are written here go where the planners would write the text.
+            at = ViewEdit.InsertionOffset(_view.Document, at);
             bool activeBold = ActiveTypingFormat(InlineSpanKind.Strong, at);
             bool activeItalic = ActiveTypingFormat(InlineSpanKind.Emphasis, at);
             if (TryInsertOutsideDisabledSpan(typed, at)) return true;
@@ -79,16 +81,11 @@ internal sealed partial class MainWindow
                     activeItalic = ActiveTypingFormat(InlineSpanKind.Emphasis, at);
                 }
             }
-            string marks = (_typingBold == true && !activeBold ? "**" : "") + (_typingItalic == true && !activeItalic ? "*" : "");
-            if (marks.Length > 0 && !string.IsNullOrWhiteSpace(typed))
+            InlineFormat?[] wanted = [_typingBold == true && !activeBold ? InlineFormat.Bold : null,
+                _typingItalic == true && !activeItalic ? InlineFormat.Italic : null];
+            if (wanted.Any(format => format is not null) && !string.IsNullOrWhiteSpace(typed))
             {
-                var literal = MarkdownTyping.Plan(_view.Document, at, typed, preserveAdjacent: false).Literal;
-                string close = new string(marks.Reverse().ToArray());
-                var edit = new ViewEditResult.Replacement(at, 0, marks + literal.Text + close, at + marks.Length + literal.Text.Length);
-                var source = _fragments.Replace(at, 0, marks, SourceOrigin.Generated)
-                    .Replace(at + marks.Length, 0, literal.Text, SourceOrigin.Authored)
-                    .Replace(edit.Caret, 0, close, SourceOrigin.Generated);
-                WriteReplacement(edit, RunKind.Typing, shared: null, typedSpace: false, projection: source);
+                WriteFormatted(typed, at, wanted.OfType<InlineFormat>());
                 _typingDocument = _view.Document;
                 _typingOffset = _view.InsertionOffset;
                 return true;
@@ -97,13 +94,13 @@ internal sealed partial class MainWindow
         if (typed == " ")
         {
             var ending = _view.Document.Blocks.Where(b => b.Start <= at && at <= b.End).SelectMany(b => b.InlineSpans.Select(s => (Block: b, Span: s)))
-                .Where(x => x.Block.Start + x.Span.InnerEnd == at && x.Span.Kind is InlineSpanKind.Strong or InlineSpanKind.Emphasis)
+                .Where(x => x.Block.Start + x.Span.InnerEnd == at && Spaced(x.Span.Kind))
                 .OrderByDescending(x => x.Block.Start + x.Span.OuterEnd).FirstOrDefault();
             if (ending.Span is not null) at = ending.Block.Start + ending.Span.OuterEnd;
             else
             {
                 var starting = _view.Document.Blocks.Where(b => b.Start <= at && at <= b.End).SelectMany(b => b.InlineSpans.Select(s => (Block: b, Span: s)))
-                    .Where(x => x.Block.Start + x.Span.InnerStart == at && x.Span.Kind is InlineSpanKind.Strong or InlineSpanKind.Emphasis)
+                    .Where(x => x.Block.Start + x.Span.InnerStart == at && Spaced(x.Span.Kind))
                     .OrderBy(x => x.Block.Start + x.Span.OuterStart).FirstOrDefault();
                 if (starting.Span is not null) at = starting.Block.Start + starting.Span.OuterStart;
             }
@@ -118,6 +115,40 @@ internal sealed partial class MainWindow
         else ResetTypingFormat();
         ShowStatus();
         return true;
+    }
+
+    // The formats whose marks are not read with a space just inside them.
+    private static bool Spaced(InlineSpanKind kind) =>
+        kind is InlineSpanKind.Strong or InlineSpanKind.Emphasis or InlineSpanKind.Strikethrough or InlineSpanKind.Highlight;
+
+    // The text is written and then formatted, which reads the result back. A character that no marks can
+    // be written around stays literal; the typing style stays for what follows it.
+    private void WriteFormatted(string typed, int at, IEnumerable<InlineFormat> formats)
+    {
+        var literal = MarkdownTyping.Plan(_view.Document, at, typed, preserveAdjacent: false).Literal;
+        string old = _view.Document.Text;
+        var source = FormatSource.Of(_syntax, old.Insert(at, literal.Text));
+        int start = at, end = literal.Caret;
+        foreach (var format in formats)
+        {
+            var result = InlineFormatter.Set(_syntax, source, start, end, format, InlineFormat.On);
+            if (result.Refusal is not null) continue;
+            (source, start, end) = (FormatSource.Of(_syntax, result.Text), result.Start, result.End);
+        }
+
+        // A format can widen over text that was there, as over code: the caret stays after what was typed.
+        int caret = end;
+        if (source.Text[start..end] != literal.Text)
+        {
+            static List<int> Shown(RenderDocument document) => [.. document.Blocks.SelectMany(block =>
+                block.Runs.SelectMany(run => run.Cells).Where(cell => cell.IsMapped).Select(cell => block.Start + cell.Offset))];
+            var shown = Shown(source.Document);
+            int before = Shown(_view.Document).Count(offset => offset < at);
+            if (before < shown.Count) caret = shown[before] + typed.Length;
+        }
+
+        WriteReplacement(new FormatResult(source.Text, start, end, caret).ChangeOf(old) with { Caret = caret }, RunKind.Typing,
+            shared: null, typedSpace: false);
     }
 
     private bool TryInsertOutsideDisabledSpan(string typed, int at)
@@ -169,7 +200,7 @@ internal sealed partial class MainWindow
     private bool TryPasteMarkdown(string text)
     {
         if (!CanPlanTyping()) return false;
-        var plan = PlanMarkdownPaste(_view.InsertionOffset, text);
+        var plan = PlanMarkdownPaste(ViewEdit.InsertionOffset(_view.Document, _view.InsertionOffset), text);
         if (plan.Format is null && plan.Literal.Length == 0) return false;
         WriteTypingPlan(plan, null, false);
         EndRun();
@@ -202,7 +233,10 @@ internal sealed partial class MainWindow
         RenderBuffer(format.Caret);
         RefreshDirty();
         _view.SetPending(null);
-        if (!IsAsciidoc && format.Text.EndsWith(' ')) ActivateEmptyPosition(format.Caret);
+        // A marker typed before text makes an item or heading of it, with no empty place left.
+        string text = _view.Document.Text;
+        if (!IsAsciidoc && format.Text.EndsWith(' ') && (format.Caret == text.Length || text[format.Caret] is '\r' or '\n'))
+            ActivateEmptyPosition(format.Caret);
         EndRun();
         recognized.After = CaptureSnapshot();
         ShowStatus();

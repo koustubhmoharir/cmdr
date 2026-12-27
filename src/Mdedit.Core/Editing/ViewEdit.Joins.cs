@@ -23,10 +23,13 @@ public static partial class ViewEdit
         if (block.Kind == BlockKind.Heading)
         {
             int from = block.Start;
-            int to = FirstTextStart(doc, block);
+            // The marks that open a format at the start of the text stay with it.
+            int text = FirstTextStart(doc, block);
+            int to = block.InlineSpans.Where(span => block.Start + span.InnerStart == text && span.OuterStart > 0)
+                .Select(span => block.Start + span.OuterStart).DefaultIfEmpty(text).Min();
             var expected = shapes.ToList();
             expected[index] = shapes[index] with { Kind = BlockKind.Paragraph, HeadingLevel = 0 };
-            return Commit(doc, from, to - from, string.Empty, from, expected);
+            return Commit(doc, from, to - from, string.Empty, from + text - to, expected);
         }
 
         if (n > 0 && IsItem(block.Containers[last]) && block.IsFirstInItem)

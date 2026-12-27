@@ -14,6 +14,16 @@ public sealed partial class MainWindowTests
         Assert.Equal("Some text.\n", Keys(" ¦Some text.\n", false, "notes.md", Key.Backspace));
     }
 
+    [Theory]
+    [InlineData("- ¦[ ] t\n", "- [ ] qt\n")]
+    [InlineData("- [ ] ¦t\n", "- [ ] qt\n")]
+    public void A_task_box_takes_no_caret_and_no_selection(string marked, string expected)
+    {
+        Assert.Equal(expected, Keys(marked, false, "notes.md", Key.CursorLeft, Key.Q));
+        Assert.Equal(expected, Keys(marked, false, "notes.md", Key.Home, Key.Q));
+        Assert.Equal(expected, Keys(marked, false, "notes.md", Key.CursorLeft.WithShift, Key.Q));
+    }
+
     [Fact]
     public void Ctrl_W_in_a_narrow_wrapped_paragraph_keeps_the_viewport_stable()
     {

@@ -1,0 +1,12 @@
+{
+  "id": "scratchpad-empty-item-enter-twice",
+  "document": "scratchpad-lists.adoc",
+  "steps": [
+    {"key": "Enter", "expect": {"cursor": "TextCursor", "offset": 2}},
+    {"key": "Down", "expect": {"text": "* alpha\n* beta\n\nAfter the list.", "offset": 10, "caretX": 7, "caretY": 4}},
+    {"key": "End", "expect": {"text": "* alpha\n* beta\n\nAfter the list.", "offset": 14, "caretX": 11, "caretY": 4}},
+    {"key": "Enter", "expect": {"text": "* alpha\n* beta\n* {empty}\n\nAfter the list.", "offset": 17, "caretX": 7, "caretY": 5}},
+    {"key": "Enter", "expect": {"text": "* alpha\n* beta\n\n\n\nAfter the list.", "offset": 16, "caretX": 5, "caretY": 6}},
+    {"type": "x", "expect": {"text": "* alpha\n* beta\n\nx\n\nAfter the list.", "offset": 17, "caretX": 6, "caretY": 6}}
+  ]
+}

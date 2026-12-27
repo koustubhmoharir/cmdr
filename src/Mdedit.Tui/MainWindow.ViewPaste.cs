@@ -177,7 +177,7 @@ internal sealed partial class MainWindow
 
         if (IsAsciidoc && ProtectedAsciidoc()) return;
         ViewEditResult result = IsAsciidoc
-            ? AsciidocEditing.Replace(FormattedSource, selection.Start, selection.End, string.Empty).ChangeOf(_view.Document.Text)
+            ? RemoveAsciidocSelection(selection.Start, selection.End).ChangeOf(_view.Document.Text)
             : _view.ReplaceMarkdownSelection(selection, string.Empty);
         if (result is not ViewEditResult.Replacement edit)
         {

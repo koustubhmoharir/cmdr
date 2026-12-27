@@ -13,11 +13,26 @@ internal sealed partial class MainWindow
         if (!sourceCells.IsDefault && cell.Row >= 0 && cell.Row < sourceCells.Length &&
             cell.Column >= 0 && cell.Column < sourceCells[cell.Row].Length && sourceCells[cell.Row][cell.Column] is { } source)
         {
-            range = new(source.Start, source.End);
+            // The spaces typed after the cell's text are the cell's too while the caret holds them.
+            int end = HasPendingPrefix && _prefixOffset > source.End &&
+                _view.Document.Text.AsSpan(source.End, _prefixOffset - source.End).IndexOfAnyExcept(' ') < 0 ? _prefixOffset : source.End;
+            range = new(source.Start, end);
             return true;
         }
         range = null!;
         return false;
+    }
+
+    // AsciiDoc trims a cell, so the spaces typed at its end are drawn at the caret, which stays in the cell.
+    private (RenderedView.TableCell Cell, int Count)? _cellSpaces;
+
+    private void ShowCellSpaces(RenderedView.TableCell cell, int count, int caret)
+    {
+        var block = _view.Document.Blocks[cell.Block];
+        var ends = block.Table!.Rows[cell.Row].ContentEnds;
+        if (ends[cell.Column] == Core.Render.Cell.Synthetic) _view.PlaceTableCell(cell.Block, cell.Row, cell.Column);
+        else _view.PlaceCaret(block.Start + ends[cell.Column], null);
+        ActivateEmptyPosition(caret, new string(' ', count));
     }
 
     private void OpenAsciidocTableSource(RenderedView.TableCell cell)
@@ -95,42 +110,60 @@ internal sealed partial class MainWindow
 
     private bool TryAsciidocTableText(int start, int end, string typed, bool paste)
     {
+        if (RefusedBesideCells()) return true;
         if (_view.TableCellAtCaret() is not { } cell) return false;
         if (!TryAsciidocCell(cell, out var range) || start < range.Start || end > range.End)
         {
             OpenAsciidocTableSource(cell);
             return true;
         }
-        if (paste) typed = typed.Split(['\r', '\n'])[0];
+        if (paste)
+        {
+            if (CellLine(typed) is not { } line) return true;
+            typed = line;
+        }
         var style = TypingStateCurrent() ? _asciidocStyle : null;
+        if (!paste && typed == " " && start == end && start >= range.End)
+            _cellSpaces = (cell, HasPendingPrefix ? _emptyPosition!.DisplayText.Length + 1 : 1);
         var plan = AsciidocEditing.Replace(FormattedSource, start, end, AsciidocTables.Escape(typed), style, paste);
-        WriteAsciidoc(plan, RunKind.Typing, typed == " ", paste || start != end);
+        WriteAsciidoc(AsciidocTables.Separate(plan, _view.Document.Text, range, end), RunKind.Typing, typed == " ", paste || start != end);
+        _cellSpaces = null;
         return true;
+    }
+
+    /// <summary>The text as a cell's one line, or null, with the reason shown.</summary>
+    private string? CellLine(string text)
+    {
+        string? line = AsciidocTables.OneLine(text);
+        if (line is null) ShowMessage(EditMessages.CellOneLine, error: true);
+        return line;
     }
 
     private RenderedView.TableCell? CommitAsciidocCell(string text, RenderedView.TableCell cell)
     {
         if (!TryAsciidocCell(cell, out var range)) { OpenAsciidocTableSource(cell); return null; }
         string source = _view.Document.Text;
-        string replacement = AsciidocTables.Escape(text.Split(['\r', '\n'])[0]);
+        if (CellLine(text) is not { } line) return null;
+        string replacement = AsciidocTables.Escape(line);
         if (source[range.Start..range.End] == replacement) return cell;
         var plan = new AsciidocPlan(source.Remove(range.Start, range.End - range.Start).Insert(range.Start, replacement), range.Start + replacement.Length);
-        WriteAsciidoc(plan, RunKind.Structure, separate: true);
+        WriteAsciidoc(AsciidocTables.Separate(plan, source, range, range.End), RunKind.Structure, separate: true);
         _view.PlaceTableCell(cell.Block, cell.Row, cell.Column);
         return cell;
     }
 
     private bool HandleAsciidocTableEdit(Key key)
     {
-        if (_view.TableCellAtCaret() is not { } cell) return false;
-        if (key == Key.Enter.WithShift)
+        bool enter = key == Key.Enter;
+        bool shiftEnter = key == Key.Enter.WithShift;
+        bool backward = key == Key.Backspace || key == Key.Backspace.WithCtrl || key == Key.W.WithCtrl;
+        bool forward = key == Key.Delete || key == Key.Delete.WithCtrl;
+        if (_view.TableCellAtCaret() is not { } cell) return (enter || shiftEnter || backward || forward) && RefusedBesideCells();
+        if (shiftEnter)
         {
             OpenAsciidocTableSource(cell);
             return true;
         }
-        bool enter = key == Key.Enter;
-        bool backward = key == Key.Backspace || key == Key.Backspace.WithCtrl || key == Key.W.WithCtrl;
-        bool forward = key == Key.Delete || key == Key.Delete.WithCtrl;
         if (!enter && !backward && !forward) return false;
         if (!TryAsciidocCell(cell, out var range)) { OpenAsciidocTableSource(cell); return true; }
         var block = _view.Document.Blocks[cell.Block];
@@ -151,6 +184,15 @@ internal sealed partial class MainWindow
         }
         int start = _view.SelectionRange?.Start ?? AsciidocCaret;
         int end = _view.SelectionRange?.End ?? start;
+        if (backward && start == end && HasPendingPrefix)
+        {
+            // One of the held spaces goes; the ones left stay held.
+            int left = _emptyPosition!.DisplayText.Length - 1;
+            if (left > 0) _cellSpaces = (cell, left);
+            WriteAsciidoc(RemoveAsciidocSelection(start - 1, end), RunKind.Backspace);
+            _cellSpaces = null;
+            return true;
+        }
         if (start < range.Start || end > range.End) { OpenAsciidocTableSource(cell); return true; }
         if (start == end)
         {
@@ -160,7 +202,31 @@ internal sealed partial class MainWindow
             end = target.End;
         }
         if (start < end)
-            WriteAsciidoc(AsciidocEditing.Replace(FormattedSource, start, end, ""), backward ? RunKind.Backspace : RunKind.Delete, separate: RenderedView.IsWordDeleteKey(key));
+        {
+            WriteAsciidoc(RemoveAsciidocSelection(start, end), backward ? RunKind.Backspace : RunKind.Delete, separate: RenderedView.IsWordDeleteKey(key));
+        }
+        return true;
+    }
+
+    /// <summary>A removed selection or character, its cell kept apart from the delimiter after it as for a deletion key.</summary>
+    private AsciidocPlan RemoveAsciidocSelection(int start, int end)
+    {
+        var plan = AsciidocEditing.Replace(FormattedSource, start, end, "");
+        return _view.TableCellAtCaret() is { } cell && TryAsciidocCell(cell, out var range) && start >= range.Start && end <= range.End
+            ? AsciidocTables.Separate(plan, _view.Document.Text, range, end) : plan;
+    }
+
+    /// <summary>
+    /// Refuses an edit at a caret that is in a table but in no cell, as past a row's last border: what would be written or
+    /// removed there is the table's own markup.
+    /// </summary>
+    private bool RefusedBesideCells()
+    {
+        int at = AsciidocCaret;
+        // A table block runs from its opening delimiter: its title and attributes are not part of it.
+        if (_view.SelectionRange is not null || _view.TableCellAtCaret() is not null ||
+            !_view.Document.Blocks.Any(block => block.Table != null && block.Start <= at && at < block.End)) return false;
+        ShowMessage(EditMessages.NoPlace, error: true);
         return true;
     }
 }

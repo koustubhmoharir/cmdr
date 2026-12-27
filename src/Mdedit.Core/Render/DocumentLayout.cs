@@ -96,23 +96,77 @@ public sealed class DocumentLayout
         int maxEnd = int.MinValue;
         var editableStops = ImmutableDictionary.CreateBuilder<int, (int Line, int Column)>();
 
-        void AddBlank(int offset, int ownerStart)
+        // The stops of a row that has no text: at each space the source line holds from an offset, and after the last one.
+        // An AsciiDoc item that {empty} holds open has that before them: both sides of it are the first stop.
+        DisplayLine Stops(ImmutableArray<Cell>.Builder cells, int from, int ownerStart, int line, int protection = 0)
         {
-            int end = offset;
-            while (end < doc.Text.Length && doc.Text[end] == ' ') end++;
-            var cells = LinePrefix.Gutter().ToBuilder();
             int prefix = cells.Count;
-            int line = lines.Count;
-            for (int at = offset; at < end; at++)
+            int end = from;
+            while (end < doc.Text.Length && doc.Text[end] == ' ') end++;
+            for (int at = from; at <= end; at++)
             {
-                editableStops[at] = (line, cells.Count);
-                cells.Add(new Cell(" ", 1, new CellStyle(StyleRole.Body), at - ownerStart, -1));
+                int offset = at == from ? from - protection : at;
+                editableStops[offset] = editableStops[at] = (line, cells.Count);
+                cells.Add(new Cell(" ", 1, new CellStyle(StyleRole.Body), offset - ownerStart, -1));
             }
-            editableStops[end] = (line, cells.Count);
-            cells.Add(new Cell(" ", 1, new CellStyle(StyleRole.Body), end - ownerStart, -1));
-            var row = cells.ToImmutable();
-            lines.Add(new DisplayLine(row, end - ownerStart, false, prefix) { EditableBlank = true });
-            columns.Add(BlockLayout.ColumnsOf(row));
+            return new DisplayLine(cells.ToImmutable(), (end == from ? from - protection : end) - ownerStart, false, prefix)
+            {
+                EditableBlank = true,
+            };
+        }
+
+        // A blank source line. Its quote markers are drawn as bars; the new line of a hard break is indented as its block is.
+        void AddBlank(int offset, int ownerStart, RenderBlock? broken = null)
+        {
+            var cells = LinePrefix.Gutter().ToBuilder();
+            int content = offset;
+            if (broken != null)
+            {
+                var containers = LinePrefix.Containers(broken, showMarker: false);
+                cells.AddRange(containers);
+                int limit = Math.Min(doc.Text.Length, offset + LinePrefix.Width(containers));
+                while (content < limit && doc.Text[content] is ' ' or '\t' or '>') content++;
+            }
+            else
+            {
+                while (QuoteMarkerEnd(doc.Text, content) is int after)
+                {
+                    cells.AddRange(SyntheticCell.Text("│ ", StyleRole.QuoteBar));
+                    content = after;
+                }
+            }
+            var row = Stops(cells, content, ownerStart, lines.Count);
+            lines.Add(row);
+            columns.Add(BlockLayout.ColumnsOf(row.Cells));
+        }
+
+        // A list item with no text yet: its row has the stop where the text would be written.
+        void AddEmptyStop(RenderBlock block)
+        {
+            // A task box is not text, and neither is the space the editing projection shows after it.
+            static bool Text(Cell c) => c.IsMapped && c.Style.Role != StyleRole.TaskBox && c.Text != " ";
+            if (block.Kind != BlockKind.Paragraph && !(asciidoc && block.Kind == BlockKind.Heading) || block.Runs.Any(run => run.Cells.Any(Text))) return;
+            int at = block.End, protection = 0;
+            if (asciidoc)
+            {
+                if (!doc.Text.AsSpan(0, at).EndsWith("{empty}")) return;
+                protection = "{empty}".Length;
+            }
+            else
+            {
+                if (block.Containers is not [.., { Kind: ContainerKind.BulletItem or ContainerKind.OrderedItem }]) return;
+                if (at > 0 && at < doc.Text.Length && doc.Text[at] == ' ' && doc.Text[at - 1] != ' ') at++;
+                // A marker with no space after it has no place for text yet.
+                if (at == 0 || doc.Text[at - 1] is not (' ' or '\t')) return;
+            }
+            DisplayLine drawn = lines[^1];
+            var cells = drawn.Cells.IsEmpty ? LinePrefix.Gutter().ToBuilder()
+                : drawn.Cells.Where(c => !(c.IsMapped && c.Text == " " && block.Start + c.Offset >= at - 1)).ToImmutableArray().ToBuilder();
+            lines[^1] = Stops(cells, at, block.Start, lines.Count - 1, protection);
+            // The space after a task box is drawn but stands for no cell: before it the caret is where the text goes too.
+            int space = at - protection - 1;
+            if (space > 0 && doc.Text[space] == ' ' && doc.Text[space - 1] == ']') editableStops[space] = editableStops[at];
+            columns[^1] = BlockLayout.ColumnsOf(lines[^1].Cells);
         }
 
         void AddSeparator(RenderBlock owner, RenderBlock next)
@@ -122,22 +176,27 @@ public sealed class DocumentLayout
             columns.Add(BlockLayout.ColumnsOf(separator));
         }
 
-        void AddGap(RenderBlock owner, RenderBlock? next, bool showBlanks)
+        // The rows between a block and the next one. Items of a tight list have no separator, only the new line of a hard break,
+        // unless there are blank lines enough for an empty paragraph between them.
+        void AddGap(RenderBlock owner, RenderBlock? next, bool showBlanks, bool separate = true)
         {
             int start = GapStart(doc.Text, owner.End);
             int end = next == null ? doc.Text.Length : PhysicalLineStart(doc.Text, next.Start);
             var breaks = showBlanks ? Breaks(doc.Text, start, end) : null;
-            int count = breaks?.Count ?? 0;
             int first = 0;
-            if (count > 0 && IsHardBreak(doc.Text, start, owner, asciidoc))
+            // The new line of a hard break belongs to the paragraph, also where markup follows it, such as a closing
+            // delimiter. Lay out the remaining gap exactly as it will appear once this line contains text.
+            if (showBlanks && IsHardBreak(doc.Text, start, owner, asciidoc) &&
+                BlankLineAfter(doc.Text, start) is int broken && (next == null || broken < end))
             {
-                // The hard break belongs to the paragraph. Lay out the remaining
-                // gap exactly as it will appear once this line contains text.
-                AddBlank(breaks![first++], owner.Start);
-                count--;
+                AddBlank(broken, owner.Start, owner);
+                first = 1;
             }
+            int count = (breaks?.Count ?? first) - first;
 
-            if (next != null || count >= 2) AddSeparator(owner, next ?? owner);
+            if (!separate && count < 4) return;
+            if (next != null || count >= 2)
+                AddSeparator(owner, count > 0 && QuoteMarkerEnd(doc.Text, breaks![first]) != null ? owner : next ?? owner);
             if (breaks == null) return;
 
             // A paragraph starts after two line endings. Reserve the separator
@@ -148,7 +207,7 @@ public sealed class DocumentLayout
         }
 
         if (editable && doc.Blocks.IsEmpty && doc.Text.Length > 0 &&
-            doc.Text.All(ch => ch is ' ' or '\r' or '\n'))
+            doc.Text.All(ch => ch is ' ' or '>' or '\r' or '\n'))
         {
             var breaks = Breaks(doc.Text, 0, doc.Text.Length);
             if (breaks != null)
@@ -168,6 +227,26 @@ public sealed class DocumentLayout
                 if (leading.Count >= 2) AddSeparator(doc.Blocks[0], doc.Blocks[0]);
             }
         }
+
+        // The empty new line of a hard break reads as a blank line, which makes a Markdown list loose until text is
+        // typed there. A list with no other blank line keeps its items together.
+        bool InItem(int index) => doc.Blocks[index].Containers.Any(c => c.Kind is ContainerKind.BulletItem or ContainerKind.OrderedItem);
+        bool OnlyBreaksLoosen(int low, int high)
+        {
+            bool broken = false;
+            for (int i = low; i < high; i++)
+            {
+                RenderBlock owner = doc.Blocks[i];
+                int start = GapStart(doc.Text, owner.End);
+                int count = Breaks(doc.Text, start, PhysicalLineStart(doc.Text, doc.Blocks[i + 1].Start))?.Count ?? 0;
+                bool breaks = count == 2 && IsHardBreak(doc.Text, start, owner, asciidoc);
+                if (count > 1 && !breaks) return false;
+                broken |= breaks;
+            }
+            return broken;
+        }
+        // A run of item blocks is looked at once: up to where it has been, and up to where it stays together.
+        int checkedThrough = -1, joinedThrough = -1;
 
         for (int index = 0; index < doc.Blocks.Length; index++)
         {
@@ -189,6 +268,7 @@ public sealed class DocumentLayout
                 blocks.Add(layout);
                 lines.AddRange(layout.Lines);
                 columns.AddRange(layout.Columns);
+                if (editable && folds.FoldedLines[index] == null) AddEmptyStop(block);
                 // The insertion stop after the final grapheme has no cell of its own.
                 // Index it alongside blank rows so a gap of any size cannot redirect
                 // the caret to the first mapped character of the following block.
@@ -203,8 +283,17 @@ public sealed class DocumentLayout
                         if (last < 0) continue;
                         int at = block.Start + cells[last].Offset;
                         int end = at + SourceCells.Length(doc, at);
-                        if (end > at && (end == doc.Text.Length || doc.Text[end] is '\r' or '\n'))
+                        if (end > at && EndsLine(doc.Text, end, asciidoc))
+                        {
                             editableStops[end] = (firstLines[index] + row, layout.Columns[row][^1] + cells[^1].Width);
+                            // A click past the text stays before a hard break's marker.
+                            lines[firstLines[index] + row] = lines[firstLines[index] + row] with { Anchor = end - block.Start };
+                        }
+                        // What is left of the source line is markup, such as a closing mark: its offsets are at the end too.
+                        for (int hidden = end + 1; end > at && hidden <= block.End && doc.Text[hidden - 1] is not ('\r' or '\n'); hidden++)
+                        {
+                            editableStops.TryAdd(hidden, (firstLines[index] + row, layout.Columns[row][^1] + cells[^1].Width));
+                        }
                         break;
                     }
                 }
@@ -217,9 +306,21 @@ public sealed class DocumentLayout
                 {
                     if (showBlanks) AddGap(block, null, true);
                 }
-                else if (!(block.Tight && doc.Blocks[next].Tight))
+                else
                 {
-                    AddGap(block, doc.Blocks[next], showBlanks);
+                    bool together = block.Tight && doc.Blocks[next].Tight || index < joinedThrough;
+                    if (!together && editable && index > checkedThrough && InItem(index) && InItem(next))
+                    {
+                        int low = index;
+                        while (low > 0 && InItem(low - 1)) low--;
+                        for (checkedThrough = next; checkedThrough + 1 < doc.Blocks.Length && InItem(checkedThrough + 1);) checkedThrough++;
+                        if (OnlyBreaksLoosen(low, checkedThrough))
+                        {
+                            together = true;
+                            joinedThrough = checkedThrough;
+                        }
+                    }
+                    AddGap(block, doc.Blocks[next], showBlanks, separate: !together);
                 }
             }
 
@@ -241,7 +342,33 @@ public sealed class DocumentLayout
             editableStops.ToImmutable());
     }
 
-    // Gap offsets are physical line starts, including CRLF as one break. Non-whitespace indicates hidden markup.
+    // Where the next line starts, when it holds no text.
+    private static int? BlankLineAfter(string text, int at)
+    {
+        int line = text.IndexOf('\n', at) + 1;
+        if (line == 0) return null;
+        int end = text.AsSpan(line).IndexOfAny('\r', '\n');
+        var rest = end < 0 ? text.AsSpan(line) : text.AsSpan(line, end);
+        return rest.IndexOfAnyExcept(' ', '\t', '>') < 0 ? line : null;
+    }
+
+    // Whether nothing but a hard break's marker is between an offset and the end of its line.
+    private static bool EndsLine(string text, int at, bool asciidoc)
+    {
+        int end = text.AsSpan(at).IndexOfAny('\r', '\n');
+        var rest = end < 0 ? text.AsSpan(at) : text.AsSpan(at, end);
+        return rest.IsEmpty || rest.SequenceEqual(asciidoc ? " +" : "\\");
+    }
+
+    // Where a quote marker and its space end, when one comes next on the line.
+    private static int? QuoteMarkerEnd(string text, int at)
+    {
+        while (at < text.Length && text[at] is ' ' or '\t') at++;
+        if (at >= text.Length || text[at] != '>') return null;
+        return at + 1 < text.Length && text[at + 1] == ' ' ? at + 2 : at + 1;
+    }
+
+    // Gap offsets are physical line starts, including CRLF as one break. Anything but blanks and quote markers is hidden markup.
     private static List<int>? Breaks(string text, int start, int end)
     {
         if (start < 0 || end < start || end > text.Length) return null;
@@ -250,7 +377,7 @@ public sealed class DocumentLayout
         {
             if (text[i] == '\r' && i + 1 < end && text[i + 1] == '\n') { result.Add(i + 2); i++; }
             else if (text[i] == '\n') result.Add(i + 1);
-            else if (text[i] != ' ' && text[i] != '\t') return null;
+            else if (text[i] is not (' ' or '\t' or '>')) return null;
         }
         return result;
     }
@@ -368,7 +495,7 @@ public sealed class DocumentLayout
     }
 
     /// <summary>
-    /// Editable layouts resolve exact insertion stops on blank rows and at prose line ends first.
+    /// Editable layouts resolve insertion stops on blank rows and at the ends of prose blocks, hidden markup included, first.
     /// Otherwise use the first cell with exactly that source offset, then the
     /// first mapped cell with a greater offset, so that a caret on markup lands on the text after it; otherwise the end of the
     /// last line. An empty document is (0, 0).

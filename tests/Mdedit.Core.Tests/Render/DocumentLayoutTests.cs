@@ -250,4 +250,64 @@ public sealed class DocumentLayoutTests
 
         return directory ?? throw new InvalidOperationException("Cmdr.slnx was not found above the test assembly.");
     }
+
+    [Theory]
+    [InlineData("- one\n- ¦\n- two\n", "1,4")]
+    [InlineData("- one\r\n- ¦\r\n- two\r\n", "1,4")]
+    [InlineData("1. one\n2. ¦\n", "1,5")]
+    [InlineData("- [ ] ¦\n", "0,8")]
+    [InlineData("- a\n  - b\n  - ¦\n", "2,6")]
+    [InlineData("> ¦\n", "0,4")]
+    [InlineData("> one\n>\n> ¦\n", "2,4")]
+    [InlineData("- one\\\n  ¦\n- two\n", "1,4")]
+    [InlineData("> one\\\n> ¦\n", "1,4")]
+    public void An_empty_item_quote_line_and_broken_line_are_editing_stops(string marked, string position) =>
+        IsStop(marked, position, false);
+
+    [Theory]
+    [InlineData("* one\n* ¦{empty}\n* two\n", "1,4")]
+    [InlineData("* one\r\n* ¦{empty}\r\n", "1,4")]
+    [InlineData(". one\n. ¦{empty}\n", "1,5")]
+    [InlineData("* one +\n¦\n* two\n", "1,4")]
+    [InlineData("o¦ +\n\n\na\n", "0,3")]
+    public void Asciidoc_empty_positions_are_editing_stops(string marked, string position) => IsStop(marked, position, true);
+
+    [Theory]
+    [InlineData("- [ ] ", false)]
+    [InlineData("- a\n- [x] \n- b", false)]
+    [InlineData("* [ ] {empty}", true)]
+    public void Before_the_space_of_an_empty_task_the_caret_is_where_its_text_goes(string source, bool asciidoc)
+    {
+        RenderDocument document = asciidoc ? Mdedit.Core.AsciidocSyntax.Instance.Parse(source) : RenderDocument.Parse(source);
+        DocumentLayout layout = DocumentLayout.Build(document, 40, new LayoutCache(), editable: true, asciidoc: asciidoc);
+        int box = source.IndexOf(']');
+        Assert.Equal(layout.PositionOf(box + 2), layout.PositionOf(box + 1));
+    }
+
+    private static void IsStop(string marked, string position, bool asciidoc)
+    {
+        string source = marked.Replace("¦", "");
+        RenderDocument document = asciidoc ? Mdedit.Core.AsciidocSyntax.Instance.Parse(source) : RenderDocument.Parse(source);
+        DocumentLayout layout = DocumentLayout.Build(document, 40, new LayoutCache(), editable: true, asciidoc: asciidoc);
+        var (line, column) = layout.PositionOf(marked.IndexOf('¦'));
+        Assert.Equal(position, $"{line},{column}");
+        Assert.Equal(marked.IndexOf('¦'), layout.OffsetAt(line, column));
+    }
+
+    [Theory]
+    [InlineData("- one\n\n¦\n\n- two\n", false)]
+    [InlineData("* one\n\n¦\n\n* two\n", true)]
+    public void The_empty_paragraph_between_two_items_is_an_editing_stop(string marked, bool asciidoc) => IsStop(marked, "2,2", asciidoc);
+
+    /// <summary>One blank line at its end makes a list loose, and no hard break then has to be looked for twice.</summary>
+    [Fact]
+    public void A_long_loose_list_is_laid_out_in_linear_time()
+    {
+        RenderDocument document = RenderDocument.Parse(string.Concat(Enumerable.Repeat("- a\n", 20_000)) + "\n- b\n");
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+
+        DocumentLayout.Build(document, 40, new LayoutCache(), editable: true);
+
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"{watch.Elapsed}");
+    }
 }

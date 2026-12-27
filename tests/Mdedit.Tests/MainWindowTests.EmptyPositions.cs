@@ -132,6 +132,61 @@ public sealed partial class MainWindowTests
     }
 
     [Theory]
+    [InlineData("- one\n- two", 5, "- one\\\n  x\n- two")]
+    [InlineData("- one\r\n- two", 5, "- one\\\r\n  x\r\n- two")]
+    [InlineData("> one\n\ntwo", 5, "> one\\\n> x\n\ntwo")]
+    [InlineData("> one\n- two", 5, "> one\\\n> x\n- two")]
+    [InlineData("1. one\n2. two", 6, "1. one\\\n   x\n2. two")]
+    [InlineData("one **code** two", 8, "one **co  \nxde** two")]
+    [InlineData("**one**", 5, "**one**\\\nx")]
+    public void ShiftEnter_carries_the_containers_and_undoes(string source, int caret, string expected)
+    {
+        Run(Opened("notes.md", source), 80, 12,
+            (_, w) => w.View.PlaceCaret(caret, null),
+            (_, w) => w.NewKeyDownEvent(Key.Enter.WithShift),
+            (_, w) => w.NewKeyDownEvent(Key.X),
+            (_, w) =>
+            {
+                Assert.Equal(expected, w.Editor.Buffer.Text);
+                w.NewKeyDownEvent(Key.Z.WithCtrl);
+                w.NewKeyDownEvent(Key.Z.WithCtrl);
+                Assert.Equal(source, w.Editor.Buffer.Text);
+                Assert.Equal(caret, w.View.CursorOffset);
+            });
+    }
+
+    [Theory]
+    [InlineData("- one\n- two", 5)]
+    [InlineData("> one\r\n\r\ntwo", 5)]
+    public void Backspace_after_ShiftEnter_in_a_container_removes_the_break(string source, int caret)
+    {
+        Run(Opened("notes.md", source), 80, 12,
+            (_, w) => w.View.PlaceCaret(caret, null),
+            (_, w) => w.NewKeyDownEvent(Key.Enter.WithShift),
+            (_, w) => w.NewKeyDownEvent(Key.Backspace),
+            (_, w) => Assert.Equal(source, w.Editor.Buffer.Text));
+    }
+
+    [Theory]
+    [InlineData("a **one** b", 5, "a **o**\n\n**xne** b")]
+    [InlineData("a **one** b\r\n", 5, "a **o**\r\n\r\n**xne** b\r\n")]
+    public void Enter_inside_bold_is_one_undo_step(string source, int caret, string expected)
+    {
+        Run(Opened("notes.md", source), 80, 12,
+            (_, w) => w.View.PlaceCaret(caret, null),
+            (_, w) => w.NewKeyDownEvent(Key.Enter),
+            (_, w) => w.NewKeyDownEvent(Key.X),
+            (_, w) =>
+            {
+                Assert.Equal(expected, w.Editor.Buffer.Text);
+                w.NewKeyDownEvent(Key.Z.WithCtrl);
+                w.NewKeyDownEvent(Key.Z.WithCtrl);
+                Assert.Equal(source, w.Editor.Buffer.Text);
+                Assert.Equal(caret, w.View.CursorOffset);
+            });
+    }
+
+    [Theory]
     [InlineData("\n")]
     [InlineData("\r\n")]
     public void Backspace_on_hard_break_row_removes_its_marker(string nl)
@@ -346,5 +401,67 @@ public sealed partial class MainWindowTests
                 Assert.Equal(5, w.View.BlankCaret);
                 Assert.Null(w.View.Pending);
             });
+    }
+
+    [Theory]
+    [InlineData("- one\n- ¦\n- two\n", "- one\n- x\n- two\n")]
+    [InlineData("- one\r\n- ¦\r\n- two\r\n", "- one\r\n- x\r\n- two\r\n")]
+    [InlineData("> one\n>\n> ¦\n> two\n", "> one\n>\n> x\n>\n> two\n")]
+    public void Clicking_an_empty_line_and_redrawing_keep_its_stop(string marked, string expected)
+    {
+        string source = marked.Replace("¦", "");
+        Run(Opened("a.md", source), 60, 14, (_, window) => window.View.PlaceCaret(0, null), (_, window) =>
+        {
+            window.View.PlaceCaret(marked.IndexOf('¦'), null);
+            var cursor = window.View.CursorScreenPosition;
+            var spot = new System.Drawing.Point(window.View.CursorColumn, window.View.CursorLine - window.View.TopLine);
+            window.View.PlaceCaret(0, null);
+            window.View.HandleMouse(new Mouse { Flags = MouseFlags.LeftButtonPressed, Position = spot });
+            window.View.HandleMouse(new Mouse { Flags = MouseFlags.LeftButtonReleased, Position = spot });
+            window.View.SetNeedsLayout();
+            Assert.Equal(cursor, window.View.CursorScreenPosition);
+            window.NewKeyDownEvent(Key.X);
+            Assert.Equal(expected, window.Editor.Buffer.Text);
+        });
+    }
+
+    public static TheoryData<string, string, string> EmptiedItems => new()
+    {
+        { "a.md", "- a\n- b\n- x¦\n\nAfter.\n", "- a\n- b\n- ¦\n\nAfter.\n" },
+        { "a.md", "- a\r\n- x¦\r\n\r\nAfter.\r\n", "- a\r\n- ¦\r\n\r\nAfter.\r\n" },
+        { "a.md", "- a\n- x¦\n- b\n", "- a\n- ¦\n- b\n" },
+        { "a.md", "- x¦\n- b\n", "- ¦\n- b\n" },
+        { "a.md", "- x¦\n", "- ¦\n" },
+        { "a.md", "- a\n- *x¦*\n\nAfter.\n", "- a\n- ¦\n\nAfter.\n" },
+        { "a.md", "1. a\n2. x¦\n\nAfter.\n", "1. a\n2. ¦\n\nAfter.\n" },
+        { "a.md", "- [ ] x¦\n\nAfter.\n", "- [ ] ¦\n\nAfter.\n" },
+        { "a.md", "> - x¦\n\nAfter.\n", "> - ¦\n\nAfter.\n" },
+        { "a.md", "- a\n  - b\n  - x¦\n\nAfter.\n", "- a\n  - b\n  - ¦\n\nAfter.\n" },
+        { "a.md", "- a\n- x¦\n\n## H\n", "- a\n- ¦\n\n## H\n" },
+        { "a.md", "- a\n- x¦\n\n- b\n", "- a\n- ¦\n\n- b\n" },
+        { "a.md", "- a\n- x¦\n```\nc\n```\n", "- a\n- ¦\n```\nc\n```\n" },
+    };
+
+    [Theory]
+    [MemberData(nameof(EmptiedItems))]
+    public void Deleting_the_last_character_of_an_item_leaves_the_empty_item(string name, string marked, string emptied)
+    {
+        string source = marked.Replace("¦", ""), empty = emptied.Replace("¦", "");
+        Run(Opened(name, source), 60, 14, (_, window) => window.View.PlaceCaret(marked.IndexOf('¦'), null), (_, window) =>
+        {
+            window.NewKeyDownEvent(Key.Backspace);
+            Assert.Equal(empty, window.Editor.Buffer.Text);
+            var cursor = window.View.CursorScreenPosition;
+            bool first = window.View.CursorLine == 0;
+            window.NewKeyDownEvent(first ? Key.CursorRight : Key.CursorLeft);
+            window.NewKeyDownEvent(first ? Key.CursorLeft : Key.CursorRight);
+            Assert.Equal(cursor, window.View.CursorScreenPosition);
+            window.NewKeyDownEvent(Key.Y);
+            Assert.Equal(emptied.Replace("¦", "y"), window.Editor.Buffer.Text);
+            window.NewKeyDownEvent(Key.Z.WithCtrl);
+            Assert.Equal(empty, window.Editor.Buffer.Text);
+            window.NewKeyDownEvent(Key.Z.WithCtrl);
+            Assert.Equal(source, window.Editor.Buffer.Text);
+        });
     }
 }

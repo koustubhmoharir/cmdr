@@ -132,4 +132,16 @@ public sealed class PasteTests
     {
         Assert.Equal(string.Empty, EditCase.Refusal(ViewEdit.Paste(RenderDocument.Parse("ab"), 1, 1, string.Empty)));
     }
+    [Theory]
+    [InlineData("* ¦[ ] o", "* [ ] a\n  b¦o")]
+    [InlineData("- [¦ ] o", "- [ ] a\n  b¦o")]
+    [InlineData("- [ ¦] \\*o", "- [ ] a\n  b¦\\*o")]
+    public void Lines_pasted_at_a_task_box_follow_it(string before, string after)
+    {
+        var doc = RenderDocument.Parse(before.Replace("¦", ""));
+        int at = before.IndexOf('¦');
+        var edit = Assert.IsType<ViewEditResult.Replacement>(ViewEdit.Paste(doc, at, at, "a\nb", null));
+        Assert.Equal(after, doc.Text.Remove(edit.Start, edit.Length).Insert(edit.Start, edit.Text).Insert(edit.Caret, "¦"));
+    }
+
 }

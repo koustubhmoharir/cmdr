@@ -1,7 +1,7 @@
 namespace Mdedit.Core.Editing;
 
 /// <summary>The messages of the refused rendered-view edits.</summary>
-internal static class EditMessages
+public static class EditMessages
 {
     /// <summary>An edit that would change the structure or the visible text, or that the verification could not confirm.</summary>
     public const string CantEdit = "Can't edit this here; Alt+E edits the source";

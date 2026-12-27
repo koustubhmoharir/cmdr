@@ -1,0 +1,11 @@
+{
+  "id": "scratchpad-shift-enter-in-item",
+  "document": "scratchpad-lists.adoc",
+  "steps": [
+    {"key": "Enter", "expect": {"cursor": "TextCursor", "offset": 2}},
+    {"key": "Right", "expect": {"text": "* alpha\n* beta\n\nAfter the list.", "offset": 3, "caretX": 8, "caretY": 3}},
+    {"key": "Right", "expect": {"text": "* alpha\n* beta\n\nAfter the list.", "offset": 4, "caretX": 9, "caretY": 3}},
+    {"key": "ShiftEnter", "expect": {"text": "* al\npha\n* beta\n\nAfter the list.", "offset": 5, "caretX": 7, "caretY": 4}},
+    {"type": "x", "expect": {"text": "* al\nxpha\n* beta\n\nAfter the list.", "offset": 6, "caretX": 8, "caretY": 4}}
+  ]
+}

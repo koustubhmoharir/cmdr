@@ -22,6 +22,11 @@ internal sealed partial class MainWindow
                     return true;
                 }
             }
+            if (block.Kind == BlockKind.Code && OnOpeningDelimiter(block, from))
+            {
+                ShowMessage(EditMessages.NoPlace, error: true);
+                return true;
+            }
             foreach (var run in block.Runs)
             {
                 if (run.IncludeOffset is not int offset) continue;
@@ -38,6 +43,15 @@ internal sealed partial class MainWindow
         return false;
     }
 
+    // Whether an offset is on a line of a code block above its first line of code: a delimiter or an attribute line.
+    private bool OnOpeningDelimiter(RenderBlock block, int at)
+    {
+        var code = block.Runs.SelectMany(run => run.Cells).FirstOrDefault(c => c.IsMapped);
+        string text = _view.Document.Text;
+        int first = block.Start + code.Offset;
+        return code.Text is not null && at >= block.Start && at < text.LastIndexOf('\n', Math.Max(0, first - 1)) + 1;
+    }
+
     private bool HandleAsciidocEdit(Key key)
     {
         bool tab = key == Key.Tab || key == Key.Tab.WithShift;
@@ -52,7 +66,8 @@ internal sealed partial class MainWindow
         }
         if (RenderedView.IsTyping(key))
         {
-            TypeAsciidoc(key.AsRune.ToString(), paste: false);
+            string typed = key.AsRune.ToString();
+            if (!TryTypeAfterLeadingSpace(typed)) TypeAsciidoc(typed, paste: false);
             return true;
         }
         if (HandleAsciidocTableEdit(key)) return true;
@@ -69,18 +84,22 @@ internal sealed partial class MainWindow
     {
         var doc = _view.Document;
         int at = AsciidocCaret;
+        AsciidocPlan? removed = null;
         if (_view.SelectionRange is { } selection)
         {
-            var removal = AsciidocEditing.Replace(FormattedSource, selection.Start, selection.End, "");
-            doc = _syntax.Parse(removal.Text);
-            at = removal.Caret;
+            removed = AsciidocEditing.Replace(FormattedSource, selection.Start, selection.End, "");
+            doc = _syntax.Parse(removed.Text);
+            at = removed.Caret;
         }
-        if (!HasPendingPrefix && _view.BlankCaret is { } blank)
+        if (!HasPendingPrefix && _view.BlankCaret is { } blank && EmptyPrefix(blank) == null)
         {
             ExtendBlank(blank);
             return;
         }
-        var plan = AsciidocStructure.Enter(doc, at, hard);
+        // Shift+Enter in a heading or an empty item is Enter.
+        hard &= !doc.Blocks.Any(b => b.Kind == BlockKind.Heading && b.Start <= at && at <= b.End) &&
+            AsciidocStructure.EmptyPrefix(doc.Text, at, asciidoc: true) is null;
+        var plan = AsciidocStructure.Enter(_view.Document, doc, at, hard, removed);
         if (plan == null && (HasEmptyPosition || doc.Blocks.IsEmpty))
         {
             string nl = _editor.LineBreak;
@@ -92,7 +111,8 @@ internal sealed partial class MainWindow
             return;
         }
         WriteAsciidoc(plan, hard ? RunKind.Structure : RunKind.ParagraphSplit, separate: true);
-        if (_view.InsertionOffset != plan.Caret)
+        // A plan whose text was tidied up as it was written has offsets that no longer hold.
+        if (!hard && _view.Document.Text == plan.Text && _view.InsertionOffset != plan.Caret)
         {
             int line = plan.Caret == 0 ? 0 : plan.Text.LastIndexOf('\n', plan.Caret - 1) + 1;
             string prefix = plan.Text[line..plan.Caret];
@@ -102,7 +122,16 @@ internal sealed partial class MainWindow
 
     private void DeleteAsciidoc(bool backward, bool word)
     {
-        if (HasEmptyPosition)
+        if (backward && !word && _view.SelectionRange == null && _brought is var (typed, caret, without, before) &&
+            ReferenceEquals(typed, _view.Document) && caret == _view.InsertionOffset)
+        {
+            ApplyViewEdit(new AsciidocPlan(without, before).ChangeOf(typed.Text), RunKind.Backspace, null, false);
+            EndRun();
+            return;
+        }
+        // An empty heading has a place to type in, and Backspace there takes its marker.
+        if (HasEmptyPosition && !(backward && AsciidocStructure.MarkedAt(_view.Document, AsciidocCaret) != null &&
+            AsciidocStructure.ItemAt(_view.Document, AsciidocCaret) == null))
         {
             // A new line may start with an AsciiDoc list marker. Only the host that
             // wrote it knows where its source ends.
@@ -121,6 +150,12 @@ internal sealed partial class MainWindow
         if (word) range ??= _view.WordRange(!backward);
         range ??= _view.CharacterRange(backward);
         if (range is not { } span || span.Start >= span.End) return;
+        if (_view.Document.Blocks.Any(b => b.Runs.SelectMany(run => run.Cells).Any(c =>
+                c.Style.Role == StyleRole.TaskBox && b.Start + c.Offset >= span.Start && b.Start + c.Offset < span.End)))
+        {
+            ShowMessage(EditMessages.CantEdit, error: true);
+            return;
+        }
         var plan = AsciidocEditing.Replace(FormattedSource, span.Start, span.End, "");
         WriteAsciidoc(plan, backward ? RunKind.Backspace : RunKind.Delete, separate: separate);
     }

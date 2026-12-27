@@ -1,0 +1,11 @@
+{
+  "id": "scratchpad-empty-item-space-first",
+  "document": "scratchpad-lists.adoc",
+  "steps": [
+    {"key": "Enter", "expect": {"cursor": "TextCursor", "offset": 2}},
+    {"key": "End", "expect": {"text": "* alpha\n* beta\n\nAfter the list.", "offset": 7, "caretX": 12, "caretY": 3}},
+    {"key": "Enter", "expect": {"text": "* alpha\n* {empty}\n* beta\n\nAfter the list.", "offset": 10, "caretX": 7, "caretY": 4}},
+    {"type": " ", "expect": {"text": "* alpha\n* {empty} \n* beta\n\nAfter the list.", "offset": 18, "caretX": 8, "caretY": 4}},
+    {"type": "x", "expect": {"text": "* alpha\n* {empty} x\n* beta\n\nAfter the list.", "offset": 19, "caretX": 8, "caretY": 4}}
+  ]
+}

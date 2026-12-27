@@ -18,12 +18,13 @@ public sealed class EditableText
     private readonly Mark[] formats;
     private readonly int start;
     private readonly string closing;
-    private readonly bool constrainedEdge;
+    // Whether a span that needs a word boundary touches the run's start, and its end.
+    private readonly (bool Start, bool End) edges;
     private readonly bool asciidoc;
     private readonly int displaced;
 
     private EditableText(object identity, string text, int position, int start, Mark[] formats,
-        string closing, bool constrainedEdge, bool asciidoc)
+        string closing, (bool Start, bool End) edges, bool asciidoc)
     {
         Identity = identity;
         Text = text;
@@ -31,7 +32,7 @@ public sealed class EditableText
         this.start = start;
         this.formats = formats;
         this.closing = closing;
-        this.constrainedEdge = constrainedEdge;
+        this.edges = edges;
         this.asciidoc = asciidoc;
         // A whitespace-adjacent closing delimiter would cease to parse. Keep it before
         // the whitespace in snapshots, while the entire leaf retains its formats.
@@ -46,7 +47,7 @@ public sealed class EditableText
 
     internal static EditableText OutsideEmphasis(string original, string projected, int start, bool before,
         string inserted, int count, InlineStyle style) =>
-        new(new object(), inserted, inserted.Length, before ? start : start + projected.Length, [], "", false, false)
+        new(new object(), inserted, inserted.Length, before ? start : start + projected.Length, [], "", default, false)
         {
             Boundary = new(original, projected, start, before, count, style)
         };
@@ -83,6 +84,7 @@ public sealed class EditableText
     {
         if (previous != null && previous.Caret == caret && previous.Matches(source.Text)) return previous;
         if (caret < 0 || caret > source.Text.Length) return null;
+        caret = EditSite.InsertionOffset(source, caret);
         var block = source.Document.Blocks.FirstOrDefault(b => b.End >= source.From &&
             source.At(Math.Max(b.Start, source.From)) <= caret && source.At(b.End) >= caret);
         if (block is null || block.Kind is not (BlockKind.Paragraph or BlockKind.Heading)) return null;
@@ -94,7 +96,6 @@ public sealed class EditableText
         while (right < lastOffset && value[right] is not ('\n' or '\r')) right++;
         var active = new List<Mark>();
         int closeEnd = caret;
-        bool constrained = false;
         foreach (var span in block.InlineSpans.OrderBy(s => s.OuterEnd - s.OuterStart))
         {
             int outer = Map(span.OuterStart), end = Map(span.OuterEnd);
@@ -103,7 +104,6 @@ public sealed class EditableText
             {
                 if (caret <= outer) right = Math.Min(right, outer);
                 else left = Math.Max(left, end);
-                if ((caret == outer || caret == end) && (asciidoc || span.Kind is InlineSpanKind.Emphasis or InlineSpanKind.Strong)) constrained = true;
                 continue;
             }
             if (caret < first || caret > last || span.Kind is not (InlineSpanKind.Strong or
@@ -114,8 +114,9 @@ public sealed class EditableText
             if (last == closeEnd) closeEnd = end;
         }
         if (left > caret || right < caret || closeEnd > value.Length) return null;
-        return new(new object(), value[left..right], caret - left, left, active.ToArray(),
-            value[caret..closeEnd], constrained, asciidoc);
+        var bounded = block.InlineSpans.Where(s => asciidoc || s.Kind is InlineSpanKind.Emphasis or InlineSpanKind.Strong).ToArray();
+        return new(new object(), value[left..right], caret - left, left, active.ToArray(), value[caret..closeEnd],
+            (bounded.Any(s => Map(s.OuterEnd) == left), bounded.Any(s => Map(s.OuterStart) == right)), asciidoc);
     }
 
     private bool Matches(string source)
@@ -130,14 +131,20 @@ public sealed class EditableText
     public TextTransaction? Insert(string typed)
     {
         if (typed.Length == 0 || typed.Any(c => c is '\r' or '\n' or '\t')) return null;
+        // A space at the start of a format is not read inside its marks: the language adapter writes it outside.
+        if (typed[0] == ' ' && Position == 0 && formats.Any(mark => mark.Start == start)) return null;
         // A separator before the opener restores its original flanking.
         if (Boundary is { Before: true } edge && typed == " ")
         {
-            var next = new EditableText(Identity, Text + typed, Position + 1, start, formats, "", true, false);
+            var next = new EditableText(Identity, Text + typed, Position + 1, start, formats, "", (false, true), false);
             return new(new(Caret, edge.Projected.Length, typed + edge.Original, next.Caret), next);
         }
-        if (!HasUnnormalizedStyle && (typed.Any(c => !char.IsLetterOrDigit(c) && c != ' ') ||
-            constrainedEdge && typed[0] != ' ')) return null;
+        if (!HasUnnormalizedStyle && typed.Any(c => !char.IsLetterOrDigit(c) && c != ' ')) return null;
+        // Text beside literal marks and escapes can change what they are, which the language adapter reads back.
+        // A {empty} beside the caret can be a placeholder, which the adapter replaces.
+        if (asciidoc && (AsciidocEditing.HasMarks(Text) || Text.Contains("{empty}", StringComparison.Ordinal))) return null;
+        // A word put directly against such a span would stop its marks from being read.
+        if (edges.Start && Position == 0 && typed[0] != ' ' || edges.End && Position == Text.Length && typed[^1] != ' ') return null;
         if (typed[0] == ' ' && closing.Length == 0 && (Position == 0 ||
             Text[Position - 1] != ' ' && !char.IsLetterOrDigit(Text[Position - 1]))) return null;
         if (HasUnnormalizedStyle && !asciidoc)
@@ -150,7 +157,7 @@ public sealed class EditableText
     {
         int next = Position + (forward ? 1 : -1);
         if (!HasUnnormalizedStyle || next < Text.Length - displaced || next > Text.Length) return null;
-        return new(Identity, Text, next, start, formats, closing, constrainedEdge, asciidoc);
+        return new(Identity, Text, next, start, formats, closing, edges, asciidoc);
     }
 
     public TextTransaction? Backspace()
@@ -182,7 +189,7 @@ public sealed class EditableText
     {
         string changed = Text.Remove(at, length).Insert(at, inserted);
         var ranges = Array.ConvertAll(formats, m => m with { End = m.End + inserted.Length - length });
-        var after = new EditableText(Identity, changed, at + inserted.Length, start, ranges, closing, false, asciidoc) { Boundary = Boundary };
+        var after = new EditableText(Identity, changed, at + inserted.Length, start, ranges, closing, edges, asciidoc) { Boundary = Boundary };
         // Diff only the affected tail. Identical surrounding source, including authored
         // HTML and alternate delimiter spellings, is never passed through a serializer.
         if (displaced == 0 && after.displaced == 0)

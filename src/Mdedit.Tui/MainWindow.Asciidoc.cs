@@ -85,11 +85,8 @@ internal sealed partial class MainWindow
         }
         else if (plan.Insertions.Count > 0)
         {
-            SourceFragments source = _fragments;
-            foreach (var (at, value, origin) in plan.Insertions)
-                source = source.Replace(at, 0, value, origin);
             WriteReplacement(plan.ChangeOf(old), kind, separate ? null : SharedGroup(kind, !space),
-                space, projection: source);
+                space, projection: plan.ProjectOnto(_fragments));
         }
         else
         {
@@ -105,6 +102,10 @@ internal sealed partial class MainWindow
         ShowStatus();
     }
 
+    // The document as the last typed text that formatted what was there left it, and its caret, text and caret before: Backspace
+    // right there takes the format back with the text.
+    private (RenderDocument Document, int Caret, string Text, int Before)? _brought;
+
     private void TypeAsciidoc(string typed, bool paste)
     {
         if (RefusedOnFoldedHead() || ProtectedAsciidoc()) return;
@@ -113,13 +114,16 @@ internal sealed partial class MainWindow
         var style = TypingStateCurrent() ? _asciidocStyle : null;
         if (paste) typed = typed.ReplaceLineEndings(_editor.LineBreak);
         if (TryAsciidocTableText(start, end, typed, paste)) return;
+        if (start == end && typed == " ") start = end = AsciidocEditing.OutsideOpening(FormattedSource, start);
         if (!paste && start == end && TryEditLeaf(typed, start)) return;
         if (style == null && typed == " " && start == end)
         {
             var before = AsciidocEditing.StyleAt(FormattedSource, start);
             if (before.Bold || before.Italic || before.Color != null) SetTypingStyle(_ => before);
         }
+        string old = _view.Document.Text;
         var plan = AsciidocEditing.Replace(FormattedSource, start, end, typed, style, paste);
         WriteAsciidoc(plan, RunKind.Typing, typed == " ", paste || start != end);
+        _brought = plan.Widened && plan.Literal is null ? (_view.Document, _view.InsertionOffset, old, start) : null;
     }
 }

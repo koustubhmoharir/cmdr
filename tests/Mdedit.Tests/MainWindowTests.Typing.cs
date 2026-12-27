@@ -55,4 +55,29 @@ public sealed partial class MainWindowTests
         Assert.Equal(disableBold, block.InlineSpans.Any(s => s.Kind == InlineSpanKind.Emphasis && block.Start + s.InnerStart <= x && x < block.Start + s.InnerEnd));
     }
 
+    [Theory]
+    [InlineData("* ¦[ ] o\n", "* [ ] xyo\n")]
+    [InlineData("- ¦[ ] o\n", "- [ ] xyo\n")]
+    [InlineData("# \\¦*T\n", "# xy\\*T\n")]
+    public void Typing_at_a_task_box_or_an_escape_lands_outside_it(string before, string after)
+    {
+        Assert.Equal(after, Keys(before, false, "notes.md", Key.X, Key.Y));
+        Assert.Equal(before.Replace("¦", ""), Keys(before, false, "notes.md", Key.X, Key.Z.WithCtrl));
+    }
+
+    [Theory]
+    [InlineData("¦u\n", "#z", "\\#**z**u\n", "#zu", "z")]
+    [InlineData("x ¦u\n", "#zw", "x #**zw**u\n", "x #zwu", "zw")]
+    [InlineData("¦**o\n", "q", null, "q**o", "q")]
+    [InlineData("¦**o\n", "qr", null, "qr**o", "qr")]
+    public void A_typing_style_writes_only_marks_that_read_back(string before, string typed, string? after, string shown, string bold)
+    {
+        string text = Keys(before, false, "notes.md", [Key.B.WithCtrl, .. typed.Select(c => new Key(c))]);
+        if (after is not null) Assert.Equal(after, text);
+        var block = RenderDocument.Parse(text).Blocks.Single();
+        var cells = block.Runs.SelectMany(run => run.Cells).ToArray();
+        Assert.Equal(shown, string.Concat(cells.Select(cell => cell.Text)));
+        Assert.Equal(bold, string.Concat(cells.Where(cell => (cell.Style.Inline & InlineStyle.Strong) != 0).Select(cell => cell.Text)));
+    }
+
 }

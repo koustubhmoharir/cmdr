@@ -140,12 +140,18 @@ public sealed partial class PadEditor
         GridCursor cell => NextCell(cell, back),
         TextCursor { Place.Kind: TextPlaceKind.Item } text => ChangeLevel(text.Place.Row, text.Place.Row, back ? -1 : 1),
         TextCursor { Place.Kind: TextPlaceKind.Cell } text => NextCellInside(text, back),
-        TextCursor text => Indent(text, back),
+        TextCursor text => LevelItems(text, back) ?? Indent(text, back),
         _ => NextBlock(back),
     });
 
     private bool Select(PadCursor cursor)
     {
+        // No caret in formatted text is in a marker.
+        if (cursor is TextCursor { Source: false } caret && caret.Offset == caret.Anchor && Placed(caret, caret.Offset) is var stop)
+        {
+            cursor = caret with { Offset = stop, Anchor = stop };
+        }
+
         if (cursor == Cursor)
         {
             return false;
@@ -492,7 +498,20 @@ public sealed partial class PadEditor
                 }
                 else
                 {
-                    offset = rows.NextBoundary(text, cursor.Offset, forward);
+                    int? stop = null;
+                    for (int at = cursor.Offset; stop is null || stop == cursor.Offset;)
+                    {
+                        int next = rows.NextBoundary(text, at, forward);
+                        if (next == at)
+                        {
+                            return false;
+                        }
+
+                        at = next;
+                        stop = ListStop(cursor, at);
+                    }
+
+                    offset = stop.Value;
                 }
             }
             return Caret(cursor, cursor.Place, offset, extend);
@@ -545,7 +564,21 @@ public sealed partial class PadEditor
             int room = step > 0 ? unit.Rows.Count - 1 - row : row;
             if (count <= room)
             {
-                offset = cursor.Source ? unit.Rows.OffsetAt(row + (step * count), wanted - unit.Left) : unit.Rows.FormattedOffsetAt(row + (step * count), wanted - unit.Left, TextOf(block, place));
+                if (cursor.Source)
+                {
+                    offset = unit.Rows.OffsetAt(row + (step * count), wanted - unit.Left);
+                    break;
+                }
+
+                // A row of a table's or block's structure alone is passed over.
+                int target = row + (step * count);
+                do
+                {
+                    offset = unit.Rows.FormattedOffsetAt(unit.Rows.StopRow(target, step), wanted - unit.Left, TextOf(block, place));
+                    target += step;
+                }
+                while (target >= 0 && target < unit.Rows.Count && OnStructure(cursor, offset));
+
                 break;
             }
 

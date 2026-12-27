@@ -342,7 +342,8 @@ public sealed partial class MainWindowTests : IDisposable
         app.Init("ansi");
         app.Driver!.SetScreenSize(width, height);
         var host = new FakeEditorHost(app);
-        using var window = new MainWindow(file, host, schedule, display: NoLineNumbers());
+        using var window = new MainWindow(file, host, schedule, display: NoLineNumbers(),
+            language: file.Path.EndsWith(".adoc", StringComparison.Ordinal) ? DocumentLanguage.Asciidoc : DocumentLanguage.Markdown);
         host.Window = window;
         window.ShowEditableView();
         window.ActivateSession();

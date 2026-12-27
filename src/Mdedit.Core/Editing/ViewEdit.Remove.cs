@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.RegularExpressions;
 using Mdedit.Core.Render;
 
 namespace Mdedit.Core.Editing;
@@ -25,6 +26,26 @@ public static partial class ViewEdit
         bool item = block.Containers.Length > 0 && IsItem(block.Containers[^1]);
         string shape = BlockMarker(block);
         ImmutableArray<Container> chain = item ? block.Containers[..^1] : block.Containers;
+
+        // An item keeps its marker and its task box, where that reads as the empty item.
+        if (item && block.Kind == BlockKind.Paragraph && block.IsFirstInItem)
+        {
+            int line = LineStart(text, block.Start);
+            int start = line + ItemPrefix.Match(text[line..]).Length, end = block.End;
+            while (end < text.Length && text[end] is not ('\r' or '\n')) end++;
+            var emptied = shapes.SetItem(index, shapes[index] with { Text = string.Empty });
+            string bare = text.Remove(start, end - start);
+            if (CommitText(doc, bare, start, emptied) is ViewEditResult.Replacement kept)
+            {
+                return kept;
+            }
+
+            // Right under a paragraph a bare "-" underlines it as a heading: the blank line a typed item would get goes first.
+            if (line > 0 && CommitText(doc, bare.Insert(line, newline), start + newline.Length, emptied) is ViewEditResult.Replacement apart)
+            {
+                return apart;
+            }
+        }
 
         // A plain paragraph can leave its source-backed empty line in place. Keeping both surrounding
         // separators lets the editable layout map the caret there without a temporary pending block.
@@ -70,6 +91,9 @@ public static partial class ViewEdit
 
         return Refuse(EditMessages.CantEdit);
     }
+
+    // The quote markers, the item marker and a task box before an item's text.
+    private static readonly Regex ItemPrefix = new(@"^[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?", RegexOptions.Compiled);
 
     /// <summary>
     /// The source a removed block's shape keeps: a heading's marker and a task item's box, which a typed character writes back. The

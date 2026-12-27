@@ -20,6 +20,23 @@ public sealed class EditableWhitespaceTests
     }
 
     [Theory]
+    [InlineData(false, "o \nt", "o  t")]
+    [InlineData(true, "o \nt", "o  t")]
+    [InlineData(false, "o \r\nt", "o  t")]
+    [InlineData(true, "*o* \r\nt", "o  t")]
+    [InlineData(true, "o  \np \nt", "o   p  t")]
+    public void Spaces_before_a_soft_line_break_are_shown(bool asciidoc, string source, string shown)
+    {
+        RenderDocument document = asciidoc ? AsciidocSyntax.Instance.Parse(source) : RenderDocument.Parse(source);
+        RenderDocument projected = EditableWhitespace.Project(document, markdown: !asciidoc);
+        Assert.Equal(shown, string.Concat(projected.Blocks[0].Runs.SelectMany(run => run.Cells).Select(cell => cell.Text)));
+        DocumentLayout layout = DocumentLayout.Build(projected, 40, new LayoutCache(), editable: true, asciidoc: asciidoc);
+        int end = source.IndexOfAny(['\r', '\n']);
+        var space = layout.PositionOf(end - 1);
+        Assert.Equal((space.Line, space.Column + 1), layout.PositionOf(end));
+    }
+
+    [Theory]
     [MemberData(nameof(ParagraphEndCases))]
     public void Paragraph_end_stays_after_its_last_glyph_before_blank_lines_and_heading(
         bool asciidoc, string newline, int breaks, string paragraph, string lastGlyph, int glyphWidth, int width)

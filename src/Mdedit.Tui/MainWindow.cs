@@ -1000,11 +1000,12 @@ internal sealed partial class MainWindow : Window, ISearchHost
 
     /// <summary>
     /// The 1-based source line of a view row, for the view's gutter: the line of the row's first mapped cell, or null for a row with no source
-    /// text (see <see cref="RenderedView.SourceOffsetOfRow"/>). Negative rows are above the viewport.
+    /// text (see <see cref="RenderedView.SourceOffsetOfRow"/>). Negative rows are above the viewport. While the buffer is ahead of the view's
+    /// document (the view is then hidden) there is none: the row's offset is one of that document, not of the buffer.
     /// </summary>
     /// <param name="row">The row within the view.</param>
     private int? SourceLineOfRow(int row) =>
-        _view.SourceOffsetOfRow(row) is { } offset ? _editor.Buffer.GetLocation(offset).Line : null;
+        _renderedVersion == _editor.Version && _view.SourceOffsetOfRow(row) is { } offset ? _editor.Buffer.GetLocation(offset).Line : null;
 
     // ----- Search and copy -----
 
