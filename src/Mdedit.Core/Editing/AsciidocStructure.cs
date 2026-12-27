@@ -6,7 +6,10 @@ namespace Mdedit.Core.Editing;
 /// <summary>Plans structural edits to AsciiDoc source at rendered caret positions.</summary>
 public static class AsciidocStructure
 {
-    private static readonly Regex Item = new(@"^(?<indent>[ \t]*)(?<marker>\*+|\.+|[0-9]+\.|-|[^\r\n:]+::)(?<space>[ \t]+)(?<task>\[[ xX*]\][ \t]+)?", RegexOptions.Compiled);
+    /// <summary>The markers of AsciiDoc's bulleted and numbered items: a number, a letter or a roman numeral counts as one.</summary>
+    internal const string ItemMarker = @"(?:\*+|\.+|-|[0-9]+\.|[A-Za-z]\.|[IVXivx]+\))";
+
+    private static readonly Regex Item = new(@"^(?<indent>[ \t]*)(?<marker>" + ItemMarker + @"|[^\r\n:]+::)(?<space>[ \t]+)(?<task>\[[ xX*]\][ \t]+)?", RegexOptions.Compiled);
 
     private static readonly Regex QuoteMarker = new(@"^(?:>[ \t]*)+", RegexOptions.Compiled);
 
@@ -37,16 +40,22 @@ public static class AsciidocStructure
     private static AsciidocPlan? Break(RenderDocument doc, int index, string before, string after, string text, int caret) =>
         BlockSplit.ReadsAsBreak(doc, index, before, after, text, caret, Parse) ? new(text, caret) : null;
 
-    // The quote markers and the item marker on a line that holds nothing else.
-    private static readonly Regex EmptyLine = new(
-        @"^(?<quote>(?:[ \t]*>)*)(?<indent>[ \t]*)(?:(?<marker>[-+]|\*+|\.+|\d{1,9}[.)])[ \t]+(?:\[[ xX*]\][ \t]+)?(?:\{empty\})?)?$",
-        RegexOptions.Compiled);
+    // What marks an item in Markdown, and in AsciiDoc, which has more.
+    private const string MarkdownMarker = @"[-+]|\*+|\.+|\d{1,9}[.)]";
+    private const string AsciidocMarker = MarkdownMarker + "|" + ItemMarker;
 
-    private static readonly Regex NextPrefix = new(
-        @"^(?:[ \t]*>[ \t]?)*(?:[ \t]*(?:[-+]|\*+|\.+|\d{1,9}[.)])[ \t]+(?:\[[ xX*]\][ \t]+)?)?", RegexOptions.Compiled);
+    // The quote markers and the item marker on a line that holds nothing else.
+    private static Regex EmptyLineOf(string marker) => new(@"^(?<quote>(?:[ \t]*>)*)(?<indent>[ \t]*)(?:(?<marker>" + marker +
+        @")[ \t]+(?:\[[ xX*]\][ \t]+)?(?:\{empty\})?)?$", RegexOptions.Compiled);
+
+    private static Regex NextPrefixOf(string marker) => new(@"^(?:[ \t]*>[ \t]?)*(?:[ \t]*(?:" + marker +
+        @")[ \t]+(?:\[[ xX*]\][ \t]+)?)?", RegexOptions.Compiled);
+
+    private static readonly Regex MarkdownEmptyLine = EmptyLineOf(MarkdownMarker), AsciidocEmptyLine = EmptyLineOf(AsciidocMarker);
+    private static readonly Regex MarkdownNextPrefix = NextPrefixOf(MarkdownMarker), AsciidocNextPrefix = NextPrefixOf(AsciidocMarker);
 
     /// <summary>The quote markers at the start of a line that holds nothing but them and an item's marker, else nothing.</summary>
-    public static string QuoteOf(string line) => EmptyLine.Match(line).Groups["quote"].Value;
+    public static string QuoteOf(string line, bool asciidoc) => (asciidoc ? AsciidocEmptyLine : MarkdownEmptyLine).Match(line).Groups["quote"].Value;
 
     /// <summary>
     /// The quote markers and the item marker before an offset, on a line that holds nothing else, in Markdown or AsciiDoc. It is
@@ -59,7 +68,7 @@ public static class AsciidocStructure
         int line = at == 0 ? 0 : text.LastIndexOf('\n', at - 1) + 1;
         int end = text.IndexOfAny(['\r', '\n'], at);
         if (text[at..(end < 0 ? text.Length : end)] is not ("" or "{empty}")) return null;
-        var match = EmptyLine.Match(text[line..at]);
+        var match = (asciidoc ? AsciidocEmptyLine : MarkdownEmptyLine).Match(text[line..at]);
         return match.Success && match.Length > 0 && !match.Value.EndsWith("  ", StringComparison.Ordinal) &&
             (match.Groups["quote"].Length > 0 || match.Groups["marker"].Success) ? match : null;
     }
@@ -68,7 +77,7 @@ public static class AsciidocStructure
     /// What Backspace removes of an <see cref="EmptyPrefix"/>: the empty item or quote line with the break before it, and the
     /// blank line that Enter wrote there. Delete joins what follows; null when nothing does.
     /// </summary>
-    public static (int Start, int End)? EmptyRemoval(string text, int at, Match prefix, bool backward)
+    public static (int Start, int End)? EmptyRemoval(string text, int at, Match prefix, bool backward, bool asciidoc = true)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(prefix);
@@ -90,7 +99,9 @@ public static class AsciidocStructure
             end = text.AsSpan(start).StartsWith("{empty}") ? start + "{empty}".Length : start;
             int next = AfterBreak(text, end);
             if (next == end) return null;
-            end = next + NextPrefix.Match(text[next..]).Length;
+            // With nothing to pull up, only the break goes, and the item keeps the {empty} that holds it.
+            if (next == text.Length || AfterBreak(text, next) != next) start = end;
+            end = next + (asciidoc ? AsciidocNextPrefix : MarkdownNextPrefix).Match(text[next..]).Length;
         }
         return (start, end);
     }
@@ -252,6 +263,23 @@ public static class AsciidocStructure
     /// </summary>
     public static (string Text, int Caret)? BreakFormats(RenderDocument doc, int at, string separator)
     {
+        if (Formats(doc, at, separator) is not var (text, caret)) return null;
+        var plan = KeepLines(doc, new(text, caret));
+        return (plan!.Text, plan.Caret);
+    }
+
+    /// <summary>Removes a range of lines' source, and keeps what the lines that are left are.</summary>
+    public static AsciidocPlan Remove(RenderDocument doc, int start, int end)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        return KeepLines(doc, new(doc.Text.Remove(start, end - start), start))!;
+    }
+
+    private static AsciidocPlan? KeepLines(RenderDocument doc, AsciidocPlan? plan) => plan is null ? null :
+        AsciidocEditing.KeepLines(new(doc.Text, doc, changed => FormatSource.Of(AsciidocSyntax.Instance, changed)), plan, broke: true);
+
+    private static (string Text, int Caret)? Formats(RenderDocument doc, int at, string separator)
+    {
         ArgumentNullException.ThrowIfNull(doc);
         ArgumentNullException.ThrowIfNull(separator);
         var block = doc.Blocks.FirstOrDefault(b => b.Kind is BlockKind.Paragraph or BlockKind.Heading && b.Start <= at && at <= b.End);
@@ -264,16 +292,23 @@ public static class AsciidocStructure
                 string line = doc.Text[..cut.From] + cut.Before + separator;
                 return (line + doc.Text[cut.From..cut.To] + cut.After + doc.Text[cut.To..], line.Length);
             }
-            return BlockSplit.Point(doc.Text, block, at) is int point && point != at
+            return BlockSplit.Point(doc.Text, block, at, markdown: false) is int point && point != at
                 ? (doc.Text.Insert(point, separator), Math.Max(point, at) + separator.Length) : null;
         }
         string head = doc.Text[..cut.From] + cut.Before + separator;
         // Nothing to close or open again, and no other place for it.
         if (cut.From + cut.Before.Length == at && cut.Before == doc.Text[cut.From..at] && cut.After == doc.Text[at..cut.To]) return null;
-        return (head + cut.After + doc.Text[cut.To..], head.Length + cut.Caret(at));
+        string split = head + cut.After + doc.Text[cut.To..];
+        // Literal marks before the break can make something else of the closing marks: the plain break escapes them.
+        var (row, _) = Line(doc.Text, at);
+        if (doc.Text.AsSpan(row, at - row).IndexOfAny("*_`#") >= 0 && Shown(Parse(split)) != Shown(doc)) return null;
+        return (split, head.Length + cut.Caret(at));
     }
 
-    private static readonly Regex Delimiter = new(@"^(?:-{4,}|\.{4,}|={4,}|_{4,}|\*{4,}|\+{4,}|/{4,}|--)[ \t]*$", RegexOptions.Compiled);
+    private static string Shown(RenderDocument doc) => string.Concat(doc.Blocks.SelectMany(b => b.Runs).SelectMany(run => run.Cells)
+        .Where(cell => cell.IsMapped && !string.IsNullOrWhiteSpace(cell.Text)).Select(cell => cell.Text));
+
+    private static readonly Regex Delimiter = new(@"^(?:" + AsciidocEditing.BlockDelimiters + @")[ \t]*$", RegexOptions.Compiled);
 
     /// <summary>
     /// Whether an offset is where the structure of a delimited block or table is written, which is no place for the caret: on a
@@ -291,19 +326,48 @@ public static class AsciidocStructure
                 (at <= cell.End || text.AsSpan(cell.End, at - cell.End).IndexOfAnyExcept(' ', '\t') < 0));
         }
         var (start, end) = Line(text, at);
-        return Delimiter.IsMatch(text[start..end]) && !doc.Blocks.Any(b => b.Start < end && b.End > start &&
+        return Delimiter.IsMatch(text[start..end]) &&
+            !AsciidocEditing.EndsOpenDelimiter(new(text, doc, changed => FormatSource.Of(AsciidocSyntax.Instance, changed)), at) &&
+            !doc.Blocks.Any(b => b.Start < end && b.End > start &&
             b.Runs.SelectMany(run => run.Cells).Any(cell => cell.IsMapped && b.Start + cell.Offset >= start && b.Start + cell.Offset < end));
+    }
+
+    /// <summary>
+    /// The place nearest to an offset that is not a delimited block's structure, rather after it than before; the offset
+    /// itself where there is none in the range.
+    /// </summary>
+    public static int OffDelimiter(RenderDocument doc, int at, int low, int high)
+    {
+        if (!OnDelimiter(doc, at)) return at;
+        for (int away = 1; away <= high - low; away++)
+        {
+            if (at + away <= high && !OnDelimiter(doc, at + away)) return at + away;
+            if (at - away >= low && !OnDelimiter(doc, at - away)) return at - away;
+        }
+        return at;
     }
 
     /// <summary>Splits prose, a heading or a list item, or inserts a line break in prose or a listing.</summary>
     public static AsciidocPlan? Enter(RenderDocument doc, int at, bool hard)
     {
         ArgumentNullException.ThrowIfNull(doc);
+        var plan = KeepLines(doc, Broken(doc, at, hard, out bool escaped));
+        return escaped && plan is { Refusal: null } && plan.Caret < plan.Text.Length && plan.Text[plan.Caret] == '\\'
+            ? plan with { Caret = plan.Caret + 1 } : plan;
+    }
+
+    private static AsciidocPlan? Broken(RenderDocument doc, int at, bool hard, out bool escaped)
+    {
+        escaped = false;
         if (at < 0 || at > doc.Text.Length) return null;
         string text = doc.Text, nl = LineEnding.Of(text);
-        // An escape that is not shown stays with the character it keeps literal.
+        // An escape that is not shown stays with the character it keeps literal, and the caret stays after it.
         if (at > 0 && at < text.Length && text[at - 1] == '\\' && !doc.Blocks.Any(b =>
-                b.Runs.SelectMany(run => run.Cells).Any(cell => cell.IsMapped && b.Start + cell.Offset == at - 1))) at--;
+                b.Runs.SelectMany(run => run.Cells).Any(cell => cell.IsMapped && b.Start + cell.Offset == at - 1)))
+        {
+            escaped = true;
+            at--;
+        }
         var block = Block(doc, at);
         var (start, end) = Line(text, at);
         var heading = doc.Blocks.FirstOrDefault(b => b.Kind == BlockKind.Heading && b.Start <= at && at <= b.End && b.Containers.Length == 0);
@@ -319,6 +383,15 @@ public static class AsciidocStructure
             b.End <= at && text.AsSpan(b.End, at - b.End).IndexOfAnyExcept(' ') < 0);
         if (block is null)
         {
+            // Enter on an empty line of a quote ends the quote, leaving the blank line that sets what follows apart.
+            string marks = QuoteMarker.Match(text[start..end]).Value;
+            if (!hard && at == end && marks.Length > 0 && marks.Length == end - start)
+            {
+                string outer = marks.TrimEnd()[..^1], above = outer.TrimEnd() + nl;
+                int from = start > 0 && Line(text, BeforeBreak(text, start)) is var (s, e) && text.AsSpan(s, e - s).TrimEnd().SequenceEqual(marks.TrimEnd())
+                    ? s : start;
+                return Replace(text, from, end - from, above + outer, from + above.Length + outer.Length);
+            }
             var empty = Item.Match(text[start..end]);
             return !hard && empty.Success && at == end && string.IsNullOrWhiteSpace(text[(start + empty.Length)..end])
                 ? Replace(text, start, end - start, "", start)
@@ -331,27 +404,62 @@ public static class AsciidocStructure
             return Break(doc, IndexOf(doc, block), above, below, text.Insert(at, nl), at + nl.Length);
         }
         var term = Item.Match(text[start..end]);
-        if (term.Success && term.Groups["marker"].Value.EndsWith("::", StringComparison.Ordinal) &&
-            (!hard || at <= start + term.Groups["marker"].Index)) return null;
+        if (term.Success && term.Groups["marker"].Value.EndsWith("::", StringComparison.Ordinal))
+        {
+            if (at <= start + term.Groups["marker"].Index) return null;
+            // Inside its text a description goes on in a further paragraph of the same entry, after an empty one at its
+            // start. After its end comes a paragraph that a blank line keeps apart from the entry.
+            // At the start of the text there is nothing for a hard break to end.
+            if (at == start + term.Length)
+            {
+                string empty = "{empty}" + nl + "+" + nl;
+                return new(text.Insert(at, empty), at + empty.Length);
+            }
+            if (!hard)
+            {
+                if (at == end && at >= block.End) return new(text.Insert(at, nl + nl), at + nl.Length * 2);
+                return at < start + term.Length || at >= block.End ? null : Split(doc, block, at, nl + "+" + nl, item: false);
+            }
+        }
         // An item's marker is on its first line; its text can go on to further lines.
         var (first, firstEnd) = Line(text, block.Start);
-        var match = Item.Match(text[first..firstEnd]);
-        bool item = match.Success && block.Containers.Length > 0;
+        string quote = QuoteMarker.Match(text[first..firstEnd]).Value;
+        var match = Item.Match(text[(first + quote.Length)..firstEnd]);
+        bool item = match.Success && block.Containers.Any(c => c.Kind is ContainerKind.BulletItem or ContainerKind.OrderedItem);
         if (hard) return HardBreak(doc, block, at);
-        if (!item) return block.Containers.Length != 0 ? null : Split(doc, block, at, nl + nl, item: false);
-        int content = first + match.Length;
+        // A new paragraph or item in a quote has the quote's markers, and so has the blank line before a paragraph.
+        if (!item)
+        {
+            if (block.Containers.Length == 0) return Split(doc, block, at, nl + nl, item: false);
+            return quote.Length == 0 || block.Containers.Any(c => c.Kind != ContainerKind.Quote) || at < first + quote.Length
+                ? null : Split(doc, block, at, nl + quote.TrimEnd() + nl + quote, item: false);
+        }
+        int content = first + quote.Length + match.Length;
         if (at < content) return null;
-        if (text[content..firstEnd].Trim() is "" or "{empty}" && first == start)
+        // An item is empty only if no line goes on with it.
+        if (text[content..firstEnd].Trim() is "" or "{empty}" && first == start && block.End <= firstEnd)
         {
             // The list ends at a blank line, so that what is typed next does not go on with the item before.
             var (above, below) = Apart(text, start, end);
+            if (quote.Length > 0) (above, below) = (quote.TrimEnd() + nl + quote, "");
             return Replace(text, start, end - start, above + below, start + above.Length);
         }
         string marker = match.Groups["marker"].Value;
         if (marker.Length > 1 && char.IsDigit(marker[0]) && int.TryParse(marker[..^1], out int n) && n < int.MaxValue)
             marker = (n + 1).ToString(System.Globalization.CultureInfo.InvariantCulture) + ".";
-        string prefix = match.Groups["indent"].Value + marker + match.Groups["space"].Value +
+        else if (marker is [var letter and not ('z' or 'Z'), '.'] && char.IsAsciiLetter(letter))
+            marker = (char)(letter + 1) + ".";
+        string prefix = quote + match.Groups["indent"].Value + marker + match.Groups["space"].Value +
             (match.Groups["task"].Success ? "[ ] " : "");
+        // Before an item's empty first line, with text on the next, an empty item goes above: the split could not tell the
+        // two lines apart where breaks are hard.
+        if (at == content && text[content..firstEnd] is "{empty}" && block.End > firstEnd)
+        {
+            int number = first + quote.Length + match.Groups["marker"].Index;
+            string below = text[..number] + marker + text[(number + match.Groups["marker"].Length)..];
+            string above = text[first..content] + "{empty}" + nl;
+            return new(below.Insert(first, above), content + above.Length + marker.Length - match.Groups["marker"].Length);
+        }
         return Split(doc, block, at, nl + prefix, item: true);
     }
 
@@ -359,9 +467,12 @@ public static class AsciidocStructure
     private static AsciidocPlan? Split(RenderDocument doc, RenderBlock block, int at, string separator, bool item)
     {
         if (BlockSplit.At(doc, block, at, markdown: false) is not { } cut) return null;
-        string head = doc.Text[..cut.From] + cut.Before + separator;
         string tail = cut.After + doc.Text[cut.To..];
-        int caret = head.Length + cut.Caret(at);
+        // A heading shows no leading blanks, even after {empty}: those that would start the new one stay with the old.
+        int blanks = block.Kind == BlockKind.Heading ? tail.Length - tail.TrimStart(' ').Length : 0;
+        string head = doc.Text[..cut.From] + cut.Before + tail[..blanks] + separator;
+        tail = tail[blanks..];
+        int caret = head.Length + Math.Max(0, cut.Caret(at) - blanks);
         string before = BlockText.Split(block, cut.From).Before.TrimEnd(' ', '\n');
         string after = BlockText.Split(block, cut.To).After.TrimStart(' ', '\n');
         int index = IndexOf(doc, block);
@@ -390,13 +501,22 @@ public static class AsciidocStructure
         }
         if (after.Length == 0) shapes.RemoveAt(index + 1);
         if (before.Length == 0) shapes.RemoveAt(index);
-        return Verified(shapes, head + tail, caret) ?? Verified(shapes, head + "{empty}" + tail, caret + "{empty}".Length);
+        var verified = Verified(shapes, head + tail, caret) ?? Verified(shapes, head + "{empty}" + tail, caret + "{empty}".Length);
+        if (verified is not null || block.Kind != BlockKind.Heading) return verified;
+        // A literal mark before the split can pair with one that the split puts at the end of the heading: it is escaped.
+        for (int mark = cut.From - 1, tried = 0; mark >= block.Start && tried < 3; mark--)
+        {
+            if (head[mark] is not ('*' or '_' or '`' or '#')) continue;
+            tried++;
+            if (Verified(shapes, head.Insert(mark, "\\") + tail, caret + 1) is { } escaped) return escaped;
+        }
+        return null;
     }
 
     private static AsciidocPlan? HardBreak(RenderDocument doc, RenderBlock block, int at)
     {
         string text = doc.Text, nl = LineEnding.Of(text);
-        if (BlockSplit.Point(text, block, at) is not { } point) return null;
+        if (BlockSplit.Point(text, block, at, markdown: false) is not { } point) return null;
         int index = IndexOf(doc, block);
         if (BlockSplit.LineBreakAt(doc, block, point, markdown: false) is { Hard: false } soft)
             // The break that is here becomes hard.

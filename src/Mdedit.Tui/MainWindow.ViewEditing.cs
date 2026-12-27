@@ -380,6 +380,12 @@ internal sealed partial class MainWindow
             _fragments = _fragments.Replace(edit.Start, edit.Text.Length, edit.Text, SourceOrigin.Generated);
         RenderBuffer(edit.Caret);
         RefreshDirty();
+        // A removal can leave the caret on the delimiter line of a block, which is no place for it.
+        if (IsAsciidoc && edit.Text.Length < edit.Length && edit.Then is null &&
+            AsciidocStructure.OffDelimiter(_view.Document, edit.Caret, 0, _view.Document.Text.Length) is var off && off != edit.Caret)
+        {
+            _view.PlaceCaret(off, null);
+        }
 
         // A pending block that the edit holds (the block its last character was) is drawn where the caret is, and the next typed character writes it.
         // A run does not go on from it: the next edit starts a step of its own.

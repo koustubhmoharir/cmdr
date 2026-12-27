@@ -114,10 +114,18 @@ public sealed class EditableText
             if (last == closeEnd) closeEnd = end;
         }
         if (left > caret || right < caret || closeEnd > value.Length) return null;
+        bool spaceInside = closeEnd > caret && caret > left && value[caret - 1] == ' ';
         var bounded = block.InlineSpans.Where(s => asciidoc || s.Kind is InlineSpanKind.Emphasis or InlineSpanKind.Strong).ToArray();
         return new(new object(), value[left..right], caret - left, left, active.ToArray(), value[caret..closeEnd],
-            (bounded.Any(s => Map(s.OuterEnd) == left), bounded.Any(s => Map(s.OuterStart) == right)), asciidoc);
+            (bounded.Any(s => Map(s.OuterEnd) == left), bounded.Any(s => Map(s.OuterStart) == right)), asciidoc)
+        {
+            SpaceInside = spaceInside
+        };
     }
+
+    // The source has a space inside the closing marks, before the caret, which is not where the leaf would write it. It can
+    // be removed by itself; the language adapter makes every other edit.
+    private bool SpaceInside { get; init; }
 
     private bool Matches(string source)
     {
@@ -130,7 +138,7 @@ public sealed class EditableText
     /// <summary>Syntax recognition, special objects and constrained outer edges use the language adapter.</summary>
     public TextTransaction? Insert(string typed)
     {
-        if (typed.Length == 0 || typed.Any(c => c is '\r' or '\n' or '\t')) return null;
+        if (SpaceInside || typed.Length == 0 || typed.Any(c => c is '\r' or '\n' or '\t')) return null;
         // A space at the start of a format is not read inside its marks: the language adapter writes it outside.
         if (typed[0] == ' ' && Position == 0 && formats.Any(mark => mark.Start == start)) return null;
         // A separator before the opener restores its original flanking.
@@ -156,13 +164,18 @@ public sealed class EditableText
     public EditableText? StepInWhitespace(bool forward)
     {
         int next = Position + (forward ? 1 : -1);
-        if (!HasUnnormalizedStyle || next < Text.Length - displaced || next > Text.Length) return null;
+        if (SpaceInside || !HasUnnormalizedStyle || next < Text.Length - displaced || next > Text.Length) return null;
         return new(Identity, Text, next, start, formats, closing, edges, asciidoc);
     }
 
     public TextTransaction? Backspace()
     {
         if (Position == 0) return null;
+        if (SpaceInside)
+        {
+            var shorter = new EditableText(Identity, Text[..(Position - 1)], Position - 1, start, formats, closing, edges, asciidoc);
+            return new(new(start + Position - 1, 1, "", start + Position - 1), shorter);
+        }
         if (Boundary != null)
         {
             int from = StringInfo.ParseCombiningCharacters(Text)[^1];
@@ -179,7 +192,7 @@ public sealed class EditableText
     public TextTransaction? DeleteBackTo(int offset)
     {
         int at = offset - start;
-        if (closing.Length == 0 || displaced != 0 || at <= 0 || at >= Position ||
+        if (SpaceInside || closing.Length == 0 || displaced != 0 || at <= 0 || at >= Position ||
             Text.AsSpan(0, at).TrimEnd(' ').IsEmpty ||
             Text.AsSpan().IndexOfAny("\\&{}[]<>") >= 0) return null;
         return Replace(at, Position - at, "");

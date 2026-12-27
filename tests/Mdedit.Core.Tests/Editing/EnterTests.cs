@@ -331,6 +331,7 @@ public sealed class EnterTests
     [InlineData("1. a¦b", "1. a  \n   ¦b")]
     [InlineData("a¦b\r\n", "a  \r\n¦b\r\n")]
     [InlineData("## a¦b", "## a\n\n## ¦b")]
+    [InlineData("a `co¦de` b", "a `co`  \n`¦de` b")]
     public void ShiftEnter_writes_a_hard_break_that_keeps_the_text(string marked, string expected)
     {
         string source = marked.Replace("¦", "");
@@ -339,7 +340,6 @@ public sealed class EnterTests
     }
 
     [Theory]
-    [InlineData("a `co¦de` b")]
     [InlineData("a [li¦nk](u) b")]
     public void ShiftEnter_is_refused_where_no_break_can_be_written(string marked) => Assert.Equal(EditMessages.CantEdit,
         EditCase.Refusal(ViewEdit.HardBreak(RenderDocument.Parse(marked.Replace("¦", "")), marked.IndexOf('¦'))));

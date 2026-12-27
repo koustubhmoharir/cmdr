@@ -497,6 +497,13 @@ internal sealed class TableParser
             pieces = Unquote(pieces);
         }
 
+        // An empty cell is on the line that opened it, though a delimiter on a later line can be what closes it.
+        if (_format == Format.Psv && pieces.Count == 0 && _openAt >= 0 && _openAt < position &&
+            _text.IndexOf('\n', _openAt, position - _openAt) is >= 0 and var lineEnd)
+        {
+            position = lineEnd > 0 && _text[lineEnd - 1] == '\r' ? lineEnd - 1 : lineEnd;
+        }
+
         _buffer = [];
         _quotes = 0;
         _first = '\0';

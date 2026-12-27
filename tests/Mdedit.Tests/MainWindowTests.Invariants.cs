@@ -130,7 +130,7 @@ public sealed partial class InvariantTests
             var at = view.CursorScreenPosition;
             if (replace)
             {
-                if (view.SelectionAnchor is not null || Field("EmptyOffset") is not null) return null;
+                if (view.SelectionAnchor is not null || view.Pending is not null || Field("EmptyOffset") is not null) return null;
                 int offset = view.InsertionOffset;
                 view.PlaceCaret(offset, null);
                 view.SetInsertionOffset(offset);
@@ -138,7 +138,8 @@ public sealed partial class InvariantTests
             view.SetNeedsDraw();
             _app.LayoutAndDraw();
             if (view.CursorScreenPosition != at) return replace ? "e: placing the caret at its offset moves it" : "e: redrawing moves the caret";
-            if (replace || view.SelectionAnchor is not null) return null;
+            // A pending block, as an emptied heading, holds no source yet: the caret is on its own row.
+            if (replace || view.SelectionAnchor is not null || view.Pending is not null) return null;
 
             // The row shows the words of the source line that the caret is in.
             int caret = Caret;

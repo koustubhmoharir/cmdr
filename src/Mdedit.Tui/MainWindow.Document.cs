@@ -160,6 +160,8 @@ internal sealed partial class MainWindow
             if (!IsAsciidoc && (_typingBold != ActiveTypingFormat(InlineSpanKind.Strong, caret) ||
                 _typingItalic != ActiveTypingFormat(InlineSpanKind.Emphasis, caret))) return false;
         }
+        // Only the planner keeps a line apart from a delimiter below that would underline it.
+        if (IsAsciidoc && AsciidocEditing.IsAboveUnderline(_view.Document.Text, previous?.Caret ?? caret)) return false;
         var leaf = EditableText.At(FormattedSource, previous?.Caret ?? caret, IsAsciidoc, previous);
         if (leaf?.Insert(typed) is not { } change) return false;
         WriteLeaf(change, RunKind.Typing, typed == " ");

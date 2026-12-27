@@ -25,6 +25,165 @@ public sealed partial class AsciidocSessionTests
     }
 
     [Theory]
+    [InlineData("> ab¦cd")]
+    [InlineData("> abcd¦")]
+    [InlineData("> * ab¦cd")]
+    [InlineData("term:: de¦f")]
+    [InlineData("term:: ¦def")]
+    [InlineData("term:: def¦")]
+    [InlineData("* ab¦cd")]
+    [InlineData("== T¦\n\nx")]
+    [InlineData("one¦ two")]
+    public void Backspace_right_after_a_line_break_takes_it_back(string marked)
+    {
+        foreach (var key in new[] { Key.Enter, Key.Enter.WithShift })
+        {
+            Assert.NotEqual(marked.Replace("¦", ""), Edit(marked, key));
+            Assert.Equal(marked.Replace("¦", ""), Edit(marked, key, Key.Backspace));
+            Assert.Equal(Edit(marked, Key.Q), Edit(marked, key, Key.Backspace, Key.Q));
+        }
+    }
+
+    [Theory]
+    [InlineData("¦:n: Al\n\nx")]
+    public void Backspace_right_after_a_letter_gives_back_what_was_there(string marked) =>
+        Assert.Equal(marked.Replace("¦", ""), Edit(marked, Key.Q, Key.Backspace));
+
+    [Theory]
+    [InlineData("|===\n|a |b¦\n|===\n\ny", "|===\n|a |b\n|===\n\nqy")]
+    [InlineData("|===\n|a |b¦\n|===", "|===\n|a |bq\n|===")]
+    public void Arrow_keys_skip_a_tables_closing_delimiter(string marked, string expected) =>
+        Assert.Equal(expected, Edit(marked, Key.CursorRight, Key.Q));
+
+    [Theory]
+    [InlineData("* o\n* ¦t", "* o\n*  t")]
+    [InlineData("* o\n* t¦u", "* o\n*  tu")]
+    public void Enter_over_a_selected_item_break_leaves_two_items(string marked, string expected)
+    {
+        Key[] select = marked.EndsWith("¦t") ? [Key.CursorLeft.WithShift] : [Key.Home, Key.CursorLeft.WithShift];
+
+        Assert.Equal(expected, Edit(marked, [.. select, Key.Enter, Key.Space]));
+    }
+
+    // A selection with all of a table takes the table away.
+    [Fact]
+    public void A_selection_around_a_table_removes_it()
+    {
+        const string text = "a\n\n|===\n|x |y\n|===\n\nb";
+        string? result = null;
+        Run((_, window, _) =>
+        [
+            () => window.NewKeyDownEvent(Key.E),
+            () =>
+            {
+                window.View.PlaceCaret(text.Length, 0);
+                window.App!.Keyboard.RaiseKeyDownEvent(new Key(Key.Q));
+                result = window.Editor.Buffer.Text;
+            },
+        ], text: text);
+        Assert.Equal("q", result);
+    }
+
+    // Enter over a selection that reaches into a delimited block is refused as typing over it is, and changes nothing.
+    [Fact]
+    public void Enter_over_a_selection_into_a_listing_changes_nothing() => Assert.Equal("ab\n\n----\ncode\n----",
+        Edit("a¦b\n\n----\ncode\n----", Key.CursorDown.WithShift, Key.CursorDown.WithShift, Key.Enter));
+
+    [Theory]
+    [InlineData("____\na¦\n____", "____\nq\n____")]
+    [InlineData("====\na¦\n====\n\nx", "====\nq\n====\n\nx")]
+    public void An_emptied_delimited_block_keeps_a_place_to_type(string marked, string expected) =>
+        Assert.Equal(expected, Edit(marked, Key.Backspace, Key.Q));
+
+    [Fact]
+    public void A_letter_above_a_delimiter_makes_no_title() =>
+        Assert.Equal("x\n\n1zz\n\n----\ncode\n----", Edit("x\n\n1z¦\n----\ncode\n----", Key.Z));
+
+    // The next letter after a removal is not written on a delimiter line.
+    [Theory]
+    [InlineData("----\nc\n----\n\na¦", new[] { "Backspace", "Backspace" })]
+    [InlineData("____\nc\n____\n\na¦", new[] { "Backspace", "Backspace" })]
+    [InlineData("|===\n|x |y\n|===\n\na¦", new[] { "Backspace", "Backspace" })]
+    [InlineData("x\n\n¦a\n\n----\nc\n----", new[] { "Delete", "Delete" })]
+    [InlineData("____\na¦\n____", new[] { "Backspace" })]
+    public void A_removal_leaves_the_caret_off_delimiter_lines(string marked, string[] keys)
+    {
+        Key[] pressed = [.. keys.Select(k => k == "Delete" ? Key.Delete : Key.Backspace), Key.Q];
+
+        Assert.All(Edit(marked, pressed).Split('\n'), line => Assert.False(line.Contains('q') && (line.Contains("---") || line.Contains("___") || line.Contains("|=")), line));
+    }
+
+    // The space is not shown before the closing marks of a line, and goes by itself all the same.
+    [Fact]
+    public void Backspace_takes_back_a_space_typed_after_a_nested_format() => Assert.Equal("__-**#**__",
+        Edit("¦", Key.I.WithCtrl, new Key('-'), Key.B.WithCtrl, new Key('#'), Key.Space, Key.Backspace));
+
+    // A space inside the closing marks is removed by itself, never a mark.
+    [Theory]
+    [InlineData("**b ¦**e", "**b¦**e")]
+    [InlineData("[.r]##r ¦##x", "[.r]##r¦##x")]
+    [InlineData("[.]##p\nq q ¦##x", "[.]##p\nq q¦##x")]
+    [InlineData("**b_. ¦** e", "**b_.¦** e")]
+    public void Backspace_over_a_space_inside_a_format_keeps_its_marks(string marked, string expected) =>
+        Assert.Equal(expected.Replace("¦", "q"), Edit(marked, Key.Backspace, Key.Q));
+
+    // A deletion leaves the escapes of other lines alone, and marks left at a line's start do not become a list's marker.
+    [Theory]
+    [InlineData("*d*¦ e\n\\*n*", "**d**¦e\n\\*n*")]
+    [InlineData("\\*¦o* i", "{empty}*¦* i")]
+    public void Delete_keeps_what_is_literal(string marked, string expected) =>
+        Assert.Equal(expected.Replace("¦", "q"), Edit(marked, Key.Delete, Key.Q));
+
+    // A lettered marker is an item's marker in every rule that a number is.
+    [Theory]
+    [InlineData("p¦t", ". Space Shift+Enter q")]
+    [InlineData("a¦ c", ". x Backspace q")]
+    [InlineData("q. z¦", "Backspace q")]
+    [InlineData("q. z¦", "Backspace Backspace q")]
+    [InlineData("e¦n _i_", "Space Left . Ctrl+Delete q")]
+    [InlineData("a. x¦", "Enter q")]
+    [InlineData("a. x¦", "Enter Enter q")]
+    [InlineData("a. x¦", "Enter Backspace q")]
+    [InlineData("a. ¦x", "Enter q")]
+    [InlineData("a. ¦x", "Backspace q")]
+    [InlineData("a. x¦\na. y", "Delete q")]
+    [InlineData("a. x\n¦\ny", "Delete q")]
+    [InlineData("a. x¦\n\ny", "Enter Enter Backspace q")]
+    public void A_lettered_item_is_edited_as_a_numbered_one(string marked, string keys)
+    {
+        Key[] pressed = [.. keys.Split(' ').Select(k => k switch
+        {
+            "Space" => Key.Space, "Left" => Key.CursorLeft, "Enter" => Key.Enter, "Shift+Enter" => Key.Enter.WithShift,
+            "Backspace" => Key.Backspace, "Delete" => Key.Delete, "Ctrl+Delete" => Key.Delete.WithCtrl, _ => new Key(k[0]),
+        })];
+        // The letter that marks the item is the one before the first period typed or there.
+        int at = marked.IndexOf('.') is int dot and > 0 ? dot - 1 : marked.IndexOf('¦') - 1;
+        char letter = marked[at];
+        string numbered = Edit(marked.Remove(at, 1).Insert(at, "1"), pressed);
+        string expected = System.Text.RegularExpressions.Regex.Replace(numbered, @"(?m)^[12](?=\.)",
+            item => (item.Value == "1" ? letter : (char)(letter + 1)).ToString());
+
+        Assert.Equal(expected, Edit(marked, pressed));
+    }
+
+    // A marker that an edit forms: deleting leaves it text, and typing its delimiter puts the caret at the item's text.
+    [Theory]
+    [InlineData("a.x¦ c", "Backspace", "{empty}a.q¦ c")]
+    [InlineData("1.x¦ c", "Backspace", "{empty}1.q¦ c")]
+    [InlineData("e¦ n", ".", "e. q¦n")]
+    [InlineData("1¦ n", ".", "1. q¦n")]
+    [InlineData("¦", "q . Space z Backspace", "q. q¦")]
+    public void A_formed_marker_is_an_items_as_a_numbers_is(string marked, string keys, string expected)
+    {
+        Key[] pressed = [.. keys.Split(' ').Select(k => k switch
+        {
+            "Space" => Key.Space, "Backspace" => Key.Backspace, _ => new Key(k[0]),
+        }), Key.Q];
+
+        Assert.Equal(expected.Replace("¦", ""), Edit(marked, pressed));
+    }
+
+    [Theory]
     [InlineData("== ¦T", "¦T", "qT")]
     [InlineData("one\n\n== ¦T\n\ntwo", "one\n\n¦T\n\ntwo", "one\n\nqT\n\ntwo")]
     [InlineData("== ¦T\ntwo", "¦T\n\ntwo", "qT\n\ntwo")]
@@ -288,7 +447,7 @@ public sealed partial class AsciidocSessionTests
         { "* {empty}¦\n", [Key.X], "* x\n" },
         { "* {empty}¦\n* two\n", [Key.Delete, Key.X], "* xtwo\n" },
         { "* one\n* ¦\n", [Key.X], "* one\n* x\n" },
-        { "* one¦ two\n", [Key.Enter.WithShift, Key.Backspace, Key.X], "* onextwo\n" },
+        { "* one¦ two\n", [Key.Enter.WithShift, Key.Backspace, Key.X], "* onex two\n" },
     };
 
     [Theory]

@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.RegularExpressions;
 using Mdedit.Core.Render;
 
 namespace Mdedit.Core.Editing;
@@ -45,6 +46,14 @@ public static partial class ViewEdit
             return BreakLine(doc, site.BlockIndex, caret);
         }
 
+        // A hard break with nothing after it gives way to the split: its mark would be left to show.
+        if (block.Kind == BlockKind.Paragraph && caret <= doc.Text.Length && TrailingBreak.Match(doc.Text, caret) is { Success: true } broken &&
+            !(caret > 0 && doc.Text[caret - 1] == '\\') &&
+            BelowPending(RenderDocument.Parse(doc.Text.Remove(caret, broken.Length)), site.BlockIndex, caret) is ViewEditResult.Pending below)
+        {
+            return new ViewEditResult.Replacement(caret, broken.Length, "", caret, below);
+        }
+
         if (IsBlockEnd(block, site))
         {
             if (pending is { Placement: PendingPlacement.Below } held && held.Offset == caret && EndPending(doc, site.BlockIndex, held) is { } ended)
@@ -62,6 +71,9 @@ public static partial class ViewEdit
 
         return Split(doc, site, caret);
     }
+
+    // A hard break's mark and line ending, with no text on the lines after it.
+    private static readonly Regex TrailingBreak = new(@"\G(?:\\|  +)\r?\n[ \t>]*\z");
 
     /// <summary>
     /// Shift+Enter at <paramref name="at"/>: a hard line break, with the containers' prefix on the new line. The text that follows stays text, and
@@ -93,7 +105,7 @@ public static partial class ViewEdit
             return new ViewEditResult.Replacement(at, 0, written, at + written.Length);
         }
 
-        if (BlockSplit.Point(text, block, at) is not { } point) return Refuse(EditMessages.CantEdit);
+        if (BlockSplit.Point(text, block, at, markdown: true) is not { } point) return Refuse(EditMessages.CantEdit);
         string after, result;
         int caret;
         string before = BlockText.Split(block, point).Before;
@@ -103,6 +115,15 @@ public static partial class ViewEdit
             string marker = Marker(soft.From);
             (before, after) = (BlockText.Split(block, soft.From).Before, BlockText.Split(block, soft.To).After);
             (result, caret) = (text.Insert(soft.From, marker), soft.To + marker.Length);
+        }
+        else if (block.InlineSpans.Any(s => s.Kind == InlineSpanKind.Code && block.Start + s.InnerStart < point &&
+            point < block.Start + s.InnerEnd) && BlockSplit.At(doc, block, at, markdown: true) is { } cut)
+        {
+            // A code span has no break in it: it is closed before one and opened again after it.
+            string head = text[..cut.From] + cut.Before;
+            string insertion = "  " + newline + EditSource.Continuation(block.Containers);
+            (before, after) = (BlockText.Split(block, cut.From).Before, BlockText.Split(block, cut.To).After);
+            (result, caret) = (head + insertion + cut.After + text[cut.To..], head.Length + insertion.Length + cut.Caret(at));
         }
         else
         {

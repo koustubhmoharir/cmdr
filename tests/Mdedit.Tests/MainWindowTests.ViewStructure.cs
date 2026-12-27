@@ -18,6 +18,61 @@ public sealed partial class MainWindowTests
     private const string HeadingDoc = "# Title\n\nText.\n";
     private const string Paragraphs = "One.\n\nTwo.\n";
 
+    // A numbered marker is no place for the caret: placed there, it settles on the item's text.
+    [Theory]
+    [InlineData("1. o", 0, false, "1. qo")]
+    [InlineData("1. o", 1, false, "1. qo")]
+    [InlineData("10. o", 2, false, "10. qo")]
+    [InlineData("x\n\n1. o", 4, false, "x\n\n1. qo")]
+    // Shift+Enter before a bulleted item's text changes nothing, and so it is before a numbered one's.
+    [InlineData("1. o", 1, true, "1. o")]
+    public void The_caret_never_stands_in_a_numbered_marker(string source, int at, bool hard, string expected)
+    {
+        var actions = new List<Action<Terminal.Gui.App.IApplication, MainWindow>> { (_, window) => window.View.PlaceCaret(at, null) };
+        if (hard) actions.Add((app, _) => app.Keyboard.RaiseKeyDownEvent(Key.Enter.WithShift));
+        actions.Add((app, _) => app.Keyboard.RaiseKeyDownEvent(new Key(Key.Q)));
+        actions.Add((_, window) => Assert.Equal(expected, window.Editor.Buffer.Text));
+        Run(Opened("notes.md", source), 40, 12, actions.ToArray());
+    }
+
+    // Enter directly before a hard break is the split in its place: no mark of the break is left to show.
+    [Theory]
+    [InlineData("a\\\nb", "a\n\nqb")]
+    [InlineData("a  \nb", "a\n\nqb")]
+    [InlineData("a\\\n", "a\n\nq")]
+    [InlineData("> a\\\n> b", "> a\n>\n> qb")]
+    [InlineData("- a\\\n  b", "- a\n- qb")]
+    public void Enter_before_a_hard_break_takes_its_place(string source, string expected)
+    {
+        int at = source.IndexOf('a') + 1;
+        Run(Opened("notes.md", source), 40, 12,
+            (_, window) => window.View.PlaceCaret(at, null),
+            (app, _) => app.Keyboard.RaiseKeyDownEvent(Key.Enter),
+            (app, _) => app.Keyboard.RaiseKeyDownEvent(new Key(Key.Q)),
+            (_, window) => Assert.Equal(expected, window.Editor.Buffer.Text));
+    }
+
+    // The same after typing where a new hard break's line was left empty.
+    [Fact]
+    public void Enter_after_typing_before_a_new_hard_break_shows_no_mark() => Run(Opened("notes.md", "a"), 40, 12,
+        (_, window) => window.View.PlaceCaret(1, null),
+        (app, _) => app.Keyboard.RaiseKeyDownEvent(Key.Enter.WithShift),
+        (app, _) => app.Keyboard.RaiseKeyDownEvent(Key.CursorLeft),
+        (app, _) => app.Keyboard.RaiseKeyDownEvent(new Key(Key.Q)),
+        (app, _) => app.Keyboard.RaiseKeyDownEvent(Key.Enter),
+        (app, _) => app.Keyboard.RaiseKeyDownEvent(new Key(Key.X)),
+        (_, window) => Assert.Equal("aq\n\nx", window.Editor.Buffer.Text));
+
+    // The caret stays after what is typed at a listing's end, also when the view came there from the text below.
+    [Fact]
+    public void A_letter_at_a_listings_end_keeps_the_caret_after_it() => Run(Opened("notes.md", "```\nc\n```\n\ne"), 40, 12,
+        (_, window) => window.View.PlaceCaret(10, null),
+        (app, _) => app.Keyboard.RaiseKeyDownEvent(Key.Enter),
+        (app, _) => app.Keyboard.RaiseKeyDownEvent(Key.CursorLeft),
+        (app, _) => app.Keyboard.RaiseKeyDownEvent(new Key(Key.Z)),
+        (app, _) => app.Keyboard.RaiseKeyDownEvent(new Key(Key.Q)),
+        (_, window) => Assert.StartsWith("```\nczq\n```\n", window.Editor.Buffer.Text));
+
     [Theory]
     [InlineData("#", "# x")]
     [InlineData("-", "- x")]

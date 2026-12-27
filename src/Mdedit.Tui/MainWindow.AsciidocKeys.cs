@@ -13,7 +13,8 @@ internal sealed partial class MainWindow
         foreach (var block in _view.Document.Blocks)
         {
             if (block.End < from || block.Start > to) continue;
-            if (_view.SelectionRange is not null && block.Table != null)
+            // A selection with all of a table takes it away.
+            if (_view.SelectionRange is not null && block.Table != null && !(from <= block.Start && to >= block.End))
             {
                 var cells = block.Table.SourceCells;
                 if (cells.IsDefault || !cells.SelectMany(row => row).Any(c => c != null && from >= c.Start && to <= c.End))
@@ -88,6 +89,11 @@ internal sealed partial class MainWindow
         if (_view.SelectionRange is { } selection)
         {
             removed = AsciidocEditing.Replace(FormattedSource, selection.Start, selection.End, "");
+            if (removed.Refusal is { } refusal)
+            {
+                ShowMessage(refusal, error: true);
+                return;
+            }
             doc = _syntax.Parse(removed.Text);
             at = removed.Caret;
         }
@@ -111,6 +117,8 @@ internal sealed partial class MainWindow
             return;
         }
         WriteAsciidoc(plan, hard ? RunKind.Structure : RunKind.ParagraphSplit, separate: true);
+        // A break that takes the place of an equal selected one writes nothing, and still ends the selection.
+        if (removed != null && _view.SelectionRange != null && plan.Text == _view.Document.Text) _view.PlaceCaret(plan.Caret, null);
         // A plan whose text was tidied up as it was written has offsets that no longer hold.
         if (!hard && _view.Document.Text == plan.Text && _view.InsertionOffset != plan.Caret)
         {

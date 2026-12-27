@@ -164,5 +164,16 @@ public sealed class LastCharacterTests
         Assert.Equal(new EditCase.Outcome("# x\n\nb", 3), EditCase.Type("b", 0, "x", new ViewEditResult.Pending(0, "# ", PendingPlacement.Above, string.Empty, "\n\n")));
     }
 
+    [Theory]
+    [InlineData("- a\n  - x¦\ntext", "- a\n  - ¦text")]
+    [InlineData("- a\n  - x¦\n    text", "- a\n  - ¦text")]
+    public void Emptying_a_first_line_pulls_up_the_line_that_continues_it(string marked, string expected)
+    {
+        int caret = marked.IndexOf('¦');
+        EditCase.Outcome outcome = EditCase.Backspace(marked.Remove(caret, 1), caret);
+
+        Assert.Equal(expected, outcome.Text.Insert(outcome.Caret, "¦"));
+    }
+
     private static ViewEditResult.Replacement Edit(string source, ViewEditResult result) => EditCase.Edit(source, result);
 }

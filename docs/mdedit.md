@@ -267,6 +267,10 @@ copying, folding, links and the outline. The differences:
 - **Generated text** such as an attribute value or the title of a cross-reference moves and deletes as one
   unit. On a reference, use the palette to edit its expression, convert it to text, or visit a local attribute
   definition. Included file contents are read-only. Use **Open included file** to edit the original.
+- **Selections and structure.** Deleting a selection that reaches a delimiter line of a listing, quote or table does nothing unless
+  it covers the whole block, which is then removed. A list or heading marker goes only when its text joins the text before it.
+- **Description lists.** Enter inside the text of `term:: text` adds a paragraph to the entry. At its end it starts a paragraph
+  after the entry.
 - **Table editing** takes one line of text in a cell, also from a paste. It supports typing, F2 for cell source, Tab to navigate and Enter to move down or append a row.
   Alt+T offers table commands. Complex tables open their local source for editing.
 - **What is shown** follows the rules of [Asciidoctor](https://asciidoctor.org): sections, paragraphs, nested, ordered,
@@ -419,7 +423,7 @@ where needed so literal markers stay literal when the file is reopened.
 - **Enter** splits a paragraph or starts a new one. At the end of a paragraph the caret moves down two
   rows, leaving the usual space between paragraphs. Press Enter again to leave one more blank line.
   You can move away and return to an empty row with the arrow keys or a click. Typing there keeps the
-  text on that row. Backspace immediately after Enter reverses it. Read mode collapses extra spacing.
+  text on that row. Backspace immediately after Enter or Shift+Enter reverses it. Read mode collapses extra spacing.
   Inside bold, italic, code or coloured text both parts keep the format. Inside a link, Enter opens the local source editor.
 - **Shift+Enter** inserts a hard line break in prose, moving down one row within the paragraph. In a list item or a quote
   the new line stays inside it. In a heading, which has no line breaks, Shift+Enter does what Enter does.

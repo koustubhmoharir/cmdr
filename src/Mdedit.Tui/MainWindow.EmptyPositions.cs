@@ -28,9 +28,17 @@ internal sealed partial class MainWindow
 
     private void DeleteEmptyPrefix(int at, Match prefix, bool backward)
     {
-        if (AsciidocStructure.EmptyRemoval(_view.Document.Text, at, prefix, backward) is not var (start, end)) return;
-        ApplyViewEdit(new ViewEditResult.Replacement(start, end - start, string.Empty, start),
-            backward ? RunKind.Backspace : RunKind.Delete, null, false);
+        if (AsciidocStructure.EmptyRemoval(_view.Document.Text, at, prefix, backward, IsAsciidoc) is not var (start, end)) return;
+        RemoveLines(start, end, backward);
+    }
+
+    // Removes what is left of a line or its break. In AsciiDoc the lines that are left stay what they are.
+    private void RemoveLines(int start, int end, bool backward)
+    {
+        ViewEditResult.Replacement edit = IsAsciidoc
+            ? AsciidocStructure.Remove(_view.Document, start, end).ChangeOf(_view.Document.Text)
+            : new(start, end - start, string.Empty, start);
+        ApplyViewEdit(edit, backward ? RunKind.Backspace : RunKind.Delete, null, false);
         EndRun();
     }
 
@@ -61,7 +69,7 @@ internal sealed partial class MainWindow
                 KeepsApart(text.Insert(edit.Start, edit.Text), edit.Start, next + edit.Text.Length))
             return edit;
         // In a quote the line added is a quote line.
-        return edit with { Text = edit.Text + text[edit.Start..next] + AsciidocStructure.QuoteOf(line) };
+        return edit with { Text = edit.Text + text[edit.Start..next] + AsciidocStructure.QuoteOf(line, IsAsciidoc) };
     }
 
     private bool KeepsApart(string text, int at, int next) =>
@@ -134,9 +142,7 @@ internal sealed partial class MainWindow
         }
 
         if (start == end) return;
-        ApplyViewEdit(new ViewEditResult.Replacement(start, end - start, string.Empty, start),
-            backward ? RunKind.Backspace : RunKind.Delete, null, false);
-        EndRun();
+        RemoveLines(start, end, backward);
     }
 
     private bool TryTypeAtEmptyPosition(string typed)
@@ -158,6 +164,20 @@ internal sealed partial class MainWindow
 
     private static bool IsParagraphSeparator(string value) =>
         value is "\n\n" or "\r\n\r\n" or "\n\n{empty}" or "\r\n\r\n{empty}";
+
+    // What the last key, an Enter, Shift+Enter or a letter typed into syntax, left and what it found: Backspace right after
+    // it takes it back, whatever the key had to write or what deleting would now make of what is left.
+    private (string Text, int Caret, string Before, int BeforeCaret)? _reversible;
+
+    private bool TryTakeBack((string Text, int Caret, string Before, int BeforeCaret)? last)
+    {
+        if (last is not var (text, caret, before, at) || _view.SelectionRange != null || _view.Document.Text != text ||
+            _view.InsertionOffset != caret) return false;
+        _view.SetPending(null);
+        ApplyViewEdit(new AsciidocPlan(before, at).ChangeOf(text), RunKind.Backspace, null, false);
+        EndRun();
+        return true;
+    }
 
     // Undo the structural separator at the beginning of the right paragraph.
     // Only remove a protective AsciiDoc prefix if this editor generated it.

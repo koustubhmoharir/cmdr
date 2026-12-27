@@ -109,7 +109,7 @@ public sealed partial class PadEditor
     public bool PageDown(bool extend = false) => Page(1, extend);
 
     /// <summary>One level in: from an edge onto the block, from there into the content, and in a text a new line.</summary>
-    public bool Enter() => Command(Run.None, () => Cursor switch
+    public bool Enter() => Reversibly(() => Command(Run.None, () => Cursor switch
     {
         EdgeCursor edge => Select(new OnBlockCursor(edge.Block, Rect(Find(edge.Block)!).NearestInner(edge.Cell))),
         OnBlockCursor on => Into(on),
@@ -117,7 +117,7 @@ public sealed partial class PadEditor
         GridCursor cell => Inside(TextPlace.Cell(cell.Row, cell.Column), cell),
         TextCursor text => EnterInside(text),
         _ => false,
-    });
+    }));
 
     /// <summary>One level out, the reverse of <see cref="Enter"/>.</summary>
     public bool Esc() => Command(Run.None, () => Cursor switch

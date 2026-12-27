@@ -399,12 +399,22 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// <inheritdoc/>
     protected override bool OnKeyDown(Key key)
     {
+        var last = _reversible;
+        _reversible = null;
         if (_editing || _reading || _fragmentEditor != null || _cellField != null) return HandleWindowKey(key);
+        if (key == Key.Backspace && TryTakeBack(last)) return true;
         var outer = _command;
         var command = _command = new EditCommand(CaptureSnapshot());
         try
         {
-            return HandleWindowKey(key);
+            var before = (key == Key.Enter || key == Key.Enter.WithShift || IsAsciidoc && RenderedView.IsTyping(key) &&
+                    System.Text.Rune.IsLetterOrDigit(key.AsRune) &&
+                    AsciidocEditing.IsSyntaxALetterBreaks(_view.Document.Text, _view.InsertionOffset)) && _view.SelectionRange == null
+                ? (Text: _view.Document.Text, Caret: _view.InsertionOffset) : default;
+            bool handled = HandleWindowKey(key);
+            if (before.Text != null && !_editing && _view.Document.Text != before.Text)
+                _reversible = (_view.Document.Text, _view.InsertionOffset, before.Text, before.Caret);
+            return handled;
         }
         finally
         {

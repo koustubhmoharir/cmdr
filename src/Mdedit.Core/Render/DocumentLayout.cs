@@ -143,8 +143,8 @@ public sealed class DocumentLayout
         // A list item with no text yet: its row has the stop where the text would be written.
         void AddEmptyStop(RenderBlock block)
         {
-            // A task box is not text, and neither is the space the editing projection shows after it.
-            static bool Text(Cell c) => c.IsMapped && c.Style.Role != StyleRole.TaskBox && c.Text != " ";
+            // A task box or a marker is not text, and neither is the space the editing projection shows after it.
+            static bool Text(Cell c) => c.IsMapped && c.Style.Role is not (StyleRole.TaskBox or StyleRole.ListMarker) && c.Text != " ";
             if (block.Kind != BlockKind.Paragraph && !(asciidoc && block.Kind == BlockKind.Heading) || block.Runs.Any(run => run.Cells.Any(Text))) return;
             int at = block.End, protection = 0;
             if (asciidoc)

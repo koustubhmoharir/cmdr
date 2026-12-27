@@ -238,6 +238,148 @@ public class FormattedBoundaryTests
         Assert.Equal(before.Replace("¦", "x¦"), Marked(editor));
     }
 
+    [Fact]
+    public void A_removal_does_not_leave_the_caret_on_a_delimiter_line()
+    {
+        PadEditor editor = Note("|===\na\n\n|===\n* {empty}¦");
+        Assert.True(editor.Backspace());
+        Assert.Equal("|===\na¦\n\n|===", Marked(editor));
+    }
+
+    [Fact]
+    public void A_new_line_after_only_opening_marks_keeps_the_marker()
+    {
+        PadEditor editor = Note("* *¦b*");
+        Assert.True(editor.NewLine());
+        Assert.Equal("* {empty}\n¦*b*", Marked(editor));
+    }
+
+    [Theory]
+    [InlineData("> ab¦cd")]
+    [InlineData("term:: de¦f")]
+    [InlineData("one¦ two")]
+    [InlineData("* ab¦cd")]
+    [InlineData("* o¦n")]
+    [InlineData("= T¦e")]
+    public void Backspace_right_after_a_line_break_takes_it_back(string marked)
+    {
+        PadEditor editor = Note(marked);
+        Assert.True(editor.NewLine());
+        Assert.True(editor.Backspace());
+        Assert.Equal(marked, Marked(editor));
+    }
+
+    [Theory]
+    [InlineData("¦:n: Al")]
+    public void Backspace_right_after_a_letter_gives_back_what_was_there(string marked)
+    {
+        PadEditor editor = Note(marked);
+        Assert.True(editor.Type("q"));
+        Assert.True(editor.Backspace());
+        Assert.Equal(marked, Marked(editor));
+    }
+
+    [Fact]
+    public void A_letter_above_a_delimiter_makes_no_title()
+    {
+        PadEditor editor = Note("x\n\n1z¦\n----\ncode\n----");
+        Assert.True(editor.Type("z"));
+        Assert.Equal("x\n\n1zz¦\n\n----\ncode\n----", Marked(editor));
+    }
+
+    // A space inside the closing marks is removed by itself, never a mark.
+    [Theory]
+    [InlineData("**b ¦**e", "**b¦**e")]
+    [InlineData("__-**#** ¦__", "__-**#**¦__")]
+    [InlineData("[.r]##r ¦##x", "[.r]##r¦##x")]
+    [InlineData("[.]##p\nq q ¦##x", "[.]##p\nq q¦##x")]
+    [InlineData("**b_. ¦** e", "**b_.¦** e")]
+    public void Backspace_over_a_space_inside_a_format_keeps_its_marks(string marked, string expected)
+    {
+        PadEditor editor = Note(marked);
+        Assert.True(editor.Backspace());
+        Assert.Equal(expected, Marked(editor));
+    }
+
+    // A deletion leaves the escapes of other lines alone, and marks left at a line's start do not become a list's marker.
+    [Theory]
+    [InlineData("*d*¦ e\n\\*n*", "**d**¦e\n\\*n*")]
+    [InlineData("\\*¦o* i", "{empty}*¦* i")]
+    public void Delete_keeps_what_is_literal(string marked, string expected)
+    {
+        PadEditor editor = Note(marked);
+        Assert.True(editor.Delete());
+        Assert.Equal(expected, Marked(editor));
+    }
+
+    // An item is empty only if no line goes on with it: Enter keeps the marker of one that has text on its next line.
+    [Theory]
+    [InlineData("* ¦{empty}\na\n* b")]
+    [InlineData("1. ¦{empty}\na\n2. b")]
+    public void Enter_keeps_the_marker_of_an_item_that_goes_on(string marked)
+    {
+        PadEditor editor = Note(marked);
+        Assert.True(editor.Enter());
+        string marker = marked[..marked.IndexOf('¦')];
+        Assert.Equal(marker + "{empty}\n" + marked.Replace("1. ¦", "2. ¦"), Marked(editor));
+    }
+
+    // In a table cell the selection goes and the break may be refused: what is drawn is still what was left.
+    [Theory]
+    [InlineData("|===\n|a  ¦|d\n|===")]
+    [InlineData("\n|===\n| ¦|d\n|===")]
+    [InlineData("|===\n|a |¦qb\n|===")]
+    public void Enter_over_a_selection_in_a_table_draws_the_caret_where_it_is(string marked)
+    {
+        PadEditor editor = Note(marked);
+        Assert.True(editor.Move(PadDirection.Right, extend: true));
+        _ = editor.Layout;
+        editor.Enter();
+        PadPoint drawn = editor.Layout.CursorCell;
+        var cursor = (TextCursor)editor.Cursor;
+        editor.MoveTo(cursor with { Offset = 0, Anchor = 0 }, default);
+        editor.MoveTo(cursor with { Wanted = null, Editing = null }, default);
+        Assert.Equal(drawn, editor.Layout.CursorCell);
+    }
+
+    // A marker that an edit forms: deleting leaves it text, and typing its delimiter puts the caret at the item's text.
+    [Theory]
+    [InlineData("a.x¦ c", "Backspace", "{empty}a.q¦ c")]
+    [InlineData("1.x¦ c", "Backspace", "{empty}1.q¦ c")]
+    [InlineData("e¦ n", ".", "e. q¦n")]
+    [InlineData("1¦ n", ".", "1. q¦n")]
+    [InlineData("¦", "q . Space z Backspace", "q. q¦")]
+    public void A_formed_marker_is_an_items_as_a_numbers_is(string marked, string keys, string expected)
+    {
+        PadEditor editor = Note(marked);
+        foreach (string key in keys.Split(' '))
+            Assert.True(key == "Backspace" ? editor.Backspace() : editor.Type(key == "Space" ? " " : key));
+        Assert.True(editor.Type("q"));
+        Assert.Equal(expected, Marked(editor));
+    }
+
+    // Emptied by Backspace, a lettered item stays one, as a numbered one does.
+    [Theory]
+    [InlineData("q")]
+    [InlineData("1")]
+    public void A_typed_item_that_is_emptied_keeps_its_marker(string marker)
+    {
+        PadEditor editor = Note("¦");
+        foreach (string key in new[] { marker, ".", " ", "z" })
+            Assert.True(editor.Type(key));
+        Assert.True(editor.Backspace());
+        Assert.Equal(marker + ". {empty}¦", Marked(editor));
+    }
+
+    [Fact]
+    public void A_second_line_break_in_literal_marks_shows_no_escape()
+    {
+        PadEditor editor = Note("\\*n¦o* i");
+        Assert.True(editor.Enter());
+        Assert.True(editor.Enter());
+        Assert.Equal("*n\n\n¦o* i", Marked(editor));
+    }
+
     private static PadEditor Note(string marked)
     {
         PadEditor editor = Open(Text(marked.Replace("¦", ""), w: 40)).Into();

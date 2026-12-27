@@ -107,10 +107,13 @@ internal static class Invariants
         string text = string.Join('\n', cells.Select(line => string.Concat(line.Select(c => c.Text))));
         string styles = string.Concat(cells.SelectMany(line => line).Where(c => c.Text != " ").Select(c => $"{(int)c.Style.Inline},"));
         // A line break counts from just after the last character of the line before it, or else from after the break before.
+        // An empty table cell has no character: the break after it counts from the cell's place.
+        int[] places = block.Table is { } table ? [.. table.Rows.SelectMany(row => row.Positions.IsDefault ? [] : row.Positions)] : [];
         var offsets = new List<int>();
         for (int index = 0; index < cells.Length; index++)
         {
-            if (index > 0) offsets.Add(offsets.Count > 0 ? offsets[^1] + 1 : block.Start);
+            if (index > 0) offsets.Add(index <= places.Length && cells[index - 1].Length == 0 && places[index - 1] >= 0
+                ? block.Start + places[index - 1] : offsets.Count > 0 ? offsets[^1] + 1 : block.Start);
             offsets.AddRange(cells[index].SelectMany(c => Enumerable.Repeat(block.Start + c.Offset, c.Text.Length)));
         }
         string kind = $"{block.Kind}{block.HeadingLevel}/{string.Join('/', block.Containers.Select(c => c.Kind))}";
@@ -147,7 +150,9 @@ internal static class Invariants
         {
             State before = Take(subject, markdown);
             string original = before.Source;
-            (State State, int Step)? typed = null;
+            (State State, int Step)? typed = null, broke = null;
+            // A space the source cannot hold yet, as at the end of a table cell, comes with the next letter.
+            bool pending = false;
             for (; step < sequence.Keys.Length; step++)
             {
                 string key = sequence.Keys[step];
@@ -155,10 +160,18 @@ internal static class Invariants
                 if (!subject.Press(key)) break;
                 State after = Take(subject, markdown);
                 bool edited = after.Source != before.Source;
-                if (edited && Check(before, key, after) is { } broken) return Broken(broken, step, key, before, after);
-                if (key == "Backspace" && typed is { } letter && letter.Step == step - 1 && !before.Selection && Restored(letter.State, after) is { } unequal)
+                bool held = pending && IsLetter(key);
+                pending = !edited && key == "Space";
+                if (edited && !held && Check(before, key, after) is { } broken) return Broken(broken, step, key, before, after);
+                // A marker alone on its line is read as one only with the letter, so the Backspace finds an item to empty.
+                if (key == "Backspace" && typed is { } letter && letter.Step == step - 1 && !before.Selection &&
+                    !BareMarker.IsMatch(LineBefore(letter.State)) && Restored(letter.State, after) is { } unequal)
                     return Broken(unequal, step, key, letter.State, after);
-                typed = edited && IsLetter(key) && !before.Selection ? (before, step) : null;
+                if (key == "Backspace" && broke is { } split && split.Step == step - 1 && !before.Selection &&
+                    !Same(split.State.Blocks, after.Blocks))
+                    return Broken("g: Backspace does not reverse the line break", step, key, split.State, after);
+                broke = edited && key is "Enter" or "Shift+Enter" && !before.Selection ? (before, step) : null;
+                typed = edited && !held && IsLetter(key) && !before.Selection ? (before, step) : null;
                 if (subject.CheckCaret(replace: false) is { } caret) return Broken(caret, step, key, before, after);
                 if (!Same(Visible(subject.Screen), after.Blocks))
                     return Broken("f: the screen differs from the reread source", step, key, before, after);
@@ -231,7 +244,7 @@ internal static class Invariants
         return null;
     }
 
-    private static readonly Regex BareMarker = new(@"^(\*+|\.+|-|=+|[0-9]+\.|[A-Za-z]\.) +$");
+    private static readonly Regex BareMarker = new(@"^(\*+|\.+|-|=+|#+|[0-9]+\.|[A-Za-z]\.) +$");
 
     private static readonly Regex LetteredMarker = new(@"^[A-Za-z]\.$");
 
@@ -258,6 +271,9 @@ internal static class Invariants
         }
         string old = before.Blocks[before.Block].Text;
         int at = before.Position;
+        // Typing at the end of a format goes on with it. A caret just past the marks that close one is at the end of its
+        // text, also where that ends a line of the block, such as a table cell.
+        if (at > 0 && at <= old.Length && old[at - 1] == '\n' && before.Source[..before.Caret] is [.., '*' or '_' or '`' or '#' or '~']) at--;
         Func<string, string> compared = before.IndentedLine ? text => text.Replace(" ", "") : Trimmed;
         if (compared(after.Blocks[before.Block].Text) != compared(old.Insert(at, letter))) return "a: the block does not gain just the letter at the caret";
         return after.Block == before.Block && (after.Position == at + 1 || before.IndentedLine) ? null : "a: the caret is not after the letter";
@@ -346,39 +362,29 @@ internal static class Invariants
         ("an edit breaks a link's target apart", (_, v) => Text(v) && OnLine(v, @"link:|\]\(")),
         ("block titles: a . and no space after it at the start of a line of the caret's block",
             (_, v) => v.Rule[0] is 'a' or 'd' && InBlock(v, @"(^|\n)\.([^ .\n]|$|\n)")),
-        ("a + typed by hand that ends a line turns into text or back", (_, v) => Text(v) && InBlock(v, @" \+(\n|$)")),
+        // AsciiDoc drops a line's trailing blanks, so a + before them ends its line too.
+        ("a + typed by hand that ends a line turns into text or back", (_, v) => Text(v) && InBlock(v, @" \+ *(\n|$)")),
+
+        // Deleting the break before a description term joins it to the text, and its :: goes with the break, as a marker does.
+        ("deleting the break before a description term", (_, v) =>
+            v.Rule[0] == 'd' && v.Key is "Delete" or "Ctrl+Delete" &&
+            v.After.Replace("¦", "") == Regex.Replace(v.Before.Replace("¦", ""), @"\n\n([^\n]*[^:\n])::", "\n$1")),
+
+        // An empty line ends an indented literal paragraph, so what follows it reads as prose.
+        ("a line break in an indented literal paragraph", (s, v) =>
+            v.Rule[0] == 'd' && s.Keys[v.Step] is "Enter" or "Shift+Enter" && InBlock(v, @"(^|\n) +\S")),
 
         // Listings and cells show these: the invariant does not count a space or break that ends it until a letter follows.
         ("a letter after a space or line break that ends a listing or a table cell",
             (s, v) => v.Rule[0] == 'a' && IsLetter(s.Keys[v.Step]) && OnLine(v, @" ¦( *\||$)|^¦$") && InBlock(v, @"(^|\n)(----|\|===)")),
 
+        // A line break before marks that close a format shows once text follows it.
+        ("a letter after a line break that only closing marks follow",
+            (s, v) => v.Rule[0] == 'a' && IsLetter(s.Keys[v.Step]) && OnLine(v, @"^¦(__|\*\*|``|##)$")),
+
         // Typing replaces {empty}: the invariant does not count the line break or blanks that it held open before.
         ("a letter that replaces a {empty} holding a line or blanks",
-            (s, v) => v.Rule[0] == 'a' && IsLetter(s.Keys[v.Step]) && OnLine(v, @"\{empty\}¦( |$)") && InBlock(v, @"\{empty\}[\n ]")),
-
-        // Defects that are not fixed yet, each by its rule, its key and the caret's line.
-        ("unfixed: removing a selected blank line above a list turns the list into text",
-            (s, v) => v.Rule[0] == 'd' && s.Keys[..v.Step].Any(key => key.StartsWith("Shift+", StringComparison.Ordinal))
-                && Lines(v.Before, 1) is { } lines && Regex.IsMatch(lines, @"(^|\n)¦\n\* ")),
-        ("unfixed: a selection that reaches a delimiter line is edited, which takes the block apart",
-            (s, v) => v.Rule[0] == 'd' && s.Keys[..v.Step].Any(key => key.StartsWith("Shift+", StringComparison.Ordinal))
-                && OnLine(v, @"(----|____)$")),
-        ("unfixed: a link's label over two lines breaks on a further edit",
-            (_, v) => Text(v) && InBlock(v, @"link:\S*\[[^\]]*\n")),
-        ("unfixed: Enter right after a hard break changes literal marks",
-            (s, v) => v.Rule[0] == 'd' && s.Keys[v.Step] == "Enter" && OnLine(v, @"^¦\*") && InBlock(v, @"  \n")),
-        ("unfixed: a line break in a block that starts with a space",
-            (s, v) => v.Rule[0] == 'd' && s.Keys[v.Step] == "Shift+Enter" && InBlock(v, @"(^|\n) ")),
-        ("unfixed: the caret in an empty cell of a table whose rows have blank lines between them",
-            (_, v) => v.Rule[0] == 'e' && OnLine(v, @"\| ¦$")),
-        ("unfixed: a letter at the start of a line right after a quote's delimiter",
-            (s, v) => v.Rule[0] == 'a' && IsLetter(s.Keys[v.Step]) && InBlock(v, @"(^|\n)____\n\d") && OnLine(v, @"^\d¦")),
-        ("unfixed: the caret on a table's closing delimiter is moved when it is placed there",
-            (_, v) => v.Rule[0] == 'e' && OnLine(v, @"^¦\|===$")),
-        ("unfixed: a letter typed in an empty cell of a pipe table lands after other padding",
-            (s, v) => v.Rule[0] == 'a' && IsLetter(s.Keys[v.Step]) && OnLine(v, @"^\| +¦\|")),
-        ("unfixed: Delete of a heading's last formatted letter above a quote draws the caret off its line",
-            (s, v) => v.Rule[0] == 'e' && s.Keys[v.Step] == "Delete" && OnLine(v, @"^#+ +\*¦[^*]\*$")),
+            (s, v) => v.Rule[0] == 'a' && IsLetter(s.Keys[v.Step]) && OnLine(v, @"\{empty\} *¦( |$)") && InBlock(v, @"\{empty\}[\n ]")),
     ];
 
     /// <summary>
@@ -404,7 +410,7 @@ internal static class Invariants
             }
         }
 
-        var found = new Dictionary<string, (int Count, Sequence Sequence, Violation Violation)>();
+        var found = new Dictionary<(string Rule, string Key, string Shape), (int Count, Sequence Sequence, Violation Violation)>();
         var skipped = new Dictionary<string, int>();
         for (int i = 0; i < count; i++)
         {
@@ -416,16 +422,18 @@ internal static class Invariants
                 continue;
             }
             Sequence cut = sequence with { Keys = sequence.Keys[..Math.Clamp(violation.Step + 1, 1, sequence.Keys.Length)] };
-            if (!found.TryGetValue(violation.Rule, out var entry)) found[violation.Rule] = (1, cut, violation);
-            else found[violation.Rule] = cut.ToString().Length < entry.Sequence.ToString().Length
+            // Violations with the same rule, key and shape of the caret's line are likely to have the same cause.
+            var cause = (violation.Rule, violation.Key, Shape(violation.Before));
+            if (!found.TryGetValue(cause, out var entry)) found[cause] = (1, cut, violation);
+            else found[cause] = cut.ToString().Length < entry.Sequence.ToString().Length
                 ? (entry.Count + 1, cut, violation) : (entry.Count + 1, entry.Sequence, entry.Violation);
         }
 
         var report = new StringBuilder();
-        foreach (var (rule, entry) in found.OrderByDescending(e => e.Value.Count))
+        foreach (var ((rule, key, shape), entry) in found.OrderByDescending(e => e.Value.Count).ThenBy(e => e.Key.Rule, StringComparer.Ordinal))
         {
             var (small, violation) = log is null ? (entry.Sequence, entry.Violation) : Smallest(entry.Sequence, entry.Violation, Try);
-            report.AppendLine(CultureInfo.InvariantCulture, $"[{entry.Count}x] {rule}\n  {small}\n  {violation.Detail}");
+            report.AppendLine(CultureInfo.InvariantCulture, $"[{entry.Count}x] {rule} | {key} | {shape}\n  {small}\n  {violation.Detail}");
             if (log is not null) report.AppendLine(CultureInfo.InvariantCulture, $"  from {entry.Sequence}");
         }
         if (log is not null)
@@ -437,13 +445,23 @@ internal static class Invariants
         return report.ToString();
     }
 
+    // The caret's line with every letter written as a, every digit as 1 and each run of a character as one.
+    private static string Shape(string source)
+    {
+        string line = Lines(source, 0) ?? "";
+        line = Regex.Replace(Regex.Replace(line, @"\p{L}\p{M}*", "a"), @"\d", "1");
+        return Regex.Replace(line, @"(.)\1+", "$1");
+    }
+
     // Drops keys and then characters of the document while the same rule stays broken.
     private static (Sequence, Violation) Smallest(Sequence sequence, Violation violation, Func<Sequence, Violation?> run)
     {
-        int budget = 150;
+        int budget = 300;
         bool Takes(Sequence candidate)
         {
-            if (budget-- <= 0 || run(candidate) is not { } found || found.Rule != violation.Rule) return false;
+            // The same cause, as far as the grouping tells, and none of those that are out of scope.
+            if (budget-- <= 0 || run(candidate) is not { } found || found.Rule != violation.Rule || found.Key != violation.Key ||
+                Shape(found.Before) != Shape(violation.Before) || Known.Any(k => k.Holds(candidate, found))) return false;
             (sequence, violation) = (candidate, found);
             return true;
         }

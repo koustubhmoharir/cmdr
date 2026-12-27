@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Text;
+using Mdedit.Core.Editing;
 using Mdedit.Core.Render;
 using Shared.Tui;
 using Terminal.Gui.Drawing;
@@ -1087,7 +1088,9 @@ internal sealed partial class RenderedView : View
     private bool IsStop(int line, int cell)
     {
         ImmutableArray<Cell> cells = Built.Line(line).Cells;
-        if (cell == cells.Length) return HasEndStop(line);
+        // A table's last cell has a stop at its end already; after it comes the closing delimiter, which is no place for the caret.
+        if (cell == cells.Length) return HasEndStop(line) && !(IsAsciidoc && EditableFormatted && BlockOfLine(line) is >= 0 and var holder &&
+            _document.Blocks[holder].Kind == BlockKind.Table && AsciidocStructure.OnDelimiter(_document, EndOffset(line)));
         if (!IsText(cells[cell])) return false;
         if (!EditableFormatted || _document.ExpansionEnds.IsEmpty) return true;
         int offset = Built.BaseOffset(line) + cells[cell].Offset;
@@ -1143,12 +1146,12 @@ internal sealed partial class RenderedView : View
         return cell < 0 ? LastMappedAtOrBefore(line) ?? NextStop(line, -1) : (line, cell);
     }
 
-    /// <summary>The last line before <paramref name="line"/> that has a mapped cell, or -1 when there is none.</summary>
+    /// <summary>The last line of text before <paramref name="line"/>, which a blank row is not, or -1 when there is none.</summary>
     private int LineWithMappedBefore(int line)
     {
         for (int l = Math.Min(line, LineCount) - 1; l >= 0; l--)
         {
-            if (HasMapped(l))
+            if (HasMapped(l) && Built.BlankOffset(l) is null)
             {
                 return l;
             }
@@ -1286,7 +1289,7 @@ internal sealed partial class RenderedView : View
     private bool HasMapped(int line) => Built.Line(line).Cells.Any(IsText);
 
     // A task box is a part of the item's marker: where the text is edited, no caret stops in it or before it.
-    private bool IsText(Cell cell) => cell.IsMapped && !(EditableFormatted && cell.Style.Role == StyleRole.TaskBox);
+    private bool IsText(Cell cell) => cell.IsMapped && !(EditableFormatted && cell.Style.Role is StyleRole.TaskBox or StyleRole.ListMarker);
 
     // ----- Finding cells -----
 

@@ -279,6 +279,14 @@ public static partial class ViewEdit
 
         bool emptied = after.Blocks.Length != request.Doc.Blocks.Length
             || BlockText.Of(after.Blocks[request.BlockIndex]).Length == 0;
+        if (request.Typed.Length == 0 && (emptied || !EditVerifier.Holds(request.Doc, after, request.BlockIndex, removals.RemovedText,
+                Visible(request), end)) && BlockSplit.PullUp(request.Doc, block, removals.Removes,
+                static value => RenderDocument.Parse(value)) is var (pulled, at))
+        {
+            (int from, int count, string written) = TextChange.Of(request.Doc.Text, pulled);
+            return new ViewEditResult.Replacement(from, count, written, at);
+        }
+
         if (emptied && request.Typed.Length == 0)
         {
             return RemoveBlock(request.Doc, request.BlockIndex);

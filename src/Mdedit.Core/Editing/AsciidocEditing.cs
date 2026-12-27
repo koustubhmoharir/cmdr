@@ -46,42 +46,22 @@ public sealed record AsciidocPlan(string Text, int Caret, string? Literal = null
 }
 
 /// <summary>Plans edits to rendered AsciiDoc inline text.</summary>
-public static class AsciidocEditing
+public static partial class AsciidocEditing
 {
-    private sealed record Span(int OuterStart, int InnerStart, int InnerEnd, int OuterEnd, InlineSpan Value);
-
-    private static List<Span> Spans(FormatSource source, int? low = null, int? high = null) => source.Document.Blocks
-        .Where(block => (low is null || source.At(block.End) >= low) && (high is null || source.At(block.Start) <= high))
-        .SelectMany(block =>
-        block.InlineSpans.Where(span => block.Start + span.OuterStart >= source.From).Select(span => new Span(
-            source.At(block.Start + span.OuterStart), source.At(block.Start + span.InnerStart),
-            source.At(block.Start + span.InnerEnd), source.At(block.Start + span.OuterEnd), span))).ToList();
-
-    /// <summary>Returns the styles surrounding an exact source insertion point.</summary>
-    public static AsciidocStyle StyleAt(FormatSource source, int at)
-    {
-        ArgumentNullException.ThrowIfNull(source);
-        ArgumentOutOfRangeException.ThrowIfNegative(at);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(at, source.Text.Length);
-        var spans = Spans(source, at, at).Where(s => s.InnerStart <= at && at <= s.InnerEnd)
-            .OrderBy(s => s.OuterStart).ThenByDescending(s => s.OuterEnd).ToList();
-        return new(spans.Any(s => s.Value.Kind == InlineSpanKind.Strong),
-            spans.Any(s => s.Value.Kind == InlineSpanKind.Emphasis),
-            spans.Select(s => AsciidocColors.Format.RoleOf(s.Value.Opener)).LastOrDefault(s => s is not null));
-    }
-
     /// <summary>Removes exactly a range, such as a line break, and keeps the format of the spans that it brings together.</summary>
     public static AsciidocPlan Join(FormatSource source, int start, int end)
     {
         ArgumentNullException.ThrowIfNull(source);
-        // The {empty} that held an item's first line open goes with the break after it.
-        if (source.Text.AsSpan(0, start).EndsWith("{empty}") && EmptyItemAt(source.Text, start) is int empty) start = empty;
+        // The {empty} that held an item's first line open goes with the break after it, where text takes its place.
+        if (source.Text.AsSpan(0, start).EndsWith("{empty}") && EmptyItemAt(source.Text, start) is int empty &&
+            end < source.Text.Length && source.Text[end] is not ('\r' or '\n')) start = empty;
         var removed = new bool[source.Text.Length];
         Array.Fill(removed, true, start, end - start);
-        string text = source.Text.Remove(start, end - start);
+        UnmarkJoinedTerms(source, removed);
+        string text = new(source.Text.Where((_, i) => !removed[i]).ToArray());
         int caret = start;
         var marks = KeepAsShown(source, removed, start, ref text, ref caret, "");
-        return new(text, caret) { Insertions = marks };
+        return KeepLines(source, new(text, caret) { Insertions = marks }, broke: true);
     }
 
     /// <summary>Inserts a line break, which leaves literal marks literal and formats formats.</summary>
@@ -91,10 +71,17 @@ public static class AsciidocEditing
         ArgumentNullException.ThrowIfNull(lineBreak);
         // An escape that is not shown stays with the character it keeps literal.
         if (at > 0 && at < source.Text.Length && source.Text[at - 1] == '\\' && Characters(source).All(c => c.At != at - 1)) at--;
+        // A break at the end of a link's label would show nowhere inside it: it goes after the link.
+        foreach (var span in Spans(source, at, at))
+            if (span.Value.Kind == InlineSpanKind.Link && at == span.InnerEnd && at > 0 && source.Text[at - 1] != '\n' && span.OuterEnd > at) at = span.OuterEnd;
         string text = source.Text.Insert(at, lineBreak);
+        // An empty line ends the paragraph, which would take a link or a macro apart.
+        if (Spans(source, at, at).Any(s => s.Value.Kind is InlineSpanKind.Link or InlineSpanKind.Other && s.OuterStart < at &&
+                at < s.OuterEnd && BlankLine.IsMatch(text[s.OuterStart..(s.OuterEnd + lineBreak.Length)])))
+            return new(source.Text, at, Refusal: EditMessages.CantEdit);
         int caret = at;
         var marks = KeepAsShown(source, null, at, ref text, ref caret, lineBreak);
-        return new(text, caret + lineBreak.Length) { Insertions = marks };
+        return KeepLines(source, new(text, caret + lineBreak.Length) { Insertions = marks }, broke: true);
     }
 
     /// <summary>
@@ -116,9 +103,70 @@ public static class AsciidocEditing
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(typed);
+        if (start < end && BreaksDelimiters(source, start, end, typed))
+            return new(source.Text, start, Refusal: EditMessages.CantEdit);
+        // Text that is all of an item's first line, above its other lines: AsciiDoc reads no item with no text there.
+        if (start < end && typed.Length == 0 && source.Document.Blocks.FirstOrDefault(b => b.Start <= start && end <= b.End) is { } holder &&
+            holder.Containers.Any(c => c.Kind is ContainerKind.BulletItem or ContainerKind.OrderedItem) &&
+            BlockSplit.PullUp(source.Document, holder, offset => offset >= start && offset < end,
+                value => AsciidocSyntax.Instance.Parse(value)) is var (pulled, caret))
+            return new(pulled, caret);
+        if (start == end && typed.Length > 0 && !typed.Contains('\n') && !HasMarks(typed) &&
+            InsideClosing(source, start) is var (opened, inside, added))
+        {
+            if (added.Length == 0) start = end = inside;
+            else
+            {
+                var written = Replace(source.Read(opened), inside, inside, typed, style, paste);
+                return written with { Insertions = [] };
+            }
+        }
         if (start == end && typed.Length > 0 && char.IsWhiteSpace(typed[0])) start = end = OutsideOpening(source, start);
-        if (start != end || typed.Length == 0 || (EmptyItemAt(source.Text, start) ?? PlaceholderAt(source.Text, start)) is not int empty)
-            return Splice(source, start, end, typed, style, paste);
+        if (start == end && typed.Length > 0 && !typed.Contains('\n'))
+            return NoTitle(source, PastMarker(source, Placed(source, start, end, typed, style, paste), typed));
+        return Placed(source, start, end, typed, style, paste);
+    }
+
+    // A typed delimiter that makes a marker of what is before it leaves the caret at the item's text: a marker is no place
+    // for it.
+    private static AsciidocPlan PastMarker(FormatSource source, AsciidocPlan plan, string typed)
+    {
+        if (plan.Refusal is not null || typed is not ("." or ")")) return plan;
+        int line = LineStart(plan.Text, plan.Caret);
+        var item = ItemMarkerAndBlanks.Match(plan.Text, line);
+        if (!item.Success || plan.Caret != line + item.Groups["marker"].Length || LineAt(source.Read(plan.Text), line) is not (_, false))
+            return plan;
+        return plan with { Caret = line + item.Length };
+    }
+
+    private static readonly Regex ItemMarkerAndBlanks = new(@"\G(?<marker>[ \t]*" + AsciidocStructure.ItemMarker + @")[ \t]+(?=[^ \t\r\n])");
+
+    // A line and the delimiter below it, about as long, read as a title of two lines: a blank line keeps the delimiter.
+    private static AsciidocPlan NoTitle(FormatSource source, AsciidocPlan plan)
+    {
+        if (plan.Refusal is not null || plan.Caret > plan.Text.Length) return plan;
+        string text = plan.Text;
+        int first = LineStart(text, plan.Caret), end = text.IndexOfAny(['\r', '\n'], plan.Caret);
+        if (end < 0) return plan;
+        var under = UnderlineLine.Match(text, AsciidocStructure.AfterBreak(text, end));
+        if (!under.Success || Math.Abs(under.Groups["line"].Length - (end - first)) > 1 ||
+            first > 0 && text[LineStart(text, first - 1)] is not ('\r' or '\n' or '_' or '=' or '*' or '-') ||
+            LineAt(source.Read(text), first)?.Kind != BlockKind.Heading) return plan;
+        string blank = text[end..AsciidocStructure.AfterBreak(text, end)];
+        return plan with
+        {
+            Text = text.Insert(end, blank),
+            Literal = plan.Literal is { } literal && end <= literal.Length ? literal.Insert(end, blank) : plan.Literal,
+            LiteralCaret = plan.LiteralCaret >= end ? plan.LiteralCaret + blank.Length : plan.LiteralCaret,
+            Insertions = [.. plan.Insertions, (end, blank, SourceOrigin.Generated)],
+        };
+    }
+
+    private static AsciidocPlan Placed(FormatSource source, int start, int end, string typed, AsciidocStyle? style, bool paste)
+    {
+        if (start != end || typed.Length == 0 || (EmptyItemAt(source.Text, start) ?? PlaceholderAt(source.Text, start) ?? BlockPlaceholderAt(source.Text, start)) is not int empty)
+            return KeepLines(source, Splice(source, start, end, typed, style, paste),
+                broke: typed.Length == 0 || typed.Contains('\n'));
         // A space is kept behind the {empty}; the first text takes its place.
         if (char.IsWhiteSpace(typed[0])) start = empty + "{empty}".Length;
         else (source, start) = (FormatSource.Of(AsciidocSyntax.Instance, source.Text.Remove(empty, "{empty}".Length)), empty);
@@ -175,17 +223,22 @@ public static class AsciidocEditing
             for (int i = start; i < end; i++)
                 if (text[i] is ' ' or '\t' or '\r' or '\n') removed[i] = true;
             (int Start, int End)? marker = null;
-            // The marker of a heading or item goes with the line break that joins it to text before it, so that no part of it is
-            // left in that text; where there is none to join, it stays whole.
+            // The marker of a heading or item goes with a line break that joins it to text before it, so that no part of it is
+            // left in that text, whether or not the selection reaches the marker. Where there is no text to join, the marker
+            // stays whole, and so does the break that would put typed text in front of it.
             for (int i = start; i < end; i++)
                 if (text[i] == '\n' && AsciidocStructure.MarkedAt(source.Document, source.From + i + 1) is var (line, content) &&
-                    line == source.From + i + 1 && content - source.From <= end)
+                    line == source.From + i + 1)
                 {
-                    int above = i == 0 ? 0 : text.LastIndexOf('\n', i - 1) + 1;
-                    bool joins = Enumerable.Range(above, i - above).Any(at => !removed[at] && !char.IsWhiteSpace(text[at]));
+                    bool joins = TextBefore(text, removed, i);
                     for (int at = i + 1; at < content - source.From; at++) removed[at] = joins;
-                    if (!joins && content - source.From == end) marker = (i + 1, end);
+                    if (joins) continue;
+                    if (content - source.From == end) marker = (i + 1, end);
+                    if (typed.Length == 0) continue;
+                    removed[i] = false;
+                    if (i > 0 && text[i - 1] == '\r') removed[i - 1] = false;
                 }
+            UnmarkJoinedTerms(source, removed);
             var remaining = mapped.Select(source.At).Where(p => p >= 0 && p < text.Length && !removed[p]).Order().ToArray();
             foreach (var span in Spans(source, start, end).OrderBy(s => s.OuterEnd - s.OuterStart))
             {
@@ -202,45 +255,74 @@ public static class AsciidocEditing
                     Remove(span.InnerEnd, span.OuterEnd);
                 }
             }
+            // A delimited block that is selected whole goes with its delimiters.
+            if (DelimiterLine.IsMatch(text[start..end]))
+                foreach (var block in Delimited(source).Where(b => start <= b.Start && end >= b.End))
+                    Remove(block.Start, block.End);
             // A complete selection includes layout-only source prefixes.
             if (start == 0 && end == text.Length) Array.Fill(removed, true);
             caret = Enumerable.Range(0, start).Count(i => !removed[i]);
             // A selection that took no marker after all leaves the caret after it, in the text.
             if (typed.Length == 0 && marker is var (from, to) && caret == Enumerable.Range(0, from).Count(i => !removed[i]))
                 caret = Enumerable.Range(0, to).Count(i => !removed[i]);
+            // A {empty} that a join leaves after the text of a line holds nothing.
+            const string placeholder = "{empty}";
+            var left = Enumerable.Range(0, text.Length).Where(i => !removed[i]).ToArray();
+            string joined = new(left.Select(i => text[i]).ToArray());
+            if (caret > 0 && joined[caret - 1] != '\n' && joined.AsSpan(caret).StartsWith(placeholder) &&
+                (caret + placeholder.Length == joined.Length || joined[caret + placeholder.Length] is '\r' or '\n') &&
+                text.AsSpan(start, end - start).Contains('\n') && !BareItem.IsMatch(joined[LineStart(joined, caret)..caret]) &&
+                !BareHeading.IsMatch(joined[LineStart(joined, caret)..caret]))
+                foreach (int i in left.AsSpan(caret, placeholder.Length)) removed[i] = true;
             text = new string(text.Where((_, i) => !removed[i]).ToArray());
+            // Blanks go outside the marks that open or close where they are typed, since a format is not read with them inside.
+            if (typed.Length > 0 && typed.All(c => c is ' ' or '\t'))
+            {
+                int Kept(int offset) => offset - removed.AsSpan(0, offset).Count(true);
+                var spans = Spans(source, start, end);
+                foreach (var span in spans.Where(s => Spaced(s.Value.Kind) && !removed[s.OuterStart] && !removed[s.OuterEnd - 1] &&
+                             !spans.Any(code => code.Value.Kind == InlineSpanKind.Code && code.InnerStart <= s.OuterStart && s.OuterEnd <= code.InnerEnd))
+                             .OrderByDescending(s => s.OuterStart))
+                {
+                    if (Kept(span.InnerStart) == caret) caret = Kept(span.OuterStart);
+                    else if (Kept(span.InnerEnd) == caret) caret = Kept(span.OuterEnd);
+                }
+            }
+        }
+        // An item or heading that loses the text of its first line stays one, also behind a header, as in a scratchpad's
+        // text block. Blanks that are left or typed after the marker stay text behind the {empty}.
+        int held = 0;
+        if (start < end && typed.All(c => c is ' ' or '\t'))
+        {
+            int first = caret > 0 ? text.LastIndexOf('\n', caret - 1) + 1 : 0;
+            bool restOfDocument = source.From > 0 && source.At(source.From) == 0 &&
+                source.Document.Text.AsSpan(source.From).SequenceEqual(source.Text);
+            var emptied = source.Document.Blocks.FirstOrDefault(b => b.Start >= source.From && source.At(b.Start) <= start &&
+                start <= source.At(b.End) && (b.Kind == BlockKind.Heading ||
+                    b.Containers is [.., { Kind: ContainerKind.BulletItem or ContainerKind.OrderedItem }]));
+            if ((IsWholeDocument(source) || restOfDocument) && emptied is not null &&
+                (caret == text.Length || text[caret] is ' ' or '\t' or '\r' or '\n') &&
+                (emptied.Kind == BlockKind.Heading ? BareHeading : BareItem).IsMatch(text[first..caret]) ||
+                // So does a quote or other delimited block: with no line left inside it, there is no place to type.
+                (IsWholeDocument(source) || restOfDocument) && caret == first && OnlyLineOfABlock.Match(text, LineStart(text, Math.Max(0, first - 1))) is { Success: true } only && only.Groups["inside"].Index == caret)
+            {
+                text = text.Insert(caret, "{empty}");
+                held = "{empty}".Length;
+                if (typed.Length > 0)
+                    return new(text.Insert(caret + held, typed), caret + held + typed.Length)
+                    { Insertions = [(caret, "{empty}", SourceOrigin.Generated)] };
+            }
         }
         if (typed.Length == 0)
         {
             // In a whole AsciiDoc document, deleting the start of prose can
             // expose a leading space, which otherwise parses as a literal block.
             // Mapped sources (such as scratchpad) encode their own line text.
-            int lineStart = caret > 0 ? text.LastIndexOf('\n', caret - 1) + 1 : 0;
-            bool wholeDocument = source.From == 0 && source.Document.Text == source.Text &&
-                source.At(0) == 0 && source.At(source.Document.Text.Length) == source.Text.Length;
-            bool prose = source.Document.Blocks.Any(b => b.Kind == BlockKind.Paragraph && b.Containers.Length == 0 &&
-                b.Start <= start && start <= b.End);
-            if (start < end && wholeDocument && prose && caret == lineStart && caret < text.Length && text[caret] == ' ')
+            if (held == 0 && start < end && InProse(source, start) && caret == LineStart(text, caret) && caret < text.Length && text[caret] == ' ')
             {
                 text = text.Insert(caret, "{empty}");
                 caret += "{empty}".Length;
             }
-            // An item or heading that loses the text of its first line stays one, also behind a header, as in a scratchpad's
-            // text block. Blanks that the loss leaves after the marker stay text behind the {empty}.
-            int held = 0;
-            bool restOfDocument = source.From > 0 && source.At(source.From) == 0 &&
-                source.Document.Text.AsSpan(source.From).SequenceEqual(source.Text);
-            var emptied = source.Document.Blocks.FirstOrDefault(b => b.Start >= source.From && source.At(b.Start) <= start &&
-                start <= source.At(b.End) && (b.Kind == BlockKind.Heading ||
-                    b.Containers is [.., { Kind: ContainerKind.BulletItem or ContainerKind.OrderedItem }]));
-            if (start < end && (wholeDocument || restOfDocument) && emptied is not null &&
-                (caret == text.Length || text[caret] is ' ' or '\t' or '\r' or '\n') &&
-                (emptied.Kind == BlockKind.Heading ? BareHeading : BareItem).IsMatch(text[lineStart..caret]))
-            {
-                text = text.Insert(caret, "{empty}");
-                held = "{empty}".Length;
-            }
-
             var widened = KeepAsShown(source, removed, start, ref text, ref caret, typed, held);
             if (held > 0)
             {
@@ -258,6 +340,10 @@ public static class AsciidocEditing
         }
         string result = text.Insert(caret, typed);
         var insertions = KeepAsShown(source, removed, start, ref result, ref caret, typed);
+        // A blank that replaces the text a line started with would make it a literal block.
+        if (start < end && typed[0] == ' ' && InProse(source, start) && caret == LineStart(result, caret))
+            return new(result.Insert(caret, "{empty}"), caret + "{empty}".Length + typed.Length)
+            { Insertions = [.. insertions, (caret, "{empty}", SourceOrigin.Generated)] };
         int resultCaret = caret + typed.Length + past;
         // Only a mark, typed or just before the caret, can complete a construct.
         const string marks = "*_`#";
@@ -267,12 +353,26 @@ public static class AsciidocEditing
         int literalCaret = 0;
         // Escape the opener in the undo state when the insertion completed a parsed construct.
         var parsed = source.Read(result);
+        // A typed mark that shows stays before the caret, though equal marks beside it leave open which of them it is.
+        if (start == end && typed.Length == 1 && HasMarks(typed))
+        {
+            var (old, read) = (Characters(source), Characters(parsed));
+            int index = old.Count(c => c.At < start);
+            if (read.Count == old.Count + 1 && index < read.Count && read[index].Text == typed && read[index].At >= resultCaret)
+            {
+                caret = read[index].At;
+                resultCaret = caret + 1;
+            }
+        }
         // What is typed after a closing mark can complete the construct that ends at the caret.
         var completed = Spans(parsed, caret, resultCaret).Where(s => s.OuterStart <= caret && (s.OuterEnd == resultCaret ||
                 s.OuterEnd == caret && !Spans(source, start, start).Any(old => old.OuterEnd == start && old.Value.Kind == s.Value.Kind)) &&
-            s.Value.Kind is InlineSpanKind.Strong or InlineSpanKind.Emphasis or InlineSpanKind.Code or InlineSpanKind.Highlight)
+            s.Value.Kind is InlineSpanKind.Strong or InlineSpanKind.Emphasis or InlineSpanKind.Code or InlineSpanKind.Highlight &&
+            // A format that was there before a selection was replaced is not completed by it.
+            !(start < end && Spans(source, start, end).Any(old => old.OuterStart == s.OuterStart && old.Value.Kind == s.Value.Kind)))
             .OrderBy(s => s.OuterStart).FirstOrDefault();
-        if (completed is not null)
+        // A format that was widened to stay one is not one that the typing completed.
+        if (completed is not null && insertions.Count == 0)
         {
             int escapeAt = completed.OuterStart + InlineFormat.AttributesEnd(completed.Value.Opener);
             literal = result.Insert(escapeAt, "\\");
@@ -307,172 +407,35 @@ public static class AsciidocEditing
         return new(result, typedCell < 0 ? resultCaret : Shown(current)[typedCell].End) { Widened = reformatted };
     }
 
-    /// <summary>Whether only an item's marker is on the line before an offset.</summary>
-    public static bool FollowsItemMarker(string text, int at)
+    private static readonly Regex Term = new(@"\G[ \t]*(?![ \t:/])[^\r\n]*?(?<marker>::+|;;)(?=[ \t\r\n]|$)");
+
+    // Whether text that stays is before a line break, on the line that the removal leaves there.
+    private static bool TextBefore(string text, bool[] removed, int lineBreak)
     {
-        ArgumentNullException.ThrowIfNull(text);
-        return BareItem.IsMatch(text[(at == 0 ? 0 : text.LastIndexOf('\n', at - 1) + 1)..at]);
+        for (int at = lineBreak - 1; at >= 0 && (removed[at] || text[at] != '\n'); at--)
+            if (!removed[at] && !char.IsWhiteSpace(text[at])) return true;
+        return false;
     }
 
-    /// <summary>Whether an offset is beside the {empty} that holds an item open: what is typed there takes its place.</summary>
-    public static bool HoldsEmptyItem(string text, int at)
+    // A description's term is marked behind its text. Where a removed line break leaves one right after a paragraph, which
+    // no list can interrupt, it becomes text of the paragraph and goes without its ::.
+    private static void UnmarkJoinedTerms(FormatSource source, bool[] removed)
     {
-        ArgumentNullException.ThrowIfNull(text);
-        return EmptyItemAt(text, at) is not null;
-    }
-
-    private static readonly Regex BareItem = new(@"^[ \t]*(?:\*+|\.+|[0-9]+\.|-)[ \t]+(?:\[[ xX*]\][ \t]+)?$");
-
-    private static readonly Regex BareHeading = new(@"^(?:=+|#+)[ \t]+$");
-
-    private static readonly Regex EmptyItem = new(@"^[ \t]*(?:=+|#+|\*+|\.+|[0-9]+\.|-)[ \t]+(?:\[[ xX*]\][ \t]+)?(?<empty>\{empty\})$");
-
-    private static readonly Regex Placeholder = new(@"^[ \t]*(?:=+|#+|\*+|\.+|[0-9]+\.|-)[ \t]+(?<empty>\{empty\})(?=[ \t])");
-
-    // A {empty} that holds a marker in front of the blanks and text its first word left: only typing right beside it takes its place.
-    private static int? PlaceholderAt(string text, int at)
-    {
-        int start = at == 0 ? 0 : text.LastIndexOf('\n', at - 1) + 1;
-        var item = Placeholder.Match(text[start..]);
-        int empty = start + item.Groups["empty"].Index;
-        return item.Success && (at == empty || at == empty + "{empty}".Length) ? empty : null;
-    }
-
-    /// <summary>Where the {empty} is, when an offset is beside one that is the whole text of its item.</summary>
-    private static int? EmptyItemAt(string text, int at)
-    {
-        int start = at == 0 ? 0 : text.LastIndexOf('\n', at - 1) + 1;
-        int end = text.IndexOfAny(['\r', '\n'], at);
-        var item = EmptyItem.Match(text[start..(end < 0 ? text.Length : end)]);
-        int empty = start + item.Groups["empty"].Index;
-        return item.Success && at >= empty ? empty : null;
-    }
-
-    /// <summary>The source ranges of the shown characters, in order.</summary>
-    private static List<(int Start, int End)> Shown(FormatSource source) => source.Document.Blocks.SelectMany(block =>
-        block.Runs.SelectMany(run => run.Cells.Select((cell, i) => (cell, i))
-            .Where(x => x.cell.IsMapped && block.Start + x.cell.Offset >= source.From)
-            .Select(x => (source.At(block.Start + x.cell.Offset),
-                source.At(block.Start + x.cell.Offset + SourceLength.Of(source.Document, block, run, x.i)))))).ToList();
-
-    private const string MarkCharacters = "*_`#\\";
-
-    /// <summary>Whether a text has a character that can be a format's mark or escape one.</summary>
-    internal static bool HasMarks(ReadOnlySpan<char> text) => text.IndexOfAny(MarkCharacters) >= 0;
-
-    private readonly record struct Character(int At, string Text, InlineStyle? Style);
-
-    private static List<Character> Characters(FormatSource source) => source.Document.Blocks.SelectMany(block =>
-        block.Runs.SelectMany(run => run.Cells).Where(cell => cell.IsMapped && block.Start + cell.Offset >= source.From &&
-                !string.IsNullOrWhiteSpace(cell.Text))
-            .Select(cell => new Character(source.At(block.Start + cell.Offset), cell.Text, cell.Style.Inline))).ToList();
-
-    private static bool Shows(List<Character> read, List<Character> expected) => read.Count == expected.Count &&
-        read.Zip(expected).All(pair => pair.First.Text == pair.Second.Text &&
-            (pair.Second.Style is null || pair.First.Style == pair.Second.Style));
-
-    // An edit changes only what it removes and types: literal marks stay literal and formats stay formats. A constrained mark
-    // ceases to delimit when a word is put against it, by typing or by deleting what separated them, so both marks of a span
-    // that no longer reads are doubled. An escape that no longer hides goes, and marks that a deletion brought together are
-    // escaped. The edit has already been made in result, where typed starts at caret.
-    private static List<(int At, string Value, SourceOrigin Origin)> KeepAsShown(FormatSource source, bool[]? removed, int start,
-        ref string result, ref int caret, string typed, int held = 0)
-    {
-        // What the edit has put at the caret: the typed text, or a placeholder that shows nothing.
-        int at = caret, length = typed.Length + held;
-        // Typed marks are syntax that is meant to be read.
-        if (HasMarks(typed)) return [];
-        int lineStart = start == 0 ? 0 : source.Text.LastIndexOf('\n', start - 1) + 1;
-        int lineEnd = source.Text.IndexOf('\n', Math.Min(source.Text.Length, start + (removed?.Count(gone => gone) ?? 0)));
-        if (!HasMarks(source.Text.AsSpan(lineStart, (lineEnd < 0 ? source.Text.Length : lineEnd) - lineStart))) return [];
-
-        bool Intact(int from, int to) => removed is null || !removed.AsSpan(from, to - from).Contains(true);
-        // How much of the text before each offset is gone.
-        var goneBefore = new int[(removed?.Length ?? 0) + 1];
-        for (int i = 0; i < removed?.Length; i++) goneBefore[i + 1] = goneBefore[i] + (removed[i] ? 1 : 0);
-        int Kept(int offset) => removed is null ? offset : offset - goneBefore[offset];
-        var kept = Characters(source).Where(c => removed is null || c.At >= removed.Length || !removed[c.At]).ToList();
-        List<Character> expected = [.. kept.Where(c => c.At < start),
-            .. typed.EnumerateRunes().Where(r => !Rune.IsWhiteSpace(r)).Select(r => new Character(-1, r.ToString(), null)),
-            .. kept.Where(c => c.At >= start)];
-        // The spans that are still whole, where the edit left their marks.
-        var whole = Spans(source).Where(s => Intact(s.OuterStart, s.InnerStart) && Intact(s.InnerEnd, s.OuterEnd) &&
-            Kept(s.InnerStart) < Kept(s.InnerEnd) + (s.InnerStart <= start && start <= s.InnerEnd ? length : 0))
-            .Select(s => new Span(Shift(Kept(s.OuterStart), Kept(s.OuterStart) >= at), Shift(Kept(s.InnerStart), Kept(s.InnerStart) > at),
-                Shift(Kept(s.InnerEnd), Kept(s.InnerEnd) >= at), Shift(Kept(s.OuterEnd), Kept(s.OuterEnd) > at), s.Value)).ToList();
-        int Shift(int offset, bool after) => after ? offset + length : offset;
-
-        static (InlineSpanKind, int, int, int, int) Place(Span span) =>
-            (span.Value.Kind, span.OuterStart, span.InnerStart, span.InnerEnd, span.OuterEnd);
-        static bool AllRead(List<Span> read, IEnumerable<Span> spans) => read.Select(Place).ToHashSet() is var places &&
-            spans.All(span => places.Contains(Place(span)));
-        var read = source.Read(result);
-        var shown = Characters(read);
-        var parsed = Spans(read);
-        // A format can be shown the same where its marks are read otherwise, and then not after the next edit.
-        if (Shows(shown, expected) && AllRead(parsed, whole)) return [];
-
-        // Escapes that show now go.
-        var backslashes = Characters(source).Where(c => c.Text == "\\" && (removed is null || !removed[c.At]))
-            .Select(c => Shift(Kept(c.At), Kept(c.At) >= at)).ToHashSet();
-        for (int i = 0; i < shown.Count; i++)
+        string text = source.Text;
+        for (int i = 0; i < text.Length; i++)
         {
-            if (shown[i].Text != "\\" || backslashes.Contains(shown[i].At)) continue;
-            int gone = shown[i].At;
-            result = result.Remove(gone, 1);
-            if (gone < at) at = --caret;
-            int Back(int offset) => offset > gone ? offset - 1 : offset;
-            whole = whole.Select(s => new Span(Back(s.OuterStart), Back(s.InnerStart), Back(s.InnerEnd), Back(s.OuterEnd), s.Value)).ToList();
-            backslashes = backslashes.Select(Back).ToHashSet();
-            read = source.Read(result);
-            (shown, parsed) = (Characters(read), Spans(read));
-            i--;
+            if (!removed[i] || text[i] != '\n') continue;
+            int line = i + 1;
+            while (line < text.Length && text[line] is '\r' or '\n') line++;
+            if (Term.Match(text, line) is not { Success: true } term) continue;
+            var marker = term.Groups["marker"];
+            int before = line - 1, breaks = 0;
+            for (; before >= 0 && (removed[before] || char.IsWhiteSpace(text[before])); before--)
+                if (!removed[before] && text[before] == '\n') breaks++;
+            if (before < 0 || breaks > 1 || Characters(source).Any(c => c.At == marker.Index) ||
+                !source.Document.Blocks.Any(b => b.Kind == BlockKind.Paragraph && b.Containers.Length == 0 &&
+                    source.At(b.Start) <= before && before < source.At(b.End))) continue;
+            Array.Fill(removed, true, marker.Index, marker.Length);
         }
-        if (Shows(shown, expected) && AllRead(parsed, whole)) return [];
-
-        var marks = new List<(int At, string Value, SourceOrigin Origin, bool Opens)>();
-        var doubled = new List<Span>();
-        // Spans that the edit has brought together can need wider marks on both sides.
-        var places = parsed.Select(Place).ToHashSet();
-        bool broken = !whole.All(s => places.Contains(Place(s)));
-        foreach (var span in whole.Where(s => !places.Contains(Place(s)) || broken && (s.OuterEnd == at || s.OuterStart == at + length))
-                     .OrderByDescending(s => s.OuterStart))
-        {
-            string opener = span.Value.Opener[InlineFormat.AttributesEnd(span.Value.Opener)..];
-            if (opener.Length != 1 || span.Value.Closer != opener) continue;
-            doubled.Add(span);
-            marks.Add((span.InnerEnd, opener, SourceOrigin.Generated, false));
-            marks.Add((span.InnerStart, opener, SourceOrigin.Generated, true));
-        }
-        if (doubled.Count > 0)
-        {
-            string widened = marks.OrderByDescending(mark => mark.At).Aggregate(result, (text, mark) => text.Insert(mark.At, mark.Value));
-            int Before(int offset) => marks.Count(mark => mark.At < offset);
-            parsed = Spans(source.Read(widened));
-            if (!AllRead(parsed, doubled.Select(s => new Span(s.OuterStart + Before(s.OuterStart), s.InnerStart + Before(s.InnerStart + 1),
-                    s.InnerEnd + Before(s.InnerEnd), s.OuterEnd + Before(s.OuterEnd), s.Value))))
-                return [];
-
-            result = widened;
-            caret += marks.Count(mark => mark.At < at || mark.At == at && mark.Opens);
-            var insertions = marks.OrderByDescending(mark => mark.At).Select(mark => (mark.At, mark.Value, mark.Origin)).ToList();
-            if (length > 0) insertions.Insert(0, (at, typed, SourceOrigin.Authored));
-            return insertions;
-        }
-
-        // Marks that a deletion brought together stay the text that they were.
-        // A line break is no syntax that the user typed, unlike a space that completes some.
-        if (typed.Length > 0 && !typed.Contains('\n')) return [];
-        string escaped = result;
-        int moved = caret;
-        var old = whole.Select(s => s.OuterStart).ToHashSet();
-        foreach (var span in parsed.Where(s => !old.Contains(s.OuterStart)).OrderByDescending(s => s.OuterStart))
-        {
-            int escape = span.OuterStart + InlineFormat.AttributesEnd(span.Value.Opener);
-            escaped = escaped.Insert(escape, "\\");
-            if (escape < caret) moved++;
-        }
-        if (escaped != result && Shows(Characters(source.Read(escaped)), expected)) (result, caret) = (escaped, moved);
-        return [];
     }
 }

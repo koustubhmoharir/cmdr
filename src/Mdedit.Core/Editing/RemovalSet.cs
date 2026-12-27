@@ -59,6 +59,9 @@ internal sealed class RemovalSet
     /// <param name="offset">The absolute source offset.</param>
     public bool Covers(int offset) => _ranges.Any(range => range.Start < offset && offset < range.End);
 
+    /// <summary>Whether the character at <paramref name="offset"/> is removed.</summary>
+    public bool Removes(int offset) => _ranges.Any(range => range.Start <= offset && offset < range.End);
+
     /// <summary>The offset in the source after the removals of the text before <paramref name="offset"/>.</summary>
     /// <param name="offset">An absolute source offset that is not inside a removed range.</param>
     public int Shift(int offset)

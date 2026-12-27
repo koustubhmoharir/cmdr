@@ -205,6 +205,7 @@ public sealed partial class PadEditor
     private bool Command(Run run, Func<bool> action, bool jump = false)
     {
         LastEditError = null;
+        _reversible = null;
         Pad padBefore = Pad;
         PadCursor cursorBefore = Cursor;
         _merge = run != Run.None && run == _run;
@@ -321,6 +322,7 @@ public sealed partial class PadEditor
             return false;
         }
 
+        cursor = OffStructure(pad, cursor);
         if (_merge && _undo.Count > 0)
         {
             _undo[^1] = _undo[^1] with { After = pad, CursorAfter = cursor };
@@ -340,6 +342,26 @@ public sealed partial class PadEditor
         }
 
         return true;
+    }
+
+    // A removal can leave the caret on the delimiter line of a block, which is no place for it. Typing one leaves it there.
+    private PadCursor OffStructure(Pad pad, PadCursor cursor)
+    {
+        if (cursor is not TextCursor { Source: false, Place.Kind: TextPlaceKind.Whole } text || Cursor is not TextCursor old ||
+            old.Block != text.Block || Find(text.Block) is not { } before || pad.Blocks.FirstOrDefault(b => b.Id == text.Block) is not { } after)
+        {
+            return cursor;
+        }
+
+        string value = TextOf(after, text.Place);
+        if (value.Length >= TextOf(before, old.Place).Length)
+        {
+            return cursor;
+        }
+
+        int header = _formatted.Header.Length;
+        int offset = AsciidocStructure.OffDelimiter(_formatted.Whole(value), header + text.Offset, header, header + value.Length) - header;
+        return offset == text.Offset ? cursor : text with { Offset = offset, Anchor = offset, Editing = null };
     }
 
     // Keys in the formatted text of a table change the text of one cell and nothing else.

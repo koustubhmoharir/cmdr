@@ -155,7 +155,8 @@ The cursor is always at one of these places. Enter goes one level in and Esc one
 - **Rows while editing.** The text the cursor is in uses mdedit's editable layout, with a row for every blank line and a place for
   the caret after a full row. So a text with blank lines can be taller while the cursor is in it.
 - **Deletion and lines.** A line break counts as one character, for words too. Deleting one next to the delimiter of a table or
-  listing, or in front of a list or heading that would become part of the text, does nothing.
+  listing, or in front of a list or heading that would become part of the text, does nothing. Nor does deleting a selection
+  that takes in only a part of such a block.
 - **Enter in an item** splits it at the cursor. In an empty nested item it takes the item one level out. Backspace at the start
   of an item joins it to the one before. An item with items under it gets the new one as the first of them.
 - **A text block or list left empty** and without a caption is removed when the cursor leaves it.

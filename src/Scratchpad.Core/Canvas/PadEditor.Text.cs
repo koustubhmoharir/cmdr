@@ -11,7 +11,10 @@ public sealed partial class PadEditor
     /// Typed text: inside a text at the caret, on the canvas a new text block, on a grid cell instead of its text. Elsewhere
     /// nothing, so that a stray key does not wipe out text.
     /// </summary>
-    public bool Type(string text) => Write(text, Run.Typing);
+    public bool Type(string text) => text.Length == 1 && char.IsLetterOrDigit(text[0]) && Cursor is TextCursor { Source: false } at &&
+        AsciidocEditing.IsSyntaxALetterBreaks(TextOf(Find(at.Block)!, at.Place), at.Offset)
+        ? Reversibly(() => Write(text, Run.Typing))
+        : Write(text, Run.Typing);
 
     /// <summary>
     /// Pasted text, which goes where typed text goes, as a step of its own. On grid cells it is a block of values, as spreadsheets
@@ -25,6 +28,8 @@ public sealed partial class PadEditor
     /// <summary>Deletes the selection or what is before the caret, or the text of grid cells.</summary>
     public bool Backspace() => Cursor switch
     {
+        TextCursor text when _reversible is var (after, left, unbroken, opened) && ReferenceEquals(after, Pad) && text.Equals(left)
+            => Command(Run.Deleting, () => Apply(unbroken, opened)),
         TextCursor text when MarkerDeletion(text, backward: true) is { } plan => Command(Run.None, () => ApplyPlan(text, plan)),
         TextCursor text => Command(Run.Deleting, () => DeleteBack(text)),
         GridCursor cell => Command(Run.None, () => ClearCells(cell)),
@@ -76,7 +81,24 @@ public sealed partial class PadEditor
     });
 
     /// <summary>A new line inside a text; in a text block it keeps the indentation.</summary>
-    public bool NewLine() => Cursor is TextCursor text && Command(Run.None, () => BreakLine(text));
+    public bool NewLine() => Cursor is TextCursor text && Reversibly(() => Command(Run.None, () => BreakLine(text)));
+
+    // What the last command, a line break or a letter typed into syntax, left and what it found: Backspace right after it
+    // takes it back, whatever the command had to write or what deleting would now make of what is left.
+    private (Pad After, PadCursor Cursor, Pad Before, PadCursor From)? _reversible;
+
+    private bool Reversibly(Func<bool> command)
+    {
+        Pad pad = Pad;
+        PadCursor cursor = Cursor;
+        bool done = command();
+        if (done && cursor is TextCursor text && text.Offset == text.Anchor && !ReferenceEquals(pad, Pad))
+        {
+            _reversible = (Pad, Cursor, pad, cursor);
+        }
+
+        return done;
+    }
 
     /// <summary>
     /// The text to put on the clipboard, or null: the selected text inside, the items with 2 blanks for each level, the
@@ -257,7 +279,7 @@ public sealed partial class PadEditor
         }
 
         // What is typed into an item without text takes the place of its {empty}, which only the planner knows.
-        if (!paste && from == to && inserted.Length > 0 && !AsciidocEditing.HoldsEmptyItem(old, from) &&
+        if (!paste && from == to && inserted.Length > 0 && !AsciidocEditing.HoldsEmptyItem(old, from) && !AsciidocEditing.IsAboveUnderline(old, from) &&
             (cursor.Editing is { HasUnnormalizedStyle: true } || _typingStyle is null || _typingStyle == AsciidocEditing.StyleAt(source, from)))
         {
             EditableText? editing = EditableText.At(source, from, asciidoc: true, previous: cursor.Editing);
@@ -567,9 +589,16 @@ public sealed partial class PadEditor
                 return false;
             }
 
-            cursor = (TextCursor)Cursor!;
+            // The break may be refused where the selection went: the command still changed the text.
+            BreakAt((TextCursor)Cursor!);
+            return true;
         }
 
+        return BreakAt(cursor);
+    }
+
+    private bool BreakAt(TextCursor cursor)
+    {
         int from = Math.Min(cursor.Offset, cursor.Anchor);
         string inserted = "\n";
         if (cursor.Place.Kind == TextPlaceKind.Whole)
@@ -607,10 +636,11 @@ public sealed partial class PadEditor
                 return ApplyPlan(cursor, split);
             }
 
-            // A marker alone on its line is no item.
-            if (AsciidocEditing.FollowsItemMarker(text, from) && AsciidocStructure.ItemAt(document, header + from) is not null)
+            // A marker alone on its line is no item. Nor is one with only the marks that open a format.
+            if (AsciidocStructure.ItemAt(document, header + from) is var (_, itemText)
+                && AsciidocStructure.StartOfMarkedText(document, header + from) is not null && header + from >= itemText)
             {
-                return Splice(cursor, from, from, "{empty}" + inserted);
+                return Splice(cursor, itemText - header, itemText - header, "{empty}" + inserted);
             }
 
             if (AsciidocStructure.BreakFormats(document, header + from, inserted) is var (changed, caret))
@@ -665,6 +695,11 @@ public sealed partial class PadEditor
         {
             AsciidocPlan removal = AsciidocEditing.Replace(
                 _formatted.FormatSource(FormattedKind.Block, text), from, Math.Max(cursor.Offset, cursor.Anchor), string.Empty);
+            if (removal.Refusal is not null)
+            {
+                return ApplyPlan(cursor, removal);
+            }
+
             edited = _formatted.Whole(removal.Text);
             at = header + removal.Caret;
             removed = new AsciidocPlan(edited.Text, at);
@@ -691,8 +726,8 @@ public sealed partial class PadEditor
         if (AsciidocStructure.ItemAt(document, header + cursor.Offset) is not null
             && AsciidocStructure.EmptyPrefix(text, cursor.Offset, asciidoc: true) is { } prefix)
         {
-            return AsciidocStructure.EmptyRemoval(text, cursor.Offset, prefix, backward) is var (start, end)
-                ? new AsciidocPlan(document.Text.Remove(header + start, end - start), header + start)
+            return AsciidocStructure.EmptyRemoval(text, cursor.Offset, prefix, backward, asciidoc: true) is var (start, end)
+                ? AsciidocStructure.Remove(document, header + start, header + end)
                 : null;
         }
 
@@ -743,20 +778,8 @@ public sealed partial class PadEditor
         RenderDocument document = _formatted.Whole(text);
         if (AsciidocStructure.OnDelimiter(document, header + offset))
         {
-            // The nearest place that is not the block's structure, rather after it than before.
-            for (int away = 1; away <= text.Length; away++)
-            {
-                foreach (int at in new[] { offset + away, offset - away })
-                {
-                    if (at >= 0 && at <= text.Length && !AsciidocStructure.OnDelimiter(document, header + at))
-                    {
-                        content = at;
-                        return null;
-                    }
-                }
-            }
-
-            return offset;
+            content = AsciidocStructure.OffDelimiter(document, header + offset, header, header + text.Length) - header;
+            return content == offset ? offset : null;
         }
 
         if (AsciidocStructure.MarkedAt(document, header + offset) is not { } item)
