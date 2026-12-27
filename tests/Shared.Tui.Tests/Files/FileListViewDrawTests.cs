@@ -18,7 +18,7 @@ public sealed class FileListViewDrawTests
         PickerColors.Name(screen.Normal.Background, app.Driver!.DefaultAttribute);
 
     [Fact]
-    public void At_80_columns_the_header_and_the_rows_have_the_name_size_modified_and_type_columns()
+    public void At_80_columns_the_header_and_the_rows_have_the_name_size_and_modified_columns()
     {
         using var temp = new TempFolder();
         temp.AddFolder("docs");
@@ -31,13 +31,14 @@ public sealed class FileListViewDrawTests
 
         TerminalScreen screen = screens[^1];
         Assert.StartsWith("  Name ▲", screen.Text(0));
-        // The size column is as wide as its widest text, here "2.0 KB", so it is 6 columns.
-        Assert.True(screen.Text(0).Contains("│  Size│Modified        │Type"), screen.Text(0));
+        // The size column is as wide as its widest text, here "2.0 KB", so it is 6 columns. There is no type column after the modified one.
+        Assert.True(screen.Text(0).Contains("│  Size│Modified"), screen.Text(0));
+        Assert.DoesNotContain("Type", screen.Text(0));
         Assert.True(screen.Text(1).StartsWith("> docs "), screen.Text(1));
         Assert.True(screen.Text(2).StartsWith("  notes.txt "), screen.Text(2));
-        Assert.True(screen.Text(2).Contains("│2.0 KB│2026-12-12 10:30│.txt"), screen.Text(2));
+        Assert.True(screen.Text(2).Contains("│2.0 KB│2026-12-12 10:30"), screen.Text(2));
         // "12 B" is followed by a blank, so its digits end in the column of the "2.0 KB" digits.
-        Assert.True(screen.Text(3).Contains("│ 12 B │2026-12-12 10:30│.bin"), screen.Text(3));
+        Assert.True(screen.Text(3).Contains("│ 12 B │2026-12-12 10:30"), screen.Text(3));
     }
 
     [Fact]
@@ -137,6 +138,168 @@ public sealed class FileListViewDrawTests
         Assert.Equal(NameColour(app, screens[^1]), screens[^1].At("c.txt").Foreground);
     }
 
+    // The colour of an extension of a category on the screen's normal background, as the list draws it.
+    private static Color CategoryColour(IApplication app, TerminalScreen screen, FileCategory category) =>
+        FileCategoryColors.Of(category, screen.Normal.Background, app.Driver!.DefaultAttribute)!.Value;
+
+    // Opens the folder in the list, with the focus on the other list beside it, so that the list's cursor row is drawn as an unfocused one: a plain
+    // name, not a block (see ListRowStyle.Name). Returns the screen.
+    private static TerminalScreen Unfocused(IApplication app, FileListView view, FileListView other, string folder)
+    {
+        view.X = 0;
+        view.Width = 40;
+        other.X = 40;
+        other.Width = 40;
+        return Host.Run(app, 80, 12, [view, other], () => view.Open(folder), () => other.SetFocus())[^1];
+    }
+
+    [Fact]
+    public void A_file_extension_is_in_its_category_colour_and_the_stem_is_in_the_name_colour()
+    {
+        using var temp = new TempFolder();
+        temp.AddFile("aaa.txt", 1, Modified);
+        temp.AddFile("zebra.cs", 1, Modified);
+        using IApplication app = Host.Start(80, 12);
+        FileListView view = Make.View(app);
+
+        TerminalScreen screen = Host.Run(app, 80, 12, [view], () => view.Open(temp.Root))[^1];
+
+        Assert.Equal(CategoryColour(app, screen, FileCategory.Code), screen.At(".cs").Foreground);
+        Assert.Equal(NameColour(app, screen), screen.At("zebra").Foreground);
+    }
+
+    [Fact]
+    public void An_extension_no_category_lists_and_a_dotfile_are_all_in_the_name_colour()
+    {
+        using var temp = new TempFolder();
+        temp.AddFile("aaa.qqq", 1, Modified);
+        temp.AddFile("zebra.qqq", 1, Modified);
+        temp.AddFile(".gitignore", 1, Modified);
+        using IApplication app = Host.Start(80, 12);
+        FileListView view = Make.View(app);
+        FileListView other = Make.View(app);
+
+        // The focus goes to the other list, so the cursor's row of this one is not a block.
+        TerminalScreen screen = Unfocused(app, view, other, temp.Root);
+
+        Assert.Equal(NameColour(app, screen), screen.At(".qqq").Foreground);
+        Assert.Equal(NameColour(app, screen), screen.At("zebra").Foreground);
+        Assert.Equal(NameColour(app, screen), screen.At(".gitignore").Foreground);
+    }
+
+    [Fact]
+    public void A_folder_named_like_a_file_is_all_in_the_folder_colour()
+    {
+        using var temp = new TempFolder();
+        temp.AddFolder("zebra.cs");
+        temp.AddFile("aaa.txt", 1, Modified);
+        using IApplication app = Host.Start(80, 12);
+        FileListView view = Make.View(app);
+        FileListView other = Make.View(app);
+
+        // Folders come first, so the folder is the cursor's row unless the focus is elsewhere.
+        TerminalScreen screen = Unfocused(app, view, other, temp.Root);
+
+        Color folder = PickerColors.FolderName(screen.Normal.Background, app.Driver!.DefaultAttribute);
+        Assert.Equal(folder, screen.At("zebra").Foreground);
+        Assert.Equal(folder, screen.At(".cs").Foreground);
+    }
+
+    [Fact]
+    public void On_the_focused_cursor_row_the_extension_is_a_block_of_its_category_colour()
+    {
+        using var temp = new TempFolder();
+        temp.AddFile("aaa.txt", 1, Modified);
+        temp.AddFile("zebra.cs", 1, Modified);
+        using IApplication app = Host.Start(80, 12);
+        FileListView view = Make.View(app);
+
+        var screens = Host.Run(
+            app,
+            80,
+            12,
+            [view],
+            () => view.Open(temp.Root),
+            () => view.SetFocus(),
+            () => Host.Key(view, Key.CursorDown));
+
+        TerminalScreen screen = screens[^1];
+        Assert.Equal(SelectionColors.OnOwnColor(CategoryColour(app, screen, FileCategory.Code), TextStyle.Bold, dimmed: false), screen.At(".cs"));
+        Assert.Equal(SelectionColors.OnOwnColor(NameColour(app, screen), TextStyle.Bold, dimmed: false), screen.At("zebra"));
+    }
+
+    [Fact]
+    public void A_marked_extension_is_a_dimmed_block_of_its_category_colour()
+    {
+        using var temp = new TempFolder();
+        temp.AddFile("aaa.txt", 1, Modified);
+        temp.AddFile("zebra.cs", 1, Modified);
+        temp.AddFile("zzz.txt", 1, Modified);
+        using IApplication app = Host.Start(80, 12);
+        FileListView view = Make.View(app);
+
+        var screens = Host.Run(
+            app,
+            80,
+            12,
+            [view],
+            () => view.Open(temp.Root),
+            () => Host.Key(view, Key.CursorDown),
+            () => Host.Key(view, Key.Space),
+            () => Host.Key(view, Key.CursorDown));
+
+        TerminalScreen screen = screens[^1];
+        Assert.Equal(SelectionColors.OnOwnColor(CategoryColour(app, screen, FileCategory.Code), TextStyle.Bold, dimmed: true), screen.At(".cs"));
+        Assert.Equal(SelectionColors.OnOwnColor(NameColour(app, screen), TextStyle.Bold, dimmed: true), screen.At("zebra"));
+    }
+
+    [Fact]
+    public void A_matched_character_in_an_extension_is_in_the_match_colour()
+    {
+        using var temp = new TempFolder();
+        temp.AddFile("zebra.cs", 1, Modified);
+        temp.AddFile("aaa.txt", 1, Modified);
+        var queue = new UiQueue();
+        using IApplication app = Host.Start(80, 12);
+        FileListView view = Make.View(
+            app,
+            search: Search.Over(new FolderTreeSource(Entries.File(temp.Root, "zebra.cs"), Entries.File(temp.Root, "aaa.txt"))),
+            post: queue.Post,
+            publishInterval: TimeSpan.FromDays(1));
+        FileListView other = Make.View(app);
+        view.Width = 40;
+        other.X = 40;
+        other.Width = 40;
+
+        TerminalScreen screen = Host.Run(
+            app,
+            80,
+            12,
+            [view, other],
+            () => view.Open(temp.Root),
+            () => view.Search("cs"),
+            () => queue.WaitForPost(),
+            () => queue.Drain(),
+            () => other.SetFocus())[^1];
+
+        Assert.Equal(PickerColors.Match(screen.Normal.Background, app.Driver!.DefaultAttribute), screen.At("cs").Foreground);
+    }
+
+    [Theory]
+    [InlineData(true, "▲")]
+    [InlineData(false, "▼")]
+    public void The_name_header_says_it_is_sorted_by_type_in_brackets_with_the_arrow_of_its_direction(bool ascending, string arrow)
+    {
+        using var temp = new TempFolder();
+        temp.AddFile("a.txt", 1, Modified);
+        using IApplication app = Host.Start(80, 12);
+        FileListView view = Make.View(app);
+
+        TerminalScreen screen = Host.Run(app, 80, 12, [view], () => view.Open(temp.Root), () => view.Sort(FolderSortColumn.Type, ascending))[^1];
+
+        Assert.StartsWith($"  Name (Type) {arrow}", screen.Text(0));
+    }
+
     [Fact]
     public void Odd_rows_are_striped_and_the_cursor_row_keeps_the_background_of_its_row()
     {
@@ -234,7 +397,7 @@ public sealed class FileListViewDrawTests
         var screens = Host.Run(app, 80, 12, [view], () => view.Open(temp.Root));
 
         string row = screens[^1].Text(1);
-        Assert.True(row.Contains("a-very-long-file-name-that-keeps-going-and-goi…│2.0 KB│2026-12-12 10:30│.txt"), row);
+        Assert.True(row.Contains("a-very-long-file-name-that-keeps-going-and-going-and-…│2.0 KB│2026-12-12 10:30"), row);
     }
 
     [Fact]

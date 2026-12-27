@@ -1,12 +1,11 @@
 using System.Globalization;
 using Shared.Core;
 using Terminal.Gui.Drawing;
-using Terminal.Gui.FileServices;
 
 namespace Shared.Tui.Files;
 
 /// <summary>
-/// The standard columns of a file list: the size, the modified time and the type. A list shows them in this order after the name, and
+/// The standard columns of a file list: the size and the modified time. A list shows them in this order after the name, and
 /// callers may add their own columns. The modified time takes a clock so that its colours can be tested.
 /// </summary>
 public static class FileListColumns
@@ -27,16 +26,13 @@ public static class FileListColumns
     private static readonly Color AgeYear = new(0xB5, 0xAE, 0x8A);
     private static readonly Color AgeOlder = new(0x7D, 0x80, 0x87);
 
-    private static readonly FileSystemColorProvider ColorProvider = new();
-    private static readonly System.IO.Abstractions.FileSystem FileSystem = new();
-
-    /// <summary>The standard columns, in order: Size, Modified, Type.</summary>
+    /// <summary>The standard columns, in order: Size, Modified.</summary>
     /// <param name="clock">The clock the modified colours are judged by. Null uses the local time.</param>
     /// <param name="formats">The formats of the columns. Null uses <see cref="FileListFormats.Default"/>.</param>
     public static IReadOnlyList<FileListColumn> Standard(Func<DateTime>? clock = null, FileListFormats? formats = null)
     {
         FileListFormats chosen = formats ?? FileListFormats.Default;
-        return [Size(chosen.Size), Modified(clock, chosen.Modified), Type()];
+        return [Size(chosen.Size), Modified(clock, chosen.Modified)];
     }
 
     /// <summary>
@@ -165,16 +161,6 @@ public static class FileListColumns
             Menu: FileListColumnMenu.Modified,
             Parts: (entry, _) => ModifiedParts(entry, now(), runs, culture));
     }
-
-    /// <summary>The extension of a file, with its dot, or "&lt;Folder&gt;" for a folder. Coloured as the system colours its file type.</summary>
-    public static FileListColumn Type() => new(
-        "Type",
-        FolderSortColumn.Type,
-        entry => entry.IsFolder ? "<Folder>" : entry.Extension,
-        RightAligned: false,
-        MinWidth: 6,
-        MaxWidth: 12,
-        Foreground: (entry, _) => entry.IsFolder ? null : ColorProvider.GetColor(FileSystem.FileInfo.New(entry.FullPath)));
 
     /// <summary>
     /// The colour of a modified time by its age: the last 24 hours, the last 7 days, the last 30 days, the last 365 days, and older. A time in the

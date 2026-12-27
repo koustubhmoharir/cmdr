@@ -76,6 +76,8 @@ internal sealed partial class BrowserView
             new("Path", _active.FocusPath, "Alt+D / ^L"),
             new("Find", ShowFind, "^F"),
             new("Find in files", ShowContentFind, "Alt+F"),
+            // The sort menu is left out during a search, whose rows are not sorted.
+            .. list.IsSearching ? Array.Empty<PaletteCommand>() : [new PaletteCommand("Sort by…", () => ChooseColumnMenu(FileListColumnMenu.Sort), "Alt+S")],
             new("File types…", ChooseFileType),
             .. FormatCommands(),
             new("Refresh", RefreshActive, "F5"),
@@ -235,32 +237,56 @@ internal sealed partial class BrowserView
     {
         var commands = new List<PaletteCommand>
         {
-            new("Size format…", () => ChooseFormat(FileListColumnMenu.Size)),
-            new("Date format…", () => ChooseFormat(FileListColumnMenu.Modified)),
+            new("Size format…", () => ChooseColumnMenu(FileListColumnMenu.Size)),
+            new("Date format…", () => ChooseColumnMenu(FileListColumnMenu.Modified)),
         };
         if (_columns.Any(column => column.Menu == FileListColumnMenu.Mode))
         {
-            commands.Add(new PaletteCommand("Mode format…", () => ChooseFormat(FileListColumnMenu.Mode)));
+            commands.Add(new PaletteCommand("Mode format…", () => ChooseColumnMenu(FileListColumnMenu.Mode)));
         }
 
         return commands;
     }
 
-    // A format menu from the view group: under the column's header when it is shown, else under the status, as the file types are.
-    private void ChooseFormat(FileListColumnMenu menu) =>
-        ShowFormatMenu(menu, _active.List.HeaderBounds(menu) ?? _active.StatusLabel.FrameToScreen());
+    // A column's menu from the view group or the key: under the column's header when it is shown, else under the status, as the file types are. The sort
+    // menu is under the Name header.
+    private void ChooseColumnMenu(FileListColumnMenu menu) =>
+        ShowColumnMenu(menu, _active.List.HeaderBounds(menu) ?? _active.StatusLabel.FrameToScreen());
 
-    // The menu of a column's format, beside the anchor (the column's header, when it is right-clicked).
-    private void ShowFormatMenu(FileListColumnMenu menu, System.Drawing.Rectangle anchor)
+    // The menu of a column, beside the anchor (the column's header, when it is right-clicked).
+    private void ShowColumnMenu(FileListColumnMenu menu, System.Drawing.Rectangle anchor)
     {
         IReadOnlyList<PaletteCommand> items = menu switch
         {
+            FileListColumnMenu.Sort => SortItems(),
             FileListColumnMenu.Size => SizeItems(),
             FileListColumnMenu.Modified => DateItems(),
             FileListColumnMenu.Mode => ModeItems(),
             _ => throw new ArgumentOutOfRangeException(nameof(menu)),
         };
         ShowMenu(anchor, [items]);
+    }
+
+    // The columns the list can be sorted by, in the order of the sort menu. The name is the first, as the list's own header is.
+    private static readonly (FolderSortColumn Column, string Name)[] SortChoices =
+    [
+        (FolderSortColumn.Name, "Name"),
+        (FolderSortColumn.Type, "Type"),
+        (FolderSortColumn.Size, "Size"),
+        (FolderSortColumn.Modified, "Modified"),
+    ];
+
+    // The sort menu: a dot at the column the list is sorted by, and the arrow of its direction as that column's key text. Choosing another column sorts by
+    // it ascending, and choosing the current one reverses it, as a click on its header does.
+    private IReadOnlyList<PaletteCommand> SortItems()
+    {
+        FileListView list = _active.List;
+        string arrow = list.SortAscending ? "▲" : "▼";
+        return SortChoices.Select(choice =>
+        {
+            bool current = choice.Column == list.SortColumn;
+            return Choice(choice.Name, current ? arrow : string.Empty, current, () => list.SortBy(choice.Column));
+        }).ToArray();
     }
 
     private static readonly (SizeFormat Format, string Name)[] SizeChoices =

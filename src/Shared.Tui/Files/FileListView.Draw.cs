@@ -12,10 +12,11 @@ namespace Shared.Tui.Files;
 /// </summary>
 /// <remarks>
 /// A row's gutter is two columns: ">" on the cursor's row and "*" on a marked row. Odd rows take <see cref="RowStripe"/>, and the cursor's row
-/// is bold. A name is in <see cref="PickerColors.Name"/>, or a folder's in <see cref="PickerColors.FolderName"/>, with its icon in front when there are icons. On the cursor's row, when the list has the focus, and on a marked
-/// row, the name is a block of its own colour (see <see cref="SelectionColors.OnOwnColor"/>); the marked row's block is dimmed unless it is the
-/// focused cursor's. The columns are separated by a dim bar, which takes the place of the blank column between them. The name region is fitted
-/// before a frame is drawn (see <c>FitName</c>), never while drawing.
+/// is bold. A name is in <see cref="PickerColors.Name"/>, or a folder's in <see cref="PickerColors.FolderName"/>, with its icon in front when there are icons.
+/// A file's extension is in the colour of its category (see <see cref="FileCategoryColors"/>). On the cursor's row, when the list has the focus, and on a
+/// marked row, the name is a block of its own colour (see <see cref="SelectionColors.OnOwnColor"/>), and so is an extension in its category's colour; the
+/// marked row's block is dimmed unless it is the focused cursor's. The columns are separated by a dim bar, which takes the place of the blank column
+/// between them. The name region is fitted before a frame is drawn (see <c>FitName</c>), never while drawing.
 /// </remarks>
 public sealed partial class FileListView
 {
@@ -179,7 +180,8 @@ public sealed partial class FileListView
                     foreground,
                     PickerColors.Name(background, defaults),
                     PickerColors.FolderName(background, defaults),
-                    PickerColors.Match(background, defaults)));
+                    PickerColors.Match(background, defaults)),
+                defaults);
             for (int y = 0; y < height; y++)
             {
                 int row = top + y;
@@ -230,7 +232,11 @@ public sealed partial class FileListView
             if (nameWidth > 0)
             {
                 Move(NameGutter, y);
-                int drawn = DrawName(list.NameLineOf(row, nameWidth), nameWidth, colors.Cells, isCursor, marked, focused, band, rowStyle, bandAttribute, faint);
+                NameLine nameLine = list.NameLineOf(row, nameWidth);
+
+                // The extension's colour is the row's, found once here and not for each of its characters.
+                Color? extension = FileCategoryColors.Of(nameLine.Category, colors.Background, colors.TerminalDefaults);
+                int drawn = DrawName(nameLine, nameWidth, colors.Cells, extension, isCursor, marked, focused, band, rowStyle, bandAttribute, faint);
                 SetAttribute(bandAttribute);
                 AddStr(new string(' ', Math.Max(0, nameWidth - drawn)));
             }
@@ -262,6 +268,7 @@ public sealed partial class FileListView
             NameLine line,
             int width,
             FileListColors cells,
+            Color? extension,
             bool isCursor,
             bool marked,
             bool focused,
@@ -282,14 +289,14 @@ public sealed partial class FileListView
                     end++;
                 }
 
-                SetAttribute(WithStyle(NameLook(line.Tones[index], line.Matched[index], cells, isCursor, marked, focused, band, rowStyle, bandAttribute), faint));
+                SetAttribute(WithStyle(NameLook(line.Tones[index], line.Matched[index], cells, extension, isCursor, marked, focused, band, rowStyle, bandAttribute), faint));
                 AddStr(line.Text.Substring(index, end - index));
                 index = end;
             }
 
             if (cut)
             {
-                SetAttribute(WithStyle(NameLook(line.Tones[kept], false, cells, isCursor, marked, focused, band, rowStyle, bandAttribute), faint));
+                SetAttribute(WithStyle(NameLook(line.Tones[kept], false, cells, extension, isCursor, marked, focused, band, rowStyle, bandAttribute), faint));
                 AddStr(label[kept..]);
             }
 
@@ -319,9 +326,9 @@ public sealed partial class FileListView
         {
             int start = NameGutter + 2 * found.Depth;
             int numberWidth = list._lineNumberWidth;
-            Attribute textLook = NameLook(NameTone.Text, false, cells, isCursor, marked, focused, band, rowStyle, bandAttribute);
+            Attribute textLook = NameLook(NameTone.Text, false, cells, null, isCursor, marked, focused, band, rowStyle, bandAttribute);
             Move(start, y);
-            SetAttribute(NameLook(NameTone.Dim, false, cells, isCursor, marked, focused, band, rowStyle, bandAttribute));
+            SetAttribute(NameLook(NameTone.Dim, false, cells, null, isCursor, marked, focused, band, rowStyle, bandAttribute));
             AddStr(line.LineNumber.ToString(CultureInfo.InvariantCulture).PadLeft(numberWidth));
             SetAttribute(textLook);
             AddStr(" ");
@@ -329,7 +336,7 @@ public sealed partial class FileListView
             int x = start + numberWidth + 1;
             foreach ((string piece, bool matched) in ContentLineLayout.Pieces(line, width - x))
             {
-                SetAttribute(NameLook(NameTone.Text, matched, cells, isCursor, marked, focused, band, rowStyle, bandAttribute));
+                SetAttribute(NameLook(NameTone.Text, matched, cells, null, isCursor, marked, focused, band, rowStyle, bandAttribute));
                 AddStr(piece);
                 x += TextWidth.Columns(piece);
             }
@@ -339,11 +346,13 @@ public sealed partial class FileListView
         }
 
         // The look of a character of a name: the indent is drawn on the band, and ListRowStyle.Name colors the folder or file name. A
-        // matched character is in the match colour instead, and bold.
+        // matched character is in the match colour instead, and bold. An extension is in its category's colour, given by the row, and in the file
+        // colour when it has none.
         private static Attribute NameLook(
             NameTone tone,
             bool matched,
             FileListColors cells,
+            Color? extension,
             bool isCursor,
             bool marked,
             bool focused,
@@ -359,6 +368,7 @@ public sealed partial class FileListView
             Color colour = matched ? cells.Match : tone switch
             {
                 NameTone.Folder => cells.FolderName,
+                NameTone.Extension => extension ?? cells.FileName,
                 NameTone.Dim => PickerColors.Directory,
                 NameTone.Text => cells.Normal,
                 NameTone.Pin => PickerColors.Repo,
@@ -451,6 +461,7 @@ public sealed partial class FileListView
 
         // Foreground is the list's own, which may be the terminal's default; the normal colour of Cells is the real colour it stands for, to mix other
         // colours from.
-        private readonly record struct RowColors(Color Foreground, Color Background, Color Stripe, FileListColors Cells);
+        // The terminal's default attribute rides along, because an extension's colour is picked by the background, as the names' are.
+        private readonly record struct RowColors(Color Foreground, Color Background, Color Stripe, FileListColors Cells, Attribute? TerminalDefaults);
     }
 }

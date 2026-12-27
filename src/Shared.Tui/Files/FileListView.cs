@@ -13,7 +13,7 @@ using Point = System.Drawing.Point;
 namespace Shared.Tui.Files;
 
 /// <summary>
-/// One folder as a list with columns: the name, then the columns given (by default size, modified time and type). It keeps a history of the
+/// One folder as a list with columns: the name, then the columns given (by default size and modified time). It keeps a history of the
 /// folders it has shown, the marks of the entries, and a search below the folder. It knows nothing about tabs, documents, dialogs or file
 /// operations: the owner reacts through its events and calls its methods.
 /// </summary>
@@ -126,7 +126,7 @@ public sealed partial class FileListView : View
 
     /// <summary>Creates a list of the standard columns, which reads folders with <see cref="FolderListing"/> and searches with <see cref="FolderSearch"/>.</summary>
     /// <param name="app">The application the list runs in. Its driver supplies the terminal's default colours and its UI thread the results.</param>
-    /// <param name="columns">The columns after the name. Null shows the standard columns (size, modified time, type).</param>
+    /// <param name="columns">The columns after the name. Null shows the standard columns (size and modified time).</param>
     /// <param name="readDetails">
     /// Reads the details of an entry (see <see cref="FileDetailsReader"/>). The details of the entries shown are read after they are shown, on the
     /// thread pool. Null shows no details.
@@ -242,8 +242,9 @@ public sealed partial class FileListView : View
     public event Action<Point>? ContextRequested;
 
     /// <summary>
-    /// Raised on a right click on the header of a column that has a <see cref="FileListColumn.Menu"/>. The rectangle is the header cell's on the
-    /// screen (see <see cref="HeaderBounds"/>), so the owner can open the menu beside it. A right click elsewhere on the header does nothing.
+    /// Raised on a right click on the header of a column that has a <see cref="FileListColumn.Menu"/>, and on the Name header, which asks for
+    /// <see cref="FileListColumnMenu.Sort"/>, except in a name find, whose rows are not sorted. The rectangle is the header cell's on the screen (see
+    /// <see cref="HeaderBounds"/>), so the owner can open the menu beside it. A right click elsewhere on the header does nothing.
     /// </summary>
     public event Action<FileListColumnMenu, System.Drawing.Rectangle>? HeaderContextRequested;
 
@@ -395,11 +396,17 @@ public sealed partial class FileListView : View
 
     /// <summary>
     /// The screen rectangle of the header cell of the column with the menu, or null when that column is not shown, or in a content search, which
-    /// has no header. Its width is the column's width, and it is one row high.
+    /// has no header. Its width is the column's width, and it is one row high. The sort menu's cell is the Name header's, which is always shown
+    /// when there is a header.
     /// </summary>
     /// <param name="menu">The menu of the column.</param>
     public System.Drawing.Rectangle? HeaderBounds(FileListColumnMenu menu)
     {
+        if (menu == FileListColumnMenu.Sort)
+        {
+            return RowsTop == 0 ? null : HeaderCell(0, LayoutFor(_rows.Viewport.Width).NameWidth);
+        }
+
         foreach (FileListLayout.Shown shown in LayoutFor(_rows.Viewport.Width).Columns)
         {
             if (_columns[shown.Index].Menu == menu)
@@ -587,6 +594,13 @@ public sealed partial class FileListView : View
         Reapply();
         Notify();
     }
+
+    /// <summary>
+    /// Sorts by a column the way a click on its header does: ascending when the list is sorted by another column, and reversed when it is sorted by
+    /// this one. The menu of the sort uses it too, so the two agree (see <see cref="Sort"/>).
+    /// </summary>
+    /// <param name="column">The column to sort by.</param>
+    public void SortBy(FolderSortColumn column) => Sort(column, column == _sortColumn ? !_sortAscending : true);
 
     /// <summary>
     /// Searches below the folder for the words (see <see cref="FolderSearch"/>), with the owner's rows (see <see cref="GivenSource"/>) above the results.
@@ -1272,8 +1286,11 @@ public sealed partial class FileListView : View
     private static bool SameFolder(string a, string b) =>
         PathComparison.Comparer.Equals(Path.TrimEndingDirectorySeparator(a), Path.TrimEndingDirectorySeparator(b));
 
-    // The header of the name column, with the arrow when the list is sorted by it.
-    private string NameTitle => "  Name" + SortMark(FolderSortColumn.Name);
+    // The header of the name column, with the arrow when the list is sorted by it. Sorted by the extension, it says so in brackets, and its arrow is the
+    // extension's. A name find is not sorted, so it has the plain header.
+    private string NameTitle => _sortColumn == FolderSortColumn.Type && !IsNameFind
+        ? "  Name (Type)" + SortMark(FolderSortColumn.Type)
+        : "  Name" + SortMark(FolderSortColumn.Name);
 
     // The widest text of each column over its header and the entries shown, and whether each column is a candidate for the layout: a column that
     // hides when empty is one while some entry has text in it.
@@ -1358,9 +1375,12 @@ public sealed partial class FileListView : View
     private void ResetNameWidth() => _nameWanted = 0;
 
     // The screen rectangle of a shown header cell: its text's columns, one row high.
-    private System.Drawing.Rectangle HeaderCell(FileListLayout.Shown shown) => new(
-        ViewportToScreen(new Point(shown.X, 0)),
-        new System.Drawing.Size(shown.Width, 1));
+    private System.Drawing.Rectangle HeaderCell(FileListLayout.Shown shown) => HeaderCell(shown.X, shown.Width);
+
+    // The screen rectangle of a header cell at an x position of the header, of the given width, one row high.
+    private System.Drawing.Rectangle HeaderCell(int x, int width) => new(
+        ViewportToScreen(new Point(x, 0)),
+        new System.Drawing.Size(width, 1));
 
     // The shown column at an x position of the header, or null where there is none: the name's area, a separator, or the blank right of the last column.
     private static FileListLayout.Shown? ShownAt(FileListLayout.Result layout, int x)

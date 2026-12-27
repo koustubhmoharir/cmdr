@@ -67,6 +67,9 @@ public readonly record struct FileListPart(string Text, Color? Foreground, bool 
 /// <summary>The columns whose owner offers a menu for a right click on the header, and the format the menu changes.</summary>
 public enum FileListColumnMenu
 {
+    /// <summary>The Name header: what the list is sorted by. It is the header of the name, not of a column.</summary>
+    Sort,
+
     /// <summary>The Size column: its unit.</summary>
     Size,
 

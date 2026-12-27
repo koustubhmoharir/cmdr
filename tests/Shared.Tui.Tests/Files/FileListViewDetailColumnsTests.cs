@@ -63,17 +63,18 @@ public sealed class FileListViewDetailColumnsTests
     {
         TerminalScreen screen = Draw(120, downloadBlocked: true);
 
-        Assert.Equal("│  Size│Modified        │Type    │Mode         │Owner      │Blocked", ColumnsOf(screen, 0));
-        Assert.Equal("│2.0 KB│2026-12-12 10:30│.zip    │- rw- r-- r--│alice:staff│blocked", ColumnsOf(screen, DownloadRow));
+        Assert.Equal("│  Size│Modified        │Mode         │Owner      │Blocked", ColumnsOf(screen, 0));
+        Assert.Equal("│2.0 KB│2026-12-12 10:30│- rw- r-- r--│alice:staff│blocked", ColumnsOf(screen, DownloadRow));
     }
 
     [Fact]
-    public void At_80_columns_the_mode_column_is_kept_and_the_owner_and_blocked_columns_are_dropped_for_the_name()
+    public void At_80_columns_every_details_column_still_fits_beside_a_name_of_its_own_room()
     {
+        // Without the type column the details fit at 80 columns as well, and the name keeps the room it needs.
         TerminalScreen screen = Draw(80, downloadBlocked: true);
 
-        Assert.Equal("│  Size│Modified        │Type    │Mode", ColumnsOf(screen, 0));
-        Assert.Equal("│2.0 KB│2026-12-12 10:30│.zip    │- rw- r-- r--", ColumnsOf(screen, DownloadRow));
+        Assert.Equal("│  Size│Modified        │Mode         │Owner      │Blocked", ColumnsOf(screen, 0));
+        Assert.Equal("│2.0 KB│2026-12-12 10:30│- rw- r-- r--│alice:staff│blocked", ColumnsOf(screen, DownloadRow));
     }
 
     [Fact]
@@ -99,7 +100,7 @@ public sealed class FileListViewDetailColumnsTests
     {
         TerminalScreen screen = Draw(120, downloadBlocked: false);
 
-        Assert.Equal("│  Size│Modified        │Type    │Mode         │Owner", ColumnsOf(screen, 0));
+        Assert.Equal("│  Size│Modified        │Mode         │Owner", ColumnsOf(screen, 0));
         Assert.DoesNotContain("Blocked", screen.Text(0));
     }
 }

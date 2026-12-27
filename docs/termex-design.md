@@ -263,6 +263,10 @@ checks on rename and new folder, and refusal to rename or delete open documents 
   of the file. A file that is not a settings object is never overwritten, and a choice that cannot be saved still applies.
 - **Column fit:** the name column is as wide as the widest name on screen plus a margin, so scrolling does not move the
   other columns for a name a little longer than those seen.
+- **Extension colours and sort:** the extension of a name is in the colour of its category (`FileCategories` and
+  `FileCategoryColors`, Shared.Tui), so there is no Type column. Alt+S, or a right-click on the Name header, opens the sort
+  menu of Name, Type, Size and Modified (`FileListView.SortBy`, which the header click also uses). Sorting by Type shows as
+  `Name (Type)` in the header, and a name find is not sorted.
 - **Split:** two file lists side by side in one tab, each with its own folder, history and search. F6 opens the second and
   goes there, and F6 again closes the active one, so that F6 twice gives back the first as it was.
 - **Copy, move and delete:** copy and move go from one list to the other, or to a typed folder. The workspace owns the running operation, so it continues
@@ -346,7 +350,7 @@ Tab moves between the fields. The search starts only on Enter in a field, not wh
 path), file rows with their match count, and below each file its line rows: the line number and the text, with the
 matches in the find colours. A line row stands for its file in marks and file commands. Left collapses a file row.
 The results have no columns: while a content search shows, the list draws neither the column header nor the Size,
-Modified, Type, Mode and Owner cells, and the rows take the full width and the header's row. The name find keeps its columns.
+Modified, Mode and Owner cells, and the rows take the full width and the header's row. The name find keeps its columns.
 - Right on a line row shows the preview, and Enter opens the file, at the match (decided 2026-12-18): its row is in the
   middle of the text rows, as far as the text allows, the find bar holds the query without the focus, and the match is
   selected. The preview opens without the cursor, as any preview does, and Space puts it on the match; Enter there opens

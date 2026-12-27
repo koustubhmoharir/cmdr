@@ -118,10 +118,10 @@ public sealed class FileListColumnDetailTests
         string[] titles = FileListColumns.ForThisSystem().Select(column => column.Title).ToArray();
 
         string[] expected = OperatingSystem.IsLinux()
-            ? ["Size", "Modified", "Type", "Mode", "Owner"]
+            ? ["Size", "Modified", "Mode", "Owner"]
             : OperatingSystem.IsWindows()
-                ? ["Size", "Modified", "Type", "Blocked"]
-                : ["Size", "Modified", "Type"];
+                ? ["Size", "Modified", "Blocked"]
+                : ["Size", "Modified"];
         Assert.Equal(expected, titles);
     }
 

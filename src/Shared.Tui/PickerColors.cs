@@ -60,6 +60,8 @@ public static class PickerColors
     public static Color Match(Color background, Attribute? terminalDefaults = null) =>
         ColorContrast.Pick(MatchBright, MatchDark, Resolve(background, terminalDefaults));
 
-    private static Color Resolve(Color background, Attribute? terminalDefaults) =>
+    // The background a colour is picked on: the terminal's own when the background is transparent. Internal so that the extension colours (see
+    // FileCategoryColors) pick by the same background as the names.
+    internal static Color Resolve(Color background, Attribute? terminalDefaults) =>
         background.A != 0 ? background : terminalDefaults?.Background ?? background;
 }

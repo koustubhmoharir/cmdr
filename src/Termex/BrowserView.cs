@@ -374,6 +374,9 @@ internal sealed partial class BrowserView : View
         // A shown preview has no list actions: its file is not changed by the list's commands, and its keys are the preview's.
         if (_active.IsPreviewing) return false;
         if (_active.IsNameFind && NameFindKey(key)) return true;
+
+        // Alt+S opens the sort menu. A search's rows are not sorted, so during a search the key does nothing.
+        if (key == Key.S.WithAlt && !_active.List.IsSearching) return Run(() => ChooseColumnMenu(FileListColumnMenu.Sort));
         if (key == Key.N.WithCtrl) return Run(() => NewItem(FileButton));
         if (IsTemporary) return key == Key.F5 ? Run(RefreshActive)
             : key == Key.Enter.WithCtrl && Run(OpenWithSelected);
@@ -467,7 +470,7 @@ internal sealed partial class BrowserView : View
             }
         };
         pane.List.ContextRequested += point => ShowContextMenu(point);
-        pane.List.HeaderContextRequested += ShowFormatMenu;
+        pane.List.HeaderContextRequested += ShowColumnMenu;
         pane.HasFocusChanged += (_, e) =>
         {
             if (e.NewValue) MakeActive(pane);

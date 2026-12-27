@@ -482,7 +482,8 @@ public sealed partial class FileListView
     }
 
     // A click on the header sorts by the column under it; the gutter belongs to the name's header, and the blank right of the last column does nothing.
-    // A column without a sort does nothing. A right click on a column with a menu asks for the menu, and any other right click does nothing.
+    // A column without a sort does nothing. A right click on the name's header asks for the sort menu, except in a name find, and a right click on a
+    // column with a menu asks for the menu; any other right click does nothing.
     private bool HeaderClicked(Mouse mouse, int x)
     {
         bool left = mouse.Flags.HasFlag(MouseFlags.LeftButtonClicked);
@@ -496,7 +497,15 @@ public sealed partial class FileListView
         FileListLayout.Result layout = LayoutFor(_rows.Viewport.Width);
         if (right)
         {
-            if (ShownAt(layout, x) is { } menuColumn && _columns[menuColumn.Index].Menu is { } menu)
+            if (x < layout.NameWidth)
+            {
+                // A name find keeps the order of its rows, so there is nothing to sort by there.
+                if (!IsNameFind)
+                {
+                    HeaderContextRequested?.Invoke(FileListColumnMenu.Sort, HeaderCell(0, layout.NameWidth));
+                }
+            }
+            else if (ShownAt(layout, x) is { } menuColumn && _columns[menuColumn.Index].Menu is { } menu)
             {
                 HeaderContextRequested?.Invoke(menu, HeaderCell(menuColumn));
             }
@@ -522,7 +531,7 @@ public sealed partial class FileListView
 
         if (column is { } sortBy)
         {
-            Sort(sortBy, sortBy == _sortColumn ? !_sortAscending : true);
+            SortBy(sortBy);
         }
 
         return true;

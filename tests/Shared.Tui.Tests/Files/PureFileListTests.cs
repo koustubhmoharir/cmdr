@@ -2,7 +2,6 @@ using System.Globalization;
 using Shared.Core;
 using Shared.Tui.Files;
 using Terminal.Gui.Drawing;
-using Terminal.Gui.FileServices;
 
 namespace Shared.Tui.Tests.Files;
 
@@ -369,28 +368,6 @@ public sealed class FileListColumnsTests
     }
 
     [Fact]
-    public void The_type_is_the_extension_and_a_folder_is_marked_as_one()
-    {
-        FileListColumn type = FileListColumns.Type();
-
-        Assert.Equal(".txt", type.Text(Entries.File("/x", "notes.txt")));
-        Assert.Equal(string.Empty, type.Text(Entries.File("/x", "Makefile")));
-        Assert.Equal("<Folder>", type.Text(Entries.Folder("/x", "docs")));
-    }
-
-    [Fact]
-    public void The_type_colour_is_the_one_the_system_gives_a_file_and_none_for_a_folder()
-    {
-        FileListColumn type = FileListColumns.Type();
-        var provider = new FileSystemColorProvider();
-
-        Color? colour = type.Foreground!(Entries.File("/x", "Program.cs"), Normal);
-
-        Assert.Equal(provider.GetColor(new System.IO.Abstractions.FileSystem().FileInfo.New("/x/Program.cs")), colour);
-        Assert.Null(type.Foreground!(Entries.Folder("/x", "docs"), Normal));
-    }
-
-    [Fact]
     public void The_modified_time_is_in_the_short_format_and_as_wide_as_the_dialog_column()
     {
         FileListColumn modified = FileListColumns.Modified(() => Now);
@@ -538,9 +515,9 @@ public sealed class FileListColumnsTests
     }
 
     [Fact]
-    public void The_standard_columns_are_size_modified_and_type_in_that_order()
+    public void The_standard_columns_are_size_and_modified_in_that_order()
     {
-        Assert.Equal(["Size", "Modified", "Type"], FileListColumns.Standard().Select(c => c.Title));
+        Assert.Equal(["Size", "Modified"], FileListColumns.Standard().Select(c => c.Title));
     }
 
     // The colour of a date that is this old, judged at Now.

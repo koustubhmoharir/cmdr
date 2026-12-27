@@ -142,6 +142,8 @@ The temporary browser supports navigation, New file, New scratchpad and Open wit
 | Tab, in a split's list | Go to the other side |
 | F5 | Refresh |
 | Click a column header | Sort by it, and again to reverse |
+| Alt+S | Sort by: a menu of Name, Type, Size and Modified, with a dot at the column the list is sorted by. Choosing another column sorts by it, and choosing the current one reverses it. It does nothing during a search |
+| Right-click the Name header | The sort menu, as Alt+S. Not during a name find, whose rows are not sorted |
 | Right-click a Size, Modified or Mode header | The format of that column |
 | Right-click or Shift+F10 | Open the context menu for the selected item |
 | Ctrl+F1 | Open the browser command palette |
@@ -149,7 +151,7 @@ The temporary browser supports navigation, New file, New scratchpad and Open wit
 | Esc | Close the innermost browser state, then dismiss a temporary browser. An idle permanent browser stays open |
 
 When entries are marked, commands act on the marked entries only. Marks end when you go to another folder or
-start a search. The menu also has Open with, New file, New folder, File types, the format items and the terminal actions. A typed path may be
+start a search. The menu also has Open with, New file, New folder, Sort by (outside a search), File types, the format items and the terminal actions. A typed path may be
 relative to the folder shown, or start with `~`. Deleting a link deletes only the link. Entries open in a tab,
 and folders that contain one, cannot be renamed, moved, deleted or overwritten. On a narrow terminal the columns at the right are
 left out. See [Workspace](#workspace) for the browser settings saved with `--restore`. Searches, marks and folder history
@@ -159,6 +161,13 @@ On Linux the list shows the mode and the owner of each entry. In the owner, the 
 your own user and the groups you are in are in the normal colour, another user or group is orange, and root is red.
 On Windows a Blocked column appears when a file in the folder is marked as downloaded from the internet. The name column is as wide as the longest name on screen,
 plus a margin, so the other columns stay where they are while the list scrolls.
+
+The extension of a file's name, the last dot and what follows it, is in the colour of its kind, so the kind shows without a
+Type column: scripts and programs green, code and markup blue, project and solution files magenta, plain and marked-up text
+white, documents pink, data and configuration teal, images, audio, video and fonts violet, archives tan, and build output,
+logs and temporary files grey. An extension that no kind lists, and a name with no extension, are in the name's colour. On
+the cursor's row and on a marked row the extension is a block of its own colour, as the name is. Red is left for errors, and
+orange for the characters a find matched.
 
 Some terminals send Ctrl+Enter as Enter. There, use the right-click menu's Open with… instead.
 
