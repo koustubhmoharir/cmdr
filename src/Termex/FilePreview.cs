@@ -412,7 +412,11 @@ internal sealed class FilePreview : View
         _app = app;
         CanFocus = true;
         Visible = false;
-        _gutter = new LineNumberGutter(FileLineOfRow, normal => new Attribute(NumberColor, normal.Background, TextStyle.Faint), HandleMouse)
+        _gutter = new LineNumberGutter(
+            FileLineOfRow,
+            normal => new Attribute(NumberColor, normal.Background, TextStyle.Faint),
+            HandleMouse,
+            CaretRowOfGutter)
         {
             X = 0,
             Y = 0,
@@ -917,6 +921,7 @@ internal sealed class FilePreview : View
     {
         _showCaret = true;
         _area.CanFocus = true;
+        _gutter.Refresh();
         if (_area.HasSelection && OnScreen(_area.SelectionStart))
         {
             _area.SelectRange(_area.SelectionStart, _area.SelectionLength);
@@ -972,6 +977,10 @@ internal sealed class FilePreview : View
         return (!_area.WordWrap || offset == line.Offset) && shown.Layout.ColumnBaseOfLine[index] == 0 ? shown.Layout.FileLineOfLine[index] : null;
     }
 
+    // The row of the caret that the line-number gutter marks. The mark shows only while the caret is shown: without the cursor the text
+    // has no caret to mark.
+    private int? CaretRowOfGutter() => _showCaret ? _area.CaretVisibleRow - _area.Viewport.Y : null;
+
     // Hides the cursor and drops the selection, without scrolling, and gives the preview the focus.
     private void HideCursor()
     {
@@ -979,6 +988,7 @@ internal sealed class FilePreview : View
         _area.ClearSelection();
         FocusWithoutCursor();
         _area.CanFocus = false;
+        _gutter.Refresh();
         Changed?.Invoke();
     }
 

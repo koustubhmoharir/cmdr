@@ -29,7 +29,7 @@ public sealed partial class RenderedViewTests
 
         string[] rows = Rows(result.Screens[^1]);
         Assert.Equal("  Some text.", rows[0].TrimEnd());
-        Assert.Equal("  >", rows[1].TrimEnd());
+        Assert.Equal(" ▌>", rows[1].TrimEnd());
         Assert.Equal(string.Empty, rows[2].TrimEnd());
         // The lines after the virtual line move down by one row.
         Assert.Equal("  Other.", rows[3].TrimEnd());
@@ -47,7 +47,7 @@ public sealed partial class RenderedViewTests
             v => v.SetPending(new ViewEditResult.Pending(0, string.Empty, PendingPlacement.Above, "> ", "\n\n")));
 
         string[] rows = Rows(result.Screens[^1]);
-        Assert.Equal("  >", rows[0].TrimEnd());
+        Assert.Equal(" ▌>", rows[0].TrimEnd());
         Assert.Equal("  Some text.", rows[1].TrimEnd());
         Assert.Equal("  Other.", rows[3].TrimEnd());
         Assert.Equal(new Point(4, 0), result.Snaps[^1].Cursor);
@@ -60,7 +60,7 @@ public sealed partial class RenderedViewTests
 
         Result result = Run(view, v => v.PlaceCaret(0, null), v => v.SetPending(new ViewEditResult.Pending(0, "\\#", Display: "# ")));
 
-        Assert.Equal("  # Some text.", Rows(result.Screens[^1])[0].TrimEnd());
+        Assert.Equal(" ▌# Some text.", Rows(result.Screens[^1])[0].TrimEnd());
         Assert.Equal(new Point(4, 0), result.Snaps[^1].Cursor);
     }
 
@@ -100,7 +100,7 @@ public sealed partial class RenderedViewTests
         Snap before = result.Snaps[0];
         Snap after = result.Snaps[^1];
         Assert.Equal(before.Top + 1, after.Top);
-        Assert.Equal("  >", Rows(result.Screens[^1])[11].TrimEnd());
+        Assert.Equal(" ▌>", Rows(result.Screens[^1])[11].TrimEnd());
         Assert.Equal(new Point(4, 11), after.Cursor);
     }
 

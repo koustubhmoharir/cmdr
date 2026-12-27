@@ -35,7 +35,7 @@ public sealed partial class MainWindowTests
             new[] { " 1 ", "   ", " 3 ", " 4 ", "   ", " 6 ", "   ", "   ", "   ", "   ", " 8 ", " 9 ", "10 ", "   ", "   ", "13 ", "   ", "15 ", "   " },
             GutterRows(screen, 3, 0, 18));
         // The body rows keep the view's own two-column fold gutter, so their text starts at column 3 + 2.
-        Assert.Equal(" 1 ▾ Guide", screen.Text(0));
+        Assert.Equal(" 1 ▾▌Guide", screen.Text(0));
         Assert.Equal("  First line of the text second line", screen.Line(2).Substring(3).TrimEnd());
         Assert.Equal("of the text", screen.Line(3).Substring(5, 11));
     }
@@ -48,7 +48,7 @@ public sealed partial class MainWindowTests
 
         TerminalScreen screen = RunNumbered(file, 40, 12, new DisplayOptions()).Screens[0];
 
-        Assert.Equal("1 ▾ Install", screen.Text(0));
+        Assert.Equal("1 ▾▌Install", screen.Text(0));
         Assert.Equal("3   Intro text.", screen.Text(2));
     }
 
@@ -85,11 +85,11 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(MainWindow.LineNumbersKey),
             (_, window) => window.NewKeyDownEvent(MainWindow.LineNumbersKey)).Screens;
 
-        Assert.Equal(" 1 ▾ Guide", screens[0].Text(0));
+        Assert.Equal(" 1 ▾▌Guide", screens[0].Text(0));
         // With the gutter hidden the view starts at column 0, so the heading and the paragraph are at the left edge.
-        Assert.Equal("▾ Guide", screens[1].Text(0));
+        Assert.Equal("▾▌Guide", screens[1].Text(0));
         Assert.Equal("  First line of the text second line of", screens[1].Text(2));
-        Assert.Equal(" 1 ▾ Guide", screens[2].Text(0));
+        Assert.Equal(" 1 ▾▌Guide", screens[2].Text(0));
     }
 
     [Fact]
@@ -117,11 +117,11 @@ public sealed partial class MainWindowTests
         Assert.Equal([GutterOptions.LineNumbers | GutterOptions.Folding, GutterOptions.Folding, GutterOptions.LineNumbers | GutterOptions.Folding], flags);
         // The editor's gutter shows the number of its line, then the fold glyph's column, and it is gone when Alt+L hides it. The
         // declined key typed nothing: the title has no star.
-        Assert.Equal(" 1 ▾ # Guide", screens[1].Text(0));
-        Assert.Equal(" 1 ▾ # Guide", screens[3].Text(0));
+        Assert.Equal(" 1 ▾▌# Guide", screens[1].Text(0));
+        Assert.Equal(" 1 ▾▌# Guide", screens[3].Text(0));
         Assert.Contains("[edit]", screens[4].Text(28), StringComparison.Ordinal);
-        Assert.Equal("▾ # Guide", screens[4].Text(0));
-        Assert.Equal(" 1 ▾ # Guide", screens[6].Text(0));
+        Assert.Equal("▾▌# Guide", screens[4].Text(0));
+        Assert.Equal(" 1 ▾▌# Guide", screens[6].Text(0));
     }
 
     [Fact]
@@ -139,9 +139,9 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.E.WithAlt)).Screens;
 
         // Hidden in view mode, hidden in edit mode, and hidden again back in view mode.
-        Assert.Equal("▾ Guide", screens[1].Text(0));
-        Assert.Equal("▾ # Guide", screens[2].Text(0));
-        Assert.Equal("▾ Guide", screens[3].Text(0));
+        Assert.Equal("▾▌Guide", screens[1].Text(0));
+        Assert.Equal("▾▌# Guide", screens[2].Text(0));
+        Assert.Equal("▾▌Guide", screens[3].Text(0));
     }
 
     [Fact]
@@ -160,7 +160,7 @@ public sealed partial class MainWindowTests
             display,
             (_, window) => Assert.False(window.Editor.ShowLineNumbers)).Screens;
 
-        Assert.Equal("▾ Guide", screens[0].Text(0));
+        Assert.Equal("▾▌Guide", screens[0].Text(0));
     }
 
     [Fact]
@@ -178,7 +178,7 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.Enter),
             (_, window) => window.NewKeyDownEvent(Key.E.WithAlt)).Screens;
 
-        Assert.Equal("1 ▾ Install", screens[0].Text(0));
+        Assert.Equal("1 ▾▌Install", screens[0].Text(0));
         Assert.EndsWith("10 lines", screens[^1].Text(MessageRow), StringComparison.Ordinal);
         Assert.Equal(" 1 ▾ Install", screens[^1].Text(0));
     }
@@ -219,7 +219,7 @@ public sealed partial class MainWindowTests
 
         TerminalScreen screen = TerminalHarness.RunWindow(app, window, 40, 12, () => { })[^1];
 
-        Assert.Equal("1 ▾ Install", screen.Text(0));
+        Assert.Equal("1 ▾▌Install", screen.Text(0));
     }
 
     // In edit mode the view keeps the document it last showed, and its gutter is still drawn when a reload has shortened the buffer.
@@ -241,7 +241,7 @@ public sealed partial class MainWindowTests
             },
             (_, window) => window.NewKeyDownEvent(Key.E.WithAlt)).Screens;
 
-        Assert.Equal("1 ▾ Short", screens[^1].Text(0));
+        Assert.Equal("1 ▾▌Short", screens[^1].Text(0));
     }
 
     // The window of the line-number tests: the display choices the test gives, and the steps of the test.

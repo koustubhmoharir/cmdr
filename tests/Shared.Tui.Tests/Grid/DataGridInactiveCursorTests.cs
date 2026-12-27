@@ -125,7 +125,7 @@ public sealed class DataGridInactiveCursorTests
 
         TerminalScreen screen = Run(grid)[^1];
 
-        Assert.Equal(new Color(ColorName16.Cyan), screen.Cells[OtherLine][ColumnA].Attribute.Background);
+        Assert.Equal(new Color(0x5F, 0xA8, 0xA8), screen.Cells[OtherLine][ColumnA].Attribute.Background);
         Assert.Equal(new Color(ColorName16.Black), screen.Cells[OtherLine][ColumnA].Attribute.Foreground);
     }
 

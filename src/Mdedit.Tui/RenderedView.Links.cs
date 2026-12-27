@@ -116,11 +116,16 @@ internal sealed partial class RenderedView
     /// it is after the unfold, and the middle is taken then.
     /// </summary>
     /// <param name="range">The range, in absolute source offsets.</param>
-    public void SelectRangeForSearch(SourceRange range) => WhenLaidOut(() =>
+    /// <param name="barOpened">
+    /// Whether the move opened the search bar, which takes the top row at the next layout. A match on the row that the bar pushes out of the view
+    /// is brought to the middle too, so that it stays visible; a match that is still on the screen after the bar is not moved.
+    /// </param>
+    public void SelectRangeForSearch(SourceRange range, bool barOpened = false) => WhenLaidOut(() =>
     {
         bool onScreen = IsOffsetOnScreen(range.Start);
         SelectRange(range);
-        if (!onScreen)
+        bool hiddenByBar = barOpened && ViewportHeight > 1 && CursorRow >= ViewportHeight - 1;
+        if (!onScreen || hiddenByBar)
         {
             _centreAtDraw = true;
         }

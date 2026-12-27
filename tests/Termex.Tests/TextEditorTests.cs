@@ -22,7 +22,8 @@ public sealed class TextEditorTests
             app.Keyboard.RaiseKeyDownEvent(Key.Z.WithAlt);
             app.Keyboard.RaiseKeyDownEvent(Key.L.WithAlt);
             app.LayoutAndDraw();
-            Assert.Contains("▸ public void Save() {...}", RowText(app, view, 0));
+            // The caret is on the signature, so the current-line mark is in the fold gutter's blank column.
+            Assert.Contains("▸▌public void Save() {...}", RowText(app, view, 0));
             Assert.Contains("after", RowText(app, view, 1));
             app.Keyboard.RaiseKeyDownEvent(Key.D0.WithAlt);
             app.LayoutAndDraw();
@@ -538,13 +539,14 @@ public sealed class TextEditorTests
         OpenInWorkspace("one\ntwo\nthree", (app, session) =>
         {
             var view = Assert.IsType<TextEditorView>(session.View);
-            Assert.Matches(@"^\s*1\s+one", RowText(app, view, 0));
+            // The caret is on the first line, so its mark is in the gap after the number.
+            Assert.Matches(@"^\s*1▌one", RowText(app, view, 0));
 
             app.Keyboard.RaiseKeyDownEvent(TextEditorView.LineNumbersKey);
             Assert.StartsWith("one", RowText(app, view, 0), StringComparison.Ordinal);
 
             app.Keyboard.RaiseKeyDownEvent(TextEditorView.LineNumbersKey);
-            Assert.Matches(@"^\s*1\s+one", RowText(app, view, 0));
+            Assert.Matches(@"^\s*1▌one", RowText(app, view, 0));
         });
     }
 
@@ -591,10 +593,10 @@ public sealed class TextEditorTests
                     Assert.StartsWith("gamma", RowText(app, secondView, 0), StringComparison.Ordinal);
 
                     app.Keyboard.RaiseKeyDownEvent(TextEditorView.LineNumbersKey);
-                    Assert.Matches(@"^\s*1\s+gamma", RowText(app, secondView, 0));
+                    Assert.Matches(@"^\s*1▌gamma", RowText(app, secondView, 0));
 
                     Assert.True(workspace.Open(first));
-                    Assert.Matches(@"^\s*1\s+alpha", RowText(app, firstView, 0));
+                    Assert.Matches(@"^\s*1▌alpha", RowText(app, firstView, 0));
                 }
                 catch (Exception ex) { error = ex; }
                 finally { app.RequestStop(workspace); }

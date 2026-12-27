@@ -116,6 +116,7 @@ internal sealed class DocumentSearch
     /// <param name="next">True for the next match, false for the previous one.</param>
     public void Find(bool next)
     {
+        bool barOpened = false;
         if (!_open)
         {
             if (_lastQuery.Text.Length == 0)
@@ -124,6 +125,7 @@ internal sealed class DocumentSearch
             }
 
             Open(focusBar: false);
+            barOpened = true;
         }
 
         if (_pattern is null)
@@ -145,7 +147,7 @@ internal sealed class DocumentSearch
         }
 
         _active = index;
-        _target.Select(_matches[index]);
+        _target.Select(_matches[index], barOpened);
         _target.ShowMatches(_matches, _active);
         if (wrapped)
         {

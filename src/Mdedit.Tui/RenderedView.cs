@@ -321,9 +321,11 @@ internal sealed partial class RenderedView : View
         int y = 0;
         for (; y < height; y++)
         {
+            // The row the cursor is on gets the current-line mark, in the blank column of its fold gutter (see DrawLine).
+            bool marked = HasCursor && y == CursorRow;
             if (HasVirtualLine && y == VirtualRow)
             {
-                DrawVirtualLine(y, width, normal);
+                DrawVirtualLine(y, width, normal, marked);
                 continue;
             }
 
@@ -333,7 +335,7 @@ internal sealed partial class RenderedView : View
                 break;
             }
 
-            DrawLine(y, line, width, normal);
+            DrawLine(y, line, width, normal, marked);
         }
 
         DrawBlank(y, height, width, normal);
@@ -1718,7 +1720,8 @@ internal sealed partial class RenderedView : View
     /// the class). The line is built column by column, so that a wide cell cut at the left edge is a space, a wide cell that does not fit is
     /// left out, and the edge markers replace the cell in their column. Runs of one attribute are drawn together.
     /// </summary>
-    private void DrawLine(int y, int line, int width, Attribute normal)
+    /// <param name="marked">Whether the row is the cursor's, which gets the current-line mark (see <see cref="MarkCursorRow"/>).</param>
+    private void DrawLine(int y, int line, int width, Attribute normal, bool marked)
     {
         DisplayLine display = Built.Line(line);
         ImmutableArray<Cell> cells = display.Cells;
@@ -1819,7 +1822,33 @@ internal sealed partial class RenderedView : View
             PlaceMarker(texts, attributes, width - 1, "▸", marker);
         }
 
+        if (marked)
+        {
+            MarkCursorRow(texts, attributes, display.PrefixCells, normal);
+        }
+
         DrawColumns(y, texts, attributes);
+    }
+
+    /// <summary>
+    /// Draws the current-line mark on a row, in the blank second column of the fold gutter, which every line with a prefix has (see
+    /// <see cref="LinePrefix.Gutter"/>). This is drawing only: the layout, the cells and the text are not changed. A row with no prefix has no
+    /// gutter, so it gets no mark, and the column is left as the row draws it.
+    /// </summary>
+    /// <param name="texts">The text of each column of the row, which is changed in the mark's column only.</param>
+    /// <param name="attributes">The attribute of each column of the row.</param>
+    /// <param name="prefixCells">The number of prefix cells of the row, its gutter included.</param>
+    /// <param name="normal">The normal attribute of the view.</param>
+    private static void MarkCursorRow(string?[] texts, Attribute[] attributes, int prefixCells, Attribute normal)
+    {
+        const int MarkColumn = 1;
+        if (prefixCells <= MarkColumn || texts.Length <= MarkColumn)
+        {
+            return;
+        }
+
+        texts[MarkColumn] = CurrentLineMark.Glyph.ToString();
+        attributes[MarkColumn] = CurrentLineMark.Of(normal);
     }
 
     /// <summary>

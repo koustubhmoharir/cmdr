@@ -24,7 +24,7 @@ public sealed class TimelineStripeTests
     private const int Width = 40;
     private const int Height = 6;
 
-    private static readonly Color MatchBackground = new(ColorName16.Cyan);
+    private static readonly Color MatchBackground = new(0x5F, 0xA8, 0xA8);
 
     [Fact]
     public void Every_other_event_row_is_striped_by_screen_row_and_the_header_is_not()

@@ -20,7 +20,7 @@ public sealed partial class MainWindowTests
 
     private const int BarRow = 0;
 
-    private static readonly Color MatchBackground = new(ColorName16.Cyan);
+    private static readonly Color MatchBackground = new(0x5F, 0xA8, 0xA8);
     private static readonly Color ActiveBackground = new(ColorName16.BrightYellow);
 
     [Fact]
@@ -35,7 +35,7 @@ public sealed partial class MainWindowTests
         TerminalScreen screen = session.Screens[1];
         Assert.StartsWith("Find:", screen.Text(BarRow), StringComparison.Ordinal);
         // The document starts below the bar and ends above the message line.
-        Assert.Equal(Row("  First web."), screen.Line(1));
+        Assert.Equal(Row(" ▌First web."), screen.Line(1));
         Assert.Equal(Row(string.Empty), screen.Line(9));
         Assert.True(fieldFocus);
     }

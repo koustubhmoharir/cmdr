@@ -191,7 +191,7 @@ public sealed partial class MainWindowTests
             });
 
         Assert.Equal(Index(Outlined, "Windows"), session.Window.View.CursorOffset);
-        Assert.Equal(Row("▾ Windows"), session.Screens[^1].Line(0));
+        Assert.Equal(Row("▾▌Windows"), session.Screens[^1].Line(0));
     }
 
     [Fact]
@@ -499,8 +499,8 @@ public sealed partial class MainWindowTests
             (_, window) => window.CheckExternalChange());
 
         // While the outline was open the check did nothing: the window still shows the first text, and the check after it closed reloads.
-        Assert.Equal(Row("\u25BE Install"), session.Screens[1].Line(0));
-        Assert.Equal(Row("\u25BE Two"), session.Screens[^1].Line(0));
+        Assert.Equal(Row("\u25BE\u258CInstall"), session.Screens[1].Line(0));
+        Assert.Equal(Row("\u25BE\u258CTwo"), session.Screens[^1].Line(0));
     }
 
     // The fold of the top-level section, the first in document order: it hides the headings below it.

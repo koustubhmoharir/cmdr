@@ -1,5 +1,6 @@
 using System.Text;
 using Mdedit.Core.Editing;
+using Shared.Tui;
 using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
 using Attribute = Terminal.Gui.Drawing.Attribute;
@@ -102,7 +103,8 @@ internal sealed partial class RenderedView
     /// <param name="y">The screen row.</param>
     /// <param name="width">The width of the view.</param>
     /// <param name="normal">The attribute of the text.</param>
-    private void DrawVirtualLine(int y, int width, Attribute normal)
+    /// <param name="marked">Whether the cursor is on the virtual line, which gets the current-line mark.</param>
+    private void DrawVirtualLine(int y, int width, Attribute normal, bool marked)
     {
         string?[] texts = new string?[width];
         var attributes = new Attribute[width];
@@ -112,6 +114,12 @@ internal sealed partial class RenderedView
         for (int i = 0; i < text.Length && GutterWidth + i < width; i++)
         {
             texts[GutterWidth + i] = text[i].ToString();
+        }
+
+        // The virtual line has the fold gutter's blank column, so the mark goes there when the cursor is on it (see MarkCursorRow).
+        if (marked)
+        {
+            MarkCursorRow(texts, attributes, GutterWidth, normal);
         }
 
         DrawColumns(y, texts, attributes);

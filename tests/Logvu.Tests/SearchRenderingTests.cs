@@ -18,7 +18,7 @@ namespace Logvu.Tests;
 [Collection("Terminal GUI")]
 public sealed class SearchRenderingTests
 {
-    private static readonly Color MatchBackground = new(ColorName16.Cyan);
+    private static readonly Color MatchBackground = new(0x5F, 0xA8, 0xA8);
 
     [Fact]
     public void Matches_in_the_message_cells_are_drawn_in_the_match_colors()

@@ -20,6 +20,10 @@ namespace Shared.Tui;
 /// <b>Source of the rows.</b> The gutter does not read the view or the buffer: its owner gives it the function that maps a row to its source line, or
 /// null. It never takes the focus. A mouse event goes to the owner's handler when it has one, and is otherwise taken with no effect.
 /// </para>
+/// <para>
+/// <b>The caret's row.</b> When the owner gives a function for the caret's row, that row gets the <see cref="CurrentLineMark"/> in the gap after the
+/// numbers, the last column, which is blank in every row. The function is read at each draw, so the owner redraws the gutter when the caret moves.
+/// </para>
 /// </remarks>
 public sealed class LineNumberGutter : View
 {
@@ -35,6 +39,7 @@ public sealed class LineNumberGutter : View
     private readonly Func<int, int?> _sourceLineOfRow;
     private readonly Func<Attribute, Attribute> _dimOf;
     private readonly Func<Mouse, bool>? _mouse;
+    private readonly Func<int?>? _cursorRow;
 
     // The digits of the largest number the gutter shows: the digits of the document's line count, at least one.
     private int _digits = 1;
@@ -48,14 +53,19 @@ public sealed class LineNumberGutter : View
     /// Handles a mouse event on the gutter, and returns true when it is handled. Null takes every mouse event with no effect, so that the view
     /// under the gutter is not clicked.
     /// </param>
+    /// <param name="cursorRow">
+    /// The row of the view that holds the caret, which gets the <see cref="CurrentLineMark"/>, or null when no row is marked. Read at each draw.
+    /// A row outside the viewport marks nothing.
+    /// </param>
     /// <exception cref="ArgumentNullException">An argument that is required is <c>null</c>.</exception>
-    public LineNumberGutter(Func<int, int?> sourceLineOfRow, Func<Attribute, Attribute> dimOf, Func<Mouse, bool>? mouse = null)
+    public LineNumberGutter(Func<int, int?> sourceLineOfRow, Func<Attribute, Attribute> dimOf, Func<Mouse, bool>? mouse = null, Func<int?>? cursorRow = null)
     {
         ArgumentNullException.ThrowIfNull(sourceLineOfRow);
         ArgumentNullException.ThrowIfNull(dimOf);
         _sourceLineOfRow = sourceLineOfRow;
         _dimOf = dimOf;
         _mouse = mouse;
+        _cursorRow = cursorRow;
         CanFocus = false;
         Visible = false;
         Width = 0;
@@ -109,6 +119,7 @@ public sealed class LineNumberGutter : View
 
         Attribute normal = GetAttributeForRole(VisualRole.Normal);
         Attribute dim = _dimOf(normal);
+        int? cursor = _cursorRow?.Invoke();
         for (int y = 0; y < height; y++)
         {
             Move(0, y);
@@ -119,6 +130,14 @@ public sealed class LineNumberGutter : View
                 Move(0, y);
                 SetAttribute(dim);
                 AddStr(text);
+            }
+
+            // The gap after the numbers is the last column, so the mark never covers a number.
+            if (y == cursor)
+            {
+                Move(width - 1, y);
+                SetAttribute(CurrentLineMark.Of(normal));
+                AddStr(CurrentLineMark.Glyph.ToString());
             }
         }
 

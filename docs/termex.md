@@ -320,7 +320,7 @@ characters around its first match.
 ### Preview
 
 Right on a file shows its text in place of the list, read-only, with line numbers, and word-wrapped to the width of the
-pane. A line that wraps has its number on its first row only. The path row becomes a header on the bar colours: the
+pane. A line that wraps has its number on its first row only. While the cursor shows (Space), the caret's row has a yellow bar (`▌`) after its number. The path row becomes a header on the bar colours: the
 file's full path, with its name in the file colour. The status
 says `preview`, then the position (`Top`, `Bot`, `All` or a percentage, or the line and column with the cursor) and the
 number of lines. Without the cursor the arrows scroll and Left closes the preview. Space shows the cursor, and Ctrl+C
@@ -517,7 +517,7 @@ on and is shared for the session across text tabs, Markdown source and rendered 
 blocks, and browser and reference previews. In a search field Alt+W toggles Whole word.
 With wrapping off, use Shift+Left and Shift+Right to scroll a preview without its cursor.
 
-The text editor shows line numbers, and supports selection, clipboard, undo and redo, and literal tabs. Ctrl+F opens search above the text,
+The text editor shows line numbers, with a yellow bar (`▌`) after the number of the caret's row, and supports selection, clipboard, undo and redo, and literal tabs. Ctrl+F opens search above the text,
 F3 / Shift+F3 find the next / previous match, Ctrl+R replaces and Ctrl+G goes to a line. Alt+L shows or hides the line numbers, in every text tab until
 termex closes. Ctrl+Z and Ctrl+Y undo and redo. Shift+F10 opens the context menu at the caret. Ctrl+F1 opens
 the command palette, which lists these keys. The bottom rows show the key hints, and above them a message

@@ -897,7 +897,7 @@ public sealed class QueryRunTests : IDisposable
     [Fact]
     public void Typing_in_the_bar_highlights_the_visible_matches_as_whole_cells_and_Tab_goes_to_the_pane_and_finds_the_next_match()
     {
-        var yellow = SearchColors.Match(new Attribute(new Color(0xFF, 0xFF, 0xFF), new Color(0, 0, 0), TextStyle.None)).Background;
+        var cyan = SearchColors.Match(new Attribute(new Color(0xFF, 0xFF, 0xFF), new Color(0, 0, 0), TextStyle.None)).Background;
         List<TerminalScreen> screens = Run(
             () => Open(),
             () => Editor().Text = "select 1",
@@ -914,10 +914,10 @@ public sealed class QueryRunTests : IDisposable
         TerminalScreen screen = screens[^1];
 
         // The visible matches: "beta" and "delta" are drawn in the match colours, the whole cell; the others keep their own.
-        Assert.Equal(yellow, BackgroundOf(screen, ResultsTop + 2, "beta"));
-        Assert.Equal(yellow, BackgroundOf(screen, ResultsTop + 5, "delta"));
-        Assert.NotEqual(yellow, BackgroundOf(screen, ResultsTop + 4, "gamma a"));
-        Assert.NotEqual(yellow, BackgroundOf(screen, ResultsTop + 1, "alpha"));
+        Assert.Equal(cyan, BackgroundOf(screen, ResultsTop + 2, "beta"));
+        Assert.Equal(cyan, BackgroundOf(screen, ResultsTop + 5, "delta"));
+        Assert.NotEqual(cyan, BackgroundOf(screen, ResultsTop + 4, "gamma a"));
+        Assert.NotEqual(cyan, BackgroundOf(screen, ResultsTop + 1, "alpha"));
 
     }
 
@@ -987,7 +987,7 @@ public sealed class QueryRunTests : IDisposable
     [Fact]
     public void Esc_in_the_pane_closes_the_search_and_clears_its_highlights_and_keeps_the_focus_in_the_pane()
     {
-        var yellow = SearchColors.Match(new Attribute(new Color(0xFF, 0xFF, 0xFF), new Color(0, 0, 0), TextStyle.None)).Background;
+        var cyan = SearchColors.Match(new Attribute(new Color(0xFF, 0xFF, 0xFF), new Color(0, 0, 0), TextStyle.None)).Background;
         List<TerminalScreen> screens = Run(
             () => Open(),
             () => Editor().Text = "select 1",
@@ -1006,13 +1006,13 @@ public sealed class QueryRunTests : IDisposable
             });
 
         // "delta" is not the cursor's cell after the Enter, so only the highlight could have coloured it.
-        Assert.NotEqual(yellow, BackgroundOf(screens[^1], ResultsTop + 5, "delta"));
+        Assert.NotEqual(cyan, BackgroundOf(screens[^1], ResultsTop + 5, "delta"));
     }
 
     [Fact]
     public void F3_after_the_search_was_closed_reopens_the_bar_with_its_query_without_focusing_it_and_moves_to_the_next_match()
     {
-        var yellow = SearchColors.Match(new Attribute(new Color(0xFF, 0xFF, 0xFF), new Color(0, 0, 0), TextStyle.None)).Background;
+        var cyan = SearchColors.Match(new Attribute(new Color(0xFF, 0xFF, 0xFF), new Color(0, 0, 0), TextStyle.None)).Background;
         List<TerminalScreen> screens = Run(
             () => Open(),
             () => Editor().Text = "select 1",
@@ -1033,7 +1033,7 @@ public sealed class QueryRunTests : IDisposable
             });
 
         // The cursor is now on "delta", so "beta" is a plain match again.
-        Assert.Equal(yellow, BackgroundOf(screens[^1], ResultsTop + 2, "beta"));
+        Assert.Equal(cyan, BackgroundOf(screens[^1], ResultsTop + 2, "beta"));
     }
 
     [Fact]
@@ -1067,7 +1067,7 @@ public sealed class QueryRunTests : IDisposable
     {
         // Row 1's id is 1 and row 2's name is "1", and row 3's name is "1" too. Only the name column is searched, so the id is not a match.
         var rows = new object?[][] { [5, "x"], [1, "y"], [2, "1"], [3, "1"] };
-        var yellow = SearchColors.Match(new Attribute(new Color(0xFF, 0xFF, 0xFF), new Color(0, 0, 0), TextStyle.None)).Background;
+        var cyan = SearchColors.Match(new Attribute(new Color(0xFF, 0xFF, 0xFF), new Color(0, 0, 0), TextStyle.None)).Background;
         List<TerminalScreen> screens = Run(
             () => Open(),
             () => Editor().Text = "select 1",
@@ -1085,8 +1085,8 @@ public sealed class QueryRunTests : IDisposable
 
         // The name "1" of row 3 is a match drawn in the match colours; the id "1" of row 1 is not, though it matches the text.
         TerminalScreen screen = screens[^1];
-        Assert.Equal(yellow, screen.Cells[ResultsTop + 4][DrawnIndexOfLast(screen, ResultsTop + 4, '1')].Attribute.Background);
-        Assert.NotEqual(yellow, screen.Cells[ResultsTop + 2][screen.Text(ResultsTop + 2).IndexOf('1')].Attribute.Background);
+        Assert.Equal(cyan, screen.Cells[ResultsTop + 4][DrawnIndexOfLast(screen, ResultsTop + 4, '1')].Attribute.Background);
+        Assert.NotEqual(cyan, screen.Cells[ResultsTop + 2][screen.Text(ResultsTop + 2).IndexOf('1')].Attribute.Background);
     }
 
     [Fact]

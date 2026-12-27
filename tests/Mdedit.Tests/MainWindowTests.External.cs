@@ -38,7 +38,7 @@ public sealed partial class MainWindowTests
                 window.CheckExternalChange();
             });
 
-        Assert.Equal(Row("▾ Two"), session.Screens[^1].Line(0));
+        Assert.Equal(Row("▾▌Two"), session.Screens[^1].Line(0));
         Assert.Equal(Status("§ Two", "All  4 lines"), session.Screens[^1].Line(MessageRow));
         Assert.False(session.Window.Dirty);
     }
@@ -98,7 +98,7 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.E.WithAlt));
 
         Assert.Equal(Changed, session.Window.Editor.Buffer.Text);
-        Assert.Equal(Row("▾ Two"), session.Screens[^1].Line(0));
+        Assert.Equal(Row("▾▌Two"), session.Screens[^1].Line(0));
     }
 
     [Fact]

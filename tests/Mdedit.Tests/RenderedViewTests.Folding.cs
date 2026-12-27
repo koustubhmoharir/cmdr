@@ -41,8 +41,9 @@ public sealed partial class RenderedViewTests
         Result result = Run(View(Sections), v => v.HandleKey(RenderedView.ToggleFoldKey), v => v.HandleKey(RenderedView.ToggleFoldKey));
 
         // One's section hides the source lines 1 to 6: the blank after the heading, the paragraph, Sub and its paragraph.
-        Assert.Equal(Pad(["▸ One … 6 lines", "", "▾ Two", "", "  Two text."]), Rows(result.Screens[1]));
-        Assert.Equal(Pad(OpenSections()), Rows(result.Screens[3]));
+        // The caret stays on the heading, so its row carries the current-line mark in the fold column.
+        Assert.Equal(Pad(["▸▌One … 6 lines", "", "▾ Two", "", "  Two text."]), Rows(result.Screens[1]));
+        Assert.Equal(Pad(["▾▌One", "", "  First section text.", "", "▾ Sub", "", "  Sub text here.", "", "▾ Two", "", "  Two text."]), Rows(result.Screens[3]));
     }
 
     [Fact]
@@ -53,7 +54,7 @@ public sealed partial class RenderedViewTests
         // One Down reaches the paragraph "  First section text.", which is in One and not in Sub.
         Result result = Run(view, v => v.HandleKey(Key.CursorDown), v => v.HandleKey(RenderedView.ToggleFoldKey));
 
-        Assert.Equal(Pad(["▸ One … 6 lines", "", "▾ Two", "", "  Two text."]), Rows(result.Screens[3]));
+        Assert.Equal(Pad(["▸▌One … 6 lines", "", "▾ Two", "", "  Two text."]), Rows(result.Screens[3]));
         Assert.Equal(Offset(Sections, "One"), result.Snaps[1].Offset);
         Assert.Equal(new Point(2, 0), result.Snaps[1].Cursor);
     }
@@ -66,8 +67,8 @@ public sealed partial class RenderedViewTests
         Result result = Run(View(nested), v => v.HandleKey(Key.D1.WithAlt), v => v.HandleKey(Key.D0.WithAlt));
 
         // The level-2 heading B folds the level-3 C inside it, which the digit 1 folds too: B hides source lines 3 to 6.
-        Assert.Equal(Pad(["▾ A", "", "▸ B … 4 lines", "", "▾ D", "", "  d text"]), Rows(result.Screens[1]));
-        Assert.Equal(Pad(["▾ A", "", "▾ B", "", "▾ C", "", "  text", "", "▾ D", "", "  d text"]), Rows(result.Screens[3]));
+        Assert.Equal(Pad(["▾▌A", "", "▸ B … 4 lines", "", "▾ D", "", "  d text"]), Rows(result.Screens[1]));
+        Assert.Equal(Pad(["▾▌A", "", "▾ B", "", "▾ C", "", "  text", "", "▾ D", "", "  d text"]), Rows(result.Screens[3]));
     }
 
     [Fact]
@@ -84,11 +85,11 @@ public sealed partial class RenderedViewTests
             v => v.UnfoldInside(v.Units[0]));
 
         // Sub is the section around "Sub text here.": only Sub folds, and the caret goes to its heading.
-        Assert.Equal(Pad(["▾ One", "", "  First section text.", "", "▸ Sub … 2 lines", "", "▾ Two", "", "  Two text."]), Rows(result.Screens[3]));
+        Assert.Equal(Pad(["▾ One", "", "  First section text.", "", "▸▌Sub … 2 lines", "", "▾ Two", "", "  Two text."]), Rows(result.Screens[3]));
         Assert.Equal(Offset(Sections, "Sub"), result.Snaps[1].Offset);
         // Alt+Z on the paragraph folds One, which holds the folded Sub; then Unfold all inside on One unfolds One and Sub together.
-        Assert.Equal(Pad(["▸ One … 6 lines", "", "▾ Two", "", "  Two text."]), Rows(result.Screens[7]));
-        Assert.Equal(Pad(OpenSections()), Rows(result.Screens[9]));
+        Assert.Equal(Pad(["▸▌One … 6 lines", "", "▾ Two", "", "  Two text."]), Rows(result.Screens[7]));
+        Assert.Equal(Pad(["▾▌One", "", "  First section text.", "", "▾ Sub", "", "  Sub text here.", "", "▾ Two", "", "  Two text."]), Rows(result.Screens[9]));
     }
 
     [Fact]
@@ -100,9 +101,10 @@ public sealed partial class RenderedViewTests
             v => v.HandleMouse(Click(6, 0)),
             v => v.HandleMouse(Click(3, 0)));
 
-        Assert.Equal(Pad(["▸ One … 6 lines", "", "▾ Two", "", "  Two text."]), Rows(result.Screens[1]));
-        Assert.Equal(Pad(OpenSections()), Rows(result.Screens[3]));
-        Assert.Equal(Pad(OpenSections()), Rows(result.Screens[5]));
+        // The caret is on the heading throughout, so its row carries the current-line mark.
+        Assert.Equal(Pad(["▸▌One … 6 lines", "", "▾ Two", "", "  Two text."]), Rows(result.Screens[1]));
+        Assert.Equal(Pad(["▾▌One", "", "  First section text.", "", "▾ Sub", "", "  Sub text here.", "", "▾ Two", "", "  Two text."]), Rows(result.Screens[3]));
+        Assert.Equal(Pad(["▾▌One", "", "  First section text.", "", "▾ Sub", "", "  Sub text here.", "", "▾ Two", "", "  Two text."]), Rows(result.Screens[5]));
         // A click on the heading's text places the caret on the character under it: column 3 is the "n" of One.
         Assert.Equal(Offset(Sections, "One") + 1, result.Snaps[2].Offset);
     }
@@ -115,7 +117,7 @@ public sealed partial class RenderedViewTests
 
         Result result = Run(view, v => v.HandleKey(RenderedView.ToggleFoldKey));
 
-        Assert.Equal(Pad(["▸ cs … 2 lines", "", "  after"]), Rows(result.Screens[1]));
+        Assert.Equal(Pad(["▸▌cs … 2 lines", "", "  after"]), Rows(result.Screens[1]));
         Assert.Equal(Offset(code, "```"), view.CursorOffset);
     }
 
@@ -126,7 +128,7 @@ public sealed partial class RenderedViewTests
 
         Result result = Run(View(code), v => v.HandleMouse(Click(0, 0)));
 
-        Assert.Equal(Pad(["▸ cs … 1 line", "", "  after"]), Rows(result.Screens[1]));
+        Assert.Equal(Pad(["▸▌cs … 1 line", "", "  after"]), Rows(result.Screens[1]));
     }
 
     [Fact]
@@ -137,7 +139,7 @@ public sealed partial class RenderedViewTests
 
         Result result = Run(view, v => v.HandleMouse(Click(0, 2)));
 
-        Assert.Equal(Pad(["  • item", "", "▸   py … 1 line", "", "  after"]), Rows(result.Screens[1]));
+        Assert.Equal(Pad([" ▌• item", "", "▸   py … 1 line", "", "  after"]), Rows(result.Screens[1]));
     }
 
     [Fact]
@@ -149,7 +151,7 @@ public sealed partial class RenderedViewTests
         Result result = Run(View(code), v => v.ToggleFold(v.Units[0]), v => v.HandleKey(Key.CursorDown), v => v.HandleKey(RenderedView.ToggleFoldKey));
 
         Assert.Equal(Offset(code, "```"), result.Snaps[2].Offset);
-        Assert.Equal(Pad(["  para", "", "▾ cs", "  var x = 1;", "", "  after"]), Rows(result.Screens[5]));
+        Assert.Equal(Pad(["  para", "", "▾▌cs", "  var x = 1;", "", "  after"]), Rows(result.Screens[5]));
     }
 
     [Fact]
@@ -187,7 +189,7 @@ public sealed partial class RenderedViewTests
 
         Result result = RunResizing(app, window, view, v => v.HandleKey(RenderedView.ToggleFoldKey), _ => window.Width = 25);
 
-        Assert.Equal("▸ One … 6 lines", result.Screens[^1].Text(0));
+        Assert.Equal("▸▌One … 6 lines", result.Screens[^1].Text(0));
         Assert.Equal("▾ Two", result.Screens[^1].Text(2));
     }
 
@@ -203,8 +205,9 @@ public sealed partial class RenderedViewTests
             v => v.SelectRange(new SourceRange(match, match + 4)));
 
         // The click folds Sub; the search then unfolds it, and the match is selected.
-        Assert.Equal(Pad(["▾ One", "", "  First section text.", "", "▸ Sub … 2 lines", "", "▾ Two", "", "  Two text."]), Rows(result.Screens[1]));
-        Assert.Equal(Pad(OpenSections()), Rows(result.Screens[3]));
+        // The caret is on the heading after the click, and on the matched line "  Sub text here." once the search selects it.
+        Assert.Equal(Pad(["▾▌One", "", "  First section text.", "", "▸ Sub … 2 lines", "", "▾ Two", "", "  Two text."]), Rows(result.Screens[1]));
+        Assert.Equal(Pad(["▾ One", "", "  First section text.", "", "▾ Sub", "", " ▌Sub text here.", "", "▾ Two", "", "  Two text."]), Rows(result.Screens[3]));
         Assert.Equal(new SourceRange(match, match + 4), view.SelectionRange);
     }
 }

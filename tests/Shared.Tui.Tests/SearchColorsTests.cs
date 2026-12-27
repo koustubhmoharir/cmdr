@@ -14,7 +14,7 @@ public sealed class SearchColorsTests
         Attribute attr = SearchColors.Match(Normal);
 
         Assert.Equal(new Color(ColorName16.Black), attr.Foreground);
-        Assert.Equal(new Color(ColorName16.Cyan), attr.Background);
+        Assert.Equal(new Color(0x5F, 0xA8, 0xA8), attr.Background);
     }
 
     [Fact]

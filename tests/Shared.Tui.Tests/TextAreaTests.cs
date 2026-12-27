@@ -1,6 +1,8 @@
 using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Drawing;
+using Terminal.Gui.Editor;
+using Terminal.Gui.Editor.Document.Folding;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
 using Terminal.Gui.Views;
@@ -958,6 +960,295 @@ public sealed class TextAreaTests
         var area = new TextArea();
 
         Assert.Throws<ArgumentNullException>(() => area.LoadText(null!));
+    }
+
+    [Fact]
+    public void The_caret_row_is_marked_in_the_last_gutter_column_with_line_numbers_and_the_text_does_not_move()
+    {
+        using var f = new Fixture();
+        List<TerminalScreen> screens = f.Run(() =>
+        {
+            f.Area.SetFocus();
+            f.Area.Text = "one\ntwo\nthree";
+            f.Area.GutterOptions = GutterOptions.LineNumbers;
+            f.Area.CaretOffset = 4;
+        });
+
+        TerminalScreen screen = screens[^1];
+        int row = screen.RowOf("two");
+        Assert.Equal([(row, 1)], MarksOf(screen));
+        Assert.Equal("2▌two", screen.Text(row));
+    }
+
+    [Fact]
+    public void The_caret_row_is_marked_in_the_blank_column_of_the_fold_gutter_with_folding()
+    {
+        using var f = new Fixture();
+        List<TerminalScreen> screens = f.Run(() =>
+        {
+            f.Area.SetFocus();
+            f.Area.Text = "head\nbody\nend";
+            AddFold(f.Area, folded: true);
+            f.Area.GutterOptions = GutterOptions.Folding;
+            f.Area.CaretOffset = 0;
+        });
+
+        TerminalScreen screen = screens[^1];
+        int row = screen.RowOf("head");
+        Assert.Equal([(row, f.Area.Padding.Thickness.Left - 1)], MarksOf(screen));
+        Assert.StartsWith("▸▌head", screen.Text(row), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_caret_row_is_marked_in_the_fold_gutter_with_line_numbers_and_folding_together()
+    {
+        using var f = new Fixture();
+        List<TerminalScreen> screens = f.Run(() =>
+        {
+            f.Area.SetFocus();
+            f.Area.Text = "head\nbody\nend";
+            AddFold(f.Area, folded: false);
+            f.Area.GutterOptions = GutterOptions.LineNumbers | GutterOptions.Folding;
+            f.Area.CaretOffset = f.Area.Text.Length;
+        });
+
+        // Four columns of gutter: the number and its gap, then the fold's two columns. The mark is the fold's blank second column. The last
+        // line is inside the fold, so its fold column is the continuation bar.
+        TerminalScreen screen = screens[^1];
+        int row = screen.RowOf("end");
+        Assert.Equal(4, f.Area.Padding.Thickness.Left);
+        Assert.Equal([(row, 3)], MarksOf(screen));
+        Assert.Equal("3 │▌end", screen.Text(row));
+    }
+
+    [Fact]
+    public void Without_a_gutter_no_row_is_marked_and_the_text_is_not_moved()
+    {
+        using var f = new Fixture();
+        List<TerminalScreen> screens = f.Run(() =>
+        {
+            f.Area.SetFocus();
+            f.Area.Text = "one\ntwo";
+            f.Area.CaretOffset = 4;
+        });
+
+        TerminalScreen screen = screens[^1];
+        Assert.Empty(MarksOf(screen));
+        Assert.Equal("one", screen.Text(0));
+        Assert.Equal("two", screen.Text(1));
+    }
+
+    [Fact]
+    public void The_mark_moves_with_the_caret_and_only_one_row_is_marked()
+    {
+        using var f = new Fixture();
+        List<TerminalScreen> screens = f.Run(
+            () =>
+            {
+                f.Area.SetFocus();
+                f.Area.Text = "one\ntwo\nthree";
+                f.Area.GutterOptions = GutterOptions.LineNumbers;
+                f.Area.CaretOffset = 0;
+            },
+            () => f.Press(Key.CursorDown));
+
+        TerminalScreen screen = screens[^1];
+        Assert.Equal([(screen.RowOf("two"), 1)], MarksOf(screen));
+    }
+
+    [Fact]
+    public void The_mark_follows_a_scroll_of_the_rows_and_leaves_none_behind()
+    {
+        using var f = new Fixture();
+        string text = string.Join("\n", Enumerable.Range(1, 10).Select(n => $"line {n}"));
+        List<TerminalScreen> screens = f.Run(
+            () =>
+            {
+                f.Area.SetFocus();
+                f.Area.Text = text;
+                f.Area.GutterOptions = GutterOptions.LineNumbers;
+                f.Area.CaretOffset = text.IndexOf("line 3", StringComparison.Ordinal);
+            },
+            () => f.Area.ScrollRow(-1));
+
+        // Ten lines make two digits, so the gutter is three columns and the mark is its last.
+        int column = f.Area.Padding.Thickness.Left - 1;
+        // The view is scrolled up one row, so the caret's line moves down one row and its mark with it.
+        TerminalScreen before = screens[^2];
+        TerminalScreen after = screens[^1];
+        Assert.Equal([(before.RowOf("line 3"), column)], MarksOf(before));
+        Assert.Equal([(after.RowOf("line 3"), column)], MarksOf(after));
+        Assert.Equal(before.RowOf("line 3") + 1, after.RowOf("line 3"));
+    }
+
+    [Fact]
+    public void A_caret_scrolled_out_of_the_rows_leaves_no_mark()
+    {
+        using var f = new Fixture();
+        string text = string.Join("\n", Enumerable.Range(1, 10).Select(n => $"line {n}"));
+        List<TerminalScreen> screens = f.Run(
+            () =>
+            {
+                f.Area.SetFocus();
+                f.Area.Text = text;
+                f.Area.GutterOptions = GutterOptions.LineNumbers;
+                f.Area.CaretOffset = text.IndexOf("line 10", StringComparison.Ordinal);
+            },
+            () => f.Area.Viewport = f.Area.Viewport with { Y = 0 });
+
+        Assert.NotEmpty(MarksOf(screens[^2]));
+        Assert.Empty(MarksOf(screens[^1]));
+    }
+
+    [Fact]
+    public void The_mark_is_on_the_wrapped_row_the_caret_is_on()
+    {
+        using var f = new Fixture();
+        List<TerminalScreen> screens = f.Run(() =>
+        {
+            f.Area.SetFocus();
+            f.Area.WordWrap = true;
+            f.Area.Text = "line " + new string('x', 150) + "\nend";
+            f.Area.GutterOptions = GutterOptions.LineNumbers;
+            f.Area.CaretOffset = 70;
+        });
+
+        // The wrap breaks after "line ", so the first row holds only that word, and offset 70 is on the third row.
+        TerminalScreen screen = screens[^1];
+        int first = screen.RowOf("line");
+        Assert.Equal([(first + 2, 1)], MarksOf(screen));
+    }
+
+    [Fact]
+    public void The_mark_follows_the_gutter_when_it_widens_from_nine_lines_to_ten()
+    {
+        using var f = new Fixture();
+        string text = string.Join("\n", Enumerable.Range(1, 9).Select(n => $"l{n}"));
+        List<TerminalScreen> screens = f.Run(
+            () =>
+            {
+                f.Area.SetFocus();
+                f.Area.Text = text;
+                f.Area.GutterOptions = GutterOptions.LineNumbers;
+                f.Area.CaretOffset = text.Length;
+            },
+            () => f.Press(Key.Enter));
+
+        TerminalScreen nine = screens[^2];
+        Assert.Equal([(nine.RowOf("l9"), 1)], MarksOf(nine));
+
+        TerminalScreen ten = screens[^1];
+        Assert.Equal(3, f.Area.Padding.Thickness.Left);
+        Assert.Equal([(ten.RowOf("10"), 2)], MarksOf(ten));
+        Assert.Equal("10▌", ten.Text(ten.RowOf("10")));
+    }
+
+    [Fact]
+    public void Turning_the_gutter_off_and_on_removes_and_restores_the_mark()
+    {
+        using var f = new Fixture();
+        List<TerminalScreen> screens = f.Run(
+            () =>
+            {
+                f.Area.SetFocus();
+                f.Area.Text = "one\ntwo";
+                f.Area.GutterOptions = GutterOptions.LineNumbers;
+                f.Area.CaretOffset = 0;
+            },
+            () => f.Area.GutterOptions = GutterOptions.None,
+            () => f.Area.GutterOptions = GutterOptions.LineNumbers);
+
+        Assert.Equal([(0, 1)], MarksOf(screens[1]));
+        Assert.Empty(MarksOf(screens[2]));
+        Assert.Equal("one", screens[2].Text(0));
+        Assert.Equal([(0, 1)], MarksOf(screens[3]));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void A_click_on_the_gutter_selects_the_line_in_the_numbers_and_in_the_marked_column(int column)
+    {
+        using var f = new Fixture();
+        // The press and release go through the application's mouse routing, inside a step, while the window is laid out and drawn.
+        var point = new System.Drawing.Point(column, 2);
+        f.Run(
+            () =>
+            {
+                f.Area.SetFocus();
+                f.Area.Text = "one\ntwo\nthree";
+                f.Area.GutterOptions = GutterOptions.LineNumbers;
+                f.Area.CaretOffset = 0;
+            },
+            () =>
+            {
+                f.App.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonPressed, ScreenPosition = point });
+                f.App.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonReleased, ScreenPosition = point });
+            },
+            () => Assert.Equal("three", f.Area.SelectedText));
+    }
+
+    [Fact]
+    public void A_click_on_the_marked_fold_column_still_toggles_the_fold()
+    {
+        using var f = new Fixture();
+        FoldingManager? manager = null;
+        // The fold column of the heading is row 0, and the mark's column is its second, the fold's blank column.
+        var point = new System.Drawing.Point(1, 0);
+        f.Run(
+            () =>
+            {
+                f.Area.SetFocus();
+                f.Area.Text = "head\nbody\nend";
+                manager = AddFold(f.Area, folded: false);
+                f.Area.GutterOptions = GutterOptions.Folding;
+                f.Area.CaretOffset = 0;
+            },
+            () =>
+            {
+                f.App.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonPressed, ScreenPosition = point });
+                f.App.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonReleased, ScreenPosition = point });
+                f.App.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonClicked, ScreenPosition = point });
+            },
+            () => Assert.Contains(manager!.AllFoldings, fold => fold.IsFolded));
+    }
+
+    /// <summary>The cells of the caret mark on a screen, as row and column: each cell that the glyph of <see cref="CurrentLineMark"/> is drawn in.</summary>
+    private static List<(int Row, int Column)> MarksOf(TerminalScreen screen)
+    {
+        string glyph = CurrentLineMark.Glyph.ToString();
+        var marks = new List<(int Row, int Column)>();
+        for (int row = 0; row < screen.Cells.Count; row++)
+        {
+            for (int column = 0; column < screen.Cells[row].Length; column++)
+            {
+                if (screen.Cells[row][column].Grapheme == glyph)
+                {
+                    marks.Add((row, column));
+                }
+            }
+        }
+
+        return marks;
+    }
+
+    /// <summary>
+    /// Makes the lines after the first one of an area a fold of the first line, as a heading's section is, and returns its folding manager, with
+    /// the fold folded or not.
+    /// </summary>
+    private static FoldingManager AddFold(TextArea area, bool folded)
+    {
+        area.AutomaticFolding = false;
+        var manager = new FoldingManager(area.Document!);
+        area.FoldingManager = manager;
+        int firstLineEnd = area.Text.IndexOf('\n', StringComparison.Ordinal);
+        manager.UpdateFoldings([new NewFolding(firstLineEnd, area.Text.Length)], -1);
+        foreach (var fold in manager.AllFoldings)
+        {
+            fold.IsFolded = folded;
+        }
+
+        return manager;
     }
 
     /// <summary>Extends the selection forward by a number of characters, with the editor's own Shift+Right.</summary>

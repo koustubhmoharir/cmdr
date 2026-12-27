@@ -219,6 +219,52 @@ public sealed class FilePreviewBrowserTests
 
     // Point 1: Right on a file shows its text, and Right on a folder enters it.
 
+    // The cells of the current-line mark on the screen, as row and column: each cell the glyph of CurrentLineMark is drawn in.
+    private static List<(int Row, int Column)> Marks(Harness h)
+    {
+        h.App.LayoutAndDraw();
+        string glyph = CurrentLineMark.Glyph.ToString();
+        var marks = new List<(int Row, int Column)>();
+        for (int row = 0; row < h.App.Screen.Height; row++)
+        {
+            for (int column = 0; column < h.App.Screen.Width; column++)
+            {
+                if (h.App.Driver!.Contents![row, column].Grapheme == glyph)
+                {
+                    marks.Add((row, column));
+                }
+            }
+        }
+
+        return marks;
+    }
+
+    [Fact]
+    public void The_caret_row_of_a_preview_is_marked_in_the_line_number_gutter_only_while_its_cursor_shows()
+    {
+        Scenario(root => Write(root, "text.txt", Text(30)), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            foreach (bool tick in OpenPreview(h, "text.txt")) yield return tick;
+            Assert.Empty(Marks(h));
+
+            Press(h, Key.Space);
+            var marks = Marks(h);
+            Assert.Single(marks);
+            // The cursor starts on the first row shown, and the mark is in the gutter's gap, just before the text.
+            (int row, int column) = marks[0];
+            Assert.Contains($"line {Shown(h)[0]:00}", Row(h, row), StringComparison.Ordinal);
+            Assert.Equal(Row(h, row).IndexOf("▌line", StringComparison.Ordinal), column);
+
+            Press(h, Key.CursorDown);
+            Assert.Equal([(row + 1, column)], Marks(h));
+
+            Press(h, Key.Space);
+            Assert.Empty(Marks(h));
+        }
+    }
+
     [Fact]
     public void Preview_shares_wrap_and_scrolls_long_lines_without_moving_the_cursor()
     {

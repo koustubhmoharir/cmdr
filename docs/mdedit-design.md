@@ -104,7 +104,8 @@ Alt+E Source  Alt+R Read  ^S Save  ^F Find  ^C Copy  Alt+Z Fold  ^Q Quit
 - **Line numbers:** on at the start, Alt+L toggles them in both modes for the rest of the run (the host's `DisplayOptions`).
   Edit mode uses the editor's line-number gutter. View mode has its own gutter left of the view: the source line of each
   row's first mapped cell, shown on the row that starts that line's display (wrapped continuations and rows with no mapped
-  cell are blank); its width follows the digits of the line count.
+  cell are blank); its width follows the digits of the line count. The caret's row has the yellow `CurrentLineMark` bar: in edit mode in the
+  editor's last gutter column, in view mode in the fold gutter's blank second column, drawn at paint time only.
 - **Message line:** in view mode, the headings the top of the view is under, on a darker band and starting with `§`. Messages
   ("Saved", errors) appear there as in cfgedit.
 - **Hints line:** from Shared.Tui, per mode: read mode's row is built from `ReadKeys` (see Read mode).

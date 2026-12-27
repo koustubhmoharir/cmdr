@@ -164,7 +164,7 @@ public sealed partial class RenderedViewTests
         Result result = Run(view, v => v.GoTo(Offset(Tall, "Target"), Offset(Tall, "Target")));
 
         Assert.Equal(0, result.Snaps[^1].Line - result.Snaps[^1].Top);
-        Assert.StartsWith("▾ Target", result.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.StartsWith("▾▌Target", result.Screens[^1].Text(0), StringComparison.Ordinal);
     }
 
     // A press at the caret's cell, as a click on it would be, with the modifiers given.

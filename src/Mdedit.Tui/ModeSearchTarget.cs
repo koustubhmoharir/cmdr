@@ -61,21 +61,23 @@ internal sealed class ModeSearchTarget(RenderedView view, SourceEditor editor, E
     /// Selects the match: the view's cursor goes to its start, and the editor's selection runs from the match to its start, with the caret
     /// there. What hides the match in edit mode is unfolded first, as the view does. The view scrolls by the least amount, and takes the middle of
     /// the rows when the match's line was not on the screen before the move (see <see cref="RenderedView.SelectRangeForSearch"/>). The editor
-    /// takes the middle when the move scrolled it, or when the unfold moved the lines below the match.
+    /// takes the middle when the move scrolled it, when the unfold moved the lines below the match, or when the search bar that the move opened
+    /// would hide the match's row.
     /// </summary>
     /// <inheritdoc/>
-    public void Select(SourceRange range)
+    public void Select(SourceRange range, bool barOpened = false)
     {
         if (!editing())
         {
-            view.SelectRangeForSearch(range);
+            view.SelectRangeForSearch(range, barOpened);
             return;
         }
 
         int top = editor.Viewport.Y;
         bool unfolded = folds.UnfoldHiding(range.Start);
         editor.SelectMatch(range.Start, range.End);
-        if (unfolded || editor.Viewport.Y != top)
+        bool hiddenByBar = barOpened && editor.Viewport.Height > 1 && editor.CaretVisibleRow - editor.Viewport.Y >= editor.Viewport.Height - 1;
+        if (unfolded || editor.Viewport.Y != top || hiddenByBar)
         {
             editor.CenterCaretRow();
         }

@@ -31,7 +31,7 @@ public sealed partial class RenderedViewTests
             });
 
         TerminalScreen screen = result.Screens[^1];
-        Assert.Equal("  Lead.", screen.Text(0));
+        Assert.Equal(" ▌Lead.", screen.Text(0));
         Assert.Equal("▸ Title … 6 lines", screen.Text(2));
         Assert.True(view.IsFolded(view.Units[0]));
         Assert.Equal(lead.Length, view.Units[0].Start);
@@ -54,7 +54,7 @@ public sealed partial class RenderedViewTests
             });
 
         TerminalScreen screen = result.Screens[^1];
-        Assert.Equal("  First paragraph.", screen.Text(0));
+        Assert.Equal(" ▌First paragraph.", screen.Text(0));
         Assert.Equal("▾ Part", screen.Text(2));
         Assert.DoesNotContain("▸", string.Concat(Enumerable.Range(0, 10).Select(screen.Text)), StringComparison.Ordinal);
     }
@@ -69,7 +69,7 @@ public sealed partial class RenderedViewTests
             v => v.ToggleFold(v.Units[0]),
             v => v.SetDocument(RenderDocument.Parse(Titled)));
 
-        Assert.Equal("▸ Title … 6 lines", result.Screens[^1].Text(0));
+        Assert.Equal("▸▌Title … 6 lines", result.Screens[^1].Text(0));
     }
 
     [Fact]

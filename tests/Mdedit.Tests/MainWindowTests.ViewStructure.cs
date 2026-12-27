@@ -142,7 +142,7 @@ public sealed partial class MainWindowTests
 
         // The empty paragraph remains visible after the caret moves.
         Assert.Equal("One.\n\n\n\nTwo.\n", session.Window.Editor.Buffer.Text);
-        Assert.Equal(Row("  One."), session.Screens[^1].Line(0));
+        Assert.Equal(Row(" ▌One."), session.Screens[^1].Line(0));
         Assert.Equal(Row(string.Empty), session.Screens[^1].Line(1));
         Assert.Equal(Row("  Two."), session.Screens[^1].Line(4));
     }
@@ -179,8 +179,8 @@ public sealed partial class MainWindowTests
         // The space before the caret stays in the source, where Markdown ignores it (the rendered text has none).
         Assert.Equal("Some text \n\nXhere.\n", session.Window.Editor.Buffer.Text);
         Assert.Equal(Row("  Some text "), session.Screens[2].Line(0));
-        Assert.Equal(Row("  here."), session.Screens[2].Line(2));
-        Assert.Equal(Row("  Xhere."), session.Screens[^1].Line(2));
+        Assert.Equal(Row(" ▌here."), session.Screens[2].Line(2));
+        Assert.Equal(Row(" ▌Xhere."), session.Screens[^1].Line(2));
     }
 
     [Fact]
@@ -197,7 +197,7 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(new Key('x')));
 
         Assert.Equal("- one\n- two\n- x\n", session.Window.Editor.Buffer.Text);
-        Assert.Equal(Row("  • x"), session.Screens[^1].Line(2));
+        Assert.Equal(Row(" ▌• x"), session.Screens[^1].Line(2));
     }
 
     [Fact]

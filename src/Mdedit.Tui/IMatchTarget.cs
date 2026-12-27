@@ -26,7 +26,11 @@ internal interface IMatchTarget
 
     /// <summary>Selects a match, with the cursor (the view's cursor or the editor's caret) at its start, and scrolls it into view.</summary>
     /// <param name="range">The match, in absolute source offsets.</param>
-    void Select(SourceRange range);
+    /// <param name="barOpened">
+    /// Whether the move opened the search bar. The bar takes a row of the document at the next layout, so a match on the last row would be hidden
+    /// by it; such a match is brought to the middle of the rows, as a match that the scroll brought into view is.
+    /// </param>
+    void Select(SourceRange range, bool barOpened = false);
 
     /// <summary>Selects a match as <see cref="Select"/> does, and shows its row in the middle of the rows, as far as the document allows.</summary>
     /// <param name="range">The match, in absolute source offsets.</param>

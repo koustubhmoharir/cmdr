@@ -126,7 +126,7 @@ public sealed partial class MainWindowTests
 
         // The space is written immediately.
         Assert.Equal(" Some text.\n", session.Window.Editor.Buffer.Text);
-        Assert.Equal(Row("   Some text."), session.Screens[^1].Line(0));
+        Assert.Equal(Row(" ▌ Some text."), session.Screens[^1].Line(0));
     }
 
     [Fact]
