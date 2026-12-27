@@ -72,7 +72,7 @@ public static class FileCategories
             + "wmv flv mpg mpeg m4v ogv vob ttf otf ttc woff woff2 eot"),
         (
             FileCategory.Archive,
-            "zip 7z rar tar gz tgz bz2 xz zst br lz4 jar war nupkg snupkg vsix whl deb rpm apk iso img vhd vhdx vmdk cab"),
+            "zip 7z rar tar gz tgz bz2 tbz tbz2 xz txz zst tzst br lz4 jar war nupkg snupkg vsix whl deb rpm apk iso img vhd vhdx vmdk cab"),
         (
             FileCategory.Generated,
             "dll so dylib lib a o obj pdb class pyc pyo wasm map log lock tmp temp bak cache tsbuildinfo"),

@@ -579,6 +579,28 @@ public sealed partial class BrowserViewTests
     }
 
     [Fact]
+    public void Extract_of_a_7z_offers_the_layouts_and_places_its_files_in_the_target()
+    {
+        Scenario(root => File.WriteAllBytes(System.IO.Path.Combine(root, "links.7z"), Convert.FromBase64String(LinksSevenZip)),
+            Body, prepare: h => DialogScope.Mark(h.Window));
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            CursorTo(h, "links.7z");
+            Press(h, Key.X.WithAlt);
+            foreach (bool tick in WaitFor(() => Screen(h).Any(line => line.Contains("( ) target/<5 items>")), "The layouts")) yield return tick;
+            AssertInOrder(Screen(h),
+                "links.7z contains directory: top with 5 items",
+                "(•) target/top/<5 items>",
+                "( ) target/<5 items>");
+            Press(h, Key.Enter);
+            foreach (bool tick in WaitFor(() => h.Host.Jobs.Count == 1 && File.Exists(System.IO.Path.Combine(h.Root, "top", "run.sh")), "The extracted file")) yield return tick;
+            Assert.Equal("hello\n", File.ReadAllText(System.IO.Path.Combine(h.Root, "top", "run.sh")));
+            Assert.Equal("run.sh", new FileInfo(System.IO.Path.Combine(h.Root, "top", "link")).LinkTarget);
+        }
+    }
+
+    [Fact]
     public void Extract_conflict_dialogs_are_titled_for_extract()
     {
         Assert.Equal("Extract: already exists", ConflictTitle<SingleQuestion>(app => SingleQuestion.Ask(app, null!, ConflictBatchOf(FileJobKind.Extract), ConflictItem, null, _ => { }), d => d.Title));
@@ -662,6 +684,10 @@ public sealed partial class BrowserViewTests
     private static bool BoldAt(Harness h, string text, int offset) => CellAt(h, text, offset).Attribute!.Value.Style.HasFlag(TextStyle.Bold);
 
     // A zip with the entries given. A name that ends with a slash is a folder, and a null content has no file.
+    // links.7z of the Shared.Core.Tests fixtures (278 bytes): a folder with a file, a link to it and a link to an absolute path.
+    private const string LinksSevenZip =
+        "N3q8ryccAARQYq/11AAAAAAAAAAiAAAAAAAAAIhxOR8BABsvZXRjL3Bhc3N3ZHJ1bi5zaGhlbGxvCmRlZXAKAAAAgTMHrg/QDrA8nz9HQQuzhjUvF/0mGgo4524ehZ9v/aVDGQavzCKbJwh942vCVAT9ITDqxZ31oysvDh4HqfQNB8W6RmX5r205+kQ0XJsNjtHI9L43dtwl6rOMvG97wepOK2tQdKeWEJwuOuOJVq77YVyjhPsrs+Ua8bU5dLfgZvOsuYsgDjBVJPJ1QugMa1BOL2PJaLvnD3nnJFqeAv3STHH6ixXJTR5+/OnaoCqo7sAAABcGIAEJgLQABwsBAAEjAwEBBV0AEAAADIFWCgHUJrcZAAA=";
+
     private static void MakeZip(string path, params (string Name, string? Content)[] entries)
     {
         using ZipArchive zip = ZipFile.Open(path, ZipArchiveMode.Create);

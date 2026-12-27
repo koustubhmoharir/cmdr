@@ -136,7 +136,7 @@ The temporary browser supports navigation, New file, New scratchpad and Open wit
 | Delete | Move the marked entries, or the one under the cursor, to the Trash (Recycle Bin on Windows), or delete them permanently |
 | Shift+Delete | The same, with Delete permanently as the default |
 | Alt+C / Alt+M | Copy / move them: to the other side of a split, or else to a folder you type |
-| Alt+X | Extract the archive under the cursor (zip, tar, tar.gz) into a folder you choose. See Extract an archive |
+| Alt+X | Extract the archive under the cursor (zip, 7z, rar, tar, tar.gz, tar.xz, tar.bz2, tar.zst) into a folder you choose. See Extract an archive |
 | F6 | In a permanent browser, split it and go to the new side, or close the side you are in. In a temporary browser, move focus between browser and editor |
 | Ctrl+T | Move the temporary browser into a new leftmost permanent browser tab |
 | Shift+F6 | Open a new browser tab before the others, and go there |
@@ -407,9 +407,15 @@ permanently, or leave them where they are. On Linux the Trash is the freedesktop
 
 ### Extract an archive
 
-Alt+X, or **Extract…** in the menus, unpacks the archive under the cursor. Archives are zip, tar and tar.gz files; termex
-decides by what the file contains, so a zip with another name also works. The menus offer Extract only for an archive file.
+Alt+X, or **Extract…** in the menus, unpacks the archive under the cursor. Archives are zip, 7z, rar, tar, tar.gz, tar.xz,
+tar.bz2 and tar.zst files, and the short forms `.txz`, `.tbz2` and `.tzst`. termex decides by what the file contains, so a zip
+with another name also works. The menus offer Extract only for an archive file.
 Marks are not used: the one under the cursor is extracted. On a folder, Alt+X says that Extract needs an archive file.
+
+A split rar, `name.part1.rar` … or `name.rar` with `name.r00`, `name.r01` …, is extracted from any of its parts: the others
+are found by name in the same folder. A missing part is named, for example "part 3 is missing", and nothing is extracted.
+A split 7z or zip (`name.7z.001`) is refused with a message that says so. An archive with a password is not supported: it is
+refused, with the message that it is protected by a password, and nothing is extracted.
 
 The dialog reads the archive first and says what it holds:
 
@@ -426,8 +432,8 @@ Choose layout
 
 The layouts are: keep the top-level folder, put its contents straight into the target, or put everything into a new
 folder whose name you can edit. An archive without a top-level folder offers only the last and the one that puts the
-items straight into the target. A tar.gz must be read to its end, so the layouts appear when the reading is done, and
-Extract waits for it. Tab moves between the target, the option, the layouts and the buttons. Up and Down choose a layout,
+items straight into the target. A tar.gz, tar.xz, tar.bz2 or tar.zst must be read to its end, and so must a 7z or a rar that
+holds links, so the layouts appear when the reading is done, and Extract waits for it. Tab moves between the target, the option, the layouts and the buttons. Up and Down choose a layout,
 Enter extracts, and Esc closes the dialog, or first the list of suggestions.
 
 Entries that are unsafe or not supported are left out, and the dialog says how many: a path that leaves the target, a link

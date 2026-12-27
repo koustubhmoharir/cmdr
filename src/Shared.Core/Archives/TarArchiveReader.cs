@@ -7,7 +7,7 @@ namespace Shared.Core;
 /// that describe the entry after them, are not entries of their own and are skipped. Sparse files and the unknown types are kinds that
 /// are not extracted.
 /// </summary>
-internal sealed class TarArchiveReader(Stream data, Stream file, string archiveName) : IArchiveReader
+internal sealed class TarArchiveReader(Stream data, Stream file, string archiveName, CancellationToken cancellation) : IArchiveReader
 {
     private readonly TarReader _reader = new(data, leaveOpen: true);
     private TarEntry? _current;
@@ -30,7 +30,7 @@ internal sealed class TarArchiveReader(Stream data, Stream file, string archiveN
             }
             catch (Exception ex) when (ex is not (ArchiveException or OperationCanceledException))
             {
-                throw new ArchiveException($"'{archiveName}' is damaged, so termex cannot read all of its entries: {ex.Message}", ex);
+                throw ArchiveErrors.Translate(ex, archiveName, cancellation);
             }
 
             _current = entry;

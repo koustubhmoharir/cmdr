@@ -3,9 +3,10 @@ namespace Shared.Core;
 /// <summary>
 /// The content of one zip entry, checked while it is read. .NET does not check the CRC-32 or the length of an entry for you. Reading more
 /// than the entry declares stops at once, so that a lying archive cannot write more than its header says. At the end the length and the
-/// CRC-32 must match, and a mismatch is an <see cref="ArchiveException"/>, so that a damaged file is never half taken as good.
+/// CRC-32 must match when one is given, and a mismatch is an <see cref="ArchiveException"/>, so that a damaged file is never half taken as good.
+/// A reader whose library checks the CRC-32 itself, or does not store one, gives null, and only the length is checked then.
 /// </summary>
-internal sealed class VerifiedEntryStream(Stream inner, string archiveName, string entryName, long length, uint crc) : ForwardStream
+internal sealed class VerifiedEntryStream(Stream inner, string archiveName, string entryName, long length, uint? crc) : ForwardStream
 {
     private long _read;
     private uint _running = ArchiveCrc32.Initial;
@@ -27,7 +28,7 @@ internal sealed class VerifiedEntryStream(Stream inner, string archiveName, stri
                 throw Damaged($"its content is {_read:N0} bytes, but its header says {length:N0}");
             }
 
-            if (ArchiveCrc32.Finish(_running) != crc)
+            if (crc is { } expected && ArchiveCrc32.Finish(_running) != expected)
             {
                 throw Damaged("its checksum is wrong");
             }

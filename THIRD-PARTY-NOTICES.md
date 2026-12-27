@@ -26,6 +26,7 @@ The versions are the ones the build resolves. When a dependency changes, update 
 | Microsoft.Extensions.Options, .Primitives | 10.0.13 | MIT | © Microsoft Corporation | https://github.com/dotnet/runtime |
 | Onigwrap (includes Oniguruma) | 1.0.11 | MIT; Oniguruma: BSD-2-Clause | Copyright (c) 2024 Aikawa Yataro; Oniguruma: Copyright (c) 2002-2021 K.Kosako | https://github.com/aikawayataro/Onigwrap |
 | Oracle.ManagedDataAccess.Core | 23.26.400 | [Oracle Free Distribution, Hosting, and Use Terms and Conditions](https://www.nuget.org/packages/Oracle.ManagedDataAccess.Core/23.26.400/License) | Copyright © 2026, Oracle and/or its affiliates | https://www.oracle.com/database/technologies/appdev/dotnet.html |
+| SharpCompress | 0.50.12 | MIT | Copyright (c) 2014 Adam Hathcock | https://github.com/adamhathcock/sharpcompress |
 | SQLitePCLRaw.bundle_e_sqlite3, SQLitePCLRaw.config.e_sqlite3, SQLitePCLRaw.provider.e_sqlite3, SQLitePCLRaw.core | 3.0.2 | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) | Copyright 2014-2025 SourceGear, LLC | https://github.com/ericsink/SQLitePCL.raw |
 | SourceGear.sqlite3 | 3.50.4.2 | Package metadata does not declare a licence. SQLite is [public domain](https://sqlite.org/copyright.html) | Copyright 2014-2025 SourceGear, LLC | https://sqlite.org/ |
 | System.IO.Abstractions, TestableIO.System.IO.Abstractions, TestableIO.System.IO.Abstractions.Wrappers | 22.2.0 | MIT | Copyright © Tatham Oddie & friends 2010-2026 | https://github.com/TestableIO/System.IO.Abstractions |

@@ -28,13 +28,13 @@ internal sealed partial class ArchiveExtractRun
     private void Unpack(ArchiveContents contents)
     {
         ExtractOptions options = _request.Extract!;
-        using OpenedArchive opened = ArchiveOpener.Open(_archive, _cancel);
+        using OpenedArchive opened = ArchiveOpener.Open(_archive, _cancel, forward: true);
         if (opened.Format != contents.Format)
         {
             throw new ArchiveException($"'{Path.GetFileName(_archive)}' changed while it was being read, so nothing was extracted.");
         }
 
-        var planner = new ArchivePlanner(options.Layout, options.NewName, contents.TopLevelDirectory, opened.Format == ArchiveFormat.Zip, _caseInsensitive);
+        var planner = new ArchivePlanner(options.Layout, options.NewName, contents.TopLevelDirectory, opened.Format.BackslashSeparates(), _caseInsensitive);
         _allowed = ProbeUmask();
         _progress.AddTotals(contents.ItemCount, contents.TotalSize);
         foreach (PlanNode root in planner.InitialDirectories)
@@ -301,7 +301,7 @@ internal sealed partial class ArchiveExtractRun
         }
         catch (Exception ex) when (ex is not (ArchiveException or OperationCanceledException))
         {
-            throw new ArchiveException($"'{archiveEntry}' in '{Path.GetFileName(_archive)}' is damaged: {ex.Message}", ex);
+            throw ArchiveErrors.Translate(ex, Path.GetFileName(_archive), _cancel, archiveEntry);
         }
     }
 

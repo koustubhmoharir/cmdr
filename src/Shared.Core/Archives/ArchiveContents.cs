@@ -35,7 +35,7 @@ public sealed record ArchiveContents(
     internal static ArchiveContents Read(string path, CancellationToken cancellation, bool caseInsensitive)
     {
         ArgumentNullException.ThrowIfNull(path);
-        using OpenedArchive opened = ArchiveOpener.Open(path, cancellation);
+        using OpenedArchive opened = ArchiveOpener.Open(path, cancellation, forward: false);
         ArchivePlanner planner = ArchivePlanner.ForScan(opened.Format, caseInsensitive);
         ArchiveEntry? entry;
         while ((entry = opened.Reader.Next()) is not null)

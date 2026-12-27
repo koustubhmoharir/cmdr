@@ -6,6 +6,7 @@ namespace Shared.Core.Tests.Files;
 /// Copies: content, modes, times, links, trees and names, and the copies that are refused, stopped, or left in a safe state. Each test
 /// checks both sides on disk.
 /// </summary>
+[Collection("dev-shm")] // One test fills /dev/shm, so the classes that use it do not run at the same time.
 public class FileJobCopyTests
 {
     [Fact]

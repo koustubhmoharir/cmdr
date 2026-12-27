@@ -20,6 +20,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Include="Archives\Fixtures\**" CopyToOutputDirectory="PreserveNewest" LinkBase="Archives\Fixtures" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Shared.Core\Shared.Core.csproj" />
   </ItemGroup>
 

@@ -6,6 +6,7 @@ namespace Shared.Core.Tests.Files;
 /// Moves within one file system (renames) and across file systems (copy, then remove the source). The cross-device tests use /dev/shm and
 /// return early where it is not another file system.
 /// </summary>
+[Collection("dev-shm")] // One test fills /dev/shm, so the classes that use it do not run at the same time.
 public class FileJobMoveTests
 {
     [Fact]

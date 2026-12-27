@@ -7,6 +7,7 @@ namespace Shared.Core.Tests.Files;
 /// Random trees, conflict answers and cancellation points, against the one promise that matters: no content is lost unless the user chose to
 /// overwrite it. Every file has content of its own, so a lost or damaged file shows as content that is nowhere.
 /// </summary>
+[Collection("dev-shm")] // One test fills /dev/shm, so the classes that use it do not run at the same time.
 public class FileJobSafetyTests
 {
     [Theory]

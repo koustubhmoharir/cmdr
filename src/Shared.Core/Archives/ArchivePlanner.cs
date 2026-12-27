@@ -76,7 +76,7 @@ internal sealed class ArchivePlanner
 
     /// <summary>The planner for the scan. Nothing is laid out: the archive's own structure is used.</summary>
     internal static ArchivePlanner ForScan(ArchiveFormat format, bool caseInsensitive) =>
-        new(ArchiveLayout.AsIs, null, null, format == ArchiveFormat.Zip, caseInsensitive);
+        new(ArchiveLayout.AsIs, null, null, format.BackslashSeparates(), caseInsensitive);
 
     /// <summary>Decides one entry, and records it as placed or refused.</summary>
     internal PlanResult Plan(ArchiveEntry entry)
@@ -183,7 +183,7 @@ internal sealed class ArchivePlanner
                 return Refuse(entry, "has no file to link to");
             }
 
-            ArchivePath.Parsed target = ArchivePath.Parse(entry.LinkName, backslashSeparates: false);
+            ArchivePath.Parsed target = ArchivePath.Parse(entry.LinkName, _backslash);
             if (target.Refusal is not null || target.Parts.Count == 0 || !TryMap(target.Parts, out string[] targetMapped, out _))
             {
                 return Refuse(entry, notAFile);

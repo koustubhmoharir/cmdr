@@ -103,7 +103,8 @@ public class ArchiveContentsTests
 
         ArchiveException error = Assert.Throws<ArchiveException>(() => ArchiveContents.Read(work.At("text.zip"), default));
 
-        Assert.Contains("not a zip, tar or tar.gz archive", error.Message);
+        Assert.Contains("is not a supported archive", error.Message);
+        Assert.Contains("7z, rar", error.Message);
     }
 
     [Fact]

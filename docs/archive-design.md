@@ -1,6 +1,6 @@
 # Archives in termex: design
 
-Status: agreed on 2026-12-28. Step 1 is done.
+Status: agreed on 2026-12-28. Steps 1 and 2 are done.
 
 An archive is a file, not a directory, and termex does not show it as one. There are two features: extracting an archive from the
 browser, and an archive tab to look into one and change it.
@@ -82,6 +82,23 @@ The content of an archive is not trusted.
 - **Kept:** the modified time, and on Linux the permission bits as the umask allows, never setuid, setgid or sticky. A folder is always
   writable for its owner. The owner is not kept.
 - On Windows the mark of a file downloaded from the internet is not passed on to the extracted files yet.
+
+### 7z, rar and the other tar formats
+
+These are read with SharpCompress (pure C#, MIT) behind `IArchiveReader`. zip, tar and gzip stay with .NET. Only its readers and decompressors
+are used, never its own extraction to disk, so that the rules above apply to every format.
+
+- **Version:** 0.50.12 or later. Version 1.0.0 is withdrawn, although its number is higher: it reads every file of a solid 7z from the start of the
+  block, which takes minutes for a small archive. Versions up to 0.47.4 have a known vulnerability in the extraction to disk.
+- **7z:** the library does not compare the checksum of the contents, so termex does.
+- **rar:** read with the forward reader, which checks CRC-32 and BLAKE2. The random access one does not. A split archive (`.part1.rar`, or `.rar` with
+  `.r00` …) is read from all its parts, whichever part is chosen, and is refused when a part is missing.
+- **xz:** the library stops after the first stream. termex goes on, since a file may hold several.
+- **bz2, xz, zst** are only read when they hold a tar, as gzip is.
+- **zst:** its checksum is optional. The zstd program writes one by default; without it, damage to the contents of a file may go unnoticed.
+- **Quick scan:** 7z and rar have a list of their entries, so the dialog does not wait for the contents to be unpacked, except when the
+  target of a link is stored as contents.
+- **Split 7z or zip** (`.7z.001`): refused with a message that says so.
 
 ## Archive tab
 
