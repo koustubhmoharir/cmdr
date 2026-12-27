@@ -653,18 +653,36 @@ public sealed partial class BrowserViewTests
     }
 
     [Fact]
-    public void Leaving_the_path_restores_the_folder_text()
+    public void Tab_in_an_edited_path_opens_the_typed_folder_and_focuses_the_list()
+    {
+        Scenario(root => Directory.CreateDirectory(System.IO.Path.Combine(root, "sub")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            h.Path.SetFocus();
+            h.Path.Text = "sub";
+            Press(h, Key.Tab);
+            yield return true;
+            Assert.Equal(System.IO.Path.Combine(h.Root, "sub"), h.List.Folder);
+            Assert.True(h.List.HasFocus);
+        }
+    }
+
+    [Fact]
+    public void Tab_in_an_edited_path_to_a_missing_folder_reports_it_and_keeps_the_text()
     {
         Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
 
         IEnumerable<bool> Body(Harness h)
         {
             h.Path.SetFocus();
-            h.Path.Text = "typed";
+            h.Path.Text = "nope";
             Press(h, Key.Tab);
             yield return true;
-            Assert.True(h.List.HasFocus);
-            Assert.Equal(h.Root, h.Path.Text);
+            Assert.Equal(new[] { "nope does not exist." }, h.Host.Info);
+            Assert.Equal("nope", h.Path.Text);
+            Assert.True(h.Path.HasFocus);
+            Assert.Equal(h.Root, h.List.Folder);
         }
     }
 
