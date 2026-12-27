@@ -1457,12 +1457,14 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
         resume?.Invoke();
     }
 
-    /// <summary>The line that says what a finished job did: the count, the destination, the skipped items, and whether it was cancelled. Pure.</summary>
+    /// <summary>The line that says what a finished job did: the count, the destination, the skipped items, and whether it was cancelled.
+    /// An extract looks at the disk once, to name the one folder it created; the other kinds are pure.</summary>
     internal static string JobSummary(FileJobRequest request, FileJobResult result)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(result);
         if (request.Kind == FileJobKind.Trash) return TrashSummary(result);
+        if (request.Kind == FileJobKind.Extract) return ExtractSummary(request, result);
         // A cancelled merge can have transferred children without completing a top-level entry.
         if (result.Cancelled && result.Created.Count > result.Done + result.Skipped)
         {
@@ -1490,6 +1492,26 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
 
         string done = result.Done == 0 ? $"Nothing was {past.Lower}" : $"{Items(result.Done)} {(result.Done == 1 ? "was" : "were")} {past.Lower}";
         return $"{FileJobRunner.Verb(request.Kind)} cancelled. {done}{skipped}.";
+    }
+
+    // An extract: the archive's name, the one folder it made or else the target, and what was skipped. A cancel says whether the move had begun,
+    // since a cancel before it leaves the target as it was. The folder test reads the disk, as the summary is built after the job ends.
+    private static string ExtractSummary(FileJobRequest request, FileJobResult result)
+    {
+        string name = Path.GetFileName(request.Sources[0]);
+        if (result.Cancelled)
+        {
+            return result.Created.Count > 0 ? "Extract cancelled. Completed transfers were kept." : "Extract cancelled. Nothing was extracted.";
+        }
+
+        if (result.Done == 0 && result.Skipped == 0 && result.Errors.Count > 0)
+        {
+            return $"Nothing was extracted from {name}";
+        }
+
+        string skipped = result.Skipped > 0 ? $", {result.Skipped.ToString("N0", CultureInfo.InvariantCulture)} skipped" : string.Empty;
+        string where = result.Created.Count == 1 && Directory.Exists(result.Created[0]) ? result.Created[0] : request.Destination!;
+        return $"Extracted {name} to {where}{skipped}";
     }
 
     // A Trash job: what went to the Trash, what was deleted permanently, and what was left in place. A cancelled job says so first.

@@ -87,11 +87,12 @@ internal sealed class FileJobRunner : IDisposable
     /// </summary>
     public (FileJobKind Kind, FileJobResult Result)? Unseen => _unseen;
 
-    /// <summary>The verb of a job kind, as the status and the menus name it: "Copy", "Move" or "Delete".</summary>
+    /// <summary>The verb of a job kind, as the status and the menus name it: "Copy", "Move", "Extract" or "Delete".</summary>
     internal static string Verb(FileJobKind kind) => kind switch
     {
         FileJobKind.Copy => "Copy",
         FileJobKind.Move => "Move",
+        FileJobKind.Extract => "Extract",
         _ => "Delete",
     };
 
@@ -312,7 +313,12 @@ internal sealed class FileJobRunner : IDisposable
     {
         if (kind is FileJobKind.Delete or FileJobKind.Trash) return $"Deleting {itemsDone.ToString("N0", CultureInfo.InvariantCulture)}";
 
-        string word = kind == FileJobKind.Copy ? "Copying" : "Moving";
+        string word = kind switch
+        {
+            FileJobKind.Copy => "Copying",
+            FileJobKind.Extract => "Extracting",
+            _ => "Moving",
+        };
         if (bytesTotal is > 0 and var bytes) return $"{word} {Percent(bytesDone, bytes)}%";
         if (itemsTotal is > 0 and var items) return $"{word} {Percent(itemsDone, items)}%";
         return $"{word}…";

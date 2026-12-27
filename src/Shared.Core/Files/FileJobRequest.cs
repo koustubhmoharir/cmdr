@@ -11,4 +11,7 @@ public sealed record FileJobRequest(FileJobKind Kind, IReadOnlyList<string> Sour
 
     /// <summary>Create a missing destination folder and its missing parents.</summary>
     public bool CreateDestination { get; init; }
+
+    /// <summary>For an extract, the layout of the archive's entries and, for a new folder, its name. Null for every other kind.</summary>
+    public ExtractOptions? Extract { get; init; }
 }

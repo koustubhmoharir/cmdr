@@ -17,4 +17,10 @@ public enum FileJobKind
     /// asked at the end whether to delete those permanently.
     /// </summary>
     Trash,
+
+    /// <summary>
+    /// Unpacks the archive (the one source) into the destination folder, in the layout that <see cref="FileJobRequest.Extract"/> asks for.
+    /// The entries are unpacked into a temporary folder first and moved in as a move does, so a failure before the move places nothing.
+    /// </summary>
+    Extract,
 }

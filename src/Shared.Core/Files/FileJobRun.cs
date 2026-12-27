@@ -813,7 +813,7 @@ internal sealed partial class FileJobRun
     private void Fail(string path, string message) => _errors.Add(new FileJobError(path, message));
 
     /// <summary>ENOSPC or EDQUOT on Unix, ERROR_DISK_FULL or ERROR_HANDLE_DISK_FULL on Windows.</summary>
-    private static bool IsDiskFull(Exception ex)
+    internal static bool IsDiskFull(Exception ex)
     {
         if (ex is not IOException io)
         {

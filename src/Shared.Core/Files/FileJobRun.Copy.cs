@@ -136,6 +136,17 @@ internal sealed partial class FileJobRun
         DateTime modified = info.LastWriteTimeUtc;
         File.CreateSymbolicLink(temp, text);
 
+        GiveLinkAway(temp, folder);
+        if (LinuxNative.UtimensAt(AtFdcwd, temp, ToTimes(modified), AtSymlinkNofollow) != 0)
+        {
+            throw NativeFailure(Marshal.GetLastPInvokeError());
+        }
+    }
+
+    /// <summary>Gives a link this process has just created in <paramref name="folder"/> to the owner that a new file there would get.</summary>
+    [UnsupportedOSPlatform("windows")]
+    internal static void GiveLinkAway(string link, string folder)
+    {
         if (UnixOwnership.IsRoot)
         {
             // The same owner rule as a new file, applied to the link itself. Failure is ignored, as UnixOwnership does.
@@ -143,18 +154,13 @@ internal sealed partial class FileJobRun
             {
                 if (UnixOwnership.OwnerForNewItem(folder, Environment.GetEnvironmentVariable(SudoUidVariable), Environment.GetEnvironmentVariable(SudoGidVariable)) is { } owner)
                 {
-                    LinuxNative.LChown(temp, owner.Uid, owner.Gid);
+                    LinuxNative.LChown(link, owner.Uid, owner.Gid);
                 }
             }
             catch (IOException)
             {
                 // The link keeps the owner it was created with.
             }
-        }
-
-        if (LinuxNative.UtimensAt(AtFdcwd, temp, ToTimes(modified), AtSymlinkNofollow) != 0)
-        {
-            throw NativeFailure(Marshal.GetLastPInvokeError());
         }
     }
 
@@ -251,7 +257,7 @@ internal sealed partial class FileJobRun
 
     /// <summary>A timespec pair with the time as both access and modified time, so a link's own time is kept.</summary>
     [UnsupportedOSPlatform("windows")]
-    private static LinuxNative.TimesPair ToTimes(DateTime utc)
+    internal static LinuxNative.TimesPair ToTimes(DateTime utc)
     {
         long ticks = (utc - DateTime.UnixEpoch).Ticks;
         long seconds = ticks / TimeSpan.TicksPerSecond;

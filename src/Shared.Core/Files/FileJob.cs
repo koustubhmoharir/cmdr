@@ -32,6 +32,31 @@ public static class FileJob
             ArgumentNullException.ThrowIfNull(source);
         }
 
+        if (request.Kind == FileJobKind.Extract)
+        {
+            if (request.Extract is null)
+            {
+                throw new ArgumentException("An extract needs its layout options.", nameof(request));
+            }
+
+            if (request.Sources.Count != 1)
+            {
+                throw new ArgumentException("An extract takes exactly one archive.", nameof(request));
+            }
+
+            if (request.Destination is null)
+            {
+                throw new ArgumentException("An extract needs a destination folder.", nameof(request));
+            }
+
+            return new ArchiveExtractRun(request, host, progress, cancellation).Execute();
+        }
+
+        if (request.Extract is not null)
+        {
+            throw new ArgumentException("Only an extract has layout options.", nameof(request));
+        }
+
         if (request.Kind is FileJobKind.Delete or FileJobKind.Trash)
         {
             if (request.Destination is not null)
