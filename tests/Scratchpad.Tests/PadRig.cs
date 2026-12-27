@@ -207,6 +207,16 @@ internal sealed class PadRig
     public IEnumerable<bool> Saved() =>
         UiScenario.Until(() => Saver.State == PadSaveState.Saved && System.IO.File.Exists(Path) && File() == Pad.Text, "Saving");
 
+    /// <summary>
+    /// Changes the file from outside, in one step: a check of the file that runs meanwhile would see one that is written in place empty or in part.
+    /// </summary>
+    public void Replace(string text)
+    {
+        string whole = Path + ".new";
+        System.IO.File.WriteAllText(whole, text);
+        System.IO.File.Move(whole, Path, overwrite: true);
+    }
+
     /// <summary>Waits for a dialog of the tab, and gives it.</summary>
     public IEnumerable<bool> Dialog() => UiScenario.Until(() => Scope.HasOpenDialog, "A dialog of the tab");
 

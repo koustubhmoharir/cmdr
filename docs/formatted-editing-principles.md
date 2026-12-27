@@ -6,3 +6,4 @@
 - Track authored syntax separately from saved state. Keep untouched source verbatim, simplify generated syntax locally, use the target language's own constructs and never generate HTML in Markdown. Preserve user HTML and opaque source.
 - Keep edits and their logical selections undoable. Recognition of typed syntax is a separate undo step. Share editing semantics across Markdown, AsciiDoc and scratchpad.
 - When a test fails, check whether the model lacks a concept or invariant before adding a special case. Verify source, layout, selection and round trips with realistic multi-key sequences.
+- Run the [random key tests](../tests/FormattedEditing/README.md#random-keys) after a change. They pass on a clean checkout, so a failure comes from the change: fix it, and do not add it to the known failures.

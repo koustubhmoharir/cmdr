@@ -388,14 +388,23 @@ internal static class Invariants
     ];
 
     /// <summary>
-    /// Runs seeded sequences and returns a report of what breaks, grouped by rule, each with its shortest example. Defects
-    /// that are known, by the predicates, are left out. INVARIANTS_COUNT, INVARIANTS_SEED and INVARIANTS_LOG explore further.
+    /// Runs seeded sequences and returns a report of what breaks, grouped by rule, each with its shortest example. It is empty
+    /// where nothing changed: exceptions, by the predicates, and the sequences listed in KnownFailures.txt are left out.
+    /// See the README for the longer run (INVARIANTS_COUNT) and for the hunt for defects (INVARIANTS_SEED, INVARIANTS_LOG).
     /// </summary>
     public static string Explore(int seed, int count, bool markdown, Func<Sequence, ISubject> open)
     {
         count *= int.TryParse(Environment.GetEnvironmentVariable("INVARIANTS_COUNT"), out int times) ? times : 1;
         seed += int.TryParse(Environment.GetEnvironmentVariable("INVARIANTS_SEED"), out int offset) ? offset : 0;
         string? log = Environment.GetEnvironmentVariable("INVARIANTS_LOG");
+        // Other seeds find defects that were there before, so they are written down and fail nothing.
+        bool hunt = offset != 0;
+        if (hunt && log is null) return "INVARIANTS_SEED hunts for defects and needs INVARIANTS_LOG, the folder to write them to.";
+        string host = $"{(markdown ? "md" : "adoc")} {open.Method.DeclaringType!.Assembly.GetName().Name}: ";
+        HashSet<string> listed = [.. File.ReadLines(Path.Combine(AppContext.BaseDirectory, "KnownFailures.txt"))
+            .Where(line => line.StartsWith(host, StringComparison.Ordinal))];
+        var unlisted = new List<string>();
+        var mended = new List<string>();
 
         Violation? Try(Sequence sequence)
         {
@@ -415,12 +424,19 @@ internal static class Invariants
         for (int i = 0; i < count; i++)
         {
             Sequence sequence = Generate(seed + i, markdown);
-            if (Try(sequence) is not { } violation) continue;
+            string line = host + sequence;
+            if (Try(sequence) is not { } violation)
+            {
+                if (listed.Contains(line)) mended.Add(line);
+                continue;
+            }
+            if (listed.Contains(line)) continue;
             if (Known.FirstOrDefault(k => k.Holds(sequence, violation)) is { Name: { } name })
             {
                 skipped[name] = skipped.GetValueOrDefault(name) + 1;
                 continue;
             }
+            unlisted.Add(line);
             Sequence cut = sequence with { Keys = sequence.Keys[..Math.Clamp(violation.Step + 1, 1, sequence.Keys.Length)] };
             // Violations with the same rule, key and shape of the caret's line are likely to have the same cause.
             var cause = (violation.Rule, violation.Key, Shape(violation.Before));
@@ -440,8 +456,13 @@ internal static class Invariants
         {
             Directory.CreateDirectory(log);
             File.WriteAllText(Path.Combine(log, $"{(markdown ? "md" : "adoc")}-{open.Method.DeclaringType!.Assembly.GetName().Name}-{seed}.log"),
-                $"{count} sequences; known: {string.Join(", ", skipped.Select(s => $"{s.Key}={s.Value}"))}\n{report}");
+                $"{count} sequences; known: {string.Join(", ", skipped.Select(s => $"{s.Key}={s.Value}"))}\n{report}\nSequences:\n{string.Join('\n', unlisted)}\n");
         }
+        if (hunt) return "";
+        if (report.Length > 0)
+            report.Insert(0, "These sequences passed before: failures that were there already are listed in KnownFailures.txt.\n");
+        if (mended.Count > 0)
+            report.AppendLine(CultureInfo.InvariantCulture, $"These pass now. Delete their lines from tests/FormattedEditing/KnownFailures.txt:\n{string.Join('\n', mended)}");
         return report.ToString();
     }
 

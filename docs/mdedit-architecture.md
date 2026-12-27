@@ -652,8 +652,8 @@ The scratchpad plans the list keys of a text block with the same code, on the te
 `KeepLines` does the same for what each line near the edit is. Both compare the result as it is read
 with what was shown before. Backspace directly after a line break restores the source and caret
 from before it, since the break can have written more than a line ending.
-`tests/FormattedEditing/Invariants.cs` checks these rules with seeded random keys. `INVARIANTS_COUNT`,
-`INVARIANTS_SEED` and `INVARIANTS_LOG` explore further, and its named exceptions list what is not checked.
+`tests/FormattedEditing/Invariants.cs` checks these rules with seeded random keys. Its named exceptions
+list what is not checked. The [README](../tests/FormattedEditing/README.md#random-keys) covers longer runs and known failures.
 
 ### Punctuation at Markdown emphasis boundaries
 

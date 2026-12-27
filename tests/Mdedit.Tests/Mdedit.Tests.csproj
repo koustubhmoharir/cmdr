@@ -35,8 +35,9 @@
   <ItemGroup>
     <Compile Include="../FormattedEditing/ScenarioTrace.cs" Link="ScenarioTrace.cs" />
     <Compile Include="../FormattedEditing/Invariants.cs" Link="Invariants.cs" />
+    <None Include="../FormattedEditing/KnownFailures.txt" Link="KnownFailures.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../FormattedEditing/**/*"
-          Exclude="../FormattedEditing/*/scratchpad*;../FormattedEditing/*.cs;../FormattedEditing/README.md" Link="FormattedEditing/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+          Exclude="../FormattedEditing/KnownFailures.txt;../FormattedEditing/*/scratchpad*;../FormattedEditing/*.cs;../FormattedEditing/README.md" Link="FormattedEditing/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="..\SharedTuiLoader.cs" Link="SharedTuiLoader.cs" />
     <Compile Include="..\TabOrder.cs" Link="TabOrder.cs" />
   </ItemGroup>

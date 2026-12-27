@@ -36,3 +36,18 @@ See `Scenarios/paragraphs.json` for an example. Each file holds an array of scen
 Each `scratchpad-*.json` describes one session against a saved pad. Each step checks the named fields. Text offsets and anchors belong to the active text cursor. The sample pad has a note, a list and a grid in that order. The `items` and `cells` fields describe their authored AsciiDoc content. `Teal` chooses a role through the color menu. `BackgroundSave` waits for the automatic save and `Save` requests an explicit save. `Reopen` starts a new pad session from the saved contents. The test checks the fresh session before sending the next key. Use `caretVisible`, `caretX` and `caretY` to check the terminal cursor separately from source offsets. Compare the two save scenarios for the different effects on subsequent typing.
 
 Scratchpad also writes a separate `-roundtrip` trace. It checks the authored fields at each step and compares the note, list, grid, selection and terminal cursor before and after each edit with their restored states. Saves and reopening are session operations and do not trigger an extra Undo.
+
+## Random keys
+
+`Invariants.cs` presses random keys in short documents and checks after each one that only what it should change has changed. The keys come from fixed seeds, so every run is the same. The tests are part of the normal suites.
+
+```bash
+dotnet test tests/Mdedit.Tests --filter 'FullyQualifiedName~Mdedit.Tests.InvariantTests'
+dotnet test tests/Scratchpad.Core.Tests --filter 'FullyQualifiedName~Canvas.InvariantTests'
+```
+
+**These pass on a clean checkout, and a failure comes from your change.** There is no need to check whether it was there before. After a larger change to formatted editing, run the same commands with `INVARIANTS_COUNT=10` as well, which runs ten times the sequences in a few minutes. The same holds for it.
+
+`KnownFailures.txt` lists the sequences of the longer run that break a rule and are not fixed. They are skipped. When a change makes one pass, the test says so: delete its line. Do not add a line to get a new failure out of the way. If the generator of the sequences changes, record the list again on a checkout without other changes.
+
+**Looking for more defects** is a task of its own, not a check of a change. Set `INVARIANTS_SEED` to another number and `INVARIANTS_LOG` to a folder. This never fails a test. It writes what it finds to the folder, reduced to short examples, and most of that was there before.

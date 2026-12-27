@@ -28,7 +28,7 @@ public sealed class SessionTests
         }
         else
         {
-            File.WriteAllText(rig.Path, text);
+            rig.Replace(text);
         }
 
         rig.Window.Tick();
@@ -44,7 +44,7 @@ public sealed class SessionTests
         }
         else
         {
-            File.WriteAllText(rig.Path, text);
+            rig.Replace(text);
         }
 
         Edit(rig, "+");

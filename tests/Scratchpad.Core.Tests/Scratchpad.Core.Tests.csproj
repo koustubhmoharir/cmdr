@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <Compile Include="..\FormattedEditing\Invariants.cs" Link="Invariants.cs" />
+    <None Include="../FormattedEditing/KnownFailures.txt" Link="KnownFailures.txt" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="..\..\src\Scratchpad.Core\Scratchpad.Core.csproj" />
   </ItemGroup>
 

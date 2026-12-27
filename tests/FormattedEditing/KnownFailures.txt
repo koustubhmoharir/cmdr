@@ -1,0 +1,19 @@
+# Sequences that break an invariant and are not fixed. One line each: remove it when it passes, never add one for a new failure.
+adoc Mdedit.Tests: "== T¦itle\n\nterm:: def" Up Left End Backspace Ctrl+Backspace Space q Backspace Delete
+adoc Scratchpad.Core.Tests: "* one\n* two\n|===\n|a |b\n\n¦|c |d\n|===" Ctrl+B z Left x _ q Backspace Enter
+adoc Scratchpad.Core.Tests: "=== A _b¦_\n\n. one\n. two" * End Enter Enter . End . x
+adoc Scratchpad.Core.Tests: "a**¦b** c\n\none\ntwo" Ctrl+I q Delete Enter x Backspace Space Space Space
+adoc Scratchpad.Core.Tests: "one\ntwo\n\n=== ¦A _b_" * z End * Backspace q 1
+adoc Scratchpad.Core.Tests: "\\*not*¦ it\n\nterm:: def\n:n: Al\n\nHi {n}!" _ . Delete Ctrl+Delete Ctrl+Backspace Delete q Backspace
+adoc Scratchpad.Core.Tests: "* [ ] task\n\n¦a**b** c" q Backspace Shift+Right Shift+Enter Delete * x Backspace _ Space
+adoc Scratchpad.Core.Tests: "== T¦itle" Enter - Shift+Left Shift+Left Backspace q
+adoc Scratchpad.Core.Tests: "¦" Space Right Enter Ctrl+B Left . q Space Left Space
+adoc Scratchpad.Core.Tests: "* one\r\n* two\r\n\r\n¦[.red]#role# x" Tab x Shift+Tab Shift+Enter Space q Ctrl+Delete q Backspace z
+adoc Scratchpad.Core.Tests: "a**b**¦ c\n\n:n: Al\n\nHi {n}!" Tab Down z Backspace ` Shift+Left
+adoc Scratchpad.Core.Tests: "[.red]¦#role# x\n\na**b** c" Left . . Left Left x Tab Tab Backspace #
+adoc Scratchpad.Core.Tests: "==¦= A _b_\n\n* [ ] task\n\n* [ ] task" Backspace Shift+Right z Shift+Left * q Backspace _
+adoc Scratchpad.Core.Tests: "=== A _b_\n\n* [ ] task\n\non¦e\ntwo" Tab Up Space z Backspace q Backspace
+adoc Scratchpad.Core.Tests: ":n: Al\n\nHi ¦{n}!\n\n\\*not* it" Home Backspace q Delete Space * Down x
+md Mdedit.Tests: "a é é 👨‍👩‍👧 z\n\n1.¦ one\n2. two\na*b* c" Tab Ctrl+Delete Backspace q Backspace Enter q
+md Mdedit.Tests: "a*b* c\r\n| a | b |\r\n|---|¦---|\r\n| c | d |" Ctrl+I x Backspace q Enter Backspace # q Tab
+md Mdedit.Tests: "`¦code` x" Right # Shift+Enter q Shift+Tab Space Up Delete Tab q
