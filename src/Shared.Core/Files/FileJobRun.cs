@@ -1,3 +1,5 @@
+using System.Runtime.Versioning;
+
 namespace Shared.Core;
 
 /// <summary>
@@ -587,7 +589,7 @@ internal sealed partial class FileJobRun
         if (OperatingSystem.IsLinux())
         {
             // Writable while it is filled, so a read-only source folder can still receive its entries.
-            File.SetUnixFileMode(target, UserWritable);
+            SetFolderMode(target, UserWritable);
         }
 
         stack.Push(new Frame(source, target, names, Created: true, Moving: moving, mode, modified, _errors.Count, _skipEvents));
@@ -645,7 +647,7 @@ internal sealed partial class FileJobRun
         {
             if (OperatingSystem.IsLinux() && frame.Mode is { } mode)
             {
-                File.SetUnixFileMode(frame.Target, mode);
+                SetFolderMode(frame.Target, mode);
             }
 
             if (frame.Modified is { } modified)
@@ -786,6 +788,14 @@ internal sealed partial class FileJobRun
         names.Sort(StringComparer.Ordinal);
         return names;
     }
+
+    /// <summary>
+    /// Sets a created folder's permission bits. The setgid bit that it inherited from its parent stays: without it, what is created in the
+    /// folder later would not get the shared group.
+    /// </summary>
+    [SupportedOSPlatform("linux")]
+    private static void SetFolderMode(string folder, UnixFileMode permissions) =>
+        File.SetUnixFileMode(folder, permissions | (File.GetUnixFileMode(folder) & UnixFileMode.SetGroup));
 
     private static (UnixFileMode? Mode, DateTime Modified) ReadFolderAttributes(string folder)
     {

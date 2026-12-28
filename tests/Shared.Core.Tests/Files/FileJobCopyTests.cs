@@ -193,6 +193,37 @@ public class FileJobCopyTests
         Assert.Equal(when, File.GetLastWriteTimeUtc(work.At("dst/ro/inside.txt")));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CopyFolder_IntoASetgidFolder_KeepsTheInheritedSetgid_ButNotTheSources(bool batch)
+    {
+        if (!Files.CanTestPermissions)
+        {
+            return;
+        }
+
+        const UnixFileMode mode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead | UnixFileMode.GroupExecute;
+        using var work = new Work();
+        Files.Write(work.At("src/tree/sub/inside.txt"), "x");
+        File.SetUnixFileMode(work.At("src/tree/sub"), mode);
+        File.SetUnixFileMode(work.At("src/tree"), mode | UnixFileMode.SetGroup);
+        Directory.CreateDirectory(work.At("shared"));
+        File.SetUnixFileMode(work.At("shared"), mode | UnixFileMode.SetGroup);
+        Directory.CreateDirectory(work.At("plain"));
+
+        foreach (string destination in new[] { "shared", "plain" })
+        {
+            IFileJobHost host = batch ? new BatchHost() : new ScriptedHost();
+            FileJobResult result = Job.Copy([work.At("src/tree")], work.At(destination), host);
+
+            Assert.Empty(result.Errors);
+            UnixFileMode expected = destination == "shared" ? mode | UnixFileMode.SetGroup : mode;
+            Assert.Equal(expected, File.GetUnixFileMode(work.At(destination + "/tree")));
+            Assert.Equal(expected, File.GetUnixFileMode(work.At(destination + "/tree/sub")));
+        }
+    }
+
     [Fact]
     public void CopyFolder_IntoItsOwnParent_TakesAFreeName_WithoutAsking()
     {
