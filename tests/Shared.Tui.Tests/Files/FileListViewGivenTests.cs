@@ -85,7 +85,7 @@ public sealed class FileListViewGivenTests
         Assert.DoesNotContain("▲", screen.Text(0));
         Assert.Contains("Modified", screen.Text(0));
         Assert.StartsWith("  ▾ docs", screen.Text(1));
-        Assert.StartsWith(">   a.txt", screen.Text(2));
+        Assert.StartsWith("►   a.txt", screen.Text(2));
         Assert.StartsWith("  top.txt", screen.Text(5));
         Assert.DoesNotContain(HeaderPath, screen.Text(6));
         Assert.True(view.IsSearching);
@@ -235,7 +235,7 @@ public sealed class FileListViewGivenTests
         Assert.Equal(4, view.Entries.Count);
         Assert.Equal(tree.Docs, view.Current!.FullPath);
         Assert.StartsWith("  ▸ docs", screens[^1].Text(1));
-        Assert.StartsWith(">   ▸ docs", screens[^1].Text(4));
+        Assert.StartsWith("►   ▸ docs", screens[^1].Text(4));
         Assert.Empty(view.GivenCollapsed);
     }
 
@@ -265,7 +265,7 @@ public sealed class FileListViewGivenTests
         // are not given any more either, so they are results, and the owner gives top.txt alone: one row, the header, the folder and six files.
         Assert.Equal(9, view.Entries.Count);
         Assert.Equal(tree.Docs, view.Current!.FullPath);
-        Assert.StartsWith(">   ▾ docs", screens[^1].Text(3));
+        Assert.StartsWith("►   ▾ docs", screens[^1].Text(3));
     }
 
     [Fact]
@@ -839,7 +839,7 @@ public sealed class FileListViewGivenTests
     }
 
     [Fact]
-    public void Given_rows_show_a_bullet_after_the_glyph_for_a_pinned_row_and_a_faint_row_is_faint_in_its_name_and_cells()
+    public void A_faint_row_is_faint_in_its_name_and_cells()
     {
         using var tree = new Tree();
         using IApplication app = Host.Start(Width, Height);
@@ -847,7 +847,7 @@ public sealed class FileListViewGivenTests
         GivenRow[] rows =
         [
             new GivenRow(Entries.File(tree.Root, "top.txt"), 0, false, string.Empty, "top.txt", []),
-            new GivenRow(Entries.Folder(tree.Root, "docs"), 0, true, string.Empty, "docs", [], Pinned: true),
+            new GivenRow(Entries.Folder(tree.Root, "docs"), 0, true, string.Empty, "docs", []),
             new GivenRow(Entries.File(tree.Docs, "a.txt"), 1, false, string.Empty, "a.txt", [], Faint: true),
         ];
         view.GivenSource = Owner(tree, rows);
@@ -861,13 +861,50 @@ public sealed class FileListViewGivenTests
             () => view.Search(string.Empty));
 
         TerminalScreen screen = screens[^1];
-        Assert.StartsWith("  ▾ • docs", screen.Text(2));
-        Assert.Equal(PickerColors.Repo, screen.At("•").Foreground);
         Assert.Equal(TextStyle.Faint, screen.At("a.txt").Style & TextStyle.Faint);
         int typeColumn = screen.Text(3).LastIndexOf(".txt", StringComparison.Ordinal);
         Assert.True(typeColumn > 0);
         Assert.Equal(TextStyle.Faint, screen.Cells[3][typeColumn].Attribute.Style & TextStyle.Faint);
         Assert.Equal(TextStyle.None, screen.At("top.txt").Style & TextStyle.Faint);
+    }
+
+    [Fact]
+    public void A_pinned_name_is_a_block_of_its_colour_on_any_row_and_a_marked_one_is_dimmed_unless_it_is_pinned()
+    {
+        using var tree = new Tree();
+        using IApplication app = Host.Start(Width, Height);
+        FileListView view = Make.View(app);
+        GivenRow[] rows =
+        [
+            new GivenRow(Entries.File(tree.Root, "top.txt"), 0, false, string.Empty, "top.txt", [], Pinned: true),
+            new GivenRow(Entries.Folder(tree.Root, "docs"), 0, true, string.Empty, "docs", [], Pinned: true),
+            new GivenRow(Entries.File(tree.Docs, "a.txt"), 1, false, string.Empty, "a.txt", []),
+        ];
+        view.GivenSource = Owner(tree, rows);
+
+        var screens = Host.Run(
+            app,
+            Width,
+            Height,
+            [view],
+            () => view.Open(tree.Root),
+            () => view.Search(string.Empty),
+            () => Host.Key(view, Key.Space),
+            () => Host.Key(view, Key.End),
+            () => Host.Key(view, Key.Space));
+
+        TerminalScreen screen = screens[^1];
+        Color file = PickerColors.Name(screen.Normal.Background, app.Driver!.DefaultAttribute);
+        Color folder = PickerColors.FolderName(screen.Normal.Background, app.Driver.DefaultAttribute);
+        Assert.Equal(SelectionColors.OnOwnColor(file, TextStyle.Bold, dimmed: false), screen.At("top"));
+        Assert.Equal(SelectionColors.OnOwnColor(folder, TextStyle.Bold, dimmed: false), screen.At("docs"));
+        Assert.Equal(SelectionColors.OnOwnColor(file, TextStyle.Bold, dimmed: true), screen.At("a.txt"));
+        Assert.StartsWith(" *top.txt", screen.Text(1));
+        Assert.StartsWith("  ▾ docs", screen.Text(2));
+        Assert.StartsWith("►*  a.txt", screen.Text(3));
+
+        // The block is the name's only: the rest of the row is the row's own.
+        Assert.Equal(screen.Normal.Background, screen.Cells[1][12].Attribute.Background);
     }
 
     [Fact]
@@ -1000,10 +1037,10 @@ public sealed class FileListViewGivenTests
         var screens = Host.Run(app, narrow, Height, [view], () => view.Open(tree.Root), () => view.Search("zzz"));
 
         TerminalScreen screen = screens[^1];
-        Assert.Matches("^> ▾ Found in ~/.*….*/lastfolder", screen.Text(1));
+        Assert.Matches("^► ▾ Found in ~/.*….*/lastfolder", screen.Text(1));
 
-        // The cursor is on the header, whose name is then a block of its own colour, so the folder colour is the background.
-        Assert.Equal(PickerColors.FolderName(screen.Normal.Background, app.Driver!.DefaultAttribute), screen.At("lastfolder").Background);
+        // The cursor is on the header, whose folder keeps its colour on the band of the current row.
+        Assert.Equal(PickerColors.FolderName(screen.Normal.Background, app.Driver!.DefaultAttribute), screen.At("lastfolder").Foreground);
     }
 
     [Fact]

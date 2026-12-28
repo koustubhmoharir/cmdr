@@ -11,11 +11,11 @@ namespace Shared.Tui.Files;
 /// is the rows' and the header is not scrolled.
 /// </summary>
 /// <remarks>
-/// A row's gutter is two columns: ">" on the cursor's row and "*" on a marked row. Odd rows take <see cref="RowStripe"/>, and the cursor's row
-/// is bold. A name is in <see cref="PickerColors.Name"/>, or a folder's in <see cref="PickerColors.FolderName"/>, with its icon in front when there are icons.
-/// A file's extension is in the colour of its category (see <see cref="FileCategoryColors"/>). On the cursor's row, when the list has the focus, and on a
-/// marked row, the name is a block of its own colour (see <see cref="SelectionColors.OnOwnColor"/>), and so is an extension in its category's colour; the
-/// marked row's block is dimmed unless it is the focused cursor's. The columns are separated by a dim bar, which takes the place of the blank column
+/// A row's gutter is two columns: the arrow on the cursor's row, solid while the list has the focus, and "*" on a marked row. Odd rows take
+/// <see cref="RowStripe"/>, and the cursor's row is bold on a band of its own (see <see cref="ListRowStyle"/>). A name is in <see cref="PickerColors.Name"/>, or a folder's in <see cref="PickerColors.FolderName"/>, with its icon in front when there are icons.
+/// A file's extension is in the colour of its category (see <see cref="FileCategoryColors"/>). On a pinned row and on a marked
+/// row, the name is a block of its own colour (see <see cref="SelectionColors.OnOwnColor"/>), and so is an extension in its category's colour; the
+/// marked row's block is dimmed unless the row is pinned. The columns are separated by a dim bar, which takes the place of the blank column
 /// between them. The name region is fitted before a frame is drawn (see <c>FitName</c>), never while drawing.
 /// </remarks>
 public sealed partial class FileListView
@@ -150,6 +150,7 @@ public sealed partial class FileListView
                 : defaults is { Foreground.A: not 0 } known ? known.Foreground : new Color(0xD0, 0xD0, 0xD0);
             Attribute plain = normal;
             Color stripe = RowStripe.For(normal, defaults);
+            Color cursorBand = ListRowStyle.CursorBand(normal, defaults);
 
             if (list._entries.Length == 0)
             {
@@ -176,6 +177,7 @@ public sealed partial class FileListView
                 normal.Foreground,
                 background,
                 stripe,
+                cursorBand,
                 new FileListColors(
                     foreground,
                     PickerColors.Name(background, defaults),
@@ -205,9 +207,8 @@ public sealed partial class FileListView
             FolderEntry? entry = found.Entry;
             bool isCursor = row == list._cursor;
             bool marked = list.IsMarked(found);
-            bool focused = list.HasFocus;
 
-            Color band = ListRowStyle.Band(row, colors.Background, colors.Stripe);
+            Color band = isCursor ? colors.CursorBand : ListRowStyle.Band(row, colors.Background, colors.Stripe);
             TextStyle rowStyle = ListRowStyle.Weight(isCursor);
             var bandAttribute = new Attribute(colors.Foreground, band, rowStyle);
             Move(0, y);
@@ -216,13 +217,15 @@ public sealed partial class FileListView
 
             // The gutter: the cursor's mark and the marked row's mark.
             Move(0, y);
-            AddStr(ListRowStyle.Gutter(isCursor));
+            if (isCursor) SetAttribute(ListRowStyle.Arrow(band));
+            AddStr(ListRowStyle.Gutter(isCursor, list.HasFocus));
+            SetAttribute(bandAttribute);
             Move(1, y);
             AddStr(marked ? "*" : " ");
 
             if (found.Line is { } line)
             {
-                DrawLine(list, found, line, y, width, colors.Cells, isCursor, marked, focused, band, rowStyle, bandAttribute);
+                DrawLine(list, found, line, y, width, colors.Cells, marked, band, rowStyle, bandAttribute);
                 return;
             }
 
@@ -236,7 +239,7 @@ public sealed partial class FileListView
 
                 // The extension's colour is the row's, found once here and not for each of its characters.
                 Color? extension = FileCategoryColors.Of(nameLine.Category, colors.Background, colors.TerminalDefaults);
-                int drawn = DrawName(nameLine, nameWidth, colors.Cells, extension, isCursor, marked, focused, band, rowStyle, bandAttribute, faint);
+                int drawn = DrawName(nameLine, nameWidth, colors.Cells, extension, found.Pinned, marked, band, rowStyle, bandAttribute, faint);
                 SetAttribute(bandAttribute);
                 AddStr(new string(' ', Math.Max(0, nameWidth - drawn)));
             }
@@ -269,9 +272,8 @@ public sealed partial class FileListView
             int width,
             FileListColors cells,
             Color? extension,
-            bool isCursor,
+            bool pinned,
             bool marked,
-            bool focused,
             Color band,
             TextStyle rowStyle,
             Attribute bandAttribute,
@@ -289,14 +291,14 @@ public sealed partial class FileListView
                     end++;
                 }
 
-                SetAttribute(WithStyle(NameLook(line.Tones[index], line.Matched[index], cells, extension, isCursor, marked, focused, band, rowStyle, bandAttribute), faint));
+                SetAttribute(WithStyle(NameLook(line.Tones[index], line.Matched[index], cells, extension, pinned, marked, band, rowStyle, bandAttribute), faint));
                 AddStr(line.Text.Substring(index, end - index));
                 index = end;
             }
 
             if (cut)
             {
-                SetAttribute(WithStyle(NameLook(line.Tones[kept], false, cells, extension, isCursor, marked, focused, band, rowStyle, bandAttribute), faint));
+                SetAttribute(WithStyle(NameLook(line.Tones[kept], false, cells, extension, pinned, marked, band, rowStyle, bandAttribute), faint));
                 AddStr(label[kept..]);
             }
 
@@ -309,7 +311,7 @@ public sealed partial class FileListView
 
         // A line row of a content search: its line number in the dim colour, right-aligned in the width of the widest number shown, then one space and
         // its text, which runs to the right edge of the row whatever the columns are. The indent is drawn on the band. The text is laid out by
-        // ContentLineLayout; its matches are in the match colour, and the cursor's and marked rows take the block of their colour across the text.
+        // ContentLineLayout; its matches are in the match colour, and a marked row takes the dimmed block of its colour across the text.
         private void DrawLine(
             FileListView list,
             FindRow found,
@@ -317,18 +319,16 @@ public sealed partial class FileListView
             int y,
             int width,
             FileListColors cells,
-            bool isCursor,
             bool marked,
-            bool focused,
             Color band,
             TextStyle rowStyle,
             Attribute bandAttribute)
         {
             int start = NameGutter + 2 * found.Depth;
             int numberWidth = list._lineNumberWidth;
-            Attribute textLook = NameLook(NameTone.Text, false, cells, null, isCursor, marked, focused, band, rowStyle, bandAttribute);
+            Attribute textLook = NameLook(NameTone.Text, false, cells, null, pinned: false, marked, band, rowStyle, bandAttribute);
             Move(start, y);
-            SetAttribute(NameLook(NameTone.Dim, false, cells, null, isCursor, marked, focused, band, rowStyle, bandAttribute));
+            SetAttribute(NameLook(NameTone.Dim, false, cells, null, pinned: false, marked, band, rowStyle, bandAttribute));
             AddStr(line.LineNumber.ToString(CultureInfo.InvariantCulture).PadLeft(numberWidth));
             SetAttribute(textLook);
             AddStr(" ");
@@ -336,7 +336,7 @@ public sealed partial class FileListView
             int x = start + numberWidth + 1;
             foreach ((string piece, bool matched) in ContentLineLayout.Pieces(line, width - x))
             {
-                SetAttribute(NameLook(NameTone.Text, matched, cells, null, isCursor, marked, focused, band, rowStyle, bandAttribute));
+                SetAttribute(NameLook(NameTone.Text, matched, cells, null, pinned: false, marked, band, rowStyle, bandAttribute));
                 AddStr(piece);
                 x += TextWidth.Columns(piece);
             }
@@ -353,9 +353,8 @@ public sealed partial class FileListView
             bool matched,
             FileListColors cells,
             Color? extension,
-            bool isCursor,
+            bool pinned,
             bool marked,
-            bool focused,
             Color band,
             TextStyle rowStyle,
             Attribute bandAttribute)
@@ -371,11 +370,10 @@ public sealed partial class FileListView
                 NameTone.Extension => extension ?? cells.FileName,
                 NameTone.Dim => PickerColors.Directory,
                 NameTone.Text => cells.Normal,
-                NameTone.Pin => PickerColors.Repo,
                 NameTone.Section => PickerColors.Section,
                 _ => cells.FileName,
             };
-            Attribute look = ListRowStyle.Name(isCursor, marked, focused, band, rowStyle, colour);
+            Attribute look = ListRowStyle.Name(pinned, marked, band, rowStyle, colour);
 
             // A matched character and the label of a header are bold.
             bool bold = matched || tone == NameTone.Section;
@@ -462,6 +460,6 @@ public sealed partial class FileListView
         // Foreground is the list's own, which may be the terminal's default; the normal colour of Cells is the real colour it stands for, to mix other
         // colours from.
         // The terminal's default attribute rides along, because an extension's colour is picked by the background, as the names' are.
-        private readonly record struct RowColors(Color Foreground, Color Background, Color Stripe, FileListColors Cells, Attribute? TerminalDefaults);
+        private readonly record struct RowColors(Color Foreground, Color Background, Color Stripe, Color CursorBand, FileListColors Cells, Attribute? TerminalDefaults);
     }
 }

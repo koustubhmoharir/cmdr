@@ -120,7 +120,7 @@ public sealed class FileListViewContentTests
             () => queue.DrainUntil(() => !view.IsSearchRunning));
 
         TerminalScreen screen = screens[^1];
-        Assert.StartsWith("> ▾ docs", screen.Text(0));
+        Assert.StartsWith("► ▾ docs", screen.Text(0));
         Assert.StartsWith("    a1.txt  1", screen.Text(1));
         Assert.Equal("      1 find one", screen.Text(2));
         Assert.StartsWith("    a2.txt  1", screen.Text(3));
@@ -162,7 +162,7 @@ public sealed class FileListViewContentTests
         Assert.Equal("     2 ab·cd find", screen.Text(2));
         Assert.Equal("     3 …" + new string('b', 35) + " find", screen.Text(3));
         Assert.Equal("    10 end find", screen.Text(4));
-        Assert.StartsWith("> zz.txt  1", screen.Text(5));
+        Assert.StartsWith("► zz.txt  1", screen.Text(5));
         Assert.Equal("     1 zz find", screen.Text(6));
     }
 
@@ -230,7 +230,7 @@ public sealed class FileListViewContentTests
             () => Assert.True(Host.Key(view, Key.CursorRight)),
             () => Assert.Empty(previews));
 
-        Assert.StartsWith(">     1 find one", screens[^1].Text(2));
+        Assert.StartsWith("►     1 find one", screens[^1].Text(2));
         Assert.Equal(tree.Root, view.Folder);
     }
 
@@ -583,7 +583,7 @@ public sealed class FileListViewContentTests
             () => queue.DrainUntil(() => !view.IsSearchRunning));
 
         TerminalScreen screen = screens[^1];
-        Assert.StartsWith("> ▾ docs", screen.Text(0));
+        Assert.StartsWith("► ▾ docs", screen.Text(0));
         Assert.StartsWith("    a1.txt  1", screen.Text(1));
         Assert.Equal("      1 find one", screen.Text(2));
         for (int y = 0; y < Height; y++)

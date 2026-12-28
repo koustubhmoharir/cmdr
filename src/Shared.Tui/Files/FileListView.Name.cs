@@ -25,8 +25,8 @@ public sealed partial class FileListView
 {
     // The tone of a character of a name: plain for the indent, the folder colour for a folder's part, and the file colour for a file's part. The
     // extension of a file has the extension tone, which takes its category's colour. A dim tone is the secondary text of a row, such as a file's count of
-    // matching lines and a line's number. The text tone is the normal foreground, for a line's text. The bullet of a pinned row has the repository colour,
-    // and the label of a header the section colour.
+    // matching lines and a line's number. The text tone is the normal foreground, for a line's text. The label of a header has
+    // the section colour.
     private enum NameTone
     {
         Plain,
@@ -35,7 +35,6 @@ public sealed partial class FileListView
         Extension,
         Dim,
         Text,
-        Pin,
         Section,
     }
 
@@ -46,7 +45,7 @@ public sealed partial class FileListView
     // The name of a row as drawn after the gutter. The icon and the last part of the name take the entry's tone, except the extension of a file, which
     // takes the extension tone, so that its category's colour shows. The label, the directory part and the parent folders of the name are in the normal
     // foreground, so that the folder or file is what stands out. The glyph of a directory row is a triangle, pointing down when the row is expanded and
-    // right when it is collapsed, and it takes the folder tone. A pinned row has its bullet after the glyph, before the icon. The directory part of a row
+    // right when it is collapsed, and it takes the folder tone. The directory part of a row
     // that does not fit the width is cut in the middle, so that its start and its name stay visible, and the name is cut at its end only when it does not
     // fit alone (see FilePaths.CutMiddle). A header with no folder has no entry, and no icon.
     private NameLine NameLineOf(int row, int width)
@@ -75,11 +74,6 @@ public sealed partial class FileListView
         if (found.IsDirectory)
         {
             Add(CollapsedSetOf(found.IsGiven).Contains(FindRows.CollapseKey(found)) ? "▸ " : "▾ ", NameTone.Folder, -1);
-        }
-
-        if (found.Pinned)
-        {
-            Add("• ", NameTone.Pin, -1);
         }
 
         if (UseNerdIcons && entry is not null)

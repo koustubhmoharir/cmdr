@@ -155,6 +155,7 @@ public sealed partial class ServicesView
         var normal = GetAttributeForRole(VisualRole.Normal);
         var defaults = _app.Driver?.DefaultAttribute;
         var stripe = RowStripe.For(normal, defaults);
+        var cursorBand = ListRowStyle.CursorBand(normal, defaults);
         var selected = SelectionColors.OnOwnColor(normal, defaults, !HasFocus);
         var background = normal.Background.A != 0 ? normal.Background : defaults?.Background ?? Color.None;
         var accent = new Attribute(Accent(background), normal.Background);
@@ -206,11 +207,11 @@ public sealed partial class ServicesView
             }
             var row = _shown[index];
             bool isCursor = index == _index;
-            Color band = ListRowStyle.Band(index, normal.Background, stripe);
+            Color band = isCursor ? cursorBand : ListRowStyle.Band(index, normal.Background, stripe);
             TextStyle weight = ListRowStyle.Weight(isCursor);
             var style = new Attribute(normal.Foreground, band, weight);
             Draw(0, y + FirstRow, blank, style);
-            Draw(0, y + FirstRow, ListRowStyle.Gutter(isCursor), style);
+            if (isCursor) Draw(0, y + FirstRow, ListRowStyle.Gutter(isCursor, HasFocus && !Filtering), ListRowStyle.Arrow(band));
             var state = _pending is { } p && SameUnit(p.Unit, row.Unit) && p.Scope == _scope
                 ? p.Action switch
                 {
@@ -248,9 +249,7 @@ public sealed partial class ServicesView
                     4 when row.Pid.HasValue => ColorContrast.Pick(new(0xe0, 0xaa, 0xfc), new(0x76, 0x2b, 0x8c), bg),
                     _ => style.Foreground
                 };
-                var cellStyle = column.Id == 0
-                    ? ListRowStyle.Name(isCursor, false, HasFocus && !Filtering, band, weight, fg)
-                    : new Attribute(fg, style.Background, style.Style);
+                var cellStyle = new Attribute(fg, style.Background, style.Style);
                 Draw(column.X, y + FirstRow, column.Right ? TextWidth.FitRight(value, column.Width) : TextWidth.Truncate(value, column.Width),
                     cellStyle);
             }

@@ -402,7 +402,7 @@ how well the groups come out, so it is files before folders, then the path part 
 neighbours in the list. Find in files keeps its tree, as its files are in the order of their paths.
 
 **Rows.** `RecentRows` (Termex, pure) and `FindRows` (Shared.Tui) turn the trees and runs into rows:
-- A pinned file or folder has `•` before its name. A missing file, and a missing pinned folder, is drawn faint.
+- A pinned file or folder has its name on a block of its own colour. The current row has an arrow and a band instead of a block. A missing file, and a missing pinned folder, is drawn faint.
 
 **List.** The name find of `FileListView` (Shared.Tui) takes rows from its owner (`GivenSource`) and lists them above its
 results. They are asked for when the words, the scope, the hidden folders or the filter change, and not as results

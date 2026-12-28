@@ -170,9 +170,12 @@ plus a margin, so the other columns stay where they are while the list scrolls.
 The extension of a file's name, the last dot and what follows it, is in the colour of its kind, so the kind shows without a
 Type column: scripts and programs green, code and markup blue, project and solution files magenta, plain and marked-up text
 white, documents pink, data and configuration teal, images, audio, video and fonts violet, archives tan, and build output,
-logs and temporary files grey. An extension that no kind lists, and a name with no extension, are in the name's colour. On
-the cursor's row and on a marked row the extension is a block of its own colour, as the name is. Red is left for errors, and
+logs and temporary files grey. An extension that no kind lists, and a name with no extension, are in the name's colour. Red is left for errors, and
 orange for the characters a find matched.
+
+The current row has a faint blue band, bold text and a yellow arrow at its left: `►` when the list has the focus, and `>` when it has not, for
+example while you type in the find field. A name on a bright block of its own colour is pinned (see [Find and recent files](#find-and-recent-files)),
+and one on a darker block, with a `*` at the left, is marked. The rows of the Services tab show the current one in the same way.
 
 Some terminals send Ctrl+Enter as Enter. There, use the right-click menu's Open with… instead.
 
@@ -276,7 +279,7 @@ folder above it, with their path from there (for example `sub/b.md`). A folder w
 merged with it into one row (for example `src/Termex`). Pinned files come first, then the others, most recent first. A
 collapsed folder or section stays collapsed the next time the find opens, until termex closes.
 
-- Ctrl+B pins a file or folder, and a pinned row shows `•` before its name. A found file that is pinned joins the recent
+- Ctrl+B pins a file or folder, and the name of a pinned row is on a bright block of its own colour, so that it stands out. A found file that is pinned joins the recent
   files. The pins are saved with the list:
   - A pinned file comes first in its folder, and the 100-file limit never drops it.
   - A pinned folder always has its row, even with no files, is never merged with another folder, and comes first among

@@ -58,7 +58,7 @@ public class ServiceAppearanceTests
                 Assert.Equal(BarColors.TargetKey, Cell(0, failed).Foreground);
                 Assert.Equal(BarColors.TargetText, Cell(0, failed + 2).Foreground);
                 var name = Cell(2, 2);
-                Assert.Equal(SelectionColors.OnOwnColor(PickerColors.Name(Cell(2, 0).Background, app.Driver.DefaultAttribute), TextStyle.Bold, dimmed: false), name);
+                Assert.Equal(new Terminal.Gui.Drawing.Attribute(PickerColors.Name(Cell(1, 0).Background, app.Driver.DefaultAttribute), Cell(2, 0).Background, TextStyle.Bold), name);
                 var pid = Cell(2, Row(2).IndexOf("123", StringComparison.Ordinal));
                 var startup = Cell(2, Row(2).IndexOf("manual", StringComparison.Ordinal));
                 Assert.NotEqual(name.Foreground, pid.Foreground);
@@ -101,7 +101,7 @@ public class ServiceAppearanceTests
         if (failure != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
     }
     [Fact]
-    public void CursorHighlightsOnlyNameAndKeepsStripeWhenFinding()
+    public void CursorRowHasABandAndItsArrowIsSolidOnlyInTheList()
     {
         using var app = Application.Create();
         app.Init("ansi");
@@ -127,12 +127,11 @@ public class ServiceAppearanceTests
                 var gutter = Cell(row, 0);
                 var name = Cell(row, 2);
                 var rest = Cell(row, 50);
-                Assert.StartsWith(">", Row(row));
+                Assert.StartsWith("►", Row(row));
                 Assert.True(gutter.Style.HasFlag(TextStyle.Bold));
                 Assert.Equal(gutter.Background, rest.Background);
                 Assert.NotEqual(Cell(2, 0).Background, gutter.Background);
-                Assert.NotEqual(gutter.Background, name.Background);
-                Assert.Equal(SelectionColors.OnOwnColor(PickerColors.Name(Cell(2, 0).Background, app.Driver.DefaultAttribute), TextStyle.Bold, dimmed: false), name);
+                Assert.Equal(new Terminal.Gui.Drawing.Attribute(PickerColors.Name(Cell(2, 0).Background, app.Driver.DefaultAttribute), gutter.Background, TextStyle.Bold), name);
                 view.HandleKey(Key.F.WithCtrl);
                 app.LayoutAndDraw();
                 row++;

@@ -357,7 +357,7 @@ public sealed class FileListViewFindTests
 
         // The cursor is on the group that was first in the folder before, which is now the first group, with the items of the new group below it.
         string[] lines = LinesOf(screens[^1]);
-        int row = Array.FindIndex(lines, line => line.StartsWith("> ▾ docs", StringComparison.Ordinal));
+        int row = Array.FindIndex(lines, line => line.StartsWith("► ▾ docs", StringComparison.Ordinal));
         Assert.True(row >= 0, string.Join("\n", lines));
         Assert.StartsWith("    x4.txt", lines[row + 1], StringComparison.Ordinal);
         Assert.StartsWith("    x5.txt", lines[row + 2], StringComparison.Ordinal);
@@ -395,7 +395,7 @@ public sealed class FileListViewFindTests
         Assert.Equal(first, view.Current!.FullPath);
         Assert.False(view.Current.IsFolder);
         string[] lines = LinesOf(screens[^1]);
-        Assert.Contains(lines, line => line.StartsWith("> docs/x1.txt ", StringComparison.Ordinal));
+        Assert.Contains(lines, line => line.StartsWith("► docs/x1.txt ", StringComparison.Ordinal));
         Assert.DoesNotContain(lines, line => line.Contains("▾ docs") || line.Contains("▸ docs"));
     }
 
@@ -429,7 +429,7 @@ public sealed class FileListViewFindTests
         Assert.False(view.Current.IsFolder);
         string[] lines = LinesOf(screens[^1]);
         Assert.Contains(lines, line => line.Contains("  ▾ docs", StringComparison.Ordinal));
-        Assert.Contains(lines, line => Regex.IsMatch(line, "^> +x1\\.txt "));
+        Assert.Contains(lines, line => Regex.IsMatch(line, "^► +x1\\.txt "));
     }
 
     [Fact]

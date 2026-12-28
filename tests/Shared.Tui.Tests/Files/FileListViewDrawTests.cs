@@ -34,7 +34,7 @@ public sealed class FileListViewDrawTests
         // The size column is as wide as its widest text, here "2.0 KB", so it is 6 columns. There is no type column after the modified one.
         Assert.True(screen.Text(0).Contains("│  Size│Modified"), screen.Text(0));
         Assert.DoesNotContain("Type", screen.Text(0));
-        Assert.True(screen.Text(1).StartsWith("> docs "), screen.Text(1));
+        Assert.True(screen.Text(1).StartsWith("► docs "), screen.Text(1));
         Assert.True(screen.Text(2).StartsWith("  notes.txt "), screen.Text(2));
         Assert.True(screen.Text(2).Contains("│2.0 KB│2026-12-12 10:30"), screen.Text(2));
         // "12 B" is followed by a blank, so its digits end in the column of the "2.0 KB" digits.
@@ -42,7 +42,7 @@ public sealed class FileListViewDrawTests
     }
 
     [Fact]
-    public void The_cursor_row_has_the_greater_than_mark_and_a_marked_row_has_the_star_and_both_can_be_on_one_row()
+    public void The_cursor_row_has_the_arrow_and_a_marked_row_has_the_star_and_both_can_be_on_one_row()
     {
         using var temp = new TempFolder();
         temp.AddFile("a.txt", 1, Modified);
@@ -62,11 +62,11 @@ public sealed class FileListViewDrawTests
         TerminalScreen screen = screens[^1];
         Assert.StartsWith("  Name", screen.Text(0));
         Assert.True(screen.Text(1).StartsWith(" *a.txt "), screen.Text(1));
-        Assert.StartsWith("> b.txt", screen.Text(2));
+        Assert.StartsWith("► b.txt", screen.Text(2));
     }
 
     [Fact]
-    public void A_focused_cursor_name_is_a_block_of_the_repository_colour_and_an_unfocused_one_is_plain()
+    public void The_cursor_name_is_bold_in_its_colour_on_the_band_and_the_arrow_is_solid_only_with_the_focus()
     {
         using var temp = new TempFolder();
         temp.AddFile("a.txt", 1, Modified);
@@ -81,9 +81,16 @@ public sealed class FileListViewDrawTests
             [view],
             () => view.Open(temp.Root),
             () => view.SetFocus(),
-            () => Host.Key(view, Key.CursorDown));
+            () => Host.Key(view, Key.CursorDown),
+            () => view.CanFocus = false);
 
-        Assert.Equal(SelectionColors.OnOwnColor(NameColour(app, screens[^1]), TextStyle.Bold, dimmed: false), screens[^1].At("b.txt"));
+        Color band = ListRowStyle.CursorBand(screens[^1].Normal, app.Driver!.DefaultAttribute);
+        foreach ((TerminalScreen screen, string arrow) in new[] { (screens[^2], "►"), (screens[^1], ">") })
+        {
+            Assert.Equal(new Terminal.Gui.Drawing.Attribute(NameColour(app, screen), band, TextStyle.Bold), screen.At("b.txt"));
+            Assert.StartsWith(arrow + " b.txt", screen.Text(2));
+            Assert.Equal(ListRowStyle.Arrow(band), screen.Cells[2][0].Attribute);
+        }
     }
 
     [Fact]
@@ -206,7 +213,7 @@ public sealed class FileListViewDrawTests
     }
 
     [Fact]
-    public void On_the_focused_cursor_row_the_extension_is_a_block_of_its_category_colour()
+    public void On_the_cursor_row_the_extension_keeps_its_category_colour_on_the_band()
     {
         using var temp = new TempFolder();
         temp.AddFile("aaa.txt", 1, Modified);
@@ -224,8 +231,9 @@ public sealed class FileListViewDrawTests
             () => Host.Key(view, Key.CursorDown));
 
         TerminalScreen screen = screens[^1];
-        Assert.Equal(SelectionColors.OnOwnColor(CategoryColour(app, screen, FileCategory.Code), TextStyle.Bold, dimmed: false), screen.At(".cs"));
-        Assert.Equal(SelectionColors.OnOwnColor(NameColour(app, screen), TextStyle.Bold, dimmed: false), screen.At("zebra"));
+        Color band = ListRowStyle.CursorBand(screen.Normal, app.Driver!.DefaultAttribute);
+        Assert.Equal(new Terminal.Gui.Drawing.Attribute(CategoryColour(app, screen, FileCategory.Code), band, TextStyle.Bold), screen.At(".cs"));
+        Assert.Equal(new Terminal.Gui.Drawing.Attribute(NameColour(app, screen), band, TextStyle.Bold), screen.At("zebra"));
     }
 
     [Fact]
@@ -301,7 +309,7 @@ public sealed class FileListViewDrawTests
     }
 
     [Fact]
-    public void Odd_rows_are_striped_and_the_cursor_row_keeps_the_background_of_its_row()
+    public void Odd_rows_are_striped_and_the_cursor_row_has_a_band_of_its_own_across_it()
     {
         using var temp = new TempFolder();
         temp.AddFile("a.txt", 1, Modified);
@@ -313,7 +321,10 @@ public sealed class FileListViewDrawTests
         TerminalScreen screen = Host.Run(app, 80, 12, [view], () => view.Open(temp.Root))[^1];
 
         Color stripe = RowStripe.For(screen.Normal, app.Driver!.DefaultAttribute);
-        Assert.Equal(screen.Normal.Background, screen.Cells[1][30].Attribute.Background);
+        Color band = ListRowStyle.CursorBand(screen.Normal, app.Driver.DefaultAttribute);
+        Assert.All(new[] { 0, 1, 2, 30, 79 }, x => Assert.Equal(band, screen.Cells[1][x].Attribute.Background));
+        Assert.NotEqual(stripe, band);
+        Assert.NotEqual(screen.Normal.Background, band);
         Assert.Equal(stripe, screen.Cells[2][30].Attribute.Background);
         Assert.Equal(screen.Normal.Background, screen.Cells[3][30].Attribute.Background);
         Assert.NotEqual(stripe, screen.Normal.Background);
@@ -363,7 +374,7 @@ public sealed class FileListViewDrawTests
         TerminalScreen screen = Host.Run(app, 80, 12, [view])[0];
 
         // The list is full: the last entry is on the last row.
-        Assert.StartsWith("> f38.txt", screen.Text(10));
+        Assert.StartsWith("► f38.txt", screen.Text(10));
         Assert.Contains("f39.txt", screen.Text(11));
     }
 
@@ -522,7 +533,7 @@ public sealed class FileListViewDrawTests
 
         TerminalScreen screen = Host.Run(app, 80, 12, [view], () => view.Open(temp.Root))[^1];
 
-        Assert.StartsWith("> docs ", screen.Text(1));
+        Assert.StartsWith("► docs ", screen.Text(1));
         Assert.StartsWith("  other ", screen.Text(2));
         Assert.StartsWith("  a.txt ", screen.Text(3));
         Assert.Equal(PickerColors.FolderName(screen.Normal.Background, app.Driver!.DefaultAttribute), screen.At("other").Foreground);
