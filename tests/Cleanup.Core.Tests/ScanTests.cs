@@ -81,8 +81,13 @@ public class ScanTests
 
         CleanupScanResult result = CleanupScan.Run(settings, world.Env(), new CleanupProgress(), CancellationToken.None);
 
-        Assert.DoesNotContain(result.Categories, category => category.Id == "npmCache");
-        Assert.Equal(CleanupCategories.All.Count - 1, result.Categories.Count);
+        // Every other category that exists on the scanned system, which not all of them do.
+        string[] others = CleanupCategories.All
+            .Where(category => category.Platforms.Contains(world.Platform.Kind) && category.Id != "npmCache")
+            .Select(category => category.Id)
+            .ToArray();
+        Assert.NotEmpty(others);
+        Assert.Equal(others, result.Categories.Select(category => category.Id));
     }
 
     [Fact]

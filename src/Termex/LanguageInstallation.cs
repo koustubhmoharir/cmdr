@@ -1,3 +1,4 @@
+using Shared.Core;
 using Shared.Tui;
 using Termex.Lsp;
 
@@ -47,11 +48,17 @@ internal sealed partial class LanguageController
         });
     }
 
+    // Run by sudo, termex installs as the user whose folder the server goes to. Null when termex is not root, or the folder is root's own.
+    internal static InstallUser? UserOf(ServerInstall plan) =>
+        OperatingSystem.IsLinux() && FolderUser.Of(plan.DirectoryPath) is { } user
+            ? new InstallUser(user.Name, user.Home, user.MakeFolder, user.GiveFolder)
+            : null;
+
     private async Task Install(CodeDocument doc, ServerInstall plan, CancellationTokenSource cancellation, Action retry)
     {
         int interaction = doc.Interaction;
         Exception? failure = null;
-        try { await Task.Run(() => plan.RunAsync(cancellation.Token)).ConfigureAwait(false); }
+        try { await Task.Run(() => plan.RunAsync(cancellation.Token, UserOf(plan))).ConfigureAwait(false); }
         catch (Exception ex) { failure = ex; }
         Post(() =>
         {

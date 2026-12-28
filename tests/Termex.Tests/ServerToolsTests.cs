@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Termex.Lsp;
 using Shared.Core;
 using Shared.Tui;
@@ -130,6 +131,46 @@ public class ServerToolsTests
         Assert.Contains("failed", error.Message);
         Assert.True(File.Exists(Path.Combine(directory, "package.json")));
     }
+    [Fact]
+    public async Task InstallByRootRunsAsTheUserOfTheFolder()
+    {
+        // Runs only as root with a folder of somebody else, so an ordinary test run returns here.
+        if (!OperatingSystem.IsLinux() || !Environment.IsPrivilegedProcess || Environment.GetEnvironmentVariable("SUDO_UID") is not { } uid) return;
+        using var s = new Scope();
+        string executable = s.Command("fake", "#!/bin/sh\n/usr/bin/id -u > ran\necho \"$HOME\" > home\n/bin/mkdir -p sub && /bin/touch sub/file\n");
+        Process.Start("/bin/chown", ["-R", uid, s.Root])!.WaitForExit();
+        File.SetUnixFileMode(s.Root, (UnixFileMode)0x1ED);
+        var install = new ServerInstall(Path.Combine(s.Root, "a", "b", "install"), executable, [], JavaScript: true);
+
+        var user = LanguageController.UserOf(install);
+        Assert.NotNull(user);
+        await install.RunAsync(CancellationToken.None, user);
+
+        Assert.Equal(uid, File.ReadAllText(Path.Combine(install.DirectoryPath, "ran")).Trim());
+        Assert.Equal(user.Home, File.ReadAllText(Path.Combine(install.DirectoryPath, "home")).Trim());
+        using var find = Process.Start(new ProcessStartInfo("/usr/bin/find", [Path.Combine(s.Root, "a"), "-uid", "0"]) { RedirectStandardOutput = true })!;
+        Assert.Equal("", await find.StandardOutput.ReadToEndAsync());
+    }
+
+    [Fact]
+    public async Task InstallForAUserPreparesTheFolderBeforeItIsGivenAway()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var s = new Scope();
+        string directory = Path.Combine(s.Root, "install");
+        var steps = new List<string>();
+        var user = new InstallUser(Environment.UserName, s.Root,
+            folder => { steps.Add("make"); Directory.CreateDirectory(folder); },
+            folder => steps.Add(File.Exists(Path.Combine(folder, "package.json")) ? "give" : "give too early"));
+        string executable = s.Command("fake");
+
+        // Only root may start a program as another user, so elsewhere the start is refused, after the folder was prepared.
+        try { await new ServerInstall(directory, executable, [], JavaScript: true).RunAsync(CancellationToken.None, user); }
+        catch (System.ComponentModel.Win32Exception) { }
+
+        Assert.Equal(["make", "give"], steps);
+    }
+
     [Theory]
     [InlineData("go", "go", "gopls", "v0.25.0")]
     [InlineData("cs", "dotnet", "roslyn-language-server", "5.13.0-1.26514.10")]

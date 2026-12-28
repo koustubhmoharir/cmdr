@@ -673,7 +673,9 @@ and **Install**. Check the displayed command and destination. Install runs the
 package manager as your account in a versioned directory under `tools` beside
 termex's [settings.json](#columns-and-formats). Esc in the initiating tab cancels
 the install. No sudo, administrator prompt, global package install or changes to
-the project's dependencies are needed. Project trust is a separate decision.
+the project's dependencies are needed. When termex itself runs by sudo on Linux,
+the package manager runs as the user whose folder the destination is in, not as
+root. Project trust is a separate decision.
 Install the prerequisite SDK or package manager yourself if it is missing.
 An explicit executable or argument list disables automatic installation.
 
