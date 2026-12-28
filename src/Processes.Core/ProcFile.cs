@@ -1,0 +1,234 @@
+using System.Buffers.Text;
+using System.Text;
+
+namespace Processes.Core;
+
+/// <summary>Parses the files of /proc. All of it is pure: bytes in, a value out, and no input makes it throw.</summary>
+internal static class ProcFile
+{
+    /// <summary>The most characters of a command line that are kept.</summary>
+    internal const int MaxCommandLine = 32768;
+
+    /// <summary>What is used of /proc/PID/stat. The times are in clock ticks.</summary>
+    internal readonly record struct Stat(string Name, char State, int ParentPid, long Flags, long CpuTicks, int Threads, long StartTicks);
+
+    /// <summary>
+    /// Parses /proc/PID/stat, or returns null when it is not one. The name is between the first '(' and the last ')', as it can
+    /// hold parentheses, spaces and line breaks itself.
+    /// </summary>
+    internal static Stat? ParseStat(ReadOnlySpan<byte> text)
+    {
+        int open = text.IndexOf((byte)'(');
+        int close = text.LastIndexOf((byte)')');
+        if (open < 0 || close < open)
+            return null;
+
+        var rest = text[(close + 1)..];
+        char state = ' ';
+        long parent = 0, flags = 0, user = 0, system = 0, threads = 0, start = 0;
+
+        // The state is field 3, and the last one needed is the start time, field 22.
+        for (int field = 3; field <= 22; field++)
+        {
+            var token = NextToken(ref rest);
+            if (token.IsEmpty)
+                return null;
+
+            bool valid = field switch
+            {
+                4 => TryNumber(token, out parent),
+                9 => TryNumber(token, out flags),
+                14 => TryNumber(token, out user),
+                15 => TryNumber(token, out system),
+                20 => TryNumber(token, out threads),
+                22 => TryNumber(token, out start),
+                _ => true,
+            };
+            if (!valid)
+                return null;
+            if (field == 3)
+                state = (char)token[0];
+        }
+
+        string name = Encoding.UTF8.GetString(text[(open + 1)..close]);
+        return new Stat(name, state, (int)parent, flags, user + system, (int)threads, start);
+    }
+
+    /// <summary>The bytes of resident memory that is not shared, from /proc/PID/statm, never below 0.</summary>
+    internal static long ParseStatm(ReadOnlySpan<byte> text, long pageSize)
+    {
+        NextToken(ref text);
+        if (!TryNumber(NextToken(ref text), out long resident) || !TryNumber(NextToken(ref text), out long shared))
+            return 0;
+
+        return Math.Max(0, resident - shared) * pageSize;
+    }
+
+    /// <summary>
+    /// The arguments in /proc/PID/cmdline, or null when there are none. Trailing NULs are dropped, and at most
+    /// <see cref="MaxCommandLine"/> characters are kept in total.
+    /// </summary>
+    internal static IReadOnlyList<string>? ParseCmdline(ReadOnlySpan<byte> text)
+    {
+        text = text.TrimEnd((byte)0);
+        if (text.IsEmpty)
+            return null;
+
+        var arguments = new List<string>();
+        int left = MaxCommandLine;
+        while (left > 0)
+        {
+            int end = text.IndexOf((byte)0);
+            var part = end < 0 ? text : text[..end];
+
+            // A character takes at most 4 bytes, so this is enough to fill what is left.
+            string argument = Encoding.UTF8.GetString(part[..Math.Min(part.Length, (left + 1) * 4)]);
+            if (argument.Length > left)
+                argument = argument[..(char.IsHighSurrogate(argument[left - 1]) ? left - 1 : left)];
+
+            arguments.Add(argument);
+            left -= argument.Length;
+            if (end < 0)
+                break;
+            text = text[(end + 1)..];
+        }
+
+        return arguments;
+    }
+
+    /// <summary>The effective user id, the second number of the "Uid:" line of /proc/PID/status.</summary>
+    internal static uint? ParseUid(ReadOnlySpan<byte> text)
+    {
+        var line = FindLine(text, "Uid:"u8);
+        NextToken(ref line);
+        return TryNumber(NextToken(ref line), out long uid) && uid is >= 0 and <= uint.MaxValue ? (uint)uid : null;
+    }
+
+    /// <summary>The bytes read plus written, from /proc/PID/io, or null when either line is missing.</summary>
+    internal static long? ParseIo(ReadOnlySpan<byte> text)
+    {
+        var read = FindLine(text, "read_bytes:"u8);
+        var written = FindLine(text, "write_bytes:"u8);
+        return TryNumber(NextToken(ref read), out long r) && TryNumber(NextToken(ref written), out long w) ? r + w : null;
+    }
+
+    /// <summary>A value of /proc/meminfo in bytes, or 0. The name includes the colon.</summary>
+    internal static long ParseMemory(ReadOnlySpan<byte> text, ReadOnlySpan<byte> name)
+    {
+        var line = FindLine(text, name);
+        return TryNumber(NextToken(ref line), out long kilobytes) ? kilobytes * 1024 : 0;
+    }
+
+    /// <summary>The boot time, in seconds since 1970, and the number of "cpuN" lines of /proc/stat.</summary>
+    internal static (long? BootTime, int Processors) ParseSystemStat(ReadOnlySpan<byte> text)
+    {
+        long? boot = null;
+        int processors = 0;
+        while (!text.IsEmpty)
+        {
+            var line = NextLine(ref text);
+            if (line.StartsWith("cpu"u8) && line.Length > 3 && char.IsAsciiDigit((char)line[3]))
+            {
+                processors++;
+            }
+            else if (line.StartsWith("btime "u8))
+            {
+                var rest = line[6..];
+                if (TryNumber(NextToken(ref rest), out long seconds))
+                    boot = seconds;
+            }
+        }
+
+        return (boot, processors);
+    }
+
+    /// <summary>
+    /// The service of /proc/PID/cgroup: the last part of the path that ends in ".service", without the suffix. It is taken from
+    /// the "0::" line, else from the name=systemd line. The "user@" service holds a whole session and gives null.
+    /// </summary>
+    internal static string? ParseService(ReadOnlySpan<byte> text)
+    {
+        ReadOnlySpan<byte> unified = default, named = default;
+        while (!text.IsEmpty)
+        {
+            var line = NextLine(ref text);
+            if (line.StartsWith("0::"u8))
+                unified = line[3..];
+            else if (line.IndexOf(":name=systemd:"u8) is var at && at >= 0)
+                named = line[(at + ":name=systemd:"u8.Length)..];
+        }
+
+        var path = unified.IsEmpty ? named : unified;
+        while (!path.IsEmpty)
+        {
+            int slash = path.LastIndexOf((byte)'/');
+            var part = path[(slash + 1)..];
+            if (part.EndsWith(".service"u8))
+                return part.StartsWith("user@"u8) ? null : Encoding.UTF8.GetString(part[..^".service"u8.Length]);
+            path = slash < 0 ? default : path[..slash];
+        }
+
+        return null;
+    }
+
+    /// <summary>Adds the listening sockets of a net/tcp or net/tcp6 table, as inode and port.</summary>
+    internal static void ParseListening(ReadOnlySpan<byte> text, Dictionary<long, int> ports)
+    {
+        NextLine(ref text);
+        while (!text.IsEmpty)
+        {
+            var line = NextLine(ref text);
+            NextToken(ref line);
+            var local = NextToken(ref line);
+            NextToken(ref line);
+            if (!NextToken(ref line).SequenceEqual("0A"u8))
+                continue;
+
+            // tx_queue:rx_queue, tr:tm->when, retrnsmt, uid and timeout come before the inode.
+            for (int i = 0; i < 5; i++)
+                NextToken(ref line);
+
+            var hex = local[(local.LastIndexOf((byte)':') + 1)..];
+            if (Utf8Parser.TryParse(hex, out int port, out int used, 'X') && used == hex.Length && TryNumber(NextToken(ref line), out long inode) && inode > 0)
+                ports[inode] = port;
+        }
+    }
+
+    /// <summary>The inode of a "socket:[N]" link target, or null when it is something else.</summary>
+    internal static long? ParseSocket(string target) =>
+        target.StartsWith("socket:[", StringComparison.Ordinal) && target.EndsWith(']')
+        && long.TryParse(target.AsSpan(8, target.Length - 9), out long inode) ? inode : null;
+
+    private static ReadOnlySpan<byte> NextLine(scoped ref ReadOnlySpan<byte> text)
+    {
+        int end = text.IndexOf((byte)'\n');
+        var line = end < 0 ? text : text[..end];
+        text = end < 0 ? default : text[(end + 1)..];
+        return line;
+    }
+
+    // The rest of the first line that starts with the name, or empty.
+    private static ReadOnlySpan<byte> FindLine(ReadOnlySpan<byte> text, ReadOnlySpan<byte> name)
+    {
+        while (!text.IsEmpty)
+        {
+            var line = NextLine(ref text);
+            if (line.StartsWith(name))
+                return line[name.Length..];
+        }
+
+        return default;
+    }
+
+    private static ReadOnlySpan<byte> NextToken(scoped ref ReadOnlySpan<byte> text)
+    {
+        text = text.TrimStart(" \t\n"u8);
+        int end = text.IndexOfAny(" \t\n"u8);
+        var token = end < 0 ? text : text[..end];
+        text = text[token.Length..];
+        return token;
+    }
+
+    private static bool TryNumber(ReadOnlySpan<byte> token, out long value) =>
+        Utf8Parser.TryParse(token, out value, out int used) && used == token.Length && used > 0;
+}
