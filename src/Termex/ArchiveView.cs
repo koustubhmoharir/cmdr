@@ -141,9 +141,11 @@ internal sealed partial class ArchiveView : View
 
     /// <summary>Shows that the archive is being read for the first time. A list is shown once it is read.</summary>
     /// <param name="name">The name of the archive's file, which the reading names.</param>
-    internal void ShowReading(string name)
+    /// <param name="percent">How much of it is read, or null while that is not known.</param>
+    internal void ShowReading(string name, int? percent)
     {
-        _notice.Set([($"Reading {name}…", ArchiveTone.Plain)]);
+        string read = percent is { } value ? $" {value}%" : string.Empty;
+        _notice.Set([($"Reading {name}…{read}", ArchiveTone.Plain)]);
         _notice.Visible = true;
         UpdateStatus();
     }

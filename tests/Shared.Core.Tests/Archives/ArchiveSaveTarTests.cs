@@ -5,6 +5,21 @@ using Shared.Core.Tests.Files;
 
 namespace Shared.Core.Tests.Archives;
 
+/// <summary>A save for a test that only follows the bytes that are written, and not the check after them.</summary>
+internal static class WritingProgress
+{
+    public static ArchiveSaveResult Run(this ArchiveSave save, Action<long, long>? progress, CancellationToken token) =>
+        save.Run(
+            value =>
+            {
+                if (!value.Checking)
+                {
+                    progress?.Invoke(value.Done, value.Total);
+                }
+            },
+            token);
+}
+
 /// <summary>
 /// Saving a tar and a tar.gz: the same kinds of change as for zip, the entries that are kept keep their blocks, a hard link to a dropped file
 /// becomes a file with its old content, and the end of the tar is always written.
@@ -63,12 +78,107 @@ public class ArchiveSaveTarTests
 
         using ArchiveDocument reopened = ArchiveDocument.Open(archive, default, work.At("spill"));
         Assert.Empty(Trees.Lines(reopened.Listing));
-        if (!gzip)
-        {
-            byte[] bytes = File.ReadAllBytes(archive);
-            Assert.True(bytes.Length >= 1024);
-            Assert.All(bytes.AsSpan(bytes.Length - 1024).ToArray(), b => Assert.Equal(0, b));
-        }
+        byte[] bytes = gzip ? Unpacked(archive) : File.ReadAllBytes(archive);
+        Assert.True(bytes.Length >= 1024);
+        Assert.All(bytes.AsSpan(bytes.Length - 1024).ToArray(), b => Assert.Equal(0, b));
+    }
+
+    [Fact]
+    public void TarGz_ReportsTheCompressionThenTheCheckOnceAndMakesNoPlainTar()
+    {
+        using var work = new Work();
+        string archive = work.At("in/big.tar.gz");
+        new TarBuilder().Bytes("a.bin", Noise(300_000, 1)).Bytes("b.bin", Noise(300_000, 2)).File("drop.txt", "drop").WriteTo(archive, gzip: true);
+        Directory.CreateDirectory(work.At("src"));
+        File.WriteAllBytes(work.At("src/c.bin"), Noise(300_000, 3));
+        using ArchiveDocument document = ArchiveDocument.Open(archive, default, work.At("spill"));
+        document.Delete(["drop.txt"]);
+        document.Add(string.Empty, ArchiveAddition.Read([work.At("src/c.bin")], default));
+        var reports = new List<ArchiveSaveProgress>();
+        var besideTheNewFile = new HashSet<string>();
+        int entriesAtTheCheck = 0;
+
+        using ArchiveSave save = document.BeginSave();
+        using ArchiveSaveResult result = save.Run(
+            value =>
+            {
+                reports.Add(value);
+                string[] written = Directory.GetFiles(work.At("spill"), "new-archive.tar.gz", SearchOption.AllDirectories);
+                foreach (string file in Directory.GetFiles(Path.GetDirectoryName(Assert.Single(written))!))
+                {
+                    besideTheNewFile.Add(Path.GetFileName(file));
+                }
+
+                if (value.Checking)
+                {
+                    // The new file is complete when the check is reported, so it reads to its end.
+                    using var tar = new TarReader(new MemoryStream(Unpacked(written[0])));
+                    while (tar.GetNextEntry() is not null)
+                    {
+                        entriesAtTheCheck++;
+                    }
+                }
+            },
+            default);
+
+        Assert.Equal(["lock", "new-archive.tar.gz"], besideTheNewFile.Order(StringComparer.Ordinal));
+        Assert.Equal(3, entriesAtTheCheck);
+        Assert.True(reports[^1].Checking);
+        ArchiveSaveProgress[] writing = reports.SkipLast(1).ToArray();
+        Assert.All(writing, value => Assert.False(value.Checking));
+        Assert.True(writing.Length > 3);
+        Assert.Single(writing.Select(value => value.Total).Distinct());
+        Assert.All(writing.Zip(writing.Skip(1)), pair => Assert.True(pair.First.Done < pair.Second.Done));
+        Assert.Equal(writing[^1].Total, writing[^1].Done);
+    }
+
+    [Fact]
+    public void TarGz_CancelDuringTheCompression_KeepsTheOldArchive() => Cancelled(value => !value.Checking);
+
+    [Fact]
+    public void TarGz_CancelDuringTheCheck_KeepsTheOldArchive() => Cancelled(value => value.Checking);
+
+    private static void Cancelled(Func<ArchiveSaveProgress, bool> when)
+    {
+        using var work = new Work();
+        string archive = work.At("in/big.tar.gz");
+        new TarBuilder().Bytes("a.bin", Noise(300_000, 1)).File("drop.txt", "drop").WriteTo(archive, gzip: true);
+        byte[] before = File.ReadAllBytes(archive);
+        using ArchiveDocument document = ArchiveDocument.Open(archive, default, work.At("spill"));
+        document.Delete(["drop.txt"]);
+        using var cancel = new CancellationTokenSource();
+
+        using ArchiveSave save = document.BeginSave();
+        Assert.ThrowsAny<OperationCanceledException>(() => save.Run(
+            value =>
+            {
+                if (when(value))
+                {
+                    cancel.Cancel();
+                }
+            },
+            cancel.Token));
+
+        Assert.Equal(before, File.ReadAllBytes(archive));
+        // Only the folder of the opened archive is left.
+        Assert.Single(Directory.GetDirectories(work.At("spill")));
+        Assert.True(document.IsDirty);
+    }
+
+    // Content that does not compress, so that it takes several reads and writes.
+    private static byte[] Noise(int length, int seed)
+    {
+        var bytes = new byte[length];
+        new Random(seed).NextBytes(bytes);
+        return bytes;
+    }
+
+    private static byte[] Unpacked(string path)
+    {
+        using var gzip = new System.IO.Compression.GZipStream(File.OpenRead(path), System.IO.Compression.CompressionMode.Decompress);
+        using var bytes = new MemoryStream();
+        gzip.CopyTo(bytes);
+        return bytes.ToArray();
     }
 
     [Fact]

@@ -57,9 +57,10 @@ internal sealed class ArchiveStore
     /// <param name="filePath">The archive's file.</param>
     /// <param name="cancellation">Stops the unpacking.</param>
     /// <param name="spillParent">The folder for the temporary folder, or null for <see cref="ArchiveSpillFolder.DefaultParent"/>.</param>
+    /// <param name="progress">Reports how much of a compressed tar is unpacked, in bytes of the file, or null. Other formats report nothing.</param>
     /// <exception cref="ArchiveException">The file is not an archive that termex reads, or it is damaged.</exception>
     /// <exception cref="IOException">The file or the temporary folder cannot be read or written.</exception>
-    internal static ArchiveStore Open(string filePath, CancellationToken cancellation, string? spillParent)
+    internal static ArchiveStore Open(string filePath, CancellationToken cancellation, string? spillParent, Action<long, long>? progress = null)
     {
         ArchiveStamp stamp = StampOf(filePath) ?? throw new FileNotFoundException($"'{System.IO.Path.GetFileName(filePath)}' is not there.", filePath);
         ArchiveFormat format = ArchiveOpener.Detect(filePath);
@@ -73,7 +74,7 @@ internal sealed class ArchiveStore
         try
         {
             string tar = System.IO.Path.Join(spill.Folder, "archive.tar");
-            ArchiveOpener.WriteTar(format, filePath, tar, cancellation);
+            ArchiveOpener.WriteTar(format, filePath, tar, cancellation, progress);
             return new ArchiveStore(filePath, format, tar, stamp, spill, parent);
         }
         catch

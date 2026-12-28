@@ -8,14 +8,24 @@ internal sealed class ArchiveFile : Stream
 {
     private readonly FileStream _file;
     private readonly CancellationToken _cancellation;
+    private readonly Action<long, long>? _progress;
+    private readonly long _length;
+
+    // The furthest byte that was read. A reader may seek back and read again, so the reads are not added up.
+    private long _reached;
 
     /// <summary>Opens the file for reading. It may be read and deleted by others while it is open.</summary>
-    internal ArchiveFile(string path, CancellationToken cancellation)
+    /// <param name="path">The file.</param>
+    /// <param name="cancellation">Stops the reads.</param>
+    /// <param name="progress">Is told how far into the file the reads are, and its length when it was opened, or null.</param>
+    internal ArchiveFile(string path, CancellationToken cancellation, Action<long, long>? progress = null)
     {
         _cancellation = cancellation;
+        _progress = progress;
         try
         {
             _file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            _length = progress is null ? 0 : _file.Length;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -47,7 +57,7 @@ internal sealed class ArchiveFile : Stream
         _cancellation.ThrowIfCancellationRequested();
         try
         {
-            return _file.Read(buffer, offset, count);
+            return Reached(_file.Read(buffer, offset, count));
         }
         catch (IOException ex)
         {
@@ -60,12 +70,30 @@ internal sealed class ArchiveFile : Stream
         _cancellation.ThrowIfCancellationRequested();
         try
         {
-            return _file.Read(buffer);
+            return Reached(_file.Read(buffer));
         }
         catch (IOException ex)
         {
             throw new ArchiveFileException($"The archive file cannot be read: {ex.Message}", ex);
         }
+    }
+
+    // Reports a read that got further than any before. A file that grew since it was opened does not take it past its length.
+    private int Reached(int read)
+    {
+        if (_progress is null)
+        {
+            return read;
+        }
+
+        long at = Math.Min(_file.Position, _length);
+        if (at > _reached)
+        {
+            _reached = at;
+            _progress(at, _length);
+        }
+
+        return read;
     }
 
     public override long Seek(long offset, SeekOrigin origin)

@@ -49,6 +49,12 @@ internal sealed class ArchiveDrops(IEnumerable<string> paths)
 }
 
 /// <summary>
+/// How far a save is. While <paramref name="Checking"/> is false the new archive is written, and <paramref name="Done"/> of
+/// <paramref name="Total"/> bytes of content are in it. Then it is read back, which has no measure, so both are zero.
+/// </summary>
+public readonly record struct ArchiveSaveProgress(bool Checking, long Done, long Total);
+
+/// <summary>
 /// The blocking part of a save. It is made on the UI thread from the document's state, and run on a worker thread. It holds the archive open
 /// until it is disposed, so the snapshot stays readable. Nothing is changed in the archive until <see cref="Run"/> has checked the new file.
 /// </summary>
@@ -75,13 +81,15 @@ public sealed class ArchiveSave : IDisposable
     /// replaced, when it has not changed on disk. It blocks, so it runs on a worker thread. The result is adopted by the document on its own
     /// thread; a result that is not adopted is disposed.
     /// </summary>
-    /// <param name="progress">Reports the bytes done and the bytes expected, or null.</param>
+    /// <param name="progress">
+    /// Reports the writing, and once that the check has begun, or null. It is called on this thread, very often while writing.
+    /// </param>
     /// <param name="cancellation">Stops the save. A cancel before the replacement changes nothing.</param>
     /// <exception cref="ArchiveChangedException">The archive changed on disk since it was opened, so it must be refreshed first.</exception>
     /// <exception cref="ArchiveException">The new archive does not hold what was expected, or a file that is added cannot be read.</exception>
     /// <exception cref="OperationCanceledException">The save was cancelled.</exception>
     /// <exception cref="IOException">The archive or the temporary folder cannot be written.</exception>
-    public ArchiveSaveResult Run(Action<long, long>? progress, CancellationToken cancellation)
+    public ArchiveSaveResult Run(Action<ArchiveSaveProgress>? progress, CancellationToken cancellation)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         return ArchiveSaver.Save(_owner, _store, _baseListing, _edits, _generation, progress, cancellation);
@@ -201,7 +209,7 @@ internal static class ArchiveSaver
         ArchiveListing baseListing,
         ArchiveEdits edits,
         int generation,
-        Action<long, long>? progress,
+        Action<ArchiveSaveProgress>? progress,
         CancellationToken cancellation)
     {
         RequireUnchanged(store);
@@ -215,13 +223,19 @@ internal static class ArchiveSaver
         try
         {
             string written = Path.Join(folder.Folder, "new-archive" + ExtensionOf(store.Format));
-            Write(store, drops, keys => AddedItems(current, expected, keys), folder.Folder, written, progress, cancellation);
+            Action<long, long>? writing = progress is null ? null : (done, total) => progress(new ArchiveSaveProgress(false, done, total));
+            Write(store, drops, keys => AddedItems(current, expected, keys), written, writing, cancellation);
 
+            // The new file is complete and closed here. Reading it back takes as long as the archive is large, so it is told apart.
+            progress?.Invoke(new ArchiveSaveProgress(true, 0, 0));
             verified = ArchiveStore.Open(written, cancellation, store.SpillParent);
             ArchiveListing saved = ArchiveListing.Build(verified, cancellation);
             RequireSameTree(expected, saved, store.FileName);
 
             RequireUnchanged(store);
+
+            // A cancel that came during the check, after its last read, still changes nothing.
+            cancellation.ThrowIfCancellationRequested();
             AtomicFile.WriteExact(store.FilePath, stream =>
             {
                 using var source = new FileStream(written, FileMode.Open, FileAccess.Read, FileShare.Read);
@@ -247,7 +261,6 @@ internal static class ArchiveSaver
         ArchiveStore store,
         ArchiveDrops drops,
         Func<IReadOnlySet<string>, IReadOnlyList<ArchiveAddedItem>> addedFor,
-        string folder,
         string written,
         Action<long, long>? progress,
         CancellationToken cancellation)
@@ -274,18 +287,19 @@ internal static class ArchiveSaver
             }
 
             case ArchiveFormat.Tar:
-            {
-                TarLayout layout = ReadLayoutOrFail(() => TarLayout.Read(store.WorkingPath));
-                TarRewriter.Write(store.WorkingPath, layout, drops, addedFor, written, progress, cancellation);
-                return;
-            }
-
             case ArchiveFormat.TarGzip:
             {
                 TarLayout layout = ReadLayoutOrFail(() => TarLayout.Read(store.WorkingPath));
-                string plain = Path.Join(folder, "plain.tar");
-                TarRewriter.Write(store.WorkingPath, layout, drops, addedFor, plain, progress, cancellation);
-                TarRewriter.Gzip(plain, written, cancellation);
+                using var output = new FileStream(written, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                if (store.Format == ArchiveFormat.Tar)
+                {
+                    TarRewriter.Write(store.WorkingPath, layout, drops, addedFor, output, progress, cancellation);
+                    return;
+                }
+
+                // The tar is compressed as it is written, so that the progress is true for the compression too.
+                using var gzip = new GZipStream(output, CompressionLevel.Optimal);
+                TarRewriter.Write(store.WorkingPath, layout, drops, addedFor, gzip, progress, cancellation);
                 return;
             }
 

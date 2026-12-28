@@ -59,16 +59,21 @@ public sealed class ArchiveDocument : IDisposable
     /// </summary>
     /// <param name="path">The archive's file.</param>
     /// <param name="cancellation">Stops the reading.</param>
+    /// <param name="progress">
+    /// Is told the bytes read of the compressed file and its length while a compressed tar is unpacked, or null. It is called on this thread.
+    /// Other formats report nothing.
+    /// </param>
     /// <exception cref="ArchiveException">The file is not an archive that termex reads, it is damaged, or it is protected by a password.</exception>
     /// <exception cref="OperationCanceledException">The reading was cancelled.</exception>
     /// <exception cref="IOException">The file or the temporary folder cannot be read or written.</exception>
-    public static ArchiveDocument Open(string path, CancellationToken cancellation) => Open(path, cancellation, spillParent: null);
+    public static ArchiveDocument Open(string path, CancellationToken cancellation, Action<long, long>? progress = null) =>
+        Open(path, cancellation, spillParent: null, progress);
 
     /// <summary>The open with the temporary folder's parent given, so that a test can use its own folder.</summary>
-    internal static ArchiveDocument Open(string path, CancellationToken cancellation, string? spillParent)
+    internal static ArchiveDocument Open(string path, CancellationToken cancellation, string? spillParent, Action<long, long>? progress = null)
     {
         ArgumentNullException.ThrowIfNull(path);
-        ArchiveStore store = ArchiveStore.Open(path, cancellation, spillParent);
+        ArchiveStore store = ArchiveStore.Open(path, cancellation, spillParent, progress);
         try
         {
             ArchiveListing listing = ArchiveListing.Build(store, cancellation);
@@ -442,9 +447,9 @@ public sealed class ArchiveRefresh
     /// <exception cref="ArchiveException">The file is not an archive that termex reads now, or it is damaged.</exception>
     /// <exception cref="OperationCanceledException">The reading was cancelled.</exception>
     /// <exception cref="IOException">The file cannot be read.</exception>
-    public ArchiveRefreshResult Run(CancellationToken cancellation)
+    public ArchiveRefreshResult Run(CancellationToken cancellation, Action<long, long>? progress = null)
     {
-        ArchiveStore store = ArchiveStore.Open(_path, cancellation, _spillParent);
+        ArchiveStore store = ArchiveStore.Open(_path, cancellation, _spillParent, progress);
         try
         {
             ArchiveListing listing = ArchiveListing.Build(store, cancellation);

@@ -172,7 +172,14 @@ public sealed class ArchiveTabTests : IDisposable
 
     // Runs the steps on the UI loop of a workspace over a new folder, which setup fills. The archive and the text factories are the real ones. The
     // prompts answer by default unless the test asks for the real conflict question.
-    internal static void Run(Action<string> setup, Func<Context, IEnumerable<bool>> steps, JobFunc? job = null, bool realConflicts = false, int width = 100, int height = 30)
+    internal static void Run(
+        Action<string> setup,
+        Func<Context, IEnumerable<bool>> steps,
+        JobFunc? job = null,
+        bool realConflicts = false,
+        int width = 100,
+        int height = 30,
+        Action<ArchiveEditorFactory>? configure = null)
     {
         string parent = Path.Combine(Path.GetTempPath(), $"termex-archive-{Guid.NewGuid():N}");
         string root = Path.Combine(parent, "docs");
@@ -185,7 +192,9 @@ public sealed class ArchiveTabTests : IDisposable
             app.Init("ansi");
             app.Driver!.SetScreenSize(width, height);
             var text = new TextEditorFactory();
-            using var workspace = new Workspace(app, [new ArchiveEditorFactory(text.Display), text], root, null, job);
+            var archives = new ArchiveEditorFactory(text.Display);
+            configure?.Invoke(archives);
+            using var workspace = new Workspace(app, [archives, text], root, null, job);
             var context = new Context { App = app, Workspace = workspace, Root = root, Parent = parent };
             workspace.ReportError = context.Errors.Add;
             workspace.WriteRaw = _ => { };

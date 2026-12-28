@@ -152,7 +152,7 @@ do not depend on positions in the archive, so when the archive changed on disk t
 check them before saving.
 
 **Saving**
-1. The new archive is written in the temporary folder.
+1. The new archive is written in the temporary folder. A tar.gz is compressed as it is written, so the progress is that of the compression.
 2. It is read back and compared with what the tab shows: names, kinds and sizes.
 3. It replaces the archive with `AtomicFile`, as the editors save: written beside it, then swapped, keeping owner, mode and links.
 
@@ -173,3 +173,5 @@ check them before saving.
 - Keys: Space, Right, Enter, Backspace, Alt+S, Ctrl+F and F5 as in the browser; Alt+C copy out, Alt+X extract the whole archive, Del, Ctrl+Z,
   Ctrl+Y and Ctrl+S.
 - Questions and problems of a copy that the archive tab started are shown in that tab.
+- The status names what runs: `Saving 45%` and then `Checking…`, `Reading 45%`, `Reading files…`, `Opening a.txt…`. Esc cancels it. A percentage
+  of a read is only known for a compressed tar, from the bytes read of its file. All of it runs on worker threads, so other tabs stay usable.

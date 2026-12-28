@@ -209,6 +209,43 @@ public class ArchiveSpillTests
         Assert.True(Directory.Exists(other));
     }
 
+    [Fact]
+    public void UnpackingReportsRisingBytesOfTheCompressedFileUpToItsLength()
+    {
+        using var work = new Work();
+        var noise = new byte[2_000_000];
+        new Random(1).NextBytes(noise);
+        new TarBuilder().Bytes("a.bin", noise).WriteTo(work.At("in/a.tar.gz"), gzip: true);
+        long length = new FileInfo(work.At("in/a.tar.gz")).Length;
+        var opened = new List<(long Done, long Total)>();
+        var again = new List<(long Done, long Total)>();
+
+        using ArchiveDocument document = ArchiveDocument.Open(
+            work.At("in/a.tar.gz"), default, work.At("spill"), (done, total) => opened.Add((done, total)));
+        using ArchiveRefreshResult result = document.BeginRefresh().Run(default, (done, total) => again.Add((done, total)));
+
+        foreach (List<(long Done, long Total)> reports in new[] { opened, again })
+        {
+            Assert.True(reports.Count > 1);
+            Assert.All(reports, report => Assert.Equal(length, report.Total));
+            Assert.All(reports.Zip(reports.Skip(1)), pair => Assert.True(pair.First.Done < pair.Second.Done));
+            Assert.Equal(length, reports[^1].Done);
+        }
+    }
+
+    [Fact]
+    public void AZipReportsNoReadProgress()
+    {
+        using var work = new Work();
+        new RawZip().Add("a.txt", "alpha").WriteTo(work.At("in/a.zip"));
+        int reports = 0;
+
+        using ArchiveDocument document = ArchiveDocument.Open(work.At("in/a.zip"), default, (_, _) => reports++);
+        using ArchiveRefreshResult result = document.BeginRefresh().Run(default, (_, _) => reports++);
+
+        Assert.Equal(0, reports);
+    }
+
     private static string MakeFolder(string parent, string name)
     {
         Directory.CreateDirectory(parent);

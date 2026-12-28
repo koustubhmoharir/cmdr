@@ -107,12 +107,13 @@ internal static class ArchiveOpener
     /// </summary>
     /// <exception cref="ArchiveException">The file is damaged, or the disk is full.</exception>
     /// <exception cref="OperationCanceledException">The cancellation was requested.</exception>
-    internal static void WriteTar(ArchiveFormat format, string path, string destination, CancellationToken cancellation)
+    internal static void WriteTar(
+        ArchiveFormat format, string path, string destination, CancellationToken cancellation, Action<long, long>? progress = null)
     {
         string name = Path.GetFileName(path);
         try
         {
-            using var file = new ArchiveFile(path, cancellation);
+            using var file = new ArchiveFile(path, cancellation, progress);
             using Stream data = Decompress(format, file, name, cancellation);
             using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None);
             new ChunkLimitStream(data, cancellation).CopyTo(output);

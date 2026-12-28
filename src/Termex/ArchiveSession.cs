@@ -21,6 +21,12 @@ public sealed class ArchiveEditorFactory : IEditorFactory
 
     private readonly TextDisplayOptions _display;
 
+    /// <summary>
+    /// The first read of a tab, on a worker thread. A test replaces it to hold the read back; it is here because the read starts with the tab.
+    /// </summary>
+    internal Func<string, CancellationToken, Action<long, long>, ArchiveDocument> ReadDocument { get; set; } =
+        (path, cancellation, progress) => ArchiveDocument.Open(path, cancellation, progress);
+
     /// <summary>Creates the factory. The text of an entry shows the line numbers the text editor shows, so the choice is shared with it.</summary>
     /// <param name="display">The choices of the text editor's run.</param>
     internal ArchiveEditorFactory(TextDisplayOptions display)
@@ -39,7 +45,7 @@ public sealed class ArchiveEditorFactory : IEditorFactory
     public bool Matches(string path) => Extensions.Any(extension => path.EndsWith(extension, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Opens the archive's tab. The file is read later, on a worker thread, so this returns at once and never creates the file.</summary>
-    public IEditorSession? Open(IEditorHost host, string path, FileCreation creation) => new ArchiveSession(host, path, _display);
+    public IEditorSession? Open(IEditorHost host, string path, FileCreation creation) => new ArchiveSession(host, path, _display, ReadDocument);
 }
 
 /// <summary>
@@ -48,8 +54,10 @@ public sealed class ArchiveEditorFactory : IEditorFactory
 /// with F5 to try again.
 /// </summary>
 /// <remarks>
-/// The document is used on the UI thread. A read, a save and the walk of files to add block, so each runs on a worker thread, and its result is applied
-/// on the UI thread when it is still wanted. A later read refreshes the document, so that the pending changes are kept.
+/// The document is used on the UI thread. A read, a save, the walk of files to add and the read of an entry's text block, so each runs on a worker
+/// thread, and its result is applied on the UI thread when it is still wanted. A later read refreshes the document, so that the pending changes are
+/// kept. What runs is named in one place (<see cref="Shown"/>), which Esc follows. Workers only write numbers to fields, which a timer reads, so
+/// that a fast reader does not fill the UI thread with posts.
 /// </remarks>
 internal sealed class ArchiveSession : IEditorSession, IEditorViewState
 {
@@ -58,16 +66,19 @@ internal sealed class ArchiveSession : IEditorSession, IEditorViewState
 
     private const string StillReading = "The archive is still being read.";
 
-    // How often the status follows the progress of a save.
+    // How often the status follows the progress of a save or a read.
     private static readonly TimeSpan ProgressInterval = TimeSpan.FromMilliseconds(250);
 
     private readonly IEditorHost _host;
     private readonly string _path;
     private readonly ArchiveView _view;
+    private readonly Func<string, CancellationToken, Action<long, long>, ArchiveDocument> _readDocument;
+    private readonly List<Opening> _openings = [];
     private ArchiveDocument? _document;
-    private CancellationTokenSource? _reading;
+    private Reading? _reading;
     private int _readSeq;
     private Saving? _saving;
+    private object? _ticker;
     private CancellationTokenSource? _adding;
     private int _addSeq;
     private long _revision;
@@ -78,10 +89,16 @@ internal sealed class ArchiveSession : IEditorSession, IEditorViewState
     /// <param name="host">The host of the editor, whose application the view runs in and which opens the entries' text.</param>
     /// <param name="path">The archive's file.</param>
     /// <param name="display">The text editor's line numbers, which the entries' text tabs share.</param>
-    internal ArchiveSession(IEditorHost host, string path, TextDisplayOptions display)
+    /// <param name="readDocument">The first read, or null for <see cref="ArchiveDocument.Open(string, CancellationToken, Action{long, long})"/>.</param>
+    internal ArchiveSession(
+        IEditorHost host,
+        string path,
+        TextDisplayOptions display,
+        Func<string, CancellationToken, Action<long, long>, ArchiveDocument>? readDocument = null)
     {
         _host = host;
         _path = path;
+        _readDocument = readDocument ?? ((file, cancellation, progress) => ArchiveDocument.Open(file, cancellation, progress));
         _view = new ArchiveView(host.App, path, display);
         _view.Changed += () => Changed?.Invoke();
         _view.TextRequested += entry => TextRequested?.Invoke(entry);
@@ -128,8 +145,18 @@ internal sealed class ArchiveSession : IEditorSession, IEditorViewState
     }
 
     /// <summary>Runs the blocking part of a save, on a worker thread. A test replaces it to hold a save back.</summary>
-    internal Func<ArchiveSave, Action<long, long>, CancellationToken, ArchiveSaveResult> RunSave { get; set; } =
+    internal Func<ArchiveSave, Action<ArchiveSaveProgress>, CancellationToken, ArchiveSaveResult> RunSave { get; set; } =
         (save, progress, cancellation) => save.Run(progress, cancellation);
+
+    /// <summary>Reads the file again, on a worker thread. A test replaces it to hold the read back.</summary>
+    internal Func<ArchiveRefresh, CancellationToken, Action<long, long>, ArchiveRefreshResult> RunRefresh { get; set; } =
+        (refresh, cancellation, progress) => refresh.Run(cancellation, progress);
+
+    /// <summary>Reads the text of an entry, on a worker thread. The workspace calls it, and a test replaces it to hold the read back.</summary>
+    internal Func<ArchiveListing, string, long?, CancellationToken, SourceText> ReadText { get; set; } = ReadOnlyTextSession.ReadEntry;
+
+    /// <summary>How long a read again or the opening of a text runs before the status names it, so that a quick one does not flicker.</summary>
+    internal TimeSpan ShowDelay { get; set; } = TimeSpan.FromMilliseconds(250);
 
     /// <summary>Walks the files to add, on a worker thread. A test replaces it to hold the walk back.</summary>
     internal Func<IReadOnlyList<string>, CancellationToken, ArchiveAddition> ReadAddition { get; set; } = ArchiveAddition.Read;
@@ -218,16 +245,10 @@ internal sealed class ArchiveSession : IEditorSession, IEditorViewState
         ArchiveSave save = document.BeginSave();
         var saving = new Saving(new CancellationTokenSource(), completed);
         _saving = saving;
-        saving.Timer = _host.App.AddTimeout(ProgressInterval, () =>
-        {
-            if (!ReferenceEquals(_saving, saving)) return false;
-            ShowActivity();
-            return true;
-        });
         ShowActivity();
         Changed?.Invoke();
 
-        Func<ArchiveSave, Action<long, long>, CancellationToken, ArchiveSaveResult> run = RunSave;
+        Func<ArchiveSave, Action<ArchiveSaveProgress>, CancellationToken, ArchiveSaveResult> run = RunSave;
         CancellationToken token = saving.Cancellation.Token;
         Task.Run(() =>
         {
@@ -272,6 +293,32 @@ internal sealed class ArchiveSession : IEditorSession, IEditorViewState
         return true;
     }
 
+    /// <summary>Whether the text of this entry is being read, so that a second request waits for that read.</summary>
+    /// <param name="entry">The entry's path in the archive.</param>
+    internal bool IsOpening(string entry) => _openings.Any(opening => opening.Entry == entry);
+
+    /// <summary>
+    /// Records that the text of an entry is read, so that the status names it and Esc, a close of the tab or the workspace's end can cancel it.
+    /// </summary>
+    /// <param name="entry">The entry's path in the archive.</param>
+    /// <returns>The opening, whose token the read takes and which is given back with <see cref="EndOpening"/>.</returns>
+    internal Opening BeginOpening(string entry)
+    {
+        var opening = new Opening(entry);
+        _openings.Add(opening);
+        ShowLater(opening);
+        return opening;
+    }
+
+    /// <summary>Ends an opening. False when it was cancelled, so that its result is not wanted.</summary>
+    internal bool EndOpening(Opening opening)
+    {
+        if (!_openings.Remove(opening)) return false;
+        Stop(opening);
+        ShowActivity();
+        return true;
+    }
+
     /// <summary>Captures the folder and the cursor, so that the tab opens at them again after a restart.</summary>
     public string CaptureViewState() => JsonSerializer.Serialize(_view.CaptureState());
 
@@ -295,20 +342,18 @@ internal sealed class ArchiveSession : IEditorSession, IEditorViewState
         if (_disposed) return;
         _disposed = true;
         _readSeq++;
-        _reading?.Cancel();
-        _reading?.Dispose();
-        _reading = null;
+        EndRead();
+        foreach (Opening opening in _openings) Stop(opening);
+        _openings.Clear();
+        if (_ticker is { } ticker) _host.App.RemoveTimeout(ticker);
+        _ticker = null;
         _addSeq++;
         _adding?.Cancel();
         _adding?.Dispose();
         _adding = null;
 
         // The save ends by itself, and tells its caller then. The snapshot keeps the archive open until it has.
-        if (_saving is { } saving)
-        {
-            saving.Cancellation.Cancel();
-            if (saving.Timer is { } timer) _host.App.RemoveTimeout(timer);
-        }
+        _saving?.Cancellation.Cancel();
 
         // The view goes first, so that no read of its preview or its list reaches the document after it is closed.
         _view.Dispose();
@@ -329,10 +374,12 @@ internal sealed class ArchiveSession : IEditorSession, IEditorViewState
     private void Open()
     {
         if (_disposed) return;
-        CancellationToken token = NewRead();
+        Reading reading = NewRead(first: true);
+        CancellationToken token = reading.Token;
         int seq = _readSeq;
-        _view.ShowReading(System.IO.Path.GetFileName(_path));
-        Task.Run(() => ArchiveDocument.Open(_path, token), token).ContinueWith(
+        ShowActivity();
+        Func<string, CancellationToken, Action<long, long>, ArchiveDocument> read = _readDocument;
+        Task.Run(() => read(_path, token, reading.Progress.Report), token).ContinueWith(
             finished => _host.App.Invoke(() => Opened(seq, finished)),
             TaskScheduler.Default);
     }
@@ -341,23 +388,52 @@ internal sealed class ArchiveSession : IEditorSession, IEditorViewState
     private void Refresh()
     {
         if (_disposed || _document is not { } document) return;
-        CancellationToken token = NewRead();
+        Reading reading = NewRead(first: false);
+        CancellationToken token = reading.Token;
         int seq = _readSeq;
         bool changed = document.ChangedOnDisk();
         ArchiveRefresh refresh = document.BeginRefresh();
-        Task.Run(() => refresh.Run(token), token).ContinueWith(
+        Func<ArchiveRefresh, CancellationToken, Action<long, long>, ArchiveRefreshResult> run = RunRefresh;
+        Task.Run(() => run(refresh, token, reading.Progress.Report), token).ContinueWith(
             finished => _host.App.Invoke(() => Refreshed(seq, changed, finished)),
             TaskScheduler.Default);
     }
 
-    // Supersedes the read that runs, if any, and gives the token of the next one.
-    private CancellationToken NewRead()
+    // Supersedes the read that runs, if any, and starts the next one. A read again is named only after a moment; a first read at once.
+    private Reading NewRead(bool first)
     {
-        _reading?.Cancel();
-        _reading?.Dispose();
-        _reading = new CancellationTokenSource();
+        EndRead();
+        var reading = new Reading(first);
+        _reading = reading;
         _readSeq++;
-        return _reading.Token;
+        if (!first) ShowLater(reading);
+        return reading;
+    }
+
+    // Ends the read that runs, if any. Its token is cancelled, which does nothing to one that has ended.
+    private void EndRead()
+    {
+        if (_reading is not { } reading) return;
+        _reading = null;
+        Stop(reading);
+    }
+
+    // Names the pending work in the status once it has run for a moment.
+    private void ShowLater(Pending pending) => pending.Timer = _host.App.AddTimeout(ShowDelay, () =>
+    {
+        pending.Timer = null;
+        pending.IsShown = true;
+        ShowActivity();
+        return false;
+    });
+
+    // Cancels pending work and removes its timer.
+    private void Stop(Pending pending)
+    {
+        if (pending.Timer is { } timer) _host.App.RemoveTimeout(timer);
+        pending.Timer = null;
+        pending.Cancellation.Cancel();
+        pending.Cancellation.Dispose();
     }
 
     private void Opened(int seq, Task<ArchiveDocument> finished)
@@ -368,9 +444,8 @@ internal sealed class ArchiveSession : IEditorSession, IEditorViewState
             return;
         }
 
-        // The read has ended, so its token source is no longer needed, and it is disposed here.
-        _reading?.Dispose();
-        _reading = null;
+        EndRead();
+        ShowActivity();
         if (finished.Status == TaskStatus.RanToCompletion)
         {
             _document = finished.Result;
@@ -391,8 +466,8 @@ internal sealed class ArchiveSession : IEditorSession, IEditorViewState
             return;
         }
 
-        _reading?.Dispose();
-        _reading = null;
+        EndRead();
+        ShowActivity();
         if (finished.Status != TaskStatus.RanToCompletion)
         {
             ShowReadFailure(finished);
@@ -434,7 +509,6 @@ internal sealed class ArchiveSession : IEditorSession, IEditorViewState
     // The save has ended. The tab stays busy until the view shows the outcome, so that a close that waits for the save does not go on before that.
     private void Saved(Saving saving, Task<ArchiveSaveResult> finished)
     {
-        if (saving.Timer is { } timer) _host.App.RemoveTimeout(timer);
         saving.Cancellation.Dispose();
         ArchiveSaveResult? result = finished.Status == TaskStatus.RanToCompletion ? finished.Result : null;
         if (_disposed || _document is not { } document)
@@ -549,27 +623,74 @@ internal sealed class ArchiveSession : IEditorSession, IEditorViewState
         return $"{char.ToUpperInvariant(text[0])}{text[1..]} {noun}. Save with ^S.";
     }
 
-    // Esc in the tab: a save is cancelled, else the walk of the files to add. False when neither runs.
-    private bool CancelActivity()
+    // What the status names, and how Esc cancels it, in this order: the save, the read again, the walk of the files to add, and the latest opening
+    // of a text. A read again or an opening is only there once it has run for a moment. Null when there is nothing to name.
+    private (string Text, Action Cancel)? Shown()
     {
-        if (_saving is { } saving)
+        if (_saving is { } saving) return (saving.Text, saving.Cancellation.Cancel);
+        if (_reading is { IsShown: true, IsFirst: false } reading)
         {
-            saving.Cancellation.Cancel();
-            return true;
+            return (reading.Progress.Value is { } percent ? $"Reading {percent}%" : "Reading…", CancelRead);
         }
 
-        if (_adding is null) return false;
-        _addSeq++;
-        _adding.Cancel();
-        _adding.Dispose();
-        _adding = null;
-        ShowActivity();
-        Notice?.Invoke("Adding cancelled. Nothing was added.");
+        if (_adding is not null) return ("Reading files…", CancelAdding);
+        if (_openings.LastOrDefault(opening => opening.IsShown) is { } latest)
+        {
+            return ($"Opening {System.IO.Path.GetFileName(latest.Entry)}…", () => EndOpening(latest));
+        }
+
+        return null;
+    }
+
+    // Esc in the tab cancels what the status names. False when it names nothing.
+    private bool CancelActivity()
+    {
+        if (Shown() is not { } shown) return false;
+        shown.Cancel();
         return true;
     }
 
-    private void ShowActivity() => _view.ShowActivity(
-        _saving is { } saving ? $"Saving {saving.Percent}%" : _adding is not null ? "Reading files…" : null);
+    // What is shown stays, and the file is read again on F5 or on the next activation.
+    private void CancelRead()
+    {
+        _readSeq++;
+        EndRead();
+        ShowActivity();
+        Notice?.Invoke("Reading cancelled.");
+    }
+
+    private void CancelAdding()
+    {
+        _addSeq++;
+        _adding?.Cancel();
+        _adding?.Dispose();
+        _adding = null;
+        ShowActivity();
+        Notice?.Invoke("Adding cancelled. Nothing was added.");
+    }
+
+    // Puts what runs into the view: the first read in the list's place, and everything else in the status. It also starts and stops the timer
+    // that follows the progress, so that none runs when there is none to follow.
+    private void ShowActivity()
+    {
+        if (_reading is { IsFirst: true } first) _view.ShowReading(System.IO.Path.GetFileName(_path), first.Progress.Value);
+        _view.ShowActivity(Shown()?.Text);
+
+        bool follows = _saving is not null || _reading is not null;
+        if (follows && _ticker is null)
+        {
+            _ticker = _host.App.AddTimeout(ProgressInterval, () =>
+            {
+                ShowActivity();
+                return true;
+            });
+        }
+        else if (!follows && _ticker is { } ticker)
+        {
+            _host.App.RemoveTimeout(ticker);
+            _ticker = null;
+        }
+    }
 
     // A change of the document, from the tab's keys or an add: the tab's star and a close that asked about the tab follow it.
     private void Edited()
@@ -580,24 +701,72 @@ internal sealed class ArchiveSession : IEditorSession, IEditorViewState
 
     private void ShowError(string title, string message, Action? closed = null) => Confirm.Error(_host.App, _view, title, message, closed);
 
+    // How far work is in percent. A worker reports very often, so it only keeps the number, which the UI timer reads.
+    private sealed class Percentage
+    {
+        private volatile int _value = -1;
+
+        // Null while nothing was reported.
+        public int? Value => _value is var value && value < 0 ? null : value;
+
+        public void Report(long done, long total)
+        {
+            if (total > 0) _value = (int)Math.Clamp(done * 100.0 / total, 0, 100);
+        }
+    }
+
     // A save that runs: how to cancel it, whom to tell, and how far it is.
     private sealed class Saving(CancellationTokenSource cancellation, Action<bool> completed)
     {
-        private volatile int _percent;
+        private readonly Percentage _written = new();
+        private volatile bool _checking;
 
         public CancellationTokenSource Cancellation { get; } = cancellation;
 
         public Action<bool> Completed { get; } = completed;
 
-        public object? Timer { get; set; }
+        public string Text => _checking ? "Checking…" : $"Saving {_written.Value ?? 0}%";
 
-        public int Percent => _percent;
-
-        // Called by the save on its worker thread, very often, so it only keeps the number.
-        public void Report(long done, long total)
+        // Called by the save on its worker thread.
+        public void Report(ArchiveSaveProgress progress)
         {
-            if (total > 0) _percent = (int)Math.Clamp(done * 100.0 / total, 0, 100);
+            if (progress.Checking) _checking = true;
+            else _written.Report(progress.Done, progress.Total);
         }
+    }
+
+    // Work that Esc cancels and that the status names only after a moment.
+    internal abstract class Pending
+    {
+        private protected Pending()
+        {
+            Token = Cancellation.Token;
+        }
+
+        internal CancellationTokenSource Cancellation { get; } = new();
+
+        // Kept apart, since the source is disposed when the work is cancelled while its worker still reads the token.
+        internal CancellationToken Token { get; }
+
+        internal bool IsShown { get; set; }
+
+        // The timer that shows it, until it has run.
+        internal object? Timer { get; set; }
+    }
+
+    // A read of the archive: the first one, or one again.
+    private sealed class Reading(bool first) : Pending
+    {
+        public bool IsFirst { get; } = first;
+
+        public Percentage Progress { get; } = new();
+    }
+
+    /// <summary>The read of the text of an entry, from <see cref="BeginOpening"/>.</summary>
+    internal sealed class Opening(string entry) : Pending
+    {
+        /// <summary>The entry's path in the archive.</summary>
+        internal string Entry { get; } = entry;
     }
 }
 

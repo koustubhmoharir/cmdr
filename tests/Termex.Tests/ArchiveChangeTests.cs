@@ -613,7 +613,7 @@ public sealed class ArchiveChangeTests
             foreach (bool tick in Delete(c, "top.txt")) yield return tick;
             c.Session!.RunSave = (save, progress, token) =>
             {
-                progress(45, 100);
+                progress(new ArchiveSaveProgress(false, 45, 100));
                 gate.Wait(token);
                 return save.Run(null, token);
             };
@@ -960,6 +960,402 @@ public sealed class ArchiveChangeTests
             for (int i = 0; i < 5; i++) yield return true;
             Assert.Equal([false], results);
             Assert.Equal(before, File.ReadAllBytes(c.Archive));
+        }
+    }
+
+    // A save that waits at the first gate with 45% written, and at the second one while it is checked.
+    private static void HoldSave(Context c, ManualResetEventSlim writing, ManualResetEventSlim checking) =>
+        c.Session!.RunSave = (save, progress, token) =>
+        {
+            progress(new ArchiveSaveProgress(false, 45, 100));
+            writing.Wait(token);
+            progress(new ArchiveSaveProgress(true, 0, 0));
+            checking.Wait(token);
+            return save.Run(null, token);
+        };
+
+    // A read again that waits at the first gate before it has a number, and at the second one with 45% read. It is named at once.
+    private static void HoldRefresh(Context c, ManualResetEventSlim unknown, ManualResetEventSlim known)
+    {
+        c.Session!.ShowDelay = TimeSpan.Zero;
+        c.Session.RunRefresh = (refresh, token, progress) =>
+        {
+            unknown.Wait(token);
+            progress(45, 100);
+            known.Wait(token);
+            return refresh.Run(token);
+        };
+    }
+
+    // Reads of texts that wait at the gate. It notes the token of each one, and it is named at once.
+    private static List<CancellationToken> HoldTexts(Context c, ManualResetEventSlim gate)
+    {
+        var tokens = new List<CancellationToken>();
+        c.Session!.ShowDelay = TimeSpan.Zero;
+        c.Session.ReadText = (listing, entry, size, token) =>
+        {
+            lock (tokens) tokens.Add(token);
+            gate.Wait(token);
+            return ReadOnlyTextSession.ReadEntry(listing, entry, size, token);
+        };
+        return tokens;
+    }
+
+    private static int Count(List<CancellationToken> tokens)
+    {
+        lock (tokens) return tokens.Count;
+    }
+
+    private static IEnumerable<bool> UntilGone(Context c, string status) =>
+        Wait(() => !c.View.StatusText.Contains(status, StringComparison.Ordinal), status + " gone");
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_save_shows_the_percentage_and_then_the_check_and_Esc_cancels_either(bool duringCheck)
+    {
+        using var writing = new ManualResetEventSlim(false);
+        using var checking = new ManualResetEventSlim(false);
+        Run(MakeSource, Steps);
+
+        IEnumerable<bool> Steps(Context c)
+        {
+            foreach (bool tick in OpenArchive(c)) yield return tick;
+            byte[] before = File.ReadAllBytes(c.Archive);
+            foreach (bool tick in Delete(c, "top.txt")) yield return tick;
+            HoldSave(c, writing, checking);
+            Press(c, Key.S.WithCtrl);
+            foreach (bool tick in UntilShown(c, "Saving 45%")) yield return tick;
+            if (duringCheck)
+            {
+                writing.Set();
+                foreach (bool tick in UntilShown(c, "Checking…")) yield return tick;
+                Assert.DoesNotContain("Saving", c.View.StatusText);
+            }
+
+            Press(c, Key.Esc);
+            foreach (bool tick in Wait(() => !c.Session!.IsBusy, "The cancel")) yield return tick;
+
+            Assert.True(Info(c, "Save cancelled. Nothing was changed."), LastRow(c));
+            Assert.DoesNotContain("Checking", c.View.StatusText);
+            Assert.DoesNotContain("Saving", c.View.StatusText);
+            Assert.True(c.Session!.IsDirty);
+            Assert.Equal(before, File.ReadAllBytes(c.Archive));
+        }
+    }
+
+    [Fact]
+    public void The_first_read_shows_the_name_and_then_the_percentage_in_the_place_of_the_list()
+    {
+        using var unknown = new ManualResetEventSlim(false);
+        using var known = new ManualResetEventSlim(false);
+        Run(
+            MakeSource,
+            Steps,
+            configure: factory => factory.ReadDocument = (path, token, progress) =>
+            {
+                unknown.Wait(token);
+                progress(45, 100);
+                known.Wait(token);
+                return ArchiveDocument.Open(path, token);
+            });
+
+        IEnumerable<bool> Steps(Context c)
+        {
+            Assert.True(c.Workspace.Open(c.Archive));
+            Assert.Contains(Lines(c), line => line.Contains("Reading src.zip…"));
+            Assert.DoesNotContain(Lines(c), line => line.Contains('%'));
+            unknown.Set();
+            foreach (bool tick in UntilShown(c, "Reading src.zip… 45%")) yield return tick;
+            known.Set();
+            foreach (bool tick in Wait(() => c.View.List is not null, "The list")) yield return tick;
+            Assert.DoesNotContain(Lines(c), line => line.Contains("Reading"));
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Reading_again_is_shown_in_the_status_and_Esc_keeps_what_is_shown(bool withNumber)
+    {
+        using var unknown = new ManualResetEventSlim(false);
+        using var known = new ManualResetEventSlim(false);
+        Run(MakeSource, Steps);
+
+        IEnumerable<bool> Steps(Context c)
+        {
+            foreach (bool tick in OpenArchive(c)) yield return tick;
+            HoldRefresh(c, unknown, known);
+            var listing = c.View.Document!.Listing;
+            Rewrite(c, "extra.txt");
+            Press(c, Key.F5);
+            foreach (bool tick in UntilShown(c, "Reading…")) yield return tick;
+            if (withNumber)
+            {
+                unknown.Set();
+                foreach (bool tick in UntilShown(c, "Reading 45%")) yield return tick;
+            }
+
+            // The list is still the one read before, and it works.
+            Press(c, Key.CursorDown);
+            Assert.Equal("top.txt", c.View.List!.Current?.Name);
+            Press(c, Key.Esc);
+
+            Assert.True(Info(c, "Reading cancelled."), LastRow(c));
+            Assert.DoesNotContain("Reading", c.View.StatusText);
+            Assert.Same(listing, c.View.Document.Listing);
+            for (int i = 0; i < 10; i++) yield return true;
+            Assert.Same(listing, c.View.Document.Listing);
+            Assert.Empty(c.Errors);
+        }
+    }
+
+    [Fact]
+    public void A_read_again_and_an_opening_are_not_named_before_the_delay()
+    {
+        using var gate = new ManualResetEventSlim(false);
+        Run(MakeSource, Steps);
+
+        IEnumerable<bool> Steps(Context c)
+        {
+            foreach (bool tick in OpenArchive(c)) yield return tick;
+            HoldRefresh(c, gate, gate);
+            HoldTexts(c, gate);
+            c.Session!.ShowDelay = TimeSpan.FromHours(1);
+            foreach (bool tick in Select(c, "top.txt")) yield return tick;
+            Press(c, Key.Enter);
+            Press(c, Key.F5);
+            for (int i = 0; i < 25; i++) yield return true;
+            Assert.DoesNotContain("Reading", c.View.StatusText);
+            Assert.DoesNotContain("Opening", c.View.StatusText);
+            gate.Set();
+            foreach (bool tick in Wait(() => c.Workspace.Active is ReadOnlyTextSession, "The text")) yield return tick;
+        }
+    }
+
+    [Fact]
+    public void Opening_names_the_latest_entry_reads_each_once_and_Esc_cancels_without_a_tab_or_an_error()
+    {
+        using var gate = new ManualResetEventSlim(false);
+        Run(MakeSource, Steps);
+
+        IEnumerable<bool> Steps(Context c)
+        {
+            foreach (bool tick in OpenArchive(c)) yield return tick;
+            var tokens = HoldTexts(c, gate);
+            foreach (bool tick in Select(c, "top.txt")) yield return tick;
+            Press(c, Key.Enter);
+            foreach (bool tick in UntilShown(c, "Opening top.txt…")) yield return tick;
+            foreach (bool tick in Enter(c, "docs")) yield return tick;
+            foreach (bool tick in Select(c, "a.txt")) yield return tick;
+            Press(c, Key.Enter);
+            Press(c, Key.Enter);
+            foreach (bool tick in UntilShown(c, "Opening a.txt…")) yield return tick;
+            foreach (bool tick in Wait(() => Count(tokens) == 2, "Both reads")) yield return tick;
+
+            Press(c, Key.Esc);
+            foreach (bool tick in UntilShown(c, "Opening top.txt…")) yield return tick;
+            Assert.Equal(1, tokens.Count(token => token.IsCancellationRequested));
+            Press(c, Key.Esc);
+            Assert.DoesNotContain("Opening", c.View.StatusText);
+            Assert.All(tokens, token => Assert.True(token.IsCancellationRequested));
+            string message = LastRow(c);
+            gate.Set();
+            for (int i = 0; i < 10; i++) yield return true;
+
+            Assert.Empty(c.Workspace.Sessions.OfType<ReadOnlyTextSession>());
+            Assert.Empty(c.Errors);
+            Assert.Equal(message, LastRow(c));
+
+            // A cancelled entry is read again when it is asked for.
+            Press(c, Key.Enter);
+            foreach (bool tick in Wait(() => c.Workspace.Active is ReadOnlyTextSession, "The text")) yield return tick;
+            Assert.Equal(3, Count(tokens));
+        }
+    }
+
+    [Fact]
+    public void The_status_names_the_save_first_then_the_read_again_and_Esc_cancels_what_is_named()
+    {
+        using var gate = new ManualResetEventSlim(false);
+        Run(MakeSource, Steps);
+
+        IEnumerable<bool> Steps(Context c)
+        {
+            foreach (bool tick in OpenArchive(c)) yield return tick;
+            foreach (bool tick in Delete(c, "docs")) yield return tick;
+            var tokens = HoldTexts(c, gate);
+            HoldSave(c, gate, gate);
+            HoldRefresh(c, gate, gate);
+            foreach (bool tick in Select(c, "top.txt")) yield return tick;
+            Press(c, Key.Enter);
+            foreach (bool tick in UntilShown(c, "Opening top.txt…")) yield return tick;
+            Press(c, Key.F5);
+            foreach (bool tick in UntilShown(c, "Reading…")) yield return tick;
+            Assert.DoesNotContain("Opening", c.View.StatusText);
+            Press(c, Key.Esc);
+            Assert.Contains("Opening top.txt…", c.View.StatusText);
+
+            Press(c, Key.S.WithCtrl);
+            Assert.Contains("Saving", c.View.StatusText);
+            Assert.DoesNotContain("Opening", c.View.StatusText);
+            Press(c, Key.Esc);
+            foreach (bool tick in Wait(() => !c.Session!.IsBusy, "The cancel")) yield return tick;
+            Assert.Contains("Opening top.txt…", c.View.StatusText);
+            Assert.All(tokens, token => Assert.False(token.IsCancellationRequested));
+            gate.Set();
+            foreach (bool tick in Wait(() => c.Workspace.Active is ReadOnlyTextSession, "The text")) yield return tick;
+        }
+    }
+
+    [Fact]
+    public void Closing_the_tab_while_a_text_is_read_cancels_the_read_and_opens_nothing()
+    {
+        using var gate = new ManualResetEventSlim(false);
+        Run(MakeSource, Steps);
+
+        IEnumerable<bool> Steps(Context c)
+        {
+            foreach (bool tick in OpenArchive(c)) yield return tick;
+            var tokens = HoldTexts(c, gate);
+            foreach (bool tick in Select(c, "top.txt")) yield return tick;
+            Press(c, Key.Enter);
+            foreach (bool tick in Wait(() => Count(tokens) == 1, "The read")) yield return tick;
+            c.Workspace.Close(c.Session!);
+            Assert.True(tokens[0].IsCancellationRequested);
+            for (int i = 0; i < 10; i++) yield return true;
+
+            Assert.Empty(c.Workspace.Sessions);
+            Assert.Empty(c.Errors);
+        }
+    }
+
+    [Fact]
+    public void Disposing_the_workspace_cancels_a_text_read()
+    {
+        using var gate = new ManualResetEventSlim(false);
+        List<CancellationToken> tokens = [];
+        Run(MakeSource, Steps);
+        Assert.True(Assert.Single(tokens).IsCancellationRequested);
+
+        IEnumerable<bool> Steps(Context c)
+        {
+            foreach (bool tick in OpenArchive(c)) yield return tick;
+            tokens = HoldTexts(c, gate);
+            foreach (bool tick in Select(c, "top.txt")) yield return tick;
+            Press(c, Key.Enter);
+            foreach (bool tick in Wait(() => Count(tokens) == 1, "The read")) yield return tick;
+        }
+    }
+
+    [Fact]
+    public void A_text_that_is_read_while_another_tab_is_shown_opens_behind_it()
+    {
+        using var gate = new ManualResetEventSlim(false);
+        Run(
+            root =>
+            {
+                MakeSource(root);
+                File.WriteAllText(Path.Combine(root, "note.txt"), "note");
+            },
+            Steps);
+
+        IEnumerable<bool> Steps(Context c)
+        {
+            foreach (bool tick in OpenArchive(c)) yield return tick;
+            HoldTexts(c, gate);
+            foreach (bool tick in Select(c, "top.txt")) yield return tick;
+            Press(c, Key.Enter);
+            Assert.True(c.Workspace.Open(Path.Combine(c.Root, "note.txt")));
+            var note = Assert.IsType<TextEditorSession>(c.Workspace.Active);
+
+            gate.Set();
+            foreach (bool tick in Wait(() => c.Workspace.Sessions.OfType<ReadOnlyTextSession>().Any(), "The text")) yield return tick;
+
+            Assert.Same(note, c.Workspace.Active);
+            Assert.True(((TextEditorView)note.View).Area.HasFocus);
+            Assert.True(Info(c, "top.txt is open in a tab of its own."), LastRow(c));
+        }
+    }
+
+    [Theory]
+    [InlineData("save")]
+    [InlineData("read")]
+    [InlineData("open")]
+    public void Another_tab_is_fully_usable_while_work_of_the_archive_is_held(string work)
+    {
+        using var gate = new ManualResetEventSlim(false);
+        Run(
+            root =>
+            {
+                MakeSource(root);
+                File.WriteAllText(Path.Combine(root, "note.txt"), "note");
+            },
+            Steps);
+
+        IEnumerable<bool> Steps(Context c)
+        {
+            string note = Path.Combine(c.Root, "note.txt");
+            foreach (bool tick in OpenArchive(c)) yield return tick;
+            var archive = c.Session!;
+            string status;
+            if (work == "save")
+            {
+                foreach (bool tick in Delete(c, "top.txt")) yield return tick;
+                HoldSave(c, gate, gate);
+                Press(c, Key.S.WithCtrl);
+                status = "Saving 45%";
+            }
+            else if (work == "read")
+            {
+                HoldRefresh(c, gate, gate);
+                Rewrite(c, "extra.txt");
+                Press(c, Key.F5);
+                status = "Reading…";
+            }
+            else
+            {
+                HoldTexts(c, gate);
+                foreach (bool tick in Select(c, "top.txt")) yield return tick;
+                Press(c, Key.Enter);
+                status = "Opening top.txt…";
+            }
+
+            foreach (bool tick in UntilShown(c, status)) yield return tick;
+
+            Assert.True(c.Workspace.Open(note));
+            var text = Assert.IsType<TextEditorSession>(c.Workspace.Active);
+            var view = (TextEditorView)text.View;
+            foreach (bool tick in Wait(() => view.Area.Text == "note" && view.Area.HasFocus, "The note")) yield return tick;
+            c.App.Keyboard.RaiseKeyDownEvent((Key)'x');
+            Assert.True(text.IsDirty);
+            Press(c, Key.S.WithCtrl);
+            foreach (bool tick in Wait(() => !text.IsDirty && File.ReadAllText(note).Contains('x'), "The text saved")) yield return tick;
+            c.Workspace.Browse();
+            foreach (bool tick in Wait(() => c.Browser.Visible && c.Browser.HasFocus, "The browser")) yield return tick;
+
+            Assert.True(c.Workspace.Open(c.Archive));
+            Assert.Same(archive, c.Workspace.Active);
+            foreach (bool tick in UntilShown(c, status)) yield return tick;
+            gate.Set();
+
+            if (work == "save")
+            {
+                foreach (bool tick in UntilSaved(c)) yield return tick;
+                Assert.DoesNotContain("top.txt", FilesOf(c.Archive));
+                Assert.Same(archive, c.Workspace.Active);
+            }
+            else if (work == "read")
+            {
+                foreach (bool tick in Wait(() => c.View.List!.Entries.Any(e => e?.Name == "extra.txt"), "The new entry")) yield return tick;
+                Assert.Same(archive, c.Workspace.Active);
+            }
+            else
+            {
+                foreach (bool tick in Wait(() => c.Workspace.Active is ReadOnlyTextSession, "The text")) yield return tick;
+                Assert.Equal("top\n", ((TextEditorView)c.Workspace.Active!.View).Area.Text);
+                Assert.DoesNotContain("Opening", archive.ArchiveView.StatusText);
+            }
         }
     }
 }

@@ -54,9 +54,6 @@ public sealed partial class Workspace
         }))
         : null;
 
-    // The entries whose text is being read, by archive and entry, so that a second Enter on the same entry does not read it again.
-    private readonly HashSet<string> _readingEntries = new(StringComparer.Ordinal);
-
     // Connects a new archive tab to the workspace: its entries, notices, jobs, split browser and formats come back here.
     private void ConnectArchive(ArchiveSession archive)
     {
@@ -99,8 +96,7 @@ public sealed partial class Workspace
         }
 
         // A read that is under way is the one the entry's tab opens from, so a second request waits for it.
-        string key = ReadKey(archive, entry);
-        if (_readingEntries.Contains(key)) return;
+        if (archive.IsOpening(entry)) return;
         if (archive.Document is not { } document)
         {
             ShowInfo("The archive is still being read.");
@@ -113,10 +109,12 @@ public sealed partial class Workspace
             return;
         }
 
-        _readingEntries.Add(key);
+        ArchiveSession.Opening opening = archive.BeginOpening(entry);
+        CancellationToken token = opening.Token;
+        Func<ArchiveListing, string, long?, CancellationToken, SourceText> read = archive.ReadText;
         ArchiveListing listing = document.Listing;
-        Task.Run(() => ReadOnlyTextSession.ReadEntry(listing, entry, node.Size, CancellationToken.None))
-            .ContinueWith(finished => App.Invoke(() => ArchiveTextRead(archive, node, finished)), TaskScheduler.Default);
+        Task.Run(() => read(listing, entry, node.Size, token))
+            .ContinueWith(finished => App.Invoke(() => ArchiveTextRead(archive, opening, node, finished)), TaskScheduler.Default);
     }
 
     // The tab of an entry that is open, if any, which a request for the entry selects.
@@ -126,25 +124,25 @@ public sealed partial class Workspace
     // Whether the text in an entry's tab is that of the entry as it is now.
     private static bool IsCurrent(Tab tab, ArchiveNode node) => tab.Session is ReadOnlyTextSession text && text.Stamp == (node.Size, node.ModifiedUtc);
 
-    private static string ReadKey(ArchiveSession archive, string entry) => archive.Path + "\0" + entry;
-
-    // The text of an entry is read: its tab opens, unless the archive's tab was closed meanwhile, or the entry's tab opened while it was read. A tab with
-    // an older text of the entry is removed. A refusal says to copy the file out.
-    private void ArchiveTextRead(ArchiveSession archive, ArchiveNode node, Task<SourceText> finished)
+    // The text of an entry is read: its tab opens, unless the read was cancelled (by Esc, or the archive's tab was closed), or the entry's tab opened
+    // while it was read. A tab with an older text of the entry is removed. When the user went to another tab meanwhile, that tab stays shown. A refusal
+    // says to copy the file out.
+    private void ArchiveTextRead(ArchiveSession archive, ArchiveSession.Opening opening, ArchiveNode node, Task<SourceText> finished)
     {
         string entry = node.Path;
-        _readingEntries.Remove(ReadKey(archive, entry));
-        if (_closing || _disposed || TabOf(archive) is null) return;
+        if (!archive.EndOpening(opening) || _closing || _disposed || TabOf(archive) is null) return;
         Tab? old = OpenEntryTab(archive, entry);
+        bool background = !ReferenceEquals(_active?.Session, archive) && (old is null || !ReferenceEquals(_active, old));
         if (old is not null && IsCurrent(old, node))
         {
-            Select(old);
+            if (!background) Select(old);
             return;
         }
 
         if (finished.Status == TaskStatus.RanToCompletion)
         {
-            OpenTool(new ReadOnlyTextSession(this, archive.Path, entry, (node.Size, node.ModifiedUtc), finished.Result, TextDisplay));
+            OpenTool(new ReadOnlyTextSession(this, archive.Path, entry, (node.Size, node.ModifiedUtc), finished.Result, TextDisplay), background);
+            if (background) ShowInfo($"{Path.GetFileName(entry)} is open in a tab of its own.");
             if (old is null || ReferenceEquals(old, _active)) return;
             old.Session.Changed -= Refresh;
             _area.Remove(old.Session.View);

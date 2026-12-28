@@ -38,7 +38,8 @@ public sealed partial class Workspace
         else OpenTool(new JournalTab(this, scope, unit, sudo, windows ? EventReader(unit) : null));
     }
 
-    private void OpenTool(ToolSession session)
+    // Opens a tab that owns no file. In the background it is only added, and the tab that is shown keeps the focus.
+    private void OpenTool(ToolSession session, bool background = false)
     {
         var tab = new Tab(session, null, "");
         View view = session.View;
@@ -49,6 +50,12 @@ public sealed partial class Workspace
         _tabs.Add(tab);
         _area.Add(view);
         session.Changed += Refresh;
+        if (background)
+        {
+            Refresh();
+            return;
+        }
+
         if (Select(tab)) return;
         session.Changed -= Refresh;
         _tabs.Remove(tab);

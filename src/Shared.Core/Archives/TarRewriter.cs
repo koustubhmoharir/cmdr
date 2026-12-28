@@ -1,5 +1,4 @@
 using System.Formats.Tar;
-using System.IO.Compression;
 
 namespace Shared.Core;
 
@@ -13,7 +12,10 @@ internal static class TarRewriter
     private const int CopyBuffer = 81920;
     private const int EndBlock = 512;
 
-    /// <summary>Writes the new tar to <paramref name="destination"/>, which must not exist.</summary>
+    /// <summary>
+    /// Writes the new tar to <paramref name="output"/>. The stream is only written forwards, so it can be the compressor of a tar.gz, and
+    /// the progress then follows the compression.
+    /// </summary>
     /// <param name="source">The plain tar that the kept entries are copied from.</param>
     /// <param name="layout">The layout of <paramref name="source"/>.</param>
     /// <param name="drops">The paths whose entries are dropped.</param>
@@ -21,7 +23,7 @@ internal static class TarRewriter
     /// The items to add after the kept entries, each with its path in the archive. It is given the keys of the paths that the archive keeps,
     /// so that the items can make up the folders that the kept entries do not hold.
     /// </param>
-    /// <param name="destination">The plain tar to write.</param>
+    /// <param name="output">The stream that takes the plain tar. It need not be seekable, and it stays open.</param>
     /// <param name="progress">Reports the bytes done and the bytes expected, or null.</param>
     /// <param name="cancellation">Stops the write.</param>
     internal static void Write(
@@ -29,7 +31,7 @@ internal static class TarRewriter
         TarLayout layout,
         ArchiveDrops drops,
         Func<IReadOnlySet<string>, IReadOnlyList<ArchiveAddedItem>> addedFor,
-        string destination,
+        Stream output,
         Action<long, long>? progress,
         CancellationToken cancellation)
     {
@@ -97,13 +99,11 @@ internal static class TarRewriter
         }
 
         using var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         foreach (TarGroup group in kept)
         {
             CopyRange(input, group.Start, group.End - group.Start, output, cancellation, Advance);
         }
 
-        long beforeWriter = output.Position;
         using (var writer = new TarWriter(output, TarEntryFormat.Pax, leaveOpen: true))
         {
             foreach ((TarGroup link, TarGroup file) in converted)
@@ -126,26 +126,9 @@ internal static class TarRewriter
         }
 
         // The tar writer ends the archive with its two zero blocks only when it has written an entry. Otherwise they are written here.
-        if (output.Position == beforeWriter)
+        if (converted.Count == 0 && added.Count == 0)
         {
             output.Write(new byte[2 * EndBlock]);
-        }
-    }
-
-    /// <summary>Compresses a plain tar to a gzip file, with the optimal level. Both files are not the same file.</summary>
-    internal static void Gzip(string plain, string destination, CancellationToken cancellation)
-    {
-        using var input = new FileStream(plain, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-        using (var gzip = new GZipStream(output, CompressionLevel.Optimal, leaveOpen: true))
-        {
-            var buffer = new byte[CopyBuffer];
-            int read;
-            while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
-            {
-                cancellation.ThrowIfCancellationRequested();
-                gzip.Write(buffer, 0, read);
-            }
         }
     }
 
@@ -305,7 +288,13 @@ internal static class TarRewriter
         {
             cancellation.ThrowIfCancellationRequested();
             int read = inner.Read(buffer, at, count);
-            advance(read);
+
+            // The read that finds the end adds nothing, and would report the total a second time.
+            if (read > 0)
+            {
+                advance(read);
+            }
+
             return read;
         }
 
