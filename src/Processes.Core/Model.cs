@@ -54,12 +54,38 @@ public sealed record ProcessInfo
 /// <param name="Processes">The processes, without the kernel's threads.</param>
 /// <param name="Processors">The number of processors the CPU shares are of.</param>
 /// <param name="MemoryUsed">The bytes of memory in use, without what the system would give back at once.</param>
-public sealed record ProcessSnapshot(TimeSpan At, IReadOnlyList<ProcessInfo> Processes, int Processors, long MemoryUsed, long MemoryTotal);
+public sealed record ProcessSnapshot(TimeSpan At, IReadOnlyList<ProcessInfo> Processes, int Processors, long MemoryUsed, long MemoryTotal)
+{
+    /// <summary>
+    /// This read, with what it has withheld taken from another read of the same system. Root in a container can be refused what the owner of a
+    /// process may read.
+    /// </summary>
+    public ProcessSnapshot FilledFrom(ProcessSnapshot other)
+    {
+        var known = other.Processes.ToDictionary(info => info.Key);
+        return this with
+        {
+            Processes = [.. Processes.Select(info => !known.TryGetValue(info.Key, out var more) || info.Exited ? info : info with
+            {
+                Arguments = info.Arguments ?? more.Arguments,
+                Program = info.Program ?? more.Program,
+                User = info.User ?? more.User,
+                Disk = info.Disk ?? more.Disk,
+                Service = info.Service ?? more.Service,
+                Ports = info.Ports.Count > 0 ? info.Ports : more.Ports,
+            })],
+        };
+    }
+}
 
 /// <summary>What is read for one process only, when its details are shown.</summary>
 /// <param name="Folder">Its working folder, or null when withheld.</param>
 /// <param name="Files">The files, sockets and pipes it has open, or null when withheld.</param>
-public sealed record ProcessDetails(string? Folder, IReadOnlyList<string>? Files);
+public sealed record ProcessDetails(string? Folder, IReadOnlyList<string>? Files)
+{
+    /// <summary>These details, with what they have withheld taken from others of the same process.</summary>
+    public ProcessDetails FilledFrom(ProcessDetails? other) => new(Folder ?? other?.Folder, Files ?? other?.Files);
+}
 
 /// <summary>Reads the processes of one system.</summary>
 public interface IProcessSource

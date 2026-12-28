@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Runtime.InteropServices;
 
 namespace Processes.Core;
 
@@ -8,18 +7,13 @@ namespace Processes.Core;
 /// out, and a file that is refused gives a null value. A missing or unreadable root is an exception.
 /// </summary>
 /// <param name="root">The folder that /proc is mounted on.</param>
-public sealed partial class LinuxProcesses(string root = "/proc") : IProcessSource
+public sealed class LinuxProcesses(string root = "/proc") : IProcessSource
 {
-    private static readonly TimeSpan SlowInterval = TimeSpan.FromSeconds(10);
-    private static readonly long Origin = TimeProvider.System.GetTimestamp();
-
-    private readonly long _ticksPerSecond = TicksPerSecond();
-    private readonly Dictionary<uint, string> _users = [];
+    private readonly long _ticksPerSecond = ProcessReading.TicksPerSecond();
+    private readonly ProcessReading _reading = new();
 
     // Used by Read only, which is called one at a time. ReadDetails can run beside it and has a buffer of its own.
     private byte[] _buffer = new byte[16 * 1024];
-    private Dictionary<ProcessKey, Slow> _slow = [];
-    private long? _slowReadAt;
 
     /// <summary>The clock of <see cref="ProcessSnapshot.At"/> and of the values that are read less often.</summary>
     internal TimeProvider Clock { get; init; } = TimeProvider.System;
@@ -27,39 +21,14 @@ public sealed partial class LinuxProcesses(string root = "/proc") : IProcessSour
     /// <summary>Runs between the reading of the details and the second check of the start time, for tests.</summary>
     internal Action? DetailsRead { get; init; }
 
-    // What rarely changes, so it is read less often than the rest.
-    private sealed class Slow
-    {
-        /// <summary>The name when it was read. Another name means that the process runs another program now.</summary>
-        public required string Name;
-        public IReadOnlyList<string>? Arguments;
-        public string? Program;
-        public string? User;
-        public string? Service;
-        public IReadOnlyList<int> Ports = [];
-
-        /// <summary>The io file is not opened again before the next slow read: a refusal costs an exception.</summary>
-        public bool IoRefused;
-    }
-
-    // PF_KTHREAD in the flags of stat.
-    private const long KernelThread = 0x00200000;
-
     private enum Outcome { Read, Refused, Missing }
 
     public ProcessSnapshot Read(bool everything, CancellationToken ct)
     {
-        long now = Clock.GetTimestamp();
+        var pass = _reading.Start(everything, Clock);
         var (boot, processors) = ProcFile.ParseSystemStat(ReadRequired("stat"));
-        var memory = ReadRequired("meminfo");
-        long total = ProcFile.ParseMemory(memory, "MemTotal:"u8);
-        long used = Math.Max(0, total - ProcFile.ParseMemory(memory, "MemAvailable:"u8));
+        var (used, total) = ProcessReading.Memory(ReadRequired("meminfo"));
 
-        bool all = everything || _slowReadAt is not { } last || Clock.GetElapsedTime(last, now) >= SlowInterval;
-
-        var processes = new List<ProcessInfo>();
-        var slow = new Dictionary<ProcessKey, Slow>();
-        var sockets = new List<(int Index, List<long> Inodes)>();
         var namespaces = new Dictionary<string, List<int>>(StringComparer.Ordinal);
 
         foreach (string folder in Directory.EnumerateDirectories(root))
@@ -68,53 +37,22 @@ public sealed partial class LinuxProcesses(string root = "/proc") : IProcessSour
             if (!int.TryParse(Path.GetFileName(folder.AsSpan()), NumberStyles.None, CultureInfo.InvariantCulture, out int pid))
                 continue;
 
-            if (ReadProcess(folder, pid, boot, all, out var known, out bool refreshed) is not { } info)
+            if (!ReadProcess(folder, pid, boot, pass, out bool refreshed) || !refreshed)
                 continue;
 
-            if (refreshed)
+            if (LinkTarget(Path.Combine(folder, "ns", "net")) is { } space)
             {
-                if (LinkTarget(Path.Combine(folder, "ns", "net")) is { } space)
-                {
-                    if (!namespaces.TryGetValue(space, out var members))
-                        namespaces[space] = members = [];
-                    members.Add(pid);
-                }
-
-                if (Sockets(folder) is { Count: > 0 } inodes)
-                    sockets.Add((processes.Count, inodes));
+                if (!namespaces.TryGetValue(space, out var members))
+                    namespaces[space] = members = [];
+                members.Add(pid);
             }
 
-            slow[info.Key] = known;
-            processes.Add(info);
+            if (Sockets(folder) is { } inodes)
+                pass.Sockets(inodes);
         }
 
-        if (sockets.Count > 0)
-        {
-            var listening = Listening(namespaces.Values);
-            foreach (var (index, inodes) in sockets)
-            {
-                var ports = new SortedSet<int>();
-                foreach (long inode in inodes)
-                {
-                    if (listening.TryGetValue(inode, out int port))
-                        ports.Add(port);
-                }
-
-                if (ports.Count == 0)
-                    continue;
-
-                int[] sorted = [.. ports];
-                slow[processes[index].Key].Ports = sorted;
-                processes[index] = processes[index] with { Ports = sorted };
-            }
-        }
-
-        _slow = slow;
-        if (all)
-            _slowReadAt = now;
-
-        processes.Sort(static (a, b) => a.Key.Pid.CompareTo(b.Key.Pid));
-        return new ProcessSnapshot(Clock.GetElapsedTime(Origin, now), processes, Math.Max(1, processors), used, total);
+        var listening = pass.HasSockets ? Listening(namespaces.Values) : [];
+        return pass.Finish(listening, processors, used, total);
     }
 
     public ProcessDetails? ReadDetails(ProcessKey key, CancellationToken ct)
@@ -151,29 +89,26 @@ public sealed partial class LinuxProcesses(string root = "/proc") : IProcessSour
         TryRead(Path.Combine(folder, "stat"), ref buffer, out int length) == Outcome.Read
         && ProcFile.ParseStat(buffer.AsSpan(0, length)) is { } stat && stat.StartTicks == key.Started;
 
-    // Null for a process that ended, a kernel thread, and one whose stat is refused: there is nothing to list it by.
-    private ProcessInfo? ReadProcess(string folder, int pid, long? boot, bool all, out Slow slow, out bool refreshed)
+    // False for a process that ended, a kernel thread, and one whose stat is refused: there is nothing to list it by.
+    private bool ReadProcess(string folder, int pid, long? boot, ProcessReading.Pass pass, out bool refreshed)
     {
-        slow = null!;
         refreshed = false;
         if (TryRead(Path.Combine(folder, "stat"), ref _buffer, out int length) != Outcome.Read
             || ProcFile.ParseStat(_buffer.AsSpan(0, length)) is not { } stat
-            || (stat.Flags & KernelThread) != 0)
-            return null;
+            || (stat.Flags & ProcessReading.KernelThread) != 0)
+            return false;
 
         var outcome = TryRead(Path.Combine(folder, "statm"), ref _buffer, out length);
         if (outcome == Outcome.Missing)
-            return null;
+            return false;
         long memory = outcome == Outcome.Read ? ProcFile.ParseStatm(_buffer.AsSpan(0, length), Environment.SystemPageSize) : 0;
 
         var key = new ProcessKey("", pid, stat.StartTicks);
-        refreshed = !_slow.TryGetValue(key, out var known) || all || known.Name != stat.Name;
-        if (!refreshed)
-            slow = known!;
-        else if (ReadSlow(folder, stat.Name) is { } read)
-            slow = read;
-        else
-            return null;
+        var slow = pass.Kept(key, stat.Name);
+        refreshed = slow is null;
+        slow ??= ReadSlow(folder, stat.Name);
+        if (slow is null)
+            return false;
 
         // A kernel without task accounting has no io file, so a missing one alone does not say that the process ended.
         long? disk = null;
@@ -185,34 +120,17 @@ public sealed partial class LinuxProcesses(string root = "/proc") : IProcessSour
             else if (outcome == Outcome.Refused)
                 slow.IoRefused = true;
             else if (!File.Exists(Path.Combine(folder, "stat")))
-                return null;
+                return false;
         }
 
-        return new ProcessInfo
-        {
-            Key = key,
-            ParentPid = stat.ParentPid,
-            Name = stat.Name,
-            Arguments = stat.State == 'Z' ? null : slow.Arguments,
-            Program = slow.Program,
-            User = slow.User,
-            StartTime = boot is { } seconds
-                ? DateTimeOffset.FromUnixTimeSeconds(seconds) + Ticks(stat.StartTicks)
-                : null,
-            Cpu = Ticks(stat.CpuTicks),
-            Memory = memory,
-            Disk = disk,
-            Threads = stat.Threads,
-            Exited = stat.State is 'Z' or 'X',
-            Service = slow.Service,
-            Ports = slow.Ports,
-        };
+        pass.Add(stat, key, memory, disk, slow, boot, _ticksPerSecond);
+        return true;
     }
 
     // All but the ports, which need the sockets of all processes. Null when the process ended.
-    private Slow? ReadSlow(string folder, string name)
+    private ProcessReading.Slow? ReadSlow(string folder, string name)
     {
-        var slow = new Slow { Name = name };
+        var slow = new ProcessReading.Slow { Name = name };
 
         var outcome = TryRead(Path.Combine(folder, "cmdline"), ref _buffer, out int length);
         if (outcome == Outcome.Missing)
@@ -224,7 +142,7 @@ public sealed partial class LinuxProcesses(string root = "/proc") : IProcessSour
         if (outcome == Outcome.Missing)
             return null;
         if (outcome == Outcome.Read && ProcFile.ParseUid(_buffer.AsSpan(0, length)) is { } uid)
-            slow.User = UserName(uid);
+            slow.User = _reading.UserName(uid);
 
         outcome = TryRead(Path.Combine(folder, "cgroup"), ref _buffer, out length);
         if (outcome == Outcome.Read)
@@ -232,12 +150,9 @@ public sealed partial class LinuxProcesses(string root = "/proc") : IProcessSour
         else if (outcome == Outcome.Missing && !File.Exists(Path.Combine(folder, "stat")))
             return null;
 
-        string? program = LinkTarget(Path.Combine(folder, "exe"));
-        slow.Program = program?.EndsWith(" (deleted)", StringComparison.Ordinal) == true ? program[..^" (deleted)".Length] : program;
+        slow.SetProgram(LinkTarget(Path.Combine(folder, "exe")));
         return slow;
     }
-
-    private TimeSpan Ticks(long ticks) => TimeSpan.FromTicks((long)((Int128)ticks * TimeSpan.TicksPerSecond / _ticksPerSecond));
 
     // The descriptors of a process, or null when they are refused or the process ended.
     private static List<(int Number, string Path)>? Descriptors(string folder)
@@ -358,57 +273,4 @@ public sealed partial class LinuxProcesses(string root = "/proc") : IProcessSour
 
     internal static bool IsGone(Exception ex) =>
         ex is FileNotFoundException or DirectoryNotFoundException || ex is IOException { HResult: 3 };
-
-    private string UserName(uint uid)
-    {
-        if (!_users.TryGetValue(uid, out string? name))
-            _users[uid] = name = LookupUser(uid) ?? uid.ToString(CultureInfo.InvariantCulture);
-        return name;
-    }
-
-    private static unsafe string? LookupUser(uint uid)
-    {
-        if (!OperatingSystem.IsLinux())
-            return null;
-
-        const int rangeError = 34;
-        for (int size = 1024; size <= 1 << 20; size *= 2)
-        {
-            var buffer = new byte[size];
-            fixed (byte* start = buffer)
-            {
-                int status = GetPasswordEntry(uid, out var entry, start, (nuint)size, out nint found);
-                if (status != rangeError)
-                    return status == 0 && found != 0 ? Marshal.PtrToStringUTF8(entry.Name) : null;
-            }
-        }
-
-        return null;
-    }
-
-    private static long TicksPerSecond()
-    {
-        const int clockTicks = 2; // _SC_CLK_TCK
-        long ticks = OperatingSystem.IsLinux() ? SystemConfiguration(clockTicks) : 0;
-        return ticks > 0 ? ticks : 100;
-    }
-
-    /// <summary>The fields of <c>struct passwd</c> at their C layout. Only the name is read.</summary>
-    [StructLayout(LayoutKind.Sequential)]
-    private struct PasswordEntry
-    {
-        public nint Name;
-        public nint Password;
-        public uint Uid;
-        public uint Gid;
-        public nint Gecos;
-        public nint Directory;
-        public nint Shell;
-    }
-
-    [LibraryImport("libc", EntryPoint = "getpwuid_r")]
-    private static unsafe partial int GetPasswordEntry(uint uid, out PasswordEntry entry, byte* buffer, nuint length, out nint result);
-
-    [LibraryImport("libc", EntryPoint = "sysconf")]
-    private static partial nint SystemConfiguration(int name);
 }

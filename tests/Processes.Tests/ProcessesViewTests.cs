@@ -280,6 +280,24 @@ public class ProcessesViewTests
     });
 
     [Fact]
+    public void TheHostsCommandsAreThoseOfTheList() => Screen.Run(100, 20, (_, view, _) =>
+    {
+        view.HostCommands = () => [new("Show all with sudo", () => { })];
+        view.Update(Snapshot(1, Family()));
+        Assert.Contains(view.Commands(), command => command is { Name: "Show all with sudo", Section: "List" });
+    });
+
+    [Fact]
+    public void DetailsCanShowMoreThanTheListHas() => Screen.Run(100, 20, (_, view, _) =>
+    {
+        view.Update(Snapshot(1, Process(10, "alpha")));
+        var row = view.Selected!;
+        var more = row.Info with { Program = "/opt/more/alpha" };
+        Assert.Contains("/opt/more/alpha", view.DetailsText(row.Key, new ProcessDetails("/", []), more));
+        Assert.DoesNotContain("/opt/more/alpha", view.DetailsText(row.Key, new ProcessDetails("/", [])));
+    });
+
+    [Fact]
     public void ItemCommandsAreOfferedOnlyForWhatIsKnown() => Screen.Run(100, 20, (_, view, _) =>
     {
         view.Update(Snapshot(1, Process(10, "alpha", program: "/opt/a/alpha")));

@@ -48,6 +48,9 @@ public sealed partial class ProcessesView : View
     public event Action<ProcessRow>? DetailsRequested;
     public event Action<string>? FolderRequested;
 
+    /// <summary>Commands of the host for the whole list, for the palette.</summary>
+    public Func<IEnumerable<PaletteCommand>>? HostCommands { get; set; }
+
     public ProcessRow? Selected => SelectedLine?.Process;
     internal ProcessLine? SelectedLine => _index >= 0 && _index < _lines.Count ? _lines[_index] : null;
     internal IReadOnlyList<ProcessLine> Lines => _lines;
@@ -92,8 +95,10 @@ public sealed partial class ProcessesView : View
     }
 
     /// <summary>The text of the details of a process from the last read, or null when it has ended.</summary>
-    public string? DetailsText(ProcessKey key, ProcessDetails details) => Find(key) is { Ended: false } row
-        ? ProcessDetailsText.Build(row, _rows, details, _tracker.History(key), _clock.GetUtcNow(), _clock.LocalTimeZone)
+    /// <param name="info">What to show in place of the process as the list has it, when more was read about it.</param>
+    public string? DetailsText(ProcessKey key, ProcessDetails details, ProcessInfo? info = null) => Find(key) is { Ended: false } row
+        ? ProcessDetailsText.Build(info is null ? row : row with { Info = info }, _rows, details, _tracker.History(key),
+            _clock.GetUtcNow(), _clock.LocalTimeZone)
         : null;
 
     private ProcessRow? Find(ProcessKey key) => _rows.FirstOrDefault(row => row.Key == key);
@@ -455,6 +460,7 @@ public sealed partial class ProcessesView : View
         };
         if (_view != ProcessView.Flat && !Filtered) list.Add(new("Collapse or expand all", ToggleAll, "Alt+0"));
         list.Add(new("Refresh", Refresh, "F5"));
+        list.AddRange(HostCommands?.Invoke() ?? []);
         return
         [
             .. ItemCommands().Select(command => command with { Section = "Item" }),

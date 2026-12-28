@@ -15,6 +15,20 @@ public class ProcessListTests
         string.Join(" ", lines.Select(l => new string('.', l.Depth) + l.Process.Key.Pid + (l.IsApp ? "*" : "")));
 
     [Fact]
+    public void A_read_is_filled_with_what_only_another_read_was_given()
+    {
+        var root = Make.Info(5, name: "node") with { Program = null, Disk = null, Ports = [80], User = "me" };
+        var own = root with { Program = "/bin/node", Disk = 7, Ports = [], User = "other" };
+        ProcessSnapshot Of(params ProcessInfo[] infos) => new(TimeSpan.FromSeconds(1), infos, 1, 1, 2);
+        var other = Make.Info(6, name: "gone") with { Program = null };
+        var filled = Of(root, other).FilledFrom(Of(own, Make.Info(9, name: "new")));
+        Assert.Equal(2, filled.Processes.Count);
+        Assert.Equal(("/bin/node", 7L, "me", 80), (filled.Processes[0].Program, filled.Processes[0].Disk, filled.Processes[0].User, filled.Processes[0].Ports[0]));
+        Assert.Null(filled.Processes[1].Program);
+        Assert.Equal(new ProcessDetails("/a", null), new ProcessDetails(null, null).FilledFrom(new("/a", null)));
+    }
+
+    [Fact]
     public void Flat_has_a_line_for_each_process()
     {
         var lines = Build([Make.Row(11, parent: 10), Make.Row(10)]);

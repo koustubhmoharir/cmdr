@@ -7,6 +7,8 @@ public sealed partial class Workspace
 {
     private static bool ProcessesAvailable => OperatingSystem.IsLinux();
     internal IProcessSource ProcessSource { get; init; } = new LinuxProcesses();
+    // The reader of "Show all with sudo", which gets a script on its input.
+    internal Func<ProcessStartInfo> ProcessReaderCommand { get; init; } = ScriptProcesses.Sudo;
     internal IProcessEnder ProcessEnder { get; init; } = new LinuxProcessEnder();
     internal TimeProvider ProcessClock { get; init; } = TimeProvider.System;
 

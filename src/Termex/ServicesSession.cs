@@ -24,14 +24,7 @@ internal sealed class ServicesSession : ToolSession
             _list.Status("Checking services…");
             Refresh();
         };
-        _list.SudoRequested += () => Confirm.Choose(host.App, View, windows ? "UAC" : "Sudo",
-            windows ? "Ask before requesting administrator access, request it automatically when required, or turn it off. Windows may prompt each time."
-                : "Ask before using sudo, try it automatically when required, or turn it off for new requests. Existing log readers continue.",
-            ["_Ask", "_Auto", "_Off"], choice =>
-            {
-                if (choice.HasValue) host.Sudo = (SudoMode)choice.Value;
-                ShowMode();
-            });
+        _list.SudoRequested += () => ChooseSudoMode(_ => ShowMode());
         _list.ActionRequested += Request;
         _list.LogsRequested += (row, sudo) =>
         {

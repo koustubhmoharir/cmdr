@@ -9,12 +9,17 @@ namespace Shared.Tui;
 /// <summary>
 /// The value viewer: the full text of a cell or of a message in a read-only text box, with its line breaks, and no word wrap. Esc closes it;
 /// Ctrl+C copies all of the text through <paramref name="copy"/>. The text is not edited; it is highlighted when a highlighting definition is given
-/// (dbx's SQL values). Shared by dbx and csvedit.
+/// (dbx's SQL values). Shared by dbx and csvedit. It can have one more button beside its hints (see <see cref="AddAction"/>).
 /// </summary>
 public sealed class ValueDialog : Dialog<bool>, IScopedDialog
 {
-    private readonly string _text;
+    private const string Hints = "Esc Close  ^C Copy";
+
+    private readonly TextArea _area;
+    private readonly HintsLine _hints;
     private readonly Action<string> _copy;
+    private string _text;
+    private Button? _action;
 
     /// <summary>Creates the viewer. It is shown when it is run.</summary>
     /// <param name="app">The running application: the viewer is sized to its screen.</param>
@@ -40,7 +45,7 @@ public sealed class ValueDialog : Dialog<bool>, IScopedDialog
         Width = Dim.Func(_ => Math.Max(1, (SuperView?.Viewport.Width ?? app.Screen.Width) - 4));
         Height = Dim.Func(_ => Math.Max(1, (SuperView?.Viewport.Height ?? app.Screen.Height) - 2));
 
-        var area = new TextArea
+        _area = new TextArea
         {
             X = 0,
             Y = 0,
@@ -52,17 +57,77 @@ public sealed class ValueDialog : Dialog<bool>, IScopedDialog
         };
         if (highlighting is not null)
         {
-            area.HighlightingDefinition = highlighting;
+            _area.HighlightingDefinition = highlighting;
         }
 
         // Ctrl+C is the viewer's own copy of all the text, not the editor's copy of a selection.
-        area.KeyBindings.Remove(Key.C.WithCtrl);
-        Add(area);
+        _area.KeyBindings.Remove(Key.C.WithCtrl);
+        Add(_area);
 
-        var hints = new HintsLine { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1 };
-        hints.Show("Esc Close  ^C Copy", message: false);
-        Add(hints);
+        _hints = new HintsLine { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1 };
+        _hints.Show(Hints, message: false);
+        Add(_hints);
         TabRing.Attach(this);
+    }
+
+    /// <summary>
+    /// Adds a button at the right of the hints. It does not close the dialog. A disabled one only shows that there is such an
+    /// action, and a <see cref="Note"/> can say why.
+    /// </summary>
+    public void AddAction(string title, bool enabled, Action clicked)
+    {
+        ArgumentNullException.ThrowIfNull(title);
+        ArgumentNullException.ThrowIfNull(clicked);
+        if (_action is not null)
+        {
+            throw new InvalidOperationException("The dialog has its button already.");
+        }
+
+        _action = new Button { Text = title, X = Pos.AnchorEnd(), Y = Pos.AnchorEnd(1), Enabled = enabled };
+        _action.Accepting += (_, args) =>
+        {
+            args.Handled = true;
+            clicked();
+        };
+        Add(_action);
+        // The button is its title in brackets with a space on each side.
+        _hints.Width = Dim.Fill(title.Length + 5);
+    }
+
+    /// <summary>Removes the button of <see cref="AddAction"/>.</summary>
+    public void RemoveAction()
+    {
+        if (_action is null)
+        {
+            return;
+        }
+
+        bool focused = _action.HasFocus;
+        Remove(_action);
+        _action.Dispose();
+        _action = null;
+        _hints.Width = Dim.Fill();
+        if (focused)
+        {
+            _area.SetFocus();
+        }
+    }
+
+    /// <summary>A short note after the hints, or empty for none.</summary>
+    public string Note
+    {
+        set => _hints.Show(string.IsNullOrEmpty(value) ? Hints : $"{Hints}  {value}", message: false);
+    }
+
+    /// <summary>Says something in place of the hints, such as why the button failed.</summary>
+    public void Say(string message) => _hints.Show(message, message: true);
+
+    /// <summary>Shows another text in place of the one shown, which is then also what is copied.</summary>
+    public void Replace(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        _text = text;
+        _area.Text = text;
     }
 
     /// <inheritdoc/>

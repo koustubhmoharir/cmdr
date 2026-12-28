@@ -47,6 +47,22 @@ The menus, F5 and Ctrl+P work in Find too.
 Press **Enter** or double-click for the full command line, program, working folder, user, start time, threads, service, ports,
 parents, a short history of CPU and memory, and the open files. **Ctrl+C** copies all of it.
 
+When the folder, files, program or command line is withheld, the dialog has a button **Show all with sudo**. It reads that
+one process with sudo and shows the result in the same dialog. Nothing is asked for until you press it, and it is disabled
+when sudo is off.
+
+## Show all with sudo
+
+**Show all with sudo** in the Ctrl+P commands reads the whole list with sudo, so that nothing is withheld, and the tab is
+titled **Processes [sudo]**. **Stop showing all with sudo** goes back. Sudo reads only while the tab is shown, and starts
+again when you return to it.
+
+Sudo is first tried without a password. When it needs one, it gets the terminal, and termex never sees the password. When
+you cancel, or the reading fails, the normal list comes back and the message line says why.
+
+**Sudo mode** in the Ctrl+P commands is the Ask, Auto and Off setting of [Services](services.md). Off prevents reading
+with sudo, and stops it at once. Showing all with sudo gives no right to end processes: a refused one is still asked about.
+
 ## Ending processes
 
 **Del** ends a process and everything it started. **Shift+Del** forces them to end, so that they get no chance to save their work.

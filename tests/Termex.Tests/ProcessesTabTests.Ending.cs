@@ -22,12 +22,13 @@ public partial class ProcessesTabTests
     {
         private int _reads;
         public volatile ProcessInfo[] Processes = [];
+        public volatile ProcessDetails? Details;
         public int Reads => Volatile.Read(ref _reads);
 
         public ProcessSnapshot Read(bool everything, CancellationToken ct) =>
             new(TimeSpan.FromSeconds(Interlocked.Increment(ref _reads)), Processes, 4, 1L << 30, 4L << 30);
 
-        public ProcessDetails? ReadDetails(ProcessKey key, CancellationToken ct) => null;
+        public ProcessDetails? ReadDetails(ProcessKey key, CancellationToken ct) => Details;
     }
 
     private sealed class FakeEnder(ListSource source) : IProcessEnder

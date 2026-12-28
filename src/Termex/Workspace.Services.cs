@@ -108,6 +108,20 @@ internal abstract class ToolSession(Workspace workspace) : IEditorSession
             });
     }
 
+    // The sudo or UAC setting, which all tool tabs of the workspace share.
+    protected void ChooseSudoMode(Action<SudoMode?> chosen)
+    {
+        bool windows = ElevatesByUac;
+        Confirm.Choose(Host.App, View, windows ? "UAC" : "Sudo",
+            windows ? "Ask before requesting administrator access, request it automatically when required, or turn it off. Windows may prompt each time."
+                : "Ask before using sudo, try it automatically when required, or turn it off for new requests. Existing log readers continue.",
+            ["_Ask", "_Auto", "_Off"], choice =>
+            {
+                if (choice.HasValue) Host.Sudo = (SudoMode)choice.Value;
+                chosen((SudoMode?)choice);
+            });
+    }
+
     protected int? Prompt(ProcessStartInfo command) =>
         !Disposed && Host.Active == this && Host.Sudo != SudoMode.Off ? Host.Authenticate?.Invoke(command, View) : null;
 }
