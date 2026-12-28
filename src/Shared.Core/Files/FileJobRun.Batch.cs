@@ -237,7 +237,7 @@ internal sealed partial class FileJobRun
         UnixOwnership.CreateDirectory(temp);
         try
         {
-            if (OperatingSystem.IsLinux()) File.SetUnixFileMode(temp, UserWritable);
+            if (OperatingSystem.IsLinux()) SetFolderMode(temp, UserWritable);
             RenameOutcome outcome = TryRename(temp, target, replace: false);
             if (outcome == RenameOutcome.Taken) return TakenAgain;
             if (outcome != RenameOutcome.Renamed) throw new IOException("The temporary folder could not be put in place.");

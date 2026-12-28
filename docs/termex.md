@@ -395,7 +395,8 @@ Copy, move and delete run in the background, one at a time, so you can go on edi
 progress on every tab. Click it, or use the F10 menu, to cancel. Quitting asks first, and then stops the work.
 
 A copy into the same folder gets a new name, such as `notes (2).txt`. A link is copied as a link. Copies keep the
-modified time and, on Linux, the permissions, but not the owner or extended attributes. A cancelled or failed
+modified time and, on Linux, the permissions, but not the owner or extended attributes. A folder copied into a
+setgid folder is setgid too, so new files in it still get the shared group. A cancelled or failed
 move never loses a file: each is complete in the old place, the new place or both.
 
 Delete moves the marked entries, or the one under the cursor, to the Trash. A folder goes there as one item. The
