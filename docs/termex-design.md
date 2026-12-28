@@ -275,9 +275,11 @@ checks on rename and new folder, and refusal to rename or delete open documents 
   overwritten target. A cancelled or failed move must never lose the source.
   Delete goes to the Trash by default (Recycle Bin on Windows, the freedesktop.org Trash on Linux); Shift+Delete deletes permanently.
   An item that cannot go to the Trash is named before the job and asked about once at its end.
-- **Extract:** Alt+X unpacks a zip, tar or tar.gz under the cursor into a folder the user chooses, in one of the layouts the dialog
+- **Extract:** Alt+X unpacks the archive under the cursor into a folder the user chooses, in one of the layouts the dialog
   shows first. It runs as a file job that moves the finished result into place, and unsafe entries are left out and reported.
   The design, the rules for entries and the job are in [archive-design.md](archive-design.md).
+- **Archive tab:** an archive opens as an editor tab, not as a folder of the browser. Entries are previewed, opened read-only and copied out.
+  Changes to a zip, tar or tar.gz are pending until Ctrl+S, which writes a new archive and swaps it in. See the same document.
 
 ### Browser conflict handling
 

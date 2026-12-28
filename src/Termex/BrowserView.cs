@@ -42,6 +42,19 @@ internal sealed partial class BrowserView : View
         }
     }
 
+    private BrowserCopyTarget? _copyTarget;
+
+    /// <summary>Where Alt+C of a temporary browser copies the entries, or null when it has no such key.</summary>
+    internal BrowserCopyTarget? CopyTarget
+    {
+        get => _copyTarget;
+        set
+        {
+            _copyTarget = value;
+            ShowHints();
+        }
+    }
+
     internal void ShowServerCount(int count)
     {
         _serversHint = KeyHints.Bound(ServersKey, $"⇧F12 Lang Serv ({count})");
@@ -381,6 +394,7 @@ internal sealed partial class BrowserView : View
         // Alt+S opens the sort menu. A search's rows are not sorted, so during a search the key does nothing.
         if (key == Key.S.WithAlt && !_active.List.IsSearching) return Run(() => ChooseColumnMenu(FileListColumnMenu.Sort));
         if (key == Key.N.WithCtrl) return Run(() => NewItem(FileButton));
+        if (key == Key.C.WithAlt && CopyTarget is not null) return Run(CopyToTarget);
         if (IsTemporary) return key == Key.F5 ? Run(RefreshActive)
             : key == Key.Enter.WithCtrl && Run(OpenWithSelected);
         if (key == Key.N.WithCtrl.WithShift) return Run(() => NewItem(FolderButton));
@@ -660,6 +674,8 @@ internal sealed partial class BrowserView : View
         if (!_active.IsPreviewing && !_active.IsNameFind) Offer(KeyHints.Bound(Key.F.WithCtrl, "^F Find"), onRight: true);
 
         bool listing = !_active.IsPreviewing && !_active.IsNameFind && !_active.ContentFind.HasFieldFocus;
+        if (listing && CopyTarget is { } target) Offer(KeyHints.Bound(Key.C.WithAlt, $"Alt+C Copy into {target.Name}"));
+
         if (listing && !_active.List.IsSearching)
         {
             if (_panes.Count > 1)

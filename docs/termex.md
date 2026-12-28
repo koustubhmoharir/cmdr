@@ -442,6 +442,40 @@ archive, or a cancelled extraction, places nothing in the target. Extraction run
 result is moved into the target only when it is complete, so a conflict with an existing item is asked about as it is
 for a move.
 
+### Look into an archive and change it
+
+Enter on an archive opens it in a tab of its own, with the browser's columns, colours, marks, sorting and find. The path starts at
+the archive's name. Archives are found by their extension: `.zip`, `.7z`, `.rar`, `.tar`, and the compressed tars. For any other archive,
+such as a `.jar` or a `.docx`, choose **Archive** under Open with. Nothing is unpacked beside the archive.
+
+| Key | Action in the archive |
+| --- | --- |
+| Right | Preview the file |
+| Enter | Open the folder, or the text file in a read-only tab. Copy other files out to open them |
+| Alt+C | Copy the marked entries, or the one under the cursor, out of the archive |
+| Alt+X | Extract the whole archive |
+| Del | Delete the marked entries, or the one under the cursor |
+| Ctrl+Z / Ctrl+Y | Undo / redo a change |
+| Ctrl+S | Save the changes into the archive |
+| F5 | Read the archive again |
+| Ctrl+O | Show or close a directory browser above the archive. F6 changes sides |
+
+**Copy out and add.** With the directory browser open, Alt+C copies to the other side: from the archive to the browser's folder at once, or
+from the browser into the folder that the archive shows. Without it, Alt+C in the archive asks for a folder. Name conflicts of a copy out are
+asked about as for any copy.
+
+**Changes wait for the save.** Added, replaced and deleted entries are marked as such in a State column, in green, yellow and red, and the tab
+shows `*`. Until Ctrl+S the archive on disk is as it was. An added file is read when you save, so keep it where it is until then. An added
+file with the name of an existing one replaces it; a file never replaces a folder, or a folder a file. What cannot be added is listed with
+its reason.
+
+**Saving** writes a new archive, checks it, and then puts it in the place of the old one, so a failed or cancelled save leaves the old one.
+Entries that did not change are not compressed again, except in a tar.gz, which is one compressed stream. Undo ends at a save.
+When another program changed the archive meanwhile, termex reads it again, keeps your changes and asks you to check them and save again.
+
+Only zip, tar and tar.gz can be changed. For other archives, and for a zip or tar with an unusual layout, the status says `read-only`.
+Entries that Extract would leave out are not listed; the status counts them, and **Left-out entries…** in the menus gives the reasons.
+
 ### Resolving name conflicts
 
 Copy and Move check the names of the selected entries at the destination before transferring them. Rename

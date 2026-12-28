@@ -71,6 +71,8 @@ internal sealed partial class BrowserView
             change.Add(new PaletteCommand("Delete permanently", () => Delete(true), "Shift+Del"));
         }
 
+        if (CopyTarget is { } into && any) change.Add(new PaletteCommand($"Copy into {into.Name}", CopyToTarget, "Alt+C"));
+
         IReadOnlyList<PaletteCommand> copy = single ? _host.CopyPathItems(targets[0].FullPath) : [];
         List<PaletteCommand> view =
         [
@@ -594,6 +596,16 @@ internal sealed partial class BrowserView
             if (pressed == trash) StartJob(FileJobKind.Trash, targets, null);
             else if (pressed == deleteForever) StartJob(FileJobKind.Delete, targets, null);
         });
+    }
+
+    // Alt+C of a temporary browser above something that takes files: the marked entries, or the cursor's, go to it without a question. The marks are
+    // cleared when it takes them.
+    private void CopyToTarget()
+    {
+        if (CopyTarget is not { } target) return;
+        IReadOnlyList<FolderEntry> targets = Outermost(_active.List.Selected);
+        if (targets.Count == 0 || !AllExist(targets)) return;
+        if (target.Copy(targets.Select(entry => entry.FullPath).ToArray())) _active.List.ClearMarks();
     }
 
     // Copies or moves the marked entries, or the cursor's, to the other pane's folder when split, else to a folder the user types. A move guards the

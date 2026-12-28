@@ -19,13 +19,15 @@ internal sealed class ReadOnlyTextSession : ToolSession
     /// <param name="workspace">The workspace, which the view uses for its dialogs and its settings.</param>
     /// <param name="archivePath">The archive's file.</param>
     /// <param name="entry">The entry's path in the archive, with '/' between its parts.</param>
+    /// <param name="stamp">The entry's size and time when its text was read.</param>
     /// <param name="text">The text of the entry, read by <see cref="ReadEntry"/>.</param>
     /// <param name="display">The line numbers the text editor shows, which the entry's view shares.</param>
-    internal ReadOnlyTextSession(Workspace workspace, string archivePath, string entry, SourceText text, TextDisplayOptions display)
+    internal ReadOnlyTextSession(Workspace workspace, string archivePath, string entry, (long? Size, DateTime? Modified) stamp, SourceText text, TextDisplayOptions display)
         : base(workspace)
     {
         ArchivePath = archivePath;
         EntryPath = entry;
+        Stamp = stamp;
         _view = new TextEditorView(workspace, entry, text, display, readOnly: true);
     }
 
@@ -34,6 +36,9 @@ internal sealed class ReadOnlyTextSession : ToolSession
 
     /// <summary>The entry's path in the archive. Together with <see cref="ArchivePath"/> it tells the tab of one entry from another.</summary>
     internal string EntryPath { get; }
+
+    /// <summary>The entry's size and time when its text was read, which tell that the entry has changed since.</summary>
+    internal (long? Size, DateTime? Modified) Stamp { get; }
 
     /// <summary>The tab's label: the entry's name, and the archive's name in brackets, as in <c>file.cs (foo.zip)</c>.</summary>
     internal string TabLabel => $"{Name(EntryPath)} ({System.IO.Path.GetFileName(ArchivePath)})";
@@ -57,17 +62,17 @@ internal sealed class ReadOnlyTextSession : ToolSession
     /// Reads the text of an entry as the text editor reads a file: the same decoding, and at most the editor's limit. A content that is too large is
     /// refused before it is read when its declared length says so, and whatever is read is checked as it arrives.
     /// </summary>
-    /// <param name="archive">The archive that holds the entry.</param>
+    /// <param name="archive">The entries of the archive, as they were when the text was asked for.</param>
     /// <param name="entry">The entry's path.</param>
     /// <param name="cancellation">Stops the reading.</param>
     /// <returns>The text, decoded.</returns>
     /// <exception cref="TextFileException">The entry is too large, or is not text.</exception>
     /// <exception cref="Shared.Core.ArchiveException">The entry cannot be read from the archive.</exception>
     /// <exception cref="IOException">The archive cannot be read.</exception>
-    internal static SourceText ReadEntry(ArchiveDocument archive, string entry, long? declared, CancellationToken cancellation)
+    internal static SourceText ReadEntry(ArchiveListing archive, string entry, long? declared, CancellationToken cancellation)
     {
         if (declared is { } length && length > TextEditorFactory.MaxBytes) throw new TextFileException(TooLarge) { Path = entry };
-        using Stream content = archive.Listing.OpenContent(entry, cancellation);
+        using Stream content = archive.OpenContent(entry, cancellation);
         return ReadText(content, entry, cancellation);
     }
 

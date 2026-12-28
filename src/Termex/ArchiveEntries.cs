@@ -54,9 +54,14 @@ internal static class ArchiveEntries
 /// The folders of an archive, as a <see cref="FileListSource"/>: the archive's listing, with its top at the archive's file. The listing keeps the archive
 /// open, so the source is valid while its document is. It reads nothing from the disk.
 /// </summary>
+/// <remarks>
+/// Every change of the archive makes a new listing. It is put into the source that the list already has, so that the list keeps its folder, cursor,
+/// marks, sort and find.
+/// </remarks>
 internal sealed class ArchiveSource : FileListSource
 {
-    private readonly ArchiveListing _listing;
+    // Read by the searches and the previews on worker threads, while the UI thread replaces it.
+    private volatile ArchiveListing _listing;
 
     /// <param name="archive">The archive's file, which is the top of the list.</param>
     /// <param name="listing">The entries of the archive, as the document holds them.</param>
@@ -65,6 +70,13 @@ internal sealed class ArchiveSource : FileListSource
     {
         _listing = listing;
         Search = new ArchiveCandidates(this);
+    }
+
+    /// <summary>The entries shown. The list reads them again when it is refreshed.</summary>
+    internal ArchiveListing Listing
+    {
+        get => _listing;
+        set => _listing = value;
     }
 
     /// <inheritdoc/>

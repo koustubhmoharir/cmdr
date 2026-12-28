@@ -1,6 +1,6 @@
 # Archives in termex: design
 
-Status: agreed on 2026-12-28. Steps 1 to 3 are done.
+Status: agreed on 2026-12-28. All steps are done.
 
 An archive is a file, not a directory, and termex does not show it as one. There are two features: extracting an archive from the
 browser, and an archive tab to look into one and change it.
@@ -112,8 +112,8 @@ A tab of its own (an editor session) rather than a virtual directory in the brow
 It uses the browser's columns, colours, marks, sorting and keys. Files are previewed with Right and opened read-only with Enter.
 
 **Split browser.** Ctrl+O shows a directory browser above the archive, F6 changes sides, and the divider can be dragged, as in editor
-tabs. Alt+C copies the marked entries to the folder of the other side: out of the archive at once, or into the folder under the archive's
-cursor as a change that waits for the save. Unlike the browser above a document, this one has marks and copy and stays open after a copy.
+tabs. Alt+C copies the marked entries to the folder of the other side: out of the archive at once, or into the folder that the archive
+shows, as a change that waits for the save. Unlike the browser above a document, this one has marks and copy and stays open after a copy.
 There is no move, since it would delete files before the archive is saved.
 
 **Memory.** Only the list of entries is kept in memory. Contents are streamed, or written to a temporary folder that is removed with the tab.

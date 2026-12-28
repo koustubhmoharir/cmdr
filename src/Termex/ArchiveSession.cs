@@ -43,22 +43,34 @@ public sealed class ArchiveEditorFactory : IEditorFactory
 }
 
 /// <summary>
-/// The tab of an archive file: its entries in an <see cref="ArchiveView"/>, read-only, with copies out of it. The archive is read by
+/// The tab of an archive file: its entries in an <see cref="ArchiveView"/>, with copies out of it and changes that wait for a save. The archive is read by
 /// <see cref="ArchiveDocument.Open"/> on a worker thread, and the tab shows <c>Reading foo.tar.gz…</c> until it is read. A failure stays in the tab,
-/// with F5 to try again. Nothing is saved: the archive is changed only by a later task.
+/// with F5 to try again.
 /// </summary>
 /// <remarks>
-/// The document is used on the UI thread. A document that arrives after the tab is disposed is disposed at once. Activating the tab reads the
-/// archive again when its file changed on disk, and the view keeps its folder and cursor.
+/// The document is used on the UI thread. A read, a save and the walk of files to add block, so each runs on a worker thread, and its result is applied
+/// on the UI thread when it is still wanted. A later read refreshes the document, so that the pending changes are kept.
 /// </remarks>
 internal sealed class ArchiveSession : IEditorSession, IEditorViewState
 {
+    /// <summary>The answer to a change, a refresh or a save while a save runs.</summary>
+    internal const string BeingSaved = "The archive is being saved.";
+
+    private const string StillReading = "The archive is still being read.";
+
+    // How often the status follows the progress of a save.
+    private static readonly TimeSpan ProgressInterval = TimeSpan.FromMilliseconds(250);
+
     private readonly IEditorHost _host;
     private readonly string _path;
     private readonly ArchiveView _view;
     private ArchiveDocument? _document;
     private CancellationTokenSource? _reading;
     private int _readSeq;
+    private Saving? _saving;
+    private CancellationTokenSource? _adding;
+    private int _addSeq;
+    private long _revision;
     private bool _disposed;
     private string? _restoreState;
 
@@ -74,8 +86,12 @@ internal sealed class ArchiveSession : IEditorSession, IEditorViewState
         _view.Changed += () => Changed?.Invoke();
         _view.TextRequested += entry => TextRequested?.Invoke(entry);
         _view.Notice += message => Notice?.Invoke(message);
-        _view.ReadAgain += () => StartRead(keep: true);
-        StartRead(keep: false);
+        _view.ReadAgain += Reread;
+        _view.Edited += Edited;
+        _view.SaveRequested += () => SaveRequested?.Invoke();
+        _view.IsSaving = () => _saving is not null;
+        _view.CancelActivity = CancelActivity;
+        Open();
     }
 
     /// <summary>Raised when an entry's text is asked for (Enter on a file). The workspace opens it read-only, with the path of the entry in the archive.</summary>
@@ -83,6 +99,9 @@ internal sealed class ArchiveSession : IEditorSession, IEditorViewState
 
     /// <summary>Raised with a message for the user, such as why a link cannot be opened.</summary>
     internal event Action<string>? Notice;
+
+    /// <summary>Raised when a save is chosen in the tab's menus. The workspace saves, as it does for the save key.</summary>
+    internal event Action? SaveRequested;
 
     /// <summary>
     /// Starts a job of this tab: a copy out or the extract of the whole archive. The workspace sets it, and it starts the job owned by this tab. False
@@ -108,6 +127,13 @@ internal sealed class ArchiveSession : IEditorSession, IEditorViewState
         remove => _view.FormatsChosen -= value;
     }
 
+    /// <summary>Runs the blocking part of a save, on a worker thread. A test replaces it to hold a save back.</summary>
+    internal Func<ArchiveSave, Action<long, long>, CancellationToken, ArchiveSaveResult> RunSave { get; set; } =
+        (save, progress, cancellation) => save.Run(progress, cancellation);
+
+    /// <summary>Walks the files to add, on a worker thread. A test replaces it to hold the walk back.</summary>
+    internal Func<IReadOnlyList<string>, CancellationToken, ArchiveAddition> ReadAddition { get; set; } = ArchiveAddition.Read;
+
     /// <summary>The document of the archive, once it is read, or null while it is read or after a failure. The workspace copies from it.</summary>
     internal ArchiveDocument? Document => _document;
 
@@ -121,13 +147,13 @@ internal sealed class ArchiveSession : IEditorSession, IEditorViewState
     public string Path => _path;
 
     /// <inheritdoc/>
-    public bool IsDirty => false;
+    public bool IsDirty => _document?.IsDirty == true;
 
     /// <inheritdoc/>
-    public bool IsBusy => false;
+    public bool IsBusy => _saving is not null;
 
     /// <inheritdoc/>
-    public long Revision => 0;
+    public long Revision => _revision;
 
     /// <inheritdoc/>
     public string? LossWarning => null;
@@ -138,10 +164,10 @@ internal sealed class ArchiveSession : IEditorSession, IEditorViewState
     /// <inheritdoc/>
     public bool PrepareToLeave() => true;
 
-    /// <summary>Activating the tab reads the archive again when its file changed on disk, keeping the folder and the cursor.</summary>
+    /// <summary>Activating the tab reads the archive again when its file changed on disk, keeping the folder, the cursor and the pending changes.</summary>
     public void Activate()
     {
-        if (_document is { } document && _reading is null && document.ChangedOnDisk()) StartRead(keep: true);
+        if (_document is { } document && _reading is null && _saving is null && document.ChangedOnDisk()) Refresh();
     }
 
     /// <inheritdoc/>
@@ -149,8 +175,102 @@ internal sealed class ArchiveSession : IEditorSession, IEditorViewState
     {
     }
 
-    /// <summary>The archive is not changed yet, so Save does nothing and reports that nothing was saved.</summary>
-    public void Save(Action<bool> completed) => completed(false);
+    /// <summary>
+    /// Writes the pending changes into the archive on a worker thread. The status shows the progress, and Esc in the tab cancels it. A save that
+    /// finds the file changed on disk reads it again, keeps the changes and saves nothing.
+    /// </summary>
+    public void Save(Action<bool> completed)
+    {
+        if (_disposed)
+        {
+            completed(false);
+            return;
+        }
+
+        if (_saving is not null)
+        {
+            Notice?.Invoke(BeingSaved);
+            completed(false);
+            return;
+        }
+
+        if (_document is not { IsDirty: true } document)
+        {
+            completed(true);
+            return;
+        }
+
+        // A save over a version that is about to be replaced could not be adopted.
+        if (_reading is not null)
+        {
+            Notice?.Invoke(StillReading);
+            completed(false);
+            return;
+        }
+
+        if (document.ReadOnlyReason is { } reason)
+        {
+            completed(false);
+            ShowError("Save", reason);
+            return;
+        }
+
+        ArchiveSave save = document.BeginSave();
+        var saving = new Saving(new CancellationTokenSource(), completed);
+        _saving = saving;
+        saving.Timer = _host.App.AddTimeout(ProgressInterval, () =>
+        {
+            if (!ReferenceEquals(_saving, saving)) return false;
+            ShowActivity();
+            return true;
+        });
+        ShowActivity();
+        Changed?.Invoke();
+
+        Func<ArchiveSave, Action<long, long>, CancellationToken, ArchiveSaveResult> run = RunSave;
+        CancellationToken token = saving.Cancellation.Token;
+        Task.Run(() =>
+        {
+            using (save)
+            {
+                return run(save, saving.Report, token);
+            }
+        }).ContinueWith(
+            finished => _host.App.Invoke(() => Saved(saving, finished)),
+            TaskScheduler.Default);
+    }
+
+    /// <summary>
+    /// Adds files and folders of the disk to the folder shown now, as a change that waits for the save. The walk of the disk runs on a worker thread.
+    /// Returns false, after telling the user why, when nothing is started.
+    /// </summary>
+    /// <param name="diskPaths">The files and folders to add, each under its own name.</param>
+    /// <param name="dialogClosed">Runs after the dialog that lists the refused items, so that the focus can go back.</param>
+    internal bool AddFromDisk(IReadOnlyList<string> diskPaths, Action dialogClosed)
+    {
+        if (_disposed) return false;
+        string? refusal = _document is not { } document ? StillReading
+            : _saving is not null ? BeingSaved
+            : document.ReadOnlyReason ?? (_adding is not null ? "Files are still being read." : null);
+        if (refusal is not null)
+        {
+            Notice?.Invoke(refusal);
+            return false;
+        }
+
+        string folder = _view.FolderShown;
+        var cancellation = new CancellationTokenSource();
+        _adding = cancellation;
+        int seq = ++_addSeq;
+        ShowActivity();
+
+        Func<IReadOnlyList<string>, CancellationToken, ArchiveAddition> read = ReadAddition;
+        CancellationToken token = cancellation.Token;
+        Task.Run(() => read(diskPaths, token)).ContinueWith(
+            finished => _host.App.Invoke(() => Read(seq, folder, diskPaths, finished, dialogClosed)),
+            TaskScheduler.Default);
+        return true;
+    }
 
     /// <summary>Captures the folder and the cursor, so that the tab opens at them again after a restart.</summary>
     public string CaptureViewState() => JsonSerializer.Serialize(_view.CaptureState());
@@ -178,6 +298,17 @@ internal sealed class ArchiveSession : IEditorSession, IEditorViewState
         _reading?.Cancel();
         _reading?.Dispose();
         _reading = null;
+        _addSeq++;
+        _adding?.Cancel();
+        _adding?.Dispose();
+        _adding = null;
+
+        // The save ends by itself, and tells its caller then. The snapshot keeps the archive open until it has.
+        if (_saving is { } saving)
+        {
+            saving.Cancellation.Cancel();
+            if (saving.Timer is { } timer) _host.App.RemoveTimeout(timer);
+        }
 
         // The view goes first, so that no read of its preview or its list reaches the document after it is closed.
         _view.Dispose();
@@ -185,23 +316,51 @@ internal sealed class ArchiveSession : IEditorSession, IEditorViewState
         _document = null;
     }
 
-    // Reads the archive on a worker thread, and shows it on the UI thread when it is read. A read that is superseded or ends after the tab is disposed
-    // gives its document back. A read that keeps the view remembers the folder and the cursor, which the view puts back in the new listing.
-    private void StartRead(bool keep)
+    // F5: a document that is there is refreshed, and after a failed first read the archive is opened again.
+    private void Reread()
     {
         if (_disposed) return;
-        _reading?.Cancel();
-        _reading?.Dispose();
-        var cancellation = new CancellationTokenSource();
-        _reading = cancellation;
-        int seq = ++_readSeq;
-        _view.ShowReading(keep, System.IO.Path.GetFileName(_path));
-        Task.Run(() => ArchiveDocument.Open(_path, cancellation.Token), cancellation.Token).ContinueWith(
-            finished => _host.App.Invoke(() => Finished(seq, finished)),
+        if (_document is null) Open();
+        else Refresh();
+    }
+
+    // Reads the archive on a worker thread, and shows it on the UI thread when it is read. A read that is superseded or ends after the tab is disposed
+    // gives its document back.
+    private void Open()
+    {
+        if (_disposed) return;
+        CancellationToken token = NewRead();
+        int seq = _readSeq;
+        _view.ShowReading(System.IO.Path.GetFileName(_path));
+        Task.Run(() => ArchiveDocument.Open(_path, token), token).ContinueWith(
+            finished => _host.App.Invoke(() => Opened(seq, finished)),
             TaskScheduler.Default);
     }
 
-    private void Finished(int seq, Task<ArchiveDocument> finished)
+    // Reads the file again for the document that is shown, which keeps its pending changes.
+    private void Refresh()
+    {
+        if (_disposed || _document is not { } document) return;
+        CancellationToken token = NewRead();
+        int seq = _readSeq;
+        bool changed = document.ChangedOnDisk();
+        ArchiveRefresh refresh = document.BeginRefresh();
+        Task.Run(() => refresh.Run(token), token).ContinueWith(
+            finished => _host.App.Invoke(() => Refreshed(seq, changed, finished)),
+            TaskScheduler.Default);
+    }
+
+    // Supersedes the read that runs, if any, and gives the token of the next one.
+    private CancellationToken NewRead()
+    {
+        _reading?.Cancel();
+        _reading?.Dispose();
+        _reading = new CancellationTokenSource();
+        _readSeq++;
+        return _reading.Token;
+    }
+
+    private void Opened(int seq, Task<ArchiveDocument> finished)
     {
         if (seq != _readSeq || _disposed)
         {
@@ -214,19 +373,231 @@ internal sealed class ArchiveSession : IEditorSession, IEditorViewState
         _reading = null;
         if (finished.Status == TaskStatus.RanToCompletion)
         {
-            ArchiveDocument? old = _document;
             _document = finished.Result;
             _view.ShowDocument(finished.Result, _restoreState);
             _restoreState = null;
-            old?.Dispose();
             Changed?.Invoke();
             return;
         }
 
+        ShowReadFailure(finished);
+    }
+
+    private void Refreshed(int seq, bool changedOnDisk, Task<ArchiveRefreshResult> finished)
+    {
+        if (seq != _readSeq || _disposed || _document is not { } document)
+        {
+            if (finished.Status == TaskStatus.RanToCompletion) finished.Result.Dispose();
+            return;
+        }
+
+        _reading?.Dispose();
+        _reading = null;
+        if (finished.Status != TaskStatus.RanToCompletion)
+        {
+            ShowReadFailure(finished);
+            return;
+        }
+
+        using ArchiveRefreshResult result = finished.Result;
+        bool pending = document.IsDirty;
+        if (!document.Adopt(result))
+        {
+            // A change was made while the file was read, so the result does not fit any more.
+            Refresh();
+            return;
+        }
+
+        _revision++;
+        _view.ShowListing();
+        if (changedOnDisk && pending)
+        {
+            Notice?.Invoke($"{System.IO.Path.GetFileName(_path)} changed on disk. Your changes were kept: check them and save again.");
+        }
+
+        Changed?.Invoke();
+        FileJobError[] lost = result.LostAdditions
+            .Select(entry => new FileJobError(entry, $"'{entry}' is not added any more, since the archive now has something else there."))
+            .ToArray();
+        ProblemsDialog.Show(_host.App, _view, "Changes dropped", lost, () => { });
+    }
+
+    // A failed read keeps what the tab showed, and says why.
+    private void ShowReadFailure(Task finished)
+    {
         if (finished.Status == TaskStatus.Canceled) return;
         Exception? error = finished.Exception?.GetBaseException();
         _view.ShowFailure(error is ArchiveException or IOException ? error.Message : "The archive cannot be read.");
         Changed?.Invoke();
+    }
+
+    // The save has ended. The tab stays busy until the view shows the outcome, so that a close that waits for the save does not go on before that.
+    private void Saved(Saving saving, Task<ArchiveSaveResult> finished)
+    {
+        if (saving.Timer is { } timer) _host.App.RemoveTimeout(timer);
+        saving.Cancellation.Dispose();
+        ArchiveSaveResult? result = finished.Status == TaskStatus.RanToCompletion ? finished.Result : null;
+        if (_disposed || _document is not { } document)
+        {
+            result?.Dispose();
+            saving.Completed(false);
+            return;
+        }
+
+        Exception? error = finished.Exception?.GetBaseException();
+        bool saved = false;
+        if (result is not null)
+        {
+            using (result)
+            {
+                saved = document.Adopt(result);
+            }
+        }
+
+        if (saved) _view.ShowListing();
+        _saving = null;
+        ShowActivity();
+
+        // The caller is told before an error is shown, so that a close that asked for the save gives the tab back first.
+        if (saved)
+        {
+            Notice?.Invoke($"Saved {System.IO.Path.GetFileName(_path)}");
+            saving.Completed(true);
+        }
+        else if (error is OperationCanceledException || finished.IsCanceled)
+        {
+            Notice?.Invoke("Save cancelled. Nothing was changed.");
+            saving.Completed(false);
+        }
+        else if (error is ArchiveChangedException)
+        {
+            Refresh();
+            saving.Completed(false);
+        }
+        else
+        {
+            saving.Completed(false);
+            ShowError("Save", error is ArchiveException or IOException or UnauthorizedAccessException ? error.Message : "The archive cannot be saved.");
+        }
+
+        Changed?.Invoke();
+    }
+
+    // The files to add are read. They are added when the tab still takes them, to the folder that was shown when they were asked for.
+    private void Read(int seq, string folder, IReadOnlyList<string> diskPaths, Task<ArchiveAddition> finished, Action dialogClosed)
+    {
+        if (seq != _addSeq || _disposed || _document is not { } document) return;
+        _adding?.Dispose();
+        _adding = null;
+        ShowActivity();
+        if (finished.Status != TaskStatus.RanToCompletion)
+        {
+            Exception? error = finished.Exception?.GetBaseException();
+            if (error is not null and not OperationCanceledException)
+            {
+                ShowError("Add to archive", error is IOException or UnauthorizedAccessException ? error.Message : "The files cannot be read.", dialogClosed);
+            }
+
+            return;
+        }
+
+        if (_saving is not null)
+        {
+            Notice?.Invoke($"{BeingSaved} Nothing was added.");
+            return;
+        }
+
+        if (document.ReadOnlyReason is { } reason)
+        {
+            Notice?.Invoke(reason);
+            return;
+        }
+
+        if (document.Listing.Find(folder) is not { Kind: ArchiveNodeKind.Folder })
+        {
+            Notice?.Invoke($"{folder} is no longer a folder of the archive. Nothing was added.");
+            return;
+        }
+
+        ArchiveListing before = document.Listing;
+        ArchiveAddResult result = document.Add(folder, finished.Result);
+        _view.ShowAdded(folder, FirstAdded(folder, diskPaths, result));
+        if (!ReferenceEquals(before, document.Listing)) Edited();
+        if (Summary(result) is { } summary) Notice?.Invoke(summary);
+        ProblemsDialog.Show(_host.App, _view, "Not added", result.Refused, dialogClosed);
+    }
+
+    // The name of the first item given that is in the folder now, or null. A refused one is not, even when the folder had an entry of its name.
+    private string? FirstAdded(string folder, IReadOnlyList<string> diskPaths, ArchiveAddResult result)
+    {
+        var refused = result.Refused.Select(problem => problem.Path).ToHashSet(PathComparison.Comparer);
+        return diskPaths
+            .Where(path => !refused.Contains(System.IO.Path.GetFullPath(path)))
+            .Select(path => System.IO.Path.GetFileName(System.IO.Path.TrimEndingDirectorySeparator(path)))
+            .FirstOrDefault(name => _document?.Listing.Find(folder.Length == 0 ? name : folder + "/" + name) is { Change: not ArchiveChange.Deleted });
+    }
+
+    // What an add did, or null when it did nothing and the refused items say why.
+    private static string? Summary(ArchiveAddResult result)
+    {
+        if (result.Added == 0 && result.Replaced == 0) return result.Refused.Count == 0 ? "Nothing was added." : null;
+        var parts = new List<string>();
+        if (result.Added > 0) parts.Add($"added {result.Added}");
+        if (result.Replaced > 0) parts.Add($"replaced {result.Replaced}");
+        string text = string.Join(" and ", parts);
+        string noun = result.Added + result.Replaced == 1 ? "item" : "items";
+        return $"{char.ToUpperInvariant(text[0])}{text[1..]} {noun}. Save with ^S.";
+    }
+
+    // Esc in the tab: a save is cancelled, else the walk of the files to add. False when neither runs.
+    private bool CancelActivity()
+    {
+        if (_saving is { } saving)
+        {
+            saving.Cancellation.Cancel();
+            return true;
+        }
+
+        if (_adding is null) return false;
+        _addSeq++;
+        _adding.Cancel();
+        _adding.Dispose();
+        _adding = null;
+        ShowActivity();
+        Notice?.Invoke("Adding cancelled. Nothing was added.");
+        return true;
+    }
+
+    private void ShowActivity() => _view.ShowActivity(
+        _saving is { } saving ? $"Saving {saving.Percent}%" : _adding is not null ? "Reading files…" : null);
+
+    // A change of the document, from the tab's keys or an add: the tab's star and a close that asked about the tab follow it.
+    private void Edited()
+    {
+        _revision++;
+        Changed?.Invoke();
+    }
+
+    private void ShowError(string title, string message, Action? closed = null) => Confirm.Error(_host.App, _view, title, message, closed);
+
+    // A save that runs: how to cancel it, whom to tell, and how far it is.
+    private sealed class Saving(CancellationTokenSource cancellation, Action<bool> completed)
+    {
+        private volatile int _percent;
+
+        public CancellationTokenSource Cancellation { get; } = cancellation;
+
+        public Action<bool> Completed { get; } = completed;
+
+        public object? Timer { get; set; }
+
+        public int Percent => _percent;
+
+        // Called by the save on its worker thread, very often, so it only keeps the number.
+        public void Report(long done, long total)
+        {
+            if (total > 0) _percent = (int)Math.Clamp(done * 100.0 / total, 0, 100);
+        }
     }
 }
 

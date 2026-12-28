@@ -13,11 +13,11 @@ namespace Termex;
 /// <summary>
 /// The tab of an archive: the breadcrumbs with the archive's name first, the status at their right, the list of the folder, the preview of a file in
 /// its place, the find row, and the hints. The list is the browser's, with the archive's folders as its source (see <see cref="ArchiveSource"/>), so
-/// it sorts, marks and finds as the browser does. The tab is read-only: a copy out takes entries to a folder, and nothing changes in the archive.
+/// it sorts, marks and finds as the browser does. A copy out takes entries to a folder; a delete or an add waits for the save, and can be undone.
 /// </summary>
 /// <remarks>
-/// A list is made for each document that is read, since a list keeps its source. A new document keeps the folder and the cursor of the old list
-/// (see <see cref="ShowReading"/>). While the archive is read, or when it failed, the place of the list shows the reading or the failure.
+/// The list is made when the archive is first read, and stays: after a change, a save or a refresh it reads the new listing (see
+/// <see cref="ShowListing"/>). While the archive is read, or when that failed, the place of the list shows the reading or the failure.
 /// </remarks>
 internal sealed partial class ArchiveView : View
 {
@@ -40,6 +40,7 @@ internal sealed partial class ArchiveView : View
     private bool _wasSearching;
     private int _statusWidth = -1;
     private int _listReserve;
+    private string? _activity;
 
     /// <summary>Creates the tab's view. It shows the archive's name until the archive is read.</summary>
     /// <param name="app">The application the list and the menus run in.</param>
@@ -75,7 +76,7 @@ internal sealed partial class ArchiveView : View
         _preview.CloseRequested += ClosePreview;
 
         _hints = new HintsLine { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1 };
-        ShowListHints();
+        ShowHints();
 
         Add(_crumbs, _status, _previewHeader, _rule, _notice, _findRow, _preview, _preview.FindBar, _hints);
         UpdateStatus();
@@ -92,6 +93,18 @@ internal sealed partial class ArchiveView : View
 
     /// <summary>Raised when the archive is asked to be read again (F5), whether or not it changed on disk.</summary>
     internal event Action? ReadAgain;
+
+    /// <summary>Raised when a key of the tab changed the document: a delete, an undo or a redo.</summary>
+    internal event Action? Edited;
+
+    /// <summary>Raised when the save is chosen in a menu.</summary>
+    internal event Action? SaveRequested;
+
+    /// <summary>Whether a save runs, so that changes and a refresh wait.</summary>
+    internal Func<bool> IsSaving { get; set; } = () => false;
+
+    /// <summary>Cancels what runs for the tab, as Esc does. False when nothing does.</summary>
+    internal Func<bool> CancelActivity { get; set; } = () => false;
 
     /// <summary>Raised with the formats the user chose in a column menu, so that the workspace keeps them for every browser and tab.</summary>
     internal event Action<FileListFormats>? FormatsChosen;
@@ -126,18 +139,12 @@ internal sealed partial class ArchiveView : View
         UpdateStatus();
     }
 
-    /// <summary>Shows that the archive is being read. A list that is shown stays until the new one replaces it.</summary>
-    /// <param name="keep">Whether the folder and the cursor of the list shown are kept for the new one.</param>
+    /// <summary>Shows that the archive is being read for the first time. A list is shown once it is read.</summary>
     /// <param name="name">The name of the archive's file, which the reading names.</param>
-    internal void ShowReading(bool keep, string name)
+    internal void ShowReading(string name)
     {
-        if (keep && _list is not null) _keep = CaptureState();
-        if (_list is null)
-        {
-            _notice.Set([($"Reading {name}…", ArchiveTone.Plain)]);
-            _notice.Visible = true;
-        }
-
+        _notice.Set([($"Reading {name}…", ArchiveTone.Plain)]);
+        _notice.Visible = true;
         UpdateStatus();
     }
 
@@ -158,38 +165,25 @@ internal sealed partial class ArchiveView : View
         UpdateStatus();
     }
 
-    /// <summary>
-    /// Shows a read archive: its list, at the folder and the cursor kept or restored, or else at the root. A preview that was shown reads its entry
-    /// again from the new document, and closes when the entry is gone.
-    /// </summary>
-    /// <param name="document">The document that was read. The tab takes its reference and does not dispose it.</param>
+    /// <summary>Shows a read archive: its list, at the folder and the cursor restored, or else at the root.</summary>
+    /// <param name="document">The document that was read. The tab keeps its reference and disposes it.</param>
     /// <param name="restoreState">The state the tab was saved with, or null.</param>
     internal void ShowDocument(ArchiveDocument document, string? restoreState)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArchiveViewState? start = _keep ?? (restoreState is null ? null : ParseState(restoreState));
         _keep = null;
-        FileListView? old = _list;
-        FileListFormats formats = _formats;
-        FolderSortColumn sort = old?.SortColumn ?? FolderSortColumn.Name;
-        bool ascending = old?.SortAscending ?? true;
-        bool previewing = _preview.IsShown;
-
-        // The focus is noted before the old list goes: the find row keeps it, else the list takes it when the view had it. A preview keeps it, and the
-        // new list stays hidden under the preview.
-        bool findHadFocus = _findRow.Field.HasFocus;
         bool viewHadFocus = HasFocus;
 
-        HideList();
         _document = document;
-        _source = new ArchiveSource(_archive, document.Listing);
-        var list = new FileListView(_app, _source, Columns(), entry => entry.Details ?? new FileDetails(null, null, null))
+        var source = new ArchiveSource(_archive, document.Listing);
+        _source = source;
+        var list = new FileListView(_app, source, Columns(), entry => entry.Details ?? new FileDetails(null, null, null))
         {
             X = 0,
             Y = 2 + _listReserve,
             Width = Dim.Fill(),
             Height = Dim.Fill(1),
-            Visible = !previewing,
         };
         list.Changed += OnListChanged;
         list.FileActivated += OnFileActivated;
@@ -197,26 +191,48 @@ internal sealed partial class ArchiveView : View
         list.Notice += message => Notice?.Invoke(message);
         list.ContextRequested += point => ShowContextMenu(point);
         list.HeaderContextRequested += (menu, anchor) => ShowColumnMenu(menu, anchor);
-        list.Sort(sort, ascending);
         _list = list;
         Add(list);
 
-        string folder = start is null ? _source.Root : ArchiveEntries.FullPathOf(_archive, start.Folder);
+        string folder = start is null ? source.Root : ArchiveEntries.FullPathOf(_archive, start.Folder);
         list.Open(folder, start?.Cursor);
         _notice.Visible = false;
-        _preview.Read = (path, cancellation) => ReadEntry(document, path, cancellation);
-        _preview.Stat = path => StatEntry(document, path);
-        if (previewing) _preview.CheckDisk();
-
-        // The find row keeps its text, which the new list searches again.
-        if (_findRow.Visible && _findRow.Field.Text.Length > 0) list.Search(_findRow.Field.Text);
-        if (findHadFocus) _findRow.Field.SetFocus();
-        else if (viewHadFocus && !previewing) list.SetFocus();
-        ShowListHints();
+        _preview.Read = (path, cancellation) => ReadEntry(source, path, cancellation);
+        _preview.Stat = path => StatEntry(source, path);
+        if (viewHadFocus) list.SetFocus();
         OnListChanged();
     }
 
-    /// <summary>The folder and the cursor shown, to keep them for a new document or to save them with the workspace.</summary>
+    /// <summary>
+    /// Shows the document's entries as they are now, after a change, a save or a refresh. The list keeps its folder, cursor, marks, sort and find; a
+    /// folder that is gone gives way to the nearest one above it. A preview reads its entry again, and closes when the entry is gone.
+    /// </summary>
+    internal void ShowListing() => UpdateListing(list => list.Refresh());
+
+    /// <summary>
+    /// Shows the entries after files were added: the marks are cleared, and the cursor goes to the first of them when their folder is the one shown.
+    /// </summary>
+    /// <param name="folder">The folder they were added to.</param>
+    /// <param name="name">The name of the first item added, or null when there is none.</param>
+    internal void ShowAdded(string folder, string? name) => UpdateListing(list =>
+    {
+        list.ClearMarks();
+        if (name is not null && !list.IsSearching && PathComparison.Comparer.Equals(folder, FolderShown)) list.Open(list.Folder, name);
+        else list.Refresh();
+    });
+
+    /// <summary>Shows what runs, such as a save, in the status; null when nothing does.</summary>
+    internal void ShowActivity(string? activity)
+    {
+        _activity = activity;
+        UpdateStatus();
+        ShowHints();
+    }
+
+    /// <summary>The path in the archive of the folder that the list shows.</summary>
+    internal string FolderShown => _list is null ? string.Empty : EntryPathOf(_list.Folder);
+
+    /// <summary>The folder and the cursor shown, to save them with the workspace.</summary>
     internal ArchiveViewState CaptureState()
     {
         if (_list is null) return new ArchiveViewState(1, string.Empty, null);
@@ -229,6 +245,18 @@ internal sealed partial class ArchiveView : View
     {
         if (_list is null) _keep = state;
         else _list.Open(ArchiveEntries.FullPathOf(_archive, state.Folder), state.Cursor);
+    }
+
+    // The source takes the document's new listing before the list reads it again.
+    private void UpdateListing(Action<FileListView> read)
+    {
+        if (_list is not { } list || _source is null || _document is null) return;
+        _source.Listing = _document.Listing;
+        _notice.Visible = false;
+        read(list);
+        if (_preview.IsShown) _preview.CheckDisk();
+        ShowHints();
+        UpdateStatus();
     }
 
     /// <summary>The entry path of a full path under the archive, as <see cref="ArchiveEntries.EntryPathOf"/> maps it.</summary>
@@ -257,7 +285,11 @@ internal sealed partial class ArchiveView : View
 
     /// <summary>Gets the list's own columns for the formats, with the Mode column left out while no entry has a mode.</summary>
     private IReadOnlyList<FileListColumn> Columns() =>
-        [.. FileListColumns.Standard(formats: _formats), FileListColumns.Permissions(_formats.Mode) with { HideWhenEmpty = true }];
+    [
+        ArchiveStateColumn.Of(_archive, () => _source!.Listing),
+        .. FileListColumns.Standard(formats: _formats),
+        FileListColumns.Permissions(_formats.Mode) with { HideWhenEmpty = true },
+    ];
 
     private static ArchiveViewState? ParseState(string json)
     {
@@ -272,23 +304,24 @@ internal sealed partial class ArchiveView : View
     }
 
     // The file's content, as the preview reads it: the entry's own text, from the archive, on the thread pool.
-    private static PreviewRead ReadEntry(ArchiveDocument document, string path, CancellationToken cancellation)
+    private static PreviewRead ReadEntry(ArchiveSource source, string path, CancellationToken cancellation)
     {
-        string entry = ArchiveEntries.EntryPathOf(document.Path, path);
-        ArchiveNode? node = document.Listing.Find(entry);
+        ArchiveListing listing = source.Listing;
+        string entry = source.EntryPathOf(path);
+        ArchiveNode? node = listing.Find(entry);
         if (node is not { Kind: ArchiveNodeKind.File })
         {
             return new PreviewRead(null, $"{Path.GetFileName(path)} is not a file, so it cannot be previewed.");
         }
 
-        using Stream content = document.Listing.OpenContent(entry, cancellation);
+        using Stream content = listing.OpenContent(entry, cancellation);
         return PreviewText.ReadStream(content, path, node.Size ?? long.MaxValue, node.ModifiedUtc ?? DateTime.UnixEpoch, cancellation);
     }
 
     // The state of an entry for the preview's check: its size and time, or none when the entry is gone from the archive.
-    private static (long Length, DateTime Modified)? StatEntry(ArchiveDocument document, string path)
+    private static (long Length, DateTime Modified)? StatEntry(ArchiveSource source, string path)
     {
-        ArchiveNode? node = document.Listing.Find(ArchiveEntries.EntryPathOf(document.Path, path));
+        ArchiveNode? node = source.Listing.Find(source.EntryPathOf(path));
         return node is { Kind: ArchiveNodeKind.File } ? (node.Size ?? 0, node.ModifiedUtc ?? DateTime.UnixEpoch) : null;
     }
 
@@ -302,6 +335,7 @@ internal sealed partial class ArchiveView : View
         if (searchEnded && _findRow.Visible) CloseFind(focusList: false);
         _crumbs.ShowPath(list.Folder, true, _archive);
         UpdateStatus();
+        ShowHints();
         Changed?.Invoke();
     }
 
@@ -334,7 +368,7 @@ internal sealed partial class ArchiveView : View
         if (_list is { } list) list.Visible = false;
         _findRow.Visible = false;
         UpdateHeaderRow();
-        ShowPreviewHints();
+        ShowHints();
         Changed?.Invoke();
     }
 
@@ -348,7 +382,7 @@ internal sealed partial class ArchiveView : View
         }
 
         UpdateHeaderRow();
-        ShowListHints();
+        ShowHints();
         Changed?.Invoke();
     }
 
@@ -405,7 +439,8 @@ internal sealed partial class ArchiveView : View
         return entry.Length == 0 ? name : Path.Combine(name, entry);
     }
 
-    // The segments of the status: the counts and the marks, the format, the read-only mark, and the entries left out. The reading and a failure have none.
+    // The segments of the status: the counts and the marks, the format, the read-only mark, the entries left out, and what runs. The reading and a failure
+    // of the first read have none.
     private IReadOnlyList<(string Text, ArchiveTone Tone)> StatusSegments()
     {
         if (_document is null) return [];
@@ -418,17 +453,15 @@ internal sealed partial class ArchiveView : View
         }
 
         segments.Add((FormatName(_document.Format), ArchiveTone.Plain));
-        if (!CanChange(_document.Format)) segments.Add(("read-only", ArchiveTone.Warning));
+        if (_document.ReadOnlyReason is not null) segments.Add(("read-only", ArchiveTone.Warning));
         if (_document.Listing.Refused.Count > 0)
         {
             segments.Add(($"{_document.Listing.Refused.Count.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} left out", ArchiveTone.Missing));
         }
 
+        if (_activity is not null) segments.Add((_activity, ArchiveTone.Plain));
         return segments;
     }
-
-    // Whether the archive can be changed in the tab. Only these formats can be written yet, so the others are read-only.
-    private static bool CanChange(ArchiveFormat format) => format is ArchiveFormat.Zip or ArchiveFormat.Tar or ArchiveFormat.TarGzip;
 
     // The name of a format, as the status shows it: the extension without the dot, so a tar.gz reads as tar.gz.
     internal static string FormatName(ArchiveFormat format) => format switch
@@ -444,29 +477,21 @@ internal sealed partial class ArchiveView : View
         _ => format.ToString(),
     };
 
-    private void HideList()
+    // The hints of the preview, or those of the list: the changes are named while they apply.
+    private void ShowHints() => _hints.Show(_preview.IsShown ? PreviewHints : ListHints(), ListRight);
+
+    private Hint ListHints()
     {
-        if (_list is not { } list) return;
-        list.Changed -= OnListChanged;
-        list.FileActivated -= OnFileActivated;
-        list.PreviewRequested -= OnPreviewRequested;
-        Remove(list);
-        list.Dispose();
-        _list = null;
-        _source = null;
-        _wasSearching = false;
+        var hints = new List<Hint> { KeyHints.Bound(Key.C.WithAlt, "Alt+C Copy out") };
+        if (CanDelete) hints.Add(KeyHints.Bound(Key.Delete, "Del Delete"));
+        if (CanUndo) hints.Add(KeyHints.Bound(Key.Z.WithCtrl, "^Z Undo"));
+        if (CanSave) hints.Add(KeyHints.Bound(Key.S.WithCtrl, "^S Save"));
+        hints.Add(KeyHints.Bound(Key.X.WithAlt, "Alt+X Extract"));
+        hints.Add(KeyHints.Bound(Key.F.WithCtrl, "^F Find"));
+        hints.Add(KeyHints.Bound(Key.S.WithAlt, "Alt+S Sort"));
+        hints.Add(KeyHints.Bound(Key.F5, "F5 Read again"));
+        return KeyHints.Join([.. hints]);
     }
-
-    private void ShowListHints() => _hints.Show(ListHints, ListRight);
-
-    private void ShowPreviewHints() => _hints.Show(PreviewHints, ListRight);
-
-    private static readonly Hint ListHints = KeyHints.Join(
-        KeyHints.Bound(Key.C.WithAlt, "Alt+C Copy out"),
-        KeyHints.Bound(Key.X.WithAlt, "Alt+X Extract"),
-        KeyHints.Bound(Key.F.WithCtrl, "^F Find"),
-        KeyHints.Bound(Key.S.WithAlt, "Alt+S Sort"),
-        KeyHints.Bound(Key.F5, "F5 Read again"));
 
     private static readonly Hint PreviewHints = KeyHints.Join(
         KeyHints.Bound(Key.Esc, "Esc Close"),

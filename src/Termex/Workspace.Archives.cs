@@ -7,7 +7,7 @@ namespace Termex;
 
 /// <summary>
 /// The archive tabs of the workspace: an archive's entries open read-only in tabs of their own, a copy out or an extract of an archive runs as a job of
-/// its tab, and the tab's split browser and formats are kept here.
+/// its tab, and the tab's split browser and formats are kept here. The split browser above an archive copies into it.
 /// </summary>
 public sealed partial class Workspace
 {
@@ -45,6 +45,15 @@ public sealed partial class Workspace
     private string? ArchiveOtherFolder(ArchiveSession archive) =>
         ReferenceEquals(_active?.Session, archive) ? _temporaryBrowser?.Folder : null;
 
+    // What Alt+C of the split browser above a document copies to: an archive takes files, into the folder it shows. A dialog of the archive takes the
+    // focus, so it goes back to the browser when the dialog closes.
+    private BrowserCopyTarget? CopyTargetOf(IEditorSession session, BrowserView browser) => session is ArchiveSession archive
+        ? new BrowserCopyTarget("archive", paths => archive.AddFromDisk(paths, () =>
+        {
+            if (ReferenceEquals(_temporaryBrowser, browser)) browser.FocusList();
+        }))
+        : null;
+
     // The entries whose text is being read, by archive and entry, so that a second Enter on the same entry does not read it again.
     private readonly HashSet<string> _readingEntries = new(StringComparer.Ordinal);
 
@@ -55,6 +64,10 @@ public sealed partial class Workspace
         archive.Notice += ShowInfo;
         archive.StartJob = request => StartArchiveJob(archive, request);
         archive.OtherFolder = () => ArchiveOtherFolder(archive);
+        archive.SaveRequested += () =>
+        {
+            if (TabOf(archive) is { } tab) Save(tab);
+        };
         archive.FormatsChosen += formats => ((IBrowserHost)this).SetFormats(formats);
     }
 
@@ -73,11 +86,13 @@ public sealed partial class Workspace
         return false;
     }
 
-    // An entry's text is read on a worker thread, and its tab opens when the text is there. An entry that is already open selects its tab.
+    // An entry's text is read on a worker thread, and its tab opens when the text is there. An entry that is already open selects its tab,
+    // unless the entry changed since: then it is read again, and the new tab takes the place of the old one.
     private void OpenArchiveText(ArchiveSession archive, string entry)
     {
         if (_closing) return;
-        if (OpenEntryTab(archive, entry) is { } open)
+        ArchiveNode? node = archive.Document?.Listing.Find(entry);
+        if (OpenEntryTab(archive, entry) is { } open && (node is not { Kind: ArchiveNodeKind.File } || IsCurrent(open, node)))
         {
             Select(open);
             return;
@@ -92,7 +107,6 @@ public sealed partial class Workspace
             return;
         }
 
-        ArchiveNode? node = document.Listing.Find(entry);
         if (node is not { Kind: ArchiveNodeKind.File })
         {
             ShowInfo($"{Path.GetFileName(entry)} is not a file of the archive.");
@@ -100,32 +114,44 @@ public sealed partial class Workspace
         }
 
         _readingEntries.Add(key);
-        long? size = node.Size;
-        Task.Run(() => ReadOnlyTextSession.ReadEntry(document, entry, size, CancellationToken.None))
-            .ContinueWith(finished => App.Invoke(() => ArchiveTextRead(archive, entry, finished)), TaskScheduler.Default);
+        ArchiveListing listing = document.Listing;
+        Task.Run(() => ReadOnlyTextSession.ReadEntry(listing, entry, node.Size, CancellationToken.None))
+            .ContinueWith(finished => App.Invoke(() => ArchiveTextRead(archive, node, finished)), TaskScheduler.Default);
     }
 
     // The tab of an entry that is open, if any, which a request for the entry selects.
     private Tab? OpenEntryTab(ArchiveSession archive, string entry) =>
         _tabs.FirstOrDefault(t => t.Session is ReadOnlyTextSession text && text.ArchivePath == archive.Path && text.EntryPath == entry);
 
+    // Whether the text in an entry's tab is that of the entry as it is now.
+    private static bool IsCurrent(Tab tab, ArchiveNode node) => tab.Session is ReadOnlyTextSession text && text.Stamp == (node.Size, node.ModifiedUtc);
+
     private static string ReadKey(ArchiveSession archive, string entry) => archive.Path + "\0" + entry;
 
-    // The text of an entry is read: its tab opens, unless the archive's tab was closed meanwhile, or the entry's tab opened while it was read. A refusal
-    // says to copy the file out.
-    private void ArchiveTextRead(ArchiveSession archive, string entry, Task<SourceText> finished)
+    // The text of an entry is read: its tab opens, unless the archive's tab was closed meanwhile, or the entry's tab opened while it was read. A tab with
+    // an older text of the entry is removed. A refusal says to copy the file out.
+    private void ArchiveTextRead(ArchiveSession archive, ArchiveNode node, Task<SourceText> finished)
     {
+        string entry = node.Path;
         _readingEntries.Remove(ReadKey(archive, entry));
         if (_closing || _disposed || TabOf(archive) is null) return;
-        if (OpenEntryTab(archive, entry) is { } open)
+        Tab? old = OpenEntryTab(archive, entry);
+        if (old is not null && IsCurrent(old, node))
         {
-            Select(open);
+            Select(old);
             return;
         }
 
         if (finished.Status == TaskStatus.RanToCompletion)
         {
-            OpenTool(new ReadOnlyTextSession(this, archive.Path, entry, finished.Result, TextDisplay));
+            OpenTool(new ReadOnlyTextSession(this, archive.Path, entry, (node.Size, node.ModifiedUtc), finished.Result, TextDisplay));
+            if (old is null || ReferenceEquals(old, _active)) return;
+            old.Session.Changed -= Refresh;
+            _area.Remove(old.Session.View);
+            _tabs.Remove(old);
+            old.Session.Dispose();
+            PruneHistory();
+            Refresh();
             return;
         }
 

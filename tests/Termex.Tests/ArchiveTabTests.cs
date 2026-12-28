@@ -64,7 +64,7 @@ public sealed class ArchiveTabTests : IDisposable
         string archive = MakeZip("backup.zip", "dir/file.cs", "class A {}\n");
         using ArchiveDocument document = ArchiveDocument.Open(archive, CancellationToken.None);
 
-        SourceText text = ReadOnlyTextSession.ReadEntry(document, "dir/file.cs", 11, CancellationToken.None);
+        SourceText text = ReadOnlyTextSession.ReadEntry(document.Listing, "dir/file.cs", 11, CancellationToken.None);
 
         Assert.Equal("class A {}\n", text.Text);
     }
@@ -75,7 +75,7 @@ public sealed class ArchiveTabTests : IDisposable
         string archive = MakeZip("backup.zip", "big.txt", "x");
         using ArchiveDocument document = ArchiveDocument.Open(archive, CancellationToken.None);
 
-        Exception error = Assert.ThrowsAny<Exception>(() => ReadOnlyTextSession.ReadEntry(document, "big.txt", TextEditorFactory.MaxBytes + 1, CancellationToken.None));
+        Exception error = Assert.ThrowsAny<Exception>(() => ReadOnlyTextSession.ReadEntry(document.Listing, "big.txt", TextEditorFactory.MaxBytes + 1, CancellationToken.None));
 
         Assert.Contains("16 MiB", error.Message);
     }
@@ -135,7 +135,7 @@ public sealed class ArchiveTabTests : IDisposable
 
     // ---- The tab in the workspace ----
 
-    private sealed class Context
+    internal sealed class Context
     {
         public required IApplication App { get; init; }
         public required Workspace Workspace { get; init; }
@@ -143,7 +143,8 @@ public sealed class ArchiveTabTests : IDisposable
         public required string Parent { get; init; }
         public List<string> Errors { get; } = [];
         public List<(string Title, IReadOnlyList<FileJobError> Errors)> Problems { get; } = [];
-        public string Archive => Path.Combine(Root, "src.zip");
+        public string ArchiveName { get; set; } = "src.zip";
+        public string Archive => Path.Combine(Root, ArchiveName);
         public string Destination => Path.Combine(Parent, "dest");
         public ArchiveSession? Session => Workspace.Active as ArchiveSession;
         public ArchiveView View => Session!.ArchiveView;
@@ -154,7 +155,7 @@ public sealed class ArchiveTabTests : IDisposable
     }
 
     // A zip with a folder, a file in it, a file at the top, and an entry that the extraction refuses.
-    private static void MakeSource(string root)
+    internal static void MakeSource(string root)
     {
         using var zip = ZipFile.Open(Path.Combine(root, "src.zip"), ZipArchiveMode.Create);
         Write(zip, "docs/a.txt", "alpha\nbeta\n");
@@ -163,7 +164,7 @@ public sealed class ArchiveTabTests : IDisposable
         Write(zip, "../evil", "e");
     }
 
-    private static void Write(ZipArchive zip, string name, string text)
+    internal static void Write(ZipArchive zip, string name, string text)
     {
         using var writer = new StreamWriter(zip.CreateEntry(name).Open());
         writer.Write(text);
@@ -171,7 +172,7 @@ public sealed class ArchiveTabTests : IDisposable
 
     // Runs the steps on the UI loop of a workspace over a new folder, which setup fills. The archive and the text factories are the real ones. The
     // prompts answer by default unless the test asks for the real conflict question.
-    private static void Run(Action<string> setup, Func<Context, IEnumerable<bool>> steps, JobFunc? job = null, bool realConflicts = false, int width = 100, int height = 30)
+    internal static void Run(Action<string> setup, Func<Context, IEnumerable<bool>> steps, JobFunc? job = null, bool realConflicts = false, int width = 100, int height = 30)
     {
         string parent = Path.Combine(Path.GetTempPath(), $"termex-archive-{Guid.NewGuid():N}");
         string root = Path.Combine(parent, "docs");
@@ -201,15 +202,15 @@ public sealed class ArchiveTabTests : IDisposable
         }
     }
 
-    private static void Press(Context c, Key key) => c.App.Keyboard.RaiseKeyDownEvent(key);
+    internal static void Press(Context c, Key key) => c.App.Keyboard.RaiseKeyDownEvent(key);
 
-    private static List<string> Lines(Context c) =>
+    internal static List<string> Lines(Context c) =>
         Enumerable.Range(0, c.App.Screen.Height).Select(row => UiScenario.Row(c.App, row)).ToList();
 
-    private static string LastRow(Context c) => UiScenario.Row(c.App, c.App.Screen.Height - 1);
+    internal static string LastRow(Context c) => UiScenario.Row(c.App, c.App.Screen.Height - 1);
 
     // Opens the archive and waits until its list is shown, with the focus in the list.
-    private static IEnumerable<bool> OpenArchive(Context c)
+    internal static IEnumerable<bool> OpenArchive(Context c)
     {
         Assert.True(c.Workspace.Open(c.Archive));
         foreach (bool tick in UiScenario.Until(() => c.Session?.ArchiveView.List is not null, "The archive")) yield return tick;
@@ -217,7 +218,7 @@ public sealed class ArchiveTabTests : IDisposable
     }
 
     // Waits until a row of the screen has the text. A timeout names the text and shows the screen, so that the run says what was drawn.
-    private static IEnumerable<bool> UntilShown(Context c, string text)
+    internal static IEnumerable<bool> UntilShown(Context c, string text)
     {
         for (int waited = 0; !Lines(c).Any(line => line.Contains(text, StringComparison.Ordinal)); waited++)
         {
@@ -227,7 +228,7 @@ public sealed class ArchiveTabTests : IDisposable
     }
 
     // Moves the cursor of a list down until its row is the name.
-    private static IEnumerable<bool> MoveTo(FileListView list, string name)
+    internal static IEnumerable<bool> MoveTo(FileListView list, string name)
     {
         for (int i = 0; i < 10 && list.Current?.Name != name; i++)
         {
@@ -239,7 +240,7 @@ public sealed class ArchiveTabTests : IDisposable
     }
 
     // Enters a folder of the root of the archive, by its name in the list, and waits until its rows are read.
-    private static IEnumerable<bool> EnterFolder(Context c, string name)
+    internal static IEnumerable<bool> EnterFolder(Context c, string name)
     {
         foreach (bool tick in MoveTo(c.View.List!, name)) yield return tick;
         Press(c, Key.Enter);
@@ -259,7 +260,7 @@ public sealed class ArchiveTabTests : IDisposable
             Assert.Contains(Lines(c), line => line.Contains("Reading src.zip"));
 
             foreach (bool tick in OpenArchive(c)) yield return tick;
-            Assert.Equal(["docs", "top.txt"], c.View.List!.Entries.Select(e => e.Name));
+            Assert.Equal(["docs", "top.txt"], c.View.List!.Entries.Select(e => e?.Name));
             Assert.Contains(Lines(c), line => line.Contains("2 items, zip, 1 left out"));
         }
     }
@@ -308,7 +309,7 @@ public sealed class ArchiveTabTests : IDisposable
 
             Press(c, Key.F5);
             foreach (bool tick in UiScenario.Until(() => c.View.List is not null, "The list after F5")) yield return tick;
-            Assert.Equal(["a.txt"], c.View.List!.Entries.Select(e => e.Name));
+            Assert.Equal(["a.txt"], c.View.List!.Entries.Select(e => e?.Name));
         }
     }
 
@@ -399,7 +400,7 @@ public sealed class ArchiveTabTests : IDisposable
             Press(c, Key.F.WithCtrl);
             foreach (char ch in "b.py") c.App.Keyboard.RaiseKeyDownEvent((Key)ch);
             foreach (bool tick in UiScenario.Until(() => c.View.List!.MatchCount == 1, "The find")) yield return tick;
-            Assert.Equal(["b.py"], c.View.List!.Entries.Select(e => e.Name));
+            Assert.Equal(["b.py"], c.View.List!.Entries.Select(e => e?.Name));
             Assert.True(c.View.FindOpen);
 
             Press(c, Key.Esc);
@@ -442,8 +443,8 @@ public sealed class ArchiveTabTests : IDisposable
             using (var zip = ZipFile.Open(c.Archive, ZipArchiveMode.Create)) Write(zip, "fresh.txt", "new");
 
             Press(c, Key.F5);
-            foreach (bool tick in UiScenario.Until(() => c.View.List!.Entries.Any(e => e.Name == "fresh.txt"), "The new entry")) yield return tick;
-            Assert.Equal(["fresh.txt"], c.View.List!.Entries.Select(e => e.Name));
+            foreach (bool tick in UiScenario.Until(() => c.View.List!.Entries.Any(e => e?.Name == "fresh.txt"), "The new entry")) yield return tick;
+            Assert.Equal(["fresh.txt"], c.View.List!.Entries.Select(e => e?.Name));
         }
     }
 
@@ -589,7 +590,7 @@ public sealed class ArchiveTabTests : IDisposable
             Press(c, Key.Enter);
             for (int i = 0; i < 10; i++) yield return true;
             Assert.Same(first, c.Workspace.Active);
-            Assert.Equal(1, c.Workspace.Sessions.OfType<ReadOnlyTextSession>().Count());
+            Assert.Single(c.Workspace.Sessions.OfType<ReadOnlyTextSession>());
         }
     }
 

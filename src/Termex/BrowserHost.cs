@@ -7,6 +7,13 @@ namespace Termex;
 /// <summary>The programs the browser can start in the host terminal.</summary>
 internal enum TerminalAction { OpenShell, RunCommand }
 
+/// <summary>
+/// Somewhere a temporary browser can copy its entries to with Alt+C. The workspace gives it, so that the browser does not know what is behind it.
+/// </summary>
+/// <param name="Name">What it is, as the hint and the menus name it: <c>Copy into {Name}</c>.</param>
+/// <param name="Copy">Takes the full paths of the entries. False, after telling the user why, when nothing is copied.</param>
+internal sealed record BrowserCopyTarget(string Name, Func<IReadOnlyList<string>, bool> Copy);
+
 /// <summary>The workspace services the browser tab uses. The workspace owns tabs, documents and prompts that span them.</summary>
 internal interface IBrowserHost
 {

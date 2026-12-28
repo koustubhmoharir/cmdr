@@ -494,6 +494,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
 
     private void Save(Tab tab)
     {
+        if (tab.Session is ArchiveSession { IsBusy: true }) ShowInfo(ArchiveSession.BeingSaved);
         if (tab.Factory == null || tab.Session.IsBusy) return;
         tab.Session.Save(ok =>
         {
@@ -774,6 +775,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
         DialogScope.Mark(browser);
         _temporaryBrowser = browser;
         browser.ShowServerCount(_languages.RunningCount);
+        browser.CopyTarget = CopyTargetOf(_active.Session, browser);
         _browserRule ??= new ReferenceRule(delta =>
         {
             int max = Math.Max(1, Viewport.Height - 4);
@@ -866,6 +868,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
             HideActiveDocument();
             HideBrowser();
             source.IsTemporary = false;
+            source.CopyTarget = null;
             source.Y = 0;
             source.Height = Dim.Fill();
             _area.Add(source);

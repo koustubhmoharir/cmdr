@@ -8,8 +8,8 @@ using Terminal.Gui.ViewBase;
 namespace Termex;
 
 /// <summary>
-/// The keys and the commands of the archive tab: find, sort, the formats, the preview's close, the copy out and the extract of the whole archive, and
-/// the menus that show them. The keys are the browser's where it has the command, and the list's own keys are the list's.
+/// The keys and the commands of the archive tab: find, sort, the formats, the preview's close, the copy out and the extract of the whole archive, the
+/// changes and the save, and the menus that show them. The keys are the browser's where it has the command, and the list's own keys are the list's.
 /// </summary>
 internal sealed partial class ArchiveView
 {
@@ -41,9 +41,30 @@ internal sealed partial class ArchiveView
 
         if (key == Key.F5)
         {
-            if (_preview.IsShown) _preview.Reload();
-            else ReadAgain?.Invoke();
+            Reread();
             return true;
+        }
+
+        // The find row's field has these keys for its text.
+        if (!_findRow.Field.HasFocus && !_preview.IsShown)
+        {
+            if (key == Key.Delete)
+            {
+                DeleteSelected();
+                return true;
+            }
+
+            if (key == Key.Z.WithCtrl)
+            {
+                Undo();
+                return true;
+            }
+
+            if (key == Key.Y.WithCtrl)
+            {
+                Redo();
+                return true;
+            }
         }
 
         if (key == Key.F10.WithShift)
@@ -63,8 +84,8 @@ internal sealed partial class ArchiveView
     }
 
     /// <summary>
-    /// One step of Esc: a read of a preview is cancelled, the preview's find closes, then the preview; the find row closes; a load or a running search
-    /// ends; the marks are cleared. False when there is nothing to undo.
+    /// One step of Esc: a read of a preview is cancelled, the preview's find closes, then the preview; the find row closes; a save or the reading of
+    /// files to add is cancelled; a load or a running search ends; the marks are cleared. False when there is nothing to undo.
     /// </summary>
     internal bool EscapeStep()
     {
@@ -87,6 +108,7 @@ internal sealed partial class ArchiveView
             return true;
         }
 
+        if (CancelActivity()) return true;
         if (_list is not { } list) return false;
         if (list.Cancel()) return true;
         if (list.IsSearching)
@@ -143,18 +165,25 @@ internal sealed partial class ArchiveView
     /// <summary>
     /// Alt+C: copies the marked entries, or the cursor's, out of the archive. With a split browser above the archive, the entries go to its other side
     /// after the same confirmation as the browser's copy; without one, the destination is asked for. The selection is made once the destination is
-    /// settled, so a question that is cancelled takes nothing.
+    /// settled, so a question that is cancelled takes nothing. Deleted entries are left out.
     /// </summary>
     internal void CopyOut()
     {
         if (_document is null || _list is not { } list || _preview.IsShown) return;
-        IReadOnlyList<FolderEntry> targets = BrowserView.Outermost(list.Selected);
-        if (targets.Count == 0) return;
+        IReadOnlyList<FolderEntry> selected = BrowserView.Outermost(list.Selected);
+        if (selected.Count == 0) return;
+        FolderEntry[] targets = selected.Where(entry => !IsDeleted(entry)).ToArray();
+        if (targets.Length == 0)
+        {
+            Notice?.Invoke($"{Subject(selected)} deleted, so there is nothing to copy.");
+            return;
+        }
+
         string baseFolder = EntryPathOf(list.Folder);
         string[] paths = targets.Select(entry => EntryPathOf(entry.FullPath)).ToArray();
         if (OtherFolder() is { } other)
         {
-            string subject = targets.Count == 1 ? targets[0].Name : $"{targets.Count} items";
+            string subject = targets.Length == 1 ? targets[0].Name : $"{targets.Length} items";
             Confirm.Choose(_app, this, "Copy", $"Copy {subject} to {other}?", ["Copy", "_Cancel"], choice =>
             {
                 if (choice == 0) StartCopy(baseFolder, paths, other, createDestination: false);
@@ -194,6 +223,14 @@ internal sealed partial class ArchiveView
     internal void ExtractWhole()
     {
         if (_document is null || _preview.IsShown) return;
+
+        // The extract reads the file, which does not have the pending changes.
+        if (_document.IsDirty)
+        {
+            Notice?.Invoke("Save the archive first.");
+            return;
+        }
+
         string folder = OtherFolder() ?? Path.GetDirectoryName(_archive) ?? string.Empty;
         ExtractDialog.Ask(_app, this, _archive, folder, FinishExtract);
     }
@@ -210,6 +247,86 @@ internal sealed partial class ArchiveView
         if (dialog.Result is not { } answer) return;
         StartJob?.Invoke(new FileJobRequest(FileJobKind.Extract, [_archive], answer.Target) { CreateDestination = answer.CreateParents, Extract = answer.Options });
     }
+
+    /// <summary>Del: deletes the marked entries, or the cursor's, which the save then removes. It asks nothing, since it can be undone.</summary>
+    internal void DeleteSelected()
+    {
+        if (_list is not { } list || Changeable() is not { } document) return;
+        IReadOnlyList<FolderEntry> targets = BrowserView.Outermost(list.Selected);
+        if (targets.Count == 0) return;
+        int count = document.Delete(targets.Select(entry => EntryPathOf(entry.FullPath)).ToArray());
+        if (count == 0)
+        {
+            Notice?.Invoke($"{Subject(targets)} already deleted.");
+            return;
+        }
+
+        list.ClearMarks();
+        ShowListing();
+        Edited?.Invoke();
+        string items = count == 1 ? "1 item" : $"{count.ToString("N0", CultureInfo.InvariantCulture)} items";
+        Notice?.Invoke($"{items} will be deleted when the archive is saved. ^Z undoes it.");
+    }
+
+    /// <summary>Ctrl+Z: takes back the last change.</summary>
+    internal void Undo()
+    {
+        if (_document is not { } document || _preview.IsShown) return;
+        if (IsSaving()) Notice?.Invoke(ArchiveSession.BeingSaved);
+        else if (!document.CanUndo) Notice?.Invoke("Nothing to undo.");
+        else
+        {
+            document.Undo();
+            ShowListing();
+            Edited?.Invoke();
+        }
+    }
+
+    /// <summary>Ctrl+Y: puts back the last change taken back.</summary>
+    internal void Redo()
+    {
+        if (_document is not { } document || _preview.IsShown) return;
+        if (IsSaving()) Notice?.Invoke(ArchiveSession.BeingSaved);
+        else if (!document.CanRedo) Notice?.Invoke("Nothing to redo.");
+        else
+        {
+            document.Redo();
+            ShowListing();
+            Edited?.Invoke();
+        }
+    }
+
+    // F5: the preview reads its entry again; the list asks for the archive to be read again.
+    private void Reread()
+    {
+        if (IsSaving()) Notice?.Invoke(ArchiveSession.BeingSaved);
+        else if (_preview.IsShown) _preview.Reload();
+        else ReadAgain?.Invoke();
+    }
+
+    // The document when it takes a change now, else null, after telling the user why it does not.
+    private ArchiveDocument? Changeable()
+    {
+        if (_document is not { } document || _preview.IsShown) return null;
+        string? refusal = IsSaving() ? ArchiveSession.BeingSaved : document.ReadOnlyReason;
+        if (refusal is null) return document;
+        Notice?.Invoke(refusal);
+        return null;
+    }
+
+    private bool IsDeleted(FolderEntry entry) => _document?.Listing.Find(EntryPathOf(entry.FullPath))?.Change == ArchiveChange.Deleted;
+
+    // The start of a sentence about entries that are deleted: the name of one, or else these items.
+    private static string Subject(IReadOnlyList<FolderEntry> entries) => entries.Count == 1 ? $"{entries[0].Name} is" : "These items are";
+
+    // Whether Del has something to delete now, for the hints and the menus.
+    private bool CanDelete => _document is { ReadOnlyReason: null } && !IsSaving() && _list is { } list && list.Selected.Any(entry => !IsDeleted(entry));
+
+    private bool CanSave => _document is { IsDirty: true } && !IsSaving();
+
+    private bool CanUndo => _document is { CanUndo: true } && !IsSaving();
+
+    private bool CanRedo => _document is { CanRedo: true } && !IsSaving();
 
     /// <summary>Left-out entries…: lists the entries that the extraction leaves out, with the reason for each, in the problems dialog.</summary>
     internal void ShowLeftOut()
@@ -305,6 +422,10 @@ internal sealed partial class ArchiveView
         }
 
         change.Add(new PaletteCommand("Extract…", ExtractWhole, "Alt+X"));
+        if (CanDelete) change.Add(new PaletteCommand("Delete", DeleteSelected, "Del"));
+        if (CanUndo) change.Add(new PaletteCommand("Undo", Undo, "^Z"));
+        if (CanRedo) change.Add(new PaletteCommand("Redo", Redo, "^Y"));
+        if (CanSave) change.Add(new PaletteCommand("Save", () => SaveRequested?.Invoke(), "^S"));
         List<PaletteCommand> view =
         [
             new("Find", ShowFind, "^F"),
@@ -312,7 +433,7 @@ internal sealed partial class ArchiveView
             new("Size format…", () => ShowColumnMenu(FileListColumnMenu.Size, _status.FrameToScreen())),
             new("Date format…", () => ShowColumnMenu(FileListColumnMenu.Modified, _status.FrameToScreen())),
             new("Mode format…", () => ShowColumnMenu(FileListColumnMenu.Mode, _status.FrameToScreen())),
-            new("Refresh", () => ReadAgain?.Invoke(), "F5"),
+            new("Refresh", Reread, "F5"),
         ];
         if (LeftOutCount > 0) view.Add(new PaletteCommand($"Left-out entries… ({LeftOutCount.ToString("N0", CultureInfo.InvariantCulture)})", ShowLeftOut));
         IReadOnlyList<PaletteCommand>[] groups = [open, change, view];
