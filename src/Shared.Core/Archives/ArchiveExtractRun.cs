@@ -33,6 +33,12 @@ internal sealed partial class ArchiveExtractRun
     private string _target = "";
     private string _staging = "";
 
+    /// <summary>The path that the temporary folder shows as: the archive, or the folder of the archive that a selection is taken from.</summary>
+    private string _display = "";
+
+    /// <summary>A selection is always placed as it is, so the layout of the options only applies to a whole archive.</summary>
+    private ArchiveLayout Layout => _request.Extract!.Selection is null ? _request.Extract.Layout : ArchiveLayout.AsIs;
+
     /// <param name="request">The extract. Its sources hold the one archive, and its destination is the target folder.</param>
     /// <param name="host">Answers the questions of the move, as for any file job.</param>
     /// <param name="progress">Receives the progress of the unpacking.</param>
@@ -52,16 +58,22 @@ internal sealed partial class ArchiveExtractRun
     {
         FileJobResult? moved = null;
         bool cancelled = false;
+        ArchiveSelection? selection = _request.Extract!.Selection;
         try
         {
             _archive = FullPath(_request.Sources[0]);
             _target = FullPath(_request.Destination!);
+
+            // Messages name the archive and the selected folder, where the staging folder would otherwise show.
+            _display = selection is null || selection.BaseFolder.Length == 0 ? _archive : Path.Join(_archive, selection.BaseFolder);
             if (CheckNewName())
             {
-                ArchiveContents contents = ArchiveContents.Read(_archive, _cancel, _caseInsensitive);
+                ArchiveContents contents = selection is null
+                    ? ArchiveContents.Read(_archive, _cancel, _caseInsensitive)
+                    : selection.Scan(_caseInsensitive);
                 if (Prepare(contents))
                 {
-                    Unpack(contents);
+                    Unpack(contents, selection);
                     moved = MoveIntoTarget();
                 }
             }
@@ -80,6 +92,7 @@ internal sealed partial class ArchiveExtractRun
         }
         finally
         {
+            selection?.Dispose();
             RemoveStaging();
             if (moved is not { Created.Count: > 0 })
             {
@@ -96,7 +109,7 @@ internal sealed partial class ArchiveExtractRun
     private bool CheckNewName()
     {
         ExtractOptions options = _request.Extract!;
-        if (options.Layout != ArchiveLayout.NewFolder)
+        if (Layout != ArchiveLayout.NewFolder)
         {
             return true;
         }
@@ -165,7 +178,7 @@ internal sealed partial class ArchiveExtractRun
             return null;
         }
 
-        var paths = new ExtractPaths(_staging, _archive);
+        var paths = new ExtractPaths(_staging, _display);
         var request = new FileJobRequest(FileJobKind.Move, children, _target);
         IFileJobHost host = _host is IConflictBatchHost batch ? new ExtractBatchHost(batch, paths) : new ExtractHost(_host, paths);
         return new FileJobRun(request, host, new FileJobProgress(), _cancel).Execute();
@@ -214,7 +227,7 @@ internal sealed partial class ArchiveExtractRun
 
     private FileJobResult BuildResult(FileJobResult? moved, bool cancelled)
     {
-        var paths = new ExtractPaths(_staging, _archive);
+        var paths = new ExtractPaths(_staging, _display);
         var errors = new List<FileJobError>();
         foreach (FileJobError error in _errors)
         {

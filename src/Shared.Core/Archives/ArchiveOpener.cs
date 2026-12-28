@@ -63,20 +63,10 @@ internal static class ArchiveOpener
             }
 
             case ArchiveFormat.TarGzip:
-            {
-                FileStream file = OpenFile(path);
-                var gzip = new GZipStream(file, CompressionMode.Decompress);
-                return new OpenedArchive(format, new TarArchiveReader(new ChunkLimitStream(gzip, cancellation), file, name, cancellation));
-            }
-
             case ArchiveFormat.TarXz:
-                return OpenCompressedTar(format, path, cancellation, file => new ConcatenatedXzStream(file, name, cancellation));
-
             case ArchiveFormat.TarBzip2:
-                return OpenCompressedTar(format, path, cancellation, file => BZip2Stream.Create(file, SharpCompress.Compressors.CompressionMode.Decompress, true, false, false));
-
             case ArchiveFormat.TarZstd:
-                return OpenCompressedTar(format, path, cancellation, file => new DecompressionStream(file));
+                return OpenCompressedTar(format, path, cancellation, file => Decompress(format, file, name, cancellation));
 
             case ArchiveFormat.SevenZip:
             {
@@ -111,6 +101,47 @@ internal static class ArchiveOpener
         }
     }
 
+    /// <summary>
+    /// Writes the plain tar that a compressed tar holds to <paramref name="destination"/>, which must not exist. The decompression is the one that
+    /// reading uses, so a damaged file fails here as it fails there. The tar is then read through once, which finds a tar that was cut short.
+    /// </summary>
+    /// <exception cref="ArchiveException">The file is damaged, or the disk is full.</exception>
+    /// <exception cref="OperationCanceledException">The cancellation was requested.</exception>
+    internal static void WriteTar(ArchiveFormat format, string path, string destination, CancellationToken cancellation)
+    {
+        string name = Path.GetFileName(path);
+        try
+        {
+            using var file = new ArchiveFile(path, cancellation);
+            using Stream data = Decompress(format, file, name, cancellation);
+            using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            new ChunkLimitStream(data, cancellation).CopyTo(output);
+        }
+        catch (IOException ex) when (FileJobRun.IsDiskFull(ex))
+        {
+            throw new ArchiveException($"There is not enough free space in the temporary folder to unpack '{name}', so nothing was opened.", ex);
+        }
+        catch (Exception ex) when (ex is not (ArchiveException or OperationCanceledException))
+        {
+            throw ArchiveErrors.Translate(ex, name, cancellation);
+        }
+
+        using OpenedArchive plain = Open(destination, cancellation, forward: true);
+        while (plain.Reader.Next() is not null)
+        {
+        }
+    }
+
+    /// <summary>The decompressing stream of a compressed tar, over the file it reads. The same streams are used for reading and for writing the tar.</summary>
+    private static Stream Decompress(ArchiveFormat format, ArchiveFile file, string name, CancellationToken cancellation) => format switch
+    {
+        ArchiveFormat.TarGzip => new GZipStream(file, CompressionMode.Decompress),
+        ArchiveFormat.TarXz => new ConcatenatedXzStream(file, name, cancellation),
+        ArchiveFormat.TarBzip2 => BZip2Stream.Create(file, SharpCompress.Compressors.CompressionMode.Decompress, true, false, false),
+        ArchiveFormat.TarZstd => new DecompressionStream(file),
+        _ => throw new ArgumentOutOfRangeException(nameof(format), format, "The format is not a compressed tar."),
+    };
+
     /// <summary>The format of the file: zip by its signature, gzip by its signature with a tar inside, or plain tar by its header.</summary>
     /// <exception cref="ArchiveException">Nothing that termex reads is in the file.</exception>
     internal static ArchiveFormat Detect(string path)
@@ -139,19 +170,19 @@ internal static class ArchiveOpener
 
         if (StartsWith(head, XzSignature))
         {
-            RequireTar(path, name, "xz", file => new ConcatenatedXzStream(file, name, CancellationToken.None), "an xz");
+            RequireTar(path, name, "xz", file => Decompress(ArchiveFormat.TarXz, file, name, CancellationToken.None), "an xz");
             return ArchiveFormat.TarXz;
         }
 
         if (head.Length >= 4 && head[0] == 'B' && head[1] == 'Z' && head[2] == 'h' && head[3] is >= (byte)'1' and <= (byte)'9')
         {
-            RequireTar(path, name, "bzip2", file => BZip2Stream.Create(file, SharpCompress.Compressors.CompressionMode.Decompress, true, false, false), "a bzip2");
+            RequireTar(path, name, "bzip2", file => Decompress(ArchiveFormat.TarBzip2, file, name, CancellationToken.None), "a bzip2");
             return ArchiveFormat.TarBzip2;
         }
 
         if (StartsWith(head, ZstdSignature))
         {
-            RequireTar(path, name, "zstandard", file => new DecompressionStream(file), "a zstandard");
+            RequireTar(path, name, "zstandard", file => Decompress(ArchiveFormat.TarZstd, file, name, CancellationToken.None), "a zstandard");
             return ArchiveFormat.TarZstd;
         }
 

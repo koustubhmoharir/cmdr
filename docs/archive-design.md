@@ -119,5 +119,57 @@ There is no move, since it would delete files before the archive is saved.
 **Memory.** Only the list of entries is kept in memory. Contents are streamed, or written to a temporary folder that is removed with the tab.
 A tar.gz is unpacked to disk once, so that single files can be read.
 
-**Save.** A new archive is written beside the old one and then takes its place, so a failure leaves the old one. Entries of a zip that did
-not change are copied without compressing them again. .NET's own update mode is not used: it holds changed entries in memory.
+**Save.** A new archive is written and then takes the place of the old one, so a failure leaves the old one. Entries of a zip that did not
+change are copied without compressing them again. .NET's own update mode is not used: it holds changed entries in memory.
+
+### How it is built
+
+Three layers. The first two are in `Shared.Core/Archives` and know nothing of the UI.
+
+**`ArchiveStore`** (internal) is one opened archive: its path, its format and a stamp of the file (length, modified time).
+- Contents are always read by a forward pass of `ArchiveOpener`, which stops after the last entry that is wanted. An entry is known by its raw
+  name and its occurrence (the n-th entry of that name), since 7z may list its entries in another order than it unpacks them.
+- A compressed tar is first unpacked to one plain `.tar` in the temporary folder, and read from there. Everything else is read from the archive.
+- Before a read the stamp is compared, and a changed file is an `ArchiveException` that says to refresh.
+- It is reference counted, since a copy may still read from it when the tab is closed or the archive is read again. The last release removes
+  the temporary folder.
+- The temporary folder is `termex-archive-….tmp`, for the user only, in `TMPDIR`, else `/var/tmp` on Linux (`/tmp` is often in memory), else the
+  temporary folder of the system. It holds a lock file that stays open. Folders whose lock is free were left by a crash, and are removed when the
+  next one is made.
+
+**`ArchiveListing`** is an immutable tree of what the tab shows: the entries that `ArchivePlanner` accepts, with the pending changes laid over them.
+It gives the children of a folder, opens the content of a file, and makes an `ArchiveSelection` for the extract job. Entries that the planner refuses
+are not in the tree. The tab says how many there are, and lists them with their reasons.
+
+**`ArchiveDocument`** holds the store, the listing, the pending changes and the undo history. It is used on the UI thread; a listing can be read
+on any thread.
+
+**Copying out** is the extract job with a selection: the entries are read relative to the folder shown, so the staging, conflicts, checks and
+link rules are those of Extract. The content of a file that several selected entries share (hard links) is written once and copied.
+
+**Pending changes** are a set of removed paths and a map of added paths, each naming a file on disk that is read when the archive is saved. They
+do not depend on positions in the archive, so when the archive changed on disk they are applied again to its new version, and the user is told to
+check them before saving.
+
+**Saving**
+1. The new archive is written in the temporary folder.
+2. It is read back and compared with what the tab shows: names, kinds and sizes.
+3. It replaces the archive with `AtomicFile`, as the editors save: written beside it, then swapped, keeping owner, mode and links.
+
+- **zip:** the local header, data and data descriptor of an unchanged entry are copied as they are, and so is its record in the central directory,
+  with the new offset. Names, comments, extra fields and compression methods stay as they were.
+- **tar, tar.gz:** the blocks of an unchanged entry are copied, with the extended headers before it, so devices, sparse files and owners are kept.
+- **A path that is replaced or deleted** loses every entry of that path, so that an older duplicate does not come back. Entries the planner refused
+  stay, unless they are in a deleted folder.
+- **A hard link** whose file is replaced or deleted becomes a file with the old contents.
+- **Read-only:** a zip that is split or has data before it or overlapping entries, a tar whose blocks do not match what .NET reads, and every
+  other format. The tab says why.
+
+**Tab**
+- The list is the browser's `FileListView` with another source of folders. An entry's path in it is the archive's path followed by its own.
+- A State column shows `added`, `replaced` and `deleted` in green, yellow and red. It is there only while there are changes. Deleted entries stay
+  listed until the save.
+- Enter opens a text file in a read-only text tab. Other files must be copied out first.
+- Keys: Space, Right, Enter, Backspace, Alt+S, Ctrl+F and F5 as in the browser; Alt+C copy out, Alt+X extract the whole archive, Del, Ctrl+Z,
+  Ctrl+Y and Ctrl+S.
+- Questions and problems of a copy that the archive tab started are shown in that tab.

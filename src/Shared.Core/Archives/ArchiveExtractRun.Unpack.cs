@@ -25,16 +25,13 @@ internal sealed partial class ArchiveExtractRun
     /// <summary>The permission bits that the umask allows for a new file, read from a probe file. Folders are kept within them.</summary>
     private UnixFileMode _allowed = PermissionBits;
 
-    private void Unpack(ArchiveContents contents)
+    /// <param name="contents">What the scan counted. Its format is the format that the entries are read in.</param>
+    /// <param name="selection">The entries to read from the selection instead of the archive, or null for the whole archive.</param>
+    private void Unpack(ArchiveContents contents, ArchiveSelection? selection)
     {
         ExtractOptions options = _request.Extract!;
-        using OpenedArchive opened = ArchiveOpener.Open(_archive, _cancel, forward: true);
-        if (opened.Format != contents.Format)
-        {
-            throw new ArchiveException($"'{Path.GetFileName(_archive)}' changed while it was being read, so nothing was extracted.");
-        }
-
-        var planner = new ArchivePlanner(options.Layout, options.NewName, contents.TopLevelDirectory, opened.Format.BackslashSeparates(), _caseInsensitive);
+        using IArchiveReader reader = selection is null ? OpenArchive(contents.Format) : selection.OpenReader(_cancel);
+        var planner = new ArchivePlanner(Layout, options.NewName, contents.TopLevelDirectory, contents.Format.BackslashSeparates(), _caseInsensitive);
         _allowed = ProbeUmask();
         _progress.AddTotals(contents.ItemCount, contents.TotalSize);
         foreach (PlanNode root in planner.InitialDirectories)
@@ -43,13 +40,13 @@ internal sealed partial class ArchiveExtractRun
         }
 
         ArchiveEntry? entry;
-        while ((entry = opened.Reader.Next()) is not null)
+        while ((entry = reader.Next()) is not null)
         {
             _cancel.ThrowIfCancellationRequested();
             PlanResult result = planner.Plan(entry);
             if (result.Action == PlanAction.Accepted)
             {
-                WriteEntry(entry, result, opened.Reader.Content);
+                WriteEntry(entry, result, reader.Content);
             }
         }
 
@@ -57,6 +54,19 @@ internal sealed partial class ArchiveExtractRun
         CreateLinks();
         CreateHardLinks();
         FinishDirectories();
+    }
+
+    /// <summary>Opens the whole archive for the forward pass. A file that is not the format the scan saw has changed since, so nothing is written.</summary>
+    private IArchiveReader OpenArchive(ArchiveFormat format)
+    {
+        OpenedArchive opened = ArchiveOpener.Open(_archive, _cancel, forward: true);
+        if (opened.Format != format)
+        {
+            opened.Dispose();
+            throw new ArchiveException($"'{Path.GetFileName(_archive)}' changed while it was being read, so nothing was extracted.");
+        }
+
+        return opened.Reader;
     }
 
     /// <summary>Writes one placed entry. A failure of the entry is recorded and the rest goes on, unless the disk is full.</summary>

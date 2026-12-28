@@ -74,6 +74,9 @@ internal sealed class ArchivePlanner
     /// <summary>Every entry left out so far, in the order the archive has them.</summary>
     internal IReadOnlyList<ArchiveRefusal> Refusals => _refusals;
 
+    /// <summary>The nodes that are placed now, parents before their children, since a folder is always planned before what is in it.</summary>
+    internal IEnumerable<PlanNode> Placed => _all.Where(node => node.Alive);
+
     /// <summary>The planner for the scan. Nothing is laid out: the archive's own structure is used.</summary>
     internal static ArchivePlanner ForScan(ArchiveFormat format, bool caseInsensitive) =>
         new(ArchiveLayout.AsIs, null, null, format.BackslashSeparates(), caseInsensitive);

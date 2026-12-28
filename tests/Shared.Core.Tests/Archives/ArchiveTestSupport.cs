@@ -176,6 +176,14 @@ internal static class ArchiveBytes
         throw new InvalidOperationException($"No central record for '{entryName}'.");
     }
 
+    /// <summary>Inverts one byte, counted back from the end of the file, so that a gzip trailer can be made wrong.</summary>
+    public static void FlipFromEnd(string path, int fromEnd)
+    {
+        byte[] bytes = File.ReadAllBytes(path);
+        bytes[bytes.Length - fromEnd] ^= 0xFF;
+        File.WriteAllBytes(path, bytes);
+    }
+
     private static int IndexOf(byte[] haystack, byte[] needle)
     {
         for (int i = 0; i + needle.Length <= haystack.Length; i++)
@@ -187,6 +195,27 @@ internal static class ArchiveBytes
         }
 
         return -1;
+    }
+}
+
+/// <summary>Copies entries out of an open archive through the extract job, as the archive tab does.</summary>
+internal static class Selections
+{
+    /// <summary>Selects the paths below a base folder of the document, and extracts them into the target.</summary>
+    public static FileJobResult Copy(
+        ArchiveDocument document,
+        string baseFolder,
+        string[] paths,
+        string target,
+        IFileJobHost? host = null,
+        CancellationToken token = default)
+    {
+        ArchiveSelection selection = document.Listing.Select(baseFolder, paths);
+        var request = new FileJobRequest(FileJobKind.Extract, [document.Path], target)
+        {
+            Extract = new ExtractOptions(ArchiveLayout.AsIs, null) { Selection = selection },
+        };
+        return FileJob.Run(request, host ?? new ScriptedHost(), new FileJobProgress(), token);
     }
 }
 
