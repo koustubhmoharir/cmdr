@@ -234,10 +234,9 @@ internal sealed partial class FileJobRun
         List<string> names = ListNames(source);
         (UnixFileMode? mode, DateTime modified) = ReadFolderAttributes(source);
         string temp = Path.Join(Path.GetDirectoryName(target)!, ".termex-" + Guid.NewGuid().ToString("N") + ".tmp");
-        UnixOwnership.CreateDirectory(temp);
         try
         {
-            if (OperatingSystem.IsLinux()) SetFolderMode(temp, UserWritable);
+            CreateFilledFolder(temp, mode);
             RenameOutcome outcome = TryRename(temp, target, replace: false);
             if (outcome == RenameOutcome.Taken) return TakenAgain;
             if (outcome != RenameOutcome.Renamed) throw new IOException("The temporary folder could not be put in place.");

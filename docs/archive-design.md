@@ -119,7 +119,7 @@ There is no move, since it would delete files before the archive is saved.
 **Memory.** Only the list of entries is kept in memory. Contents are streamed, or written to a temporary folder that is removed with the tab.
 A tar.gz is unpacked to disk once, so that single files can be read.
 
-**Save.** A new archive is written and then takes the place of the old one, so a failure leaves the old one. Entries of a zip that did not
+**Save.** A new archive is written and then takes the place of the old one, so a failure leaves the old one. In a folder that cannot be written the archive is written in place; if that fails part way, the new archive is kept and the error names it. Entries of a zip that did not
 change are copied without compressing them again. .NET's own update mode is not used: it holds changed entries in memory.
 
 ### How it is built

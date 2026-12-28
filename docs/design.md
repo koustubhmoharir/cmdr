@@ -65,11 +65,13 @@ the last two rows.
   moves it over (atomic replace). A symlink is followed to its final target (`PhysicalPath`, which resolves
   links component by component, so `..` after a directory link goes to the link target's parent), which is
   replaced in its own directory so the link stays; a dangling link or a loop is an `IOException`. On Unix the
-  temp file gets the existing file's mode before any content is written; a new file gets the OS default. On
+  temp file gets the existing file's ACL and mode before any content is written (Linux copies other extended
+  attributes too, as far as it can); a new file gets the OS default. On
   Windows an existing file is replaced with `File.Replace` to keep its ACL (unverified on Windows). The final
   permissions never change: an existing file is overwritten in place instead (not atomic) when this process
   does not own it on Unix (a rename would change the owner), or when creating the temp file or replacing the
-  file is denied (a read-only directory, a sticky directory, a Windows ACL allowing writes but not deletes).
+  file is denied (a read-only directory, a sticky directory, a Windows ACL allowing writes but not deletes),
+  or when the ACL or mode cannot be set on the temp file.
   A temp file that cannot be deleted is left behind rather than hiding the save's outcome.
 - Groups nest at most `CmdrConfig.MaxGroupDepth` (16) levels, a top-level group being level 1. Loading a
   deeper file is a `ConfigException`; `Validate` reports it, and `AddGroup`/`UpdateGroup` refuse to

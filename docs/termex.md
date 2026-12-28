@@ -395,7 +395,9 @@ Copy, move and delete run in the background, one at a time, so you can go on edi
 progress on every tab. Click it, or use the F10 menu, to cancel. Quitting asks first, and then stops the work.
 
 A copy into the same folder gets a new name, such as `notes (2).txt`. A link is copied as a link. Copies keep the
-modified time and, on Linux, the permissions, but not the owner or extended attributes. A folder copied into a
+modified time and, on Linux, the permissions, but not the owner or extended attributes. A move to another file
+system on Linux keeps the owner and group too, when the system allows it, and the ACLs and extended attributes.
+setuid, setgid and sticky stay only when owner and group did, except sticky on a folder. A folder copied into a
 setgid folder is setgid too, so new files in it still get the shared group. A cancelled or failed
 move never loses a file: each is complete in the old place, the new place or both.
 
@@ -404,7 +406,8 @@ confirmation names what will go, and says which items cannot go to the Trash, su
 It offers Move to Trash, Delete permanently and Cancel. Shift+Delete offers the same, with Delete permanently as the
 default. When the job ends, termex asks once about the items that could not go to the Trash: delete them
 permanently, or leave them where they are. On Linux the Trash is the freedesktop.org one: `~/.local/share/Trash`, or
-`.Trash-<uid>` at the top of another file system.
+`.Trash-<uid>` at the top of another file system. A trash folder there that belongs to someone else, or that
+others can write, is not used.
 
 ### Extract an archive
 

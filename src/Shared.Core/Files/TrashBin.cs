@@ -12,6 +12,8 @@ namespace Shared.Core;
 public static partial class TrashBin
 {
     private const int MaxFreeNumber = 10000;
+    private const int MaxInfoNameBytes = 255;
+    private const string InfoExtension = ".trashinfo";
     private const string NoTrashOnThisSystem = "this system has no Trash that termex can use";
     private const string NoTrashOnThisFileSystem = "its file system has no Trash you can write to";
     private const string InfoHeader = "[Trash Info]";
@@ -84,7 +86,7 @@ public static partial class TrashBin
         for (int number = 1; number <= MaxFreeNumber; number++)
         {
             string trashedName = NumberedName(name, number);
-            string infoPath = Path.Join(infoFolder, trashedName + ".trashinfo");
+            string infoPath = Path.Join(infoFolder, trashedName + InfoExtension);
             if (!TryClaimInfo(infoPath, InfoText(fullPath, DateTime.Now)))
             {
                 continue;
@@ -118,18 +120,42 @@ public static partial class TrashBin
 
     /// <summary>
     /// The name a trashed item gets in the trash's files and info folders. Number 1 keeps the name. Later numbers go before the extension, so
-    /// that "notes.txt" becomes "notes.2.txt", and at the end of a name that has no extension, such as "Makefile" or ".bashrc".
+    /// that "notes.txt" becomes "notes.2.txt", and at the end of a name that has no extension, such as "Makefile" or ".bashrc". A name
+    /// too long for its trashinfo file is shortened before the extension.
     /// </summary>
     internal static string NumberedName(string name, int number)
     {
-        if (number == 1)
+        int dot = name.LastIndexOf('.');
+        string stem = dot <= 0 ? name : name[..dot];
+        string extension = dot <= 0 ? "" : name[dot..];
+        string index = number == 1 ? "" : "." + number.ToString(CultureInfo.InvariantCulture);
+
+        int room = MaxInfoNameBytes - InfoExtension.Length - index.Length;
+        if (Encoding.UTF8.GetByteCount(extension) >= room / 2)
         {
-            return name;
+            (stem, extension) = (name, ""); // not a real extension: the whole name is shortened
         }
 
-        string index = number.ToString(CultureInfo.InvariantCulture);
-        int dot = name.LastIndexOf('.');
-        return dot <= 0 ? $"{name}.{index}" : $"{name[..dot]}.{index}{name[dot..]}";
+        room -= Encoding.UTF8.GetByteCount(extension);
+        return Shortened(stem, room) + index + extension;
+    }
+
+    // The longest start of the text that takes no more than the given bytes, without splitting a character.
+    private static string Shortened(string text, int bytes)
+    {
+        int length = 0;
+        foreach (Rune rune in text.EnumerateRunes())
+        {
+            bytes -= rune.Utf8SequenceLength;
+            if (bytes < 0)
+            {
+                return text[..length];
+            }
+
+            length += rune.Utf16SequenceLength;
+        }
+
+        return text;
     }
 
     /// <summary>
@@ -144,7 +170,8 @@ public static partial class TrashBin
 
     /// <summary>
     /// The trash folder in a top directory for a user: <c>$topdir/.Trash/$uid</c> when <c>$topdir/.Trash</c> is a real folder with the sticky
-    /// bit, otherwise <c>$topdir/.Trash-$uid</c>. A missing one is created with mode 0700. Null when none can be used.
+    /// bit, otherwise <c>$topdir/.Trash-$uid</c>. A missing one is created with mode 0700. One that exists is used only when it is a real
+    /// folder that belongs to the user and that group and others cannot write. Null when none can be used.
     /// </summary>
     [UnsupportedOSPlatform("windows")]
     internal static string? TopdirTrash(string topdir, uint uid)
@@ -153,11 +180,19 @@ public static partial class TrashBin
         string id = uid.ToString(CultureInfo.InvariantCulture);
         if (IsStickyFolder(shared))
         {
-            return EnsureFolder(Path.Join(shared, id));
+            return EnsureFolder(Path.Join(shared, id), uid);
         }
 
-        return EnsureFolder(Path.Join(topdir, ".Trash-" + id));
+        return EnsureFolder(Path.Join(topdir, ".Trash-" + id), uid);
     }
+
+    /// <summary>
+    /// Whether a top directory's trash folder can be trusted with the user's files: it belongs to the user, or to
+    /// <paramref name="newItemUid"/>, to whom root gives what it creates there, and group and others cannot write it.
+    /// </summary>
+    [UnsupportedOSPlatform("windows")]
+    internal static bool IsOwnTrashFolder(uint owner, UnixFileMode mode, uint uid, uint? newItemUid) =>
+        (owner == uid || owner == newItemUid) && (mode & (UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)) == 0;
 
     /// <summary>The trash that the item goes to, with its folders created, or null when there is none it can use.</summary>
     [UnsupportedOSPlatform("windows")]
@@ -234,8 +269,8 @@ public static partial class TrashBin
                     return null;
                 }
 
-                Directory.CreateDirectory(parent);
-                Directory.CreateDirectory(root, PrivateMode);
+                UnixOwnership.CreateDirectory(parent);
+                UnixOwnership.CreateDirectory(root, PrivateMode);
             }
         }
         catch (Exception ex) when (FolderListing.IsExpectedFailure(ex))
@@ -276,20 +311,33 @@ public static partial class TrashBin
         }
     }
 
-    /// <summary>Returns the path when it is a real folder, creating it with mode 0700 when it is missing. Null when it is anything else.</summary>
+    /// <summary>
+    /// Returns the path when it is a trash folder of the user (see <see cref="IsOwnTrashFolder"/>), creating it with mode 0700 when it
+    /// is missing. Null when it is anything else.
+    /// </summary>
     [UnsupportedOSPlatform("windows")]
-    private static string? EnsureFolder(string path)
+    private static string? EnsureFolder(string path, uint uid)
     {
         try
         {
             EntryKind kind = FileEntry.Kind(path);
             if (kind == EntryKind.Missing)
             {
-                Directory.CreateDirectory(path, PrivateMode);
-                return path;
+                UnixOwnership.CreateDirectory(path, PrivateMode);
+            }
+            else if (kind != EntryKind.Folder)
+            {
+                return null;
             }
 
-            return kind == EntryKind.Folder ? path : null;
+            // Checked after creating too: someone else may have made it in between.
+            if (UnixOwnership.TryReadOwnership(path, followLink: false) is not { } folder)
+            {
+                return kind == EntryKind.Missing ? path : null;
+            }
+
+            uint? newItemUid = UnixOwnership.NewItemOwner(Path.GetDirectoryName(path)!)?.Uid;
+            return IsOwnTrashFolder(folder.Uid, folder.Mode, uid, newItemUid) ? path : null;
         }
         catch (Exception ex) when (FolderListing.IsExpectedFailure(ex))
         {
@@ -303,8 +351,8 @@ public static partial class TrashBin
     {
         try
         {
-            Directory.CreateDirectory(Path.Join(root, "files"), PrivateMode);
-            Directory.CreateDirectory(Path.Join(root, "info"), PrivateMode);
+            UnixOwnership.CreateDirectory(Path.Join(root, "files"), PrivateMode);
+            UnixOwnership.CreateDirectory(Path.Join(root, "info"), PrivateMode);
             return true;
         }
         catch (Exception ex) when (FolderListing.IsExpectedFailure(ex))
@@ -331,6 +379,7 @@ public static partial class TrashBin
 
         using (stream)
         {
+            UnixOwnership.GiveNewFileAway(stream.SafeFileHandle, Path.GetDirectoryName(infoPath)!);
             try
             {
                 stream.Write(Encoding.UTF8.GetBytes(text));

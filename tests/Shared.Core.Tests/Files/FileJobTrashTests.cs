@@ -347,6 +347,107 @@ public class FileJobTrashTests
         Assert.False(Directory.Exists(work.At($"elsewhere/{uid}")));
     }
 
+    [Theory]
+    [InlineData(".Trash-{0}", false, "700", true)]
+    [InlineData(".Trash-{0}", false, "777", false)]
+    [InlineData(".Trash-{0}", false, "770", false)]
+    [InlineData(".Trash/{0}", true, "777", false)]
+    [InlineData(".Trash/{0}", true, "755", true)]
+    public void TopdirTrash_UsesAnExistingFolderOnlyWhenOthersCannotWriteIt(string folder, bool shared, string mode, bool used)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+
+        using var work = new Work();
+        uint uid = LinuxNative.GetEffectiveUserId();
+        string trash = work.At("top/" + string.Format(CultureInfo.InvariantCulture, folder, uid));
+        Directory.CreateDirectory(trash);
+        if (shared)
+        {
+            File.SetUnixFileMode(work.At("top/.Trash"), (UnixFileMode)Convert.ToInt32("1777", 8));
+        }
+
+        File.SetUnixFileMode(trash, (UnixFileMode)Convert.ToInt32(mode, 8));
+
+        Assert.Equal(used ? trash : null, TrashBin.TopdirTrash(work.At("top"), uid));
+    }
+
+    [Fact]
+    public void TopdirTrash_DoesNotUseAFolderOfAnotherUser()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+
+        using var work = new Work();
+        uint other = LinuxNative.GetEffectiveUserId() + 1;
+        Directory.CreateDirectory(work.At($"top/.Trash-{other}"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+        Assert.Null(TrashBin.TopdirTrash(work.At("top"), other));
+    }
+
+    [Fact]
+    public void IsOwnTrashFolder_AcceptsTheOwnerThatRootGivesNewItems()
+    {
+        if (OperatingSystem.IsWindows()) return;
+
+        Assert.True(TrashBin.IsOwnTrashFolder(owner: 1000, UnixFileMode.UserRead, uid: 0, newItemUid: 1000));
+        Assert.False(TrashBin.IsOwnTrashFolder(owner: 1001, UnixFileMode.UserRead, uid: 0, newItemUid: 1000));
+        Assert.False(TrashBin.IsOwnTrashFolder(owner: 1000, UnixFileMode.UserRead, uid: 0, newItemUid: null));
+    }
+
+    [Fact]
+    public void TrashAsRoot_GivesTheTrashFoldersAndInfoFileTheirOwner()
+    {
+        if (!OperatingSystem.IsLinux() || LinuxMetadata.OtherGroup() is not uint group) return;
+
+        using var work = new Work();
+        Files.Write(work.At("src/f"), "f");
+        Directory.CreateDirectory(work.At("top"));
+        UnixOwnership.NewItemOwnerOverride.Value = (LinuxNative.GetEffectiveUserId(), group);
+        try
+        {
+            WithHomeTrash(work, home =>
+            {
+                Assert.Empty(Job.Trash([work.At("src/f")]).Errors);
+
+                foreach (string made in new[] { home, Path.Join(home, "files"), Path.Join(home, "info"), Path.Join(home, "info/f.trashinfo") })
+                {
+                    Assert.Equal(group, LinuxMetadata.Gid(made));
+                }
+            });
+
+            string topdir = TrashBin.TopdirTrash(work.At("top"), LinuxNative.GetEffectiveUserId())!;
+            Assert.Equal(group, LinuxMetadata.Gid(topdir));
+        }
+        finally
+        {
+            UnixOwnership.NewItemOwnerOverride.Value = null;
+        }
+    }
+
+    [Theory]
+    [InlineData("n", 251)]
+    [InlineData("é", 125)]
+    public void TrashFileWithTheLongestName_ShortensTheTrashName_AndKeepsThePath(string letter, int count)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+
+        using var work = new Work();
+        string name = string.Concat(Enumerable.Repeat(letter, count)) + ".txt";
+        string source = work.At("src/" + name);
+        Files.Write(source, "text");
+
+        WithHomeTrash(work, home =>
+        {
+            FileJobResult result = Job.Trash([source]);
+
+            Assert.Empty(result.Errors);
+            Assert.Equal(1, result.Done);
+            string trashed = Path.GetFileName(Directory.GetFiles(Path.Join(home, "files")).Single());
+            Assert.EndsWith(".txt", trashed);
+            string info = Files.Read(Path.Join(home, "info", trashed + ".trashinfo"));
+            Assert.Contains(TrashBin.InfoText(source, DateTime.Now).Split('\n')[1] + "\n", info);
+        });
+    }
+
     [Fact]
     public void TrashWithADestination_IsRejected()
     {

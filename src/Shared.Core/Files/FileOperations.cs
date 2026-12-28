@@ -13,6 +13,9 @@ public static class FileOperations
     private static readonly char[] WindowsForbidden = ['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
     private static readonly HashSet<string> ReservedDeviceNames = BuildReservedDeviceNames();
 
+    /// <summary>A test hook: told of the new path between the checks of a rename and the rename.</summary>
+    internal static readonly AsyncLocal<Action<string>?> BeforeRename = new();
+
     /// <summary>What a path names when it exists: a link, a folder, or a file. A link to a folder is both a link and a folder.</summary>
     private readonly record struct Item(bool IsLink, bool IsFolder);
 
@@ -160,14 +163,27 @@ public static class FileOperations
             bool clash = Probe(target) is not null && !(caseOnly && !HasEntryNamed(parent, newName));
             if (clash)
             {
-                throw new FileOperationException($"Cannot rename '{oldName}' to '{newName}' because '{newName}' already exists in '{parent}'.")
-                {
-                    Path = target,
-                    IsRenameCollision = true,
-                };
+                throw Collision(oldName, newName, parent, target);
             }
 
-            Move(full, target, source);
+            BeforeRename.Value?.Invoke(target);
+
+            // The check above can be out of date, so the rename itself refuses to replace. A change of case that found the item
+            // itself cannot be asked to: the name is taken, by the item.
+            if (!OperatingSystem.IsLinux() || (caseOnly && Probe(target) is not null && !HasEntryNamed(parent, newName)))
+            {
+                Move(full, target, source);
+                return target;
+            }
+
+            switch (FileJobRun.TryRename(full, target, replace: false))
+            {
+                case FileJobRun.RenameOutcome.Taken:
+                    throw Collision(oldName, newName, parent, target);
+                case FileJobRun.RenameOutcome.CrossDevice:
+                    throw new IOException($"'{newName}' is on another file system.");
+            }
+
             return target;
         }
         catch (Exception ex) when (FolderListing.IsExpectedFailure(ex))
@@ -175,6 +191,13 @@ public static class FileOperations
             throw Failure("rename", path, ex);
         }
     }
+
+    private static FileOperationException Collision(string oldName, string newName, string parent, string target) =>
+        new($"Cannot rename '{oldName}' to '{newName}' because '{newName}' already exists in '{parent}'.")
+        {
+            Path = target,
+            IsRenameCollision = true,
+        };
 
     /// <summary>
     /// Deletes the file or link at <paramref name="path"/>, or the folder with everything in it. A link is removed without touching its
@@ -343,7 +366,8 @@ public static class FileOperations
     }
 
     /// <summary>
-    /// Moves an item whose new name is known to be free, or differs only in letter case, which .NET moves in place. A link is moved itself, never its target. A link to a folder is
+    /// Moves an item whose new name differs only in letter case, which .NET moves in place, or, on systems other than Linux, is
+    /// known to be free. A link is moved itself, never its target. A link to a folder is
     /// moved with the folder call, because the file call does not see a folder through a link.
     /// </summary>
     private static void Move(string from, string to, Item item)

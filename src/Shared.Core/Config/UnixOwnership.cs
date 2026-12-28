@@ -15,10 +15,16 @@ public static class UnixOwnership
 {
     private const int AtFdcwd = -100;
     private const uint StatxTypeModeUidGid = 0x1 | 0x2 | 0x8 | 0x10; // STATX_TYPE | STATX_MODE | STATX_UID | STATX_GID
+    private const int AtSymlinkNofollow = 0x100;
+    private const int AtEmptyPath = 0x1000;
+    private const uint Unchanged = uint.MaxValue;
     private const int ENOSYS = 38;
 
     private const string SudoUidVariable = "SUDO_UID";
     private const string SudoGidVariable = "SUDO_GID";
+
+    /// <summary>A test hook: when set, this process acts as root would, and gives each new item to this owner.</summary>
+    internal static readonly AsyncLocal<(uint Uid, uint Gid)?> NewItemOwnerOverride = new();
 
     [UnsupportedOSPlatform("windows")]
     internal readonly record struct FileOwnership(uint Uid, uint Gid, UnixFileMode Mode);
@@ -33,11 +39,17 @@ public static class UnixOwnership
     /// directories are not changed. Otherwise this is <see cref="Directory.CreateDirectory(string)"/>.
     /// </summary>
     /// <exception cref="IOException">The directory cannot be created.</exception>
-    public static void CreateDirectory(string directory)
+    public static void CreateDirectory(string directory) => CreateDirectory(directory, mode: null);
+
+    /// <summary>
+    /// <see cref="CreateDirectory(string)"/>, with <paramref name="mode"/> as the mode that <paramref name="directory"/> itself is created
+    /// with, as far as the umask or the parent's default ACL allows. The mode is ignored on Windows.
+    /// </summary>
+    internal static void CreateDirectory(string directory, UnixFileMode? mode)
     {
-        if (!OperatingSystem.IsLinux() || !IsRoot)
+        if (!OperatingSystem.IsLinux() || (!IsRoot && NewItemOwnerOverride.Value is null))
         {
-            Directory.CreateDirectory(directory);
+            Make(directory, mode);
             return;
         }
 
@@ -50,7 +62,7 @@ public static class UnixOwnership
             existing = Path.GetDirectoryName(existing);
         }
 
-        Directory.CreateDirectory(full);
+        Make(full, mode);
         if (existing is null || missing.Count == 0)
         {
             return;
@@ -61,10 +73,55 @@ public static class UnixOwnership
             return;
         }
 
-        // Top-down. Directories keep their setgid bit across chown, so a setgid parent's group is inherited as intended.
-        for (int i = missing.Count - 1; i >= 0; i--)
+        GiveDirectories(missing, owner.Uid, owner.Gid);
+    }
+
+    private static void Make(string directory, UnixFileMode? mode)
+    {
+        if (OperatingSystem.IsWindows() || mode is not UnixFileMode unixMode)
         {
-            LinuxNative.Chown(missing[i], owner.Uid, owner.Gid); // best effort: the folder stays root-owned on failure
+            Directory.CreateDirectory(directory);
+        }
+        else
+        {
+            Directory.CreateDirectory(directory, unixMode);
+        }
+    }
+
+    /// <summary>
+    /// Gives the folders just created, listed deepest first, to the owner. A link put in the place of one of them is changed itself and
+    /// never followed.
+    /// </summary>
+    [UnsupportedOSPlatform("windows")]
+    internal static void GiveDirectories(IReadOnlyList<string> created, uint uid, uint gid)
+    {
+        // Top-down. Directories keep their setgid bit across chown, so a setgid parent's group is inherited as intended.
+        for (int i = created.Count - 1; i >= 0; i--)
+        {
+            LinuxNative.LChown(created[i], uid, gid); // best effort: the folder stays root-owned on failure
+        }
+    }
+
+    /// <summary>
+    /// The owner that a new item in <paramref name="directory"/> is given, or null when it keeps the one it is created with.
+    /// </summary>
+    [UnsupportedOSPlatform("windows")]
+    internal static (uint Uid, uint Gid)? NewItemOwner(string directory) =>
+        OperatingSystem.IsLinux() && (IsRoot || NewItemOwnerOverride.Value is not null) ? OwnerForNewItemFromEnvironment(directory) : null;
+
+    /// <summary>
+    /// Gives an item the owner and group of another one, as far as the system allows: both, else each one alone. A link is changed itself.
+    /// </summary>
+    [UnsupportedOSPlatform("windows")]
+    internal static void KeepOwner(UnixAttributes.Node node, uint uid, uint gid)
+    {
+        bool Change(uint user, uint group) =>
+            node.Handle is { } handle ? TryChangeOwner(handle, user, group) : LinuxNative.LChown(node.Path!, user, group) == 0;
+
+        if (!Change(uid, gid))
+        {
+            Change(Unchanged, gid);
+            Change(uid, Unchanged);
         }
     }
 
@@ -74,12 +131,12 @@ public static class UnixOwnership
     /// </summary>
     public static void GiveNewFileAway(SafeFileHandle handle, string directory)
     {
-        if (!OperatingSystem.IsLinux() || !IsRoot)
+        if (OperatingSystem.IsWindows())
         {
             return;
         }
 
-        if (OwnerForNewItemFromEnvironment(directory) is { } owner)
+        if (NewItemOwner(directory) is { } owner)
         {
             TryChangeOwner(handle, owner.Uid, owner.Gid);
         }
@@ -119,6 +176,11 @@ public static class UnixOwnership
     [UnsupportedOSPlatform("windows")]
     private static (uint Uid, uint Gid)? OwnerForNewItemFromEnvironment(string existingParent)
     {
+        if (NewItemOwnerOverride.Value is { } test)
+        {
+            return test;
+        }
+
         try
         {
             return OwnerForNewItem(existingParent, Environment.GetEnvironmentVariable(SudoUidVariable), Environment.GetEnvironmentVariable(SudoGidVariable));
@@ -129,16 +191,42 @@ public static class UnixOwnership
         }
     }
 
-    /// <summary>The owner, group and mode of the file, or null where statx is unavailable.</summary>
+    /// <summary>
+    /// The owner, group and mode of the file, or null where statx is unavailable. A link is followed, unless
+    /// <paramref name="followLink"/> is false.
+    /// </summary>
     /// <exception cref="IOException">statx failed for another reason.</exception>
     [UnsupportedOSPlatform("windows")]
-    internal static FileOwnership? TryReadOwnership(string file)
+    internal static FileOwnership? TryReadOwnership(string file, bool followLink = true) =>
+        ReadOwnership(AtFdcwd, file, followLink ? 0 : AtSymlinkNofollow, file);
+
+    /// <summary><see cref="TryReadOwnership(string, bool)"/> of an open file.</summary>
+    [UnsupportedOSPlatform("windows")]
+    internal static FileOwnership? TryReadOwnership(SafeFileHandle handle)
+    {
+        bool added = false;
+        try
+        {
+            handle.DangerousAddRef(ref added);
+            return ReadOwnership(handle.DangerousGetHandle().ToInt32(), "", AtEmptyPath, "an open file");
+        }
+        finally
+        {
+            if (added)
+            {
+                handle.DangerousRelease();
+            }
+        }
+    }
+
+    [UnsupportedOSPlatform("windows")]
+    private static FileOwnership? ReadOwnership(int directoryFd, string path, int flags, string name)
     {
         LinuxNative.StatxBuffer buffer;
         int result;
         try
         {
-            result = LinuxNative.Statx(AtFdcwd, file, flags: 0, StatxTypeModeUidGid, out buffer);
+            result = LinuxNative.Statx(directoryFd, path, flags, StatxTypeModeUidGid, out buffer);
         }
         catch (EntryPointNotFoundException)
         {
@@ -153,7 +241,7 @@ public static class UnixOwnership
                 return null;
             }
 
-            throw new IOException($"Cannot read the owner of '{file}': statx failed with errno {errno}.");
+            throw new IOException($"Cannot read the owner of '{name}': statx failed with errno {errno}.");
         }
 
         return new FileOwnership(buffer.Uid, buffer.Gid, (UnixFileMode)(buffer.Mode & 0xFFF));

@@ -15,11 +15,6 @@ internal static partial class LinuxNative
     [LibraryImport("libc", EntryPoint = "fchown", SetLastError = true)]
     internal static partial int FChown(int fd, uint uid, uint gid);
 
-    /// <summary>Changes the owner and group of a file by path, following symbolic links. A uid or gid of uint.MaxValue leaves that id unchanged.</summary>
-    /// <returns>0 on success, -1 on failure (the error is available from <see cref="Marshal.GetLastPInvokeError"/>).</returns>
-    [LibraryImport("libc", EntryPoint = "chown", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial int Chown(string path, uint uid, uint gid);
-
     [LibraryImport("libc", EntryPoint = "geteuid")]
     internal static partial uint GetEffectiveUserId();
 
@@ -50,6 +45,44 @@ internal static partial class LinuxNative
     /// <returns>0 on success, -1 on failure (the error is available from <see cref="Marshal.GetLastPInvokeError"/>).</returns>
     [LibraryImport("libc", EntryPoint = "lchown", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial int LChown(string path, uint uid, uint gid);
+
+    // Extended attributes: the l forms take a path and do not follow a link, the f forms take a descriptor. A null buffer asks
+    // for the size. A failure is -1, with the error in Marshal.GetLastPInvokeError.
+
+    [LibraryImport("libc", EntryPoint = "lgetxattr", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint LGetXattr(string path, string name, byte[]? value, nint size);
+
+    [LibraryImport("libc", EntryPoint = "fgetxattr", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint FGetXattr(int fd, string name, byte[]? value, nint size);
+
+    [LibraryImport("libc", EntryPoint = "lsetxattr", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint LSetXattr(string path, string name, byte[] value, nint size, int flags);
+
+    [LibraryImport("libc", EntryPoint = "fsetxattr", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint FSetXattr(int fd, string name, byte[] value, nint size, int flags);
+
+    [LibraryImport("libc", EntryPoint = "llistxattr", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint LListXattr(string path, byte[]? list, nint size);
+
+    [LibraryImport("libc", EntryPoint = "flistxattr", SetLastError = true)]
+    internal static partial nint FListXattr(int fd, byte[]? list, nint size);
+
+    [LibraryImport("libc", EntryPoint = "lremovexattr", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint LRemoveXattr(string path, string name);
+
+    [LibraryImport("libc", EntryPoint = "fremovexattr", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint FRemoveXattr(int fd, string name);
+
+    /// <summary>Opens an existing entry. Used for a folder, to flush it. Returns the descriptor, or -1.</summary>
+    [LibraryImport("libc", EntryPoint = "open", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int Open(string path, int flags);
+
+    /// <summary>Writes the file or folder behind the descriptor to the disk.</summary>
+    [LibraryImport("libc", EntryPoint = "fsync", SetLastError = true)]
+    internal static partial int FSync(int fd);
+
+    [LibraryImport("libc", EntryPoint = "close")]
+    internal static partial int Close(int fd);
 
     /// <summary>Sets the access and modification times of an entry. With AT_SYMLINK_NOFOLLOW (0x100) a link's own times are set.</summary>
     /// <returns>0 on success, -1 on failure (the error is available from <see cref="Marshal.GetLastPInvokeError"/>).</returns>

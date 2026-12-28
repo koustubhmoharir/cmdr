@@ -14,15 +14,23 @@ namespace Shared.Core;
 /// intact. A dangling link is an <see cref="IOException"/>, thrown before anything is created. So is a link whose target goes
 /// through a missing or non-directory component (such as <c>missing/../file</c>), which the file system would refuse to open.</item>
 /// <item>For a path that is not a link, the parent directory is created if needed.</item>
-/// <item>On Unix, an existing destination keeps its owner, group and permission bits exactly, including setuid, setgid and sticky.
-/// The temp file is given the destination's owner and group, then its mode, before any content is written, so the umask cannot
-/// narrow the mode and Linux's clearing of setuid and setgid on a chown is undone. A write by a non-root user clears setuid and
+/// <item>On Unix, an existing destination keeps its owner, group and permission bits exactly, including setuid, setgid and sticky,
+/// except that setuid is dropped when the saved file will belong to another user than the destination did. The temp file is created
+/// with mode 0600, then given the destination's owner and group, then its ACL, then its mode, before any content is written, so the
+/// umask cannot narrow the mode and Linux's clearing of setuid and setgid on a chown is undone. A write by a non-root user clears setuid and
 /// setgid too, so the mode is set once more after the content is written. An in-place write restores the mode the same way when
 /// this process owns the file.</item>
 /// <item>On Unix, a process that is not root and does not own an existing destination must be able to write it, or the save throws
 /// <see cref="UnauthorizedAccessException"/>. The destination is then replaced, and the saved file is owned by the saving user,
 /// unless the CMDR_KEEP_OWNER environment variable is set to a non-empty value, in which case it is written in place. A root
 /// process always replaces the destination and keeps its owner and group.</item>
+/// <item>On Linux, the saved file has exactly the destination's POSIX access ACL, and none that it would inherit from the folder. A
+/// new file keeps what it inherits. When the ACL cannot be read or set, for a reason other than the file system having no ACLs, the
+/// destination is written in place instead. Other extended attributes (user, security and trusted) are copied as far as the system
+/// allows, except file capabilities, which a write drops too.</item>
+/// <item>A destination that has hard links is replaced like any other: the saved name becomes a file of its own, and the other names
+/// keep the old content.</item>
+/// <item>The temp file is a hidden file with a short name of its own, so that a destination with the longest name can be saved.</item>
 /// <item>On Unix, when the temp file cannot be given the destination's owner or group (for example the user is not a member of the
 /// group), the destination is written in place instead.</item>
 /// <item>On Unix where statx is unavailable, an existing destination is replaced only when this process owns it, and is otherwise
@@ -34,13 +42,18 @@ namespace Shared.Core;
 /// or kept and named in the error when that fails too. The Windows path is unverified: it has not been run on Windows.</item>
 /// <item>An existing destination is overwritten in place instead (not atomic, but the file, its owner and its permissions stay as
 /// they are) when creating the temp file or replacing the destination is denied (a directory that is not writable, a sticky
-/// directory, or a Windows ACL that allows writing the file but not deleting it).</item>
+/// directory, a file system that refuses the chmod, or a Windows ACL that allows writing the file but not deleting it).</item>
 /// <item>The temp file is deleted on failure, if it can be. A failed delete does not hide the error that caused it.</item>
 /// </list>
 /// </summary>
 public static class AtomicFile
 {
     private const string KeepOwnerVariable = "CMDR_KEEP_OWNER";
+    private const int Enotsup = 95;
+    private const int MaxTempNames = 100;
+
+    /// <summary>A test hook: when set, it gives the temp file's names.</summary>
+    internal static readonly AsyncLocal<Func<string>?> TempName = new();
 
     /// <summary>Replaces the file at <paramref name="path"/> with <paramref name="content"/> followed by a single '\n'.</summary>
     /// <exception cref="IOException">The path is a dangling symbolic link or a link loop, or the file cannot be written or replaced.</exception>
@@ -149,8 +162,16 @@ public static class AtomicFile
 
         // A root save gives the file's own owner the file. Otherwise uint.MaxValue keeps the temp file's owner, the saving user.
         uint uid = root ? file.Uid : uint.MaxValue;
-        Replace(destination, write, replacing: true, mode: file.Mode, owner: (uid, file.Gid));
+        Replace(destination, write, replacing: true, mode: ReplacementMode(file.Mode, file.Uid, euid), owner: (uid, file.Gid));
     }
+
+    /// <summary>
+    /// The mode of the file that replaces one of mode <paramref name="mode"/> owned by <paramref name="fileUid"/>. A process that is not
+    /// root and does not own the file ends up owning the replacement, which must then not run as that user.
+    /// </summary>
+    [UnsupportedOSPlatform("windows")]
+    internal static UnixFileMode ReplacementMode(UnixFileMode mode, uint fileUid, uint euid) =>
+        euid == 0 || euid == fileUid ? mode : mode & ~UnixFileMode.SetUser;
 
     /// <summary>
     /// Replaces <paramref name="destination"/> through a temp file, or writes it in place when the temp file cannot be given the
@@ -166,17 +187,19 @@ public static class AtomicFile
 
     /// <summary>
     /// Writes the temp file and renames it over the destination. Returns false, having deleted the temp file, when the owner cannot
-    /// be set, or when <paramref name="replacing"/> is true and the temp file cannot be created or renamed for lack of permission.
+    /// or the ACL cannot be set, or when <paramref name="replacing"/> is true and the temp file cannot be created or renamed for lack of permission.
     /// </summary>
     private static bool TryReplaceFile(string destination, Action<Stream> write, bool replacing, UnixFileMode? mode, (uint Uid, uint Gid)? owner)
     {
-        string tempPath = Path.Combine(Path.GetDirectoryName(destination)!, "." + Path.GetFileName(destination) + "." + Guid.NewGuid().ToString("N") + ".tmp");
+        string tempPath = "";
+        bool created = false;
         bool keepTemp = false;
         bool writingContent = false;
         try
         {
-            using (FileStream stream = CreateTempFile(tempPath, mode))
+            using (FileStream stream = CreateTempFile(Path.GetDirectoryName(destination)!, mode, out tempPath))
             {
+                created = true;
                 if (!replacing)
                 {
                     // A new file: best effort, and its failure is not a reason to stop saving.
@@ -188,10 +211,20 @@ public static class AtomicFile
                     return false;
                 }
 
+                if (replacing && OperatingSystem.IsLinux())
+                {
+                    // Before the ACL, which may take away the write access that setting an attribute needs.
+                    UnixAttributes.CopyOthers(destination, stream.SafeFileHandle);
+                    if (!UnixAttributes.TryCopyAcl(destination, stream.SafeFileHandle))
+                    {
+                        return false;
+                    }
+                }
+
                 // After the chown, which clears setuid and setgid for a non-root user.
                 if (!OperatingSystem.IsWindows() && mode is UnixFileMode unixMode)
                 {
-                    File.SetUnixFileMode(stream.SafeFileHandle, unixMode);
+                    UnixAttributes.SetMode(stream.SafeFileHandle, unixMode);
                 }
 
                 writingContent = true;
@@ -203,7 +236,7 @@ public static class AtomicFile
                 stream.Flush();
                 if (!OperatingSystem.IsWindows() && mode is UnixFileMode writtenMode)
                 {
-                    File.SetUnixFileMode(stream.SafeFileHandle, writtenMode);
+                    UnixAttributes.SetMode(stream.SafeFileHandle, writtenMode);
                 }
 
                 stream.Flush(flushToDisk: true);
@@ -235,9 +268,13 @@ public static class AtomicFile
         {
             return false;
         }
+        catch (IOException error) when (replacing && !writingContent && !OperatingSystem.IsWindows() && error.HResult == Enotsup)
+        {
+            return false;
+        }
         finally
         {
-            if (!keepTemp)
+            if (created && !keepTemp)
             {
                 DeleteQuietly(tempPath);
             }
@@ -397,21 +434,30 @@ public static class AtomicFile
         return final;
     }
 
-    // On Unix, a non-null mode is applied by the caller on the open handle; here the file is created with it, as far as the umask allows.
-    private static FileStream CreateTempFile(string tempPath, UnixFileMode? mode)
+    /// <summary>
+    /// Creates the temp file under a new name in <paramref name="folder"/>, trying another name when one is taken. On Unix, when a mode
+    /// will be applied by the caller on the open handle, the file is created for its owner alone.
+    /// </summary>
+    private static FileStream CreateTempFile(string folder, UnixFileMode? mode, out string tempPath)
     {
-        if (OperatingSystem.IsWindows() || mode is not UnixFileMode unixMode)
+        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
+        if (!OperatingSystem.IsWindows() && mode is not null)
         {
-            return new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
         }
 
-        var options = new FileStreamOptions
+        for (int attempt = 1; ; attempt++)
         {
-            Mode = FileMode.CreateNew,
-            Access = FileAccess.Write,
-            Share = FileShare.None,
-            UnixCreateMode = unixMode,
-        };
-        return new FileStream(tempPath, options);
+            string name = TempName.Value?.Invoke() ?? ".termex-" + Guid.NewGuid().ToString("N")[..8] + ".tmp";
+            tempPath = Path.Combine(folder, name);
+            try
+            {
+                return new FileStream(tempPath, options);
+            }
+            catch (IOException) when (attempt < MaxTempNames && Path.Exists(tempPath))
+            {
+                // Taken: another name.
+            }
+        }
     }
 }

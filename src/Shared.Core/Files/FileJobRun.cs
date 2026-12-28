@@ -585,12 +585,7 @@ internal sealed partial class FileJobRun
         if (_batchHost is not null) return StartBatchFolder(source, target, stack, moving);
         List<string> names = ListNames(source);
         (UnixFileMode? mode, DateTime modified) = ReadFolderAttributes(source);
-        UnixOwnership.CreateDirectory(target);
-        if (OperatingSystem.IsLinux())
-        {
-            // Writable while it is filled, so a read-only source folder can still receive its entries.
-            SetFolderMode(target, UserWritable);
-        }
+        CreateFilledFolder(target, mode);
 
         stack.Push(new Frame(source, target, names, Created: true, Moving: moving, mode, modified, _errors.Count, _skipEvents));
         return new PlaceResult(target, false);
@@ -647,12 +642,19 @@ internal sealed partial class FileJobRun
         {
             if (OperatingSystem.IsLinux() && frame.Mode is { } mode)
             {
-                SetFolderMode(frame.Target, mode);
+                SetFolderMode(frame.Target, frame.Moving ? KeepForMove(frame.Source, frame.Target, folder: true) ?? mode : mode);
             }
 
             if (frame.Modified is { } modified)
             {
                 Directory.SetLastWriteTimeUtc(frame.Target, modified);
+            }
+
+            if (frame.Moving)
+            {
+                // The source goes next, so the new folder and its own entry must be on the disk.
+                FlushFolder(frame.Target);
+                FlushFolder(Path.GetDirectoryName(frame.Target)!);
             }
 
             return true;
@@ -791,18 +793,38 @@ internal sealed partial class FileJobRun
 
     /// <summary>
     /// Sets a created folder's permission bits. The setgid bit that it inherited from its parent stays: without it, what is created in the
-    /// folder later would not get the shared group.
+    /// folder later would not get the shared group. Nothing is done when the bits are already right, and a file system that refuses
+    /// chmod is left as it is.
     /// </summary>
     [SupportedOSPlatform("linux")]
     internal static void SetFolderMode(string folder, UnixFileMode permissions) =>
-        File.SetUnixFileMode(folder, permissions | (File.GetUnixFileMode(folder) & UnixFileMode.SetGroup));
+        UnixAttributes.TrySetMode(folder, permissions | (File.GetUnixFileMode(folder) & UnixFileMode.SetGroup));
 
-    private static (UnixFileMode? Mode, DateTime Modified) ReadFolderAttributes(string folder)
+    /// <summary>
+    /// Creates a folder that is about to be filled. It is created with the source's bits and write access for its owner, so that it is
+    /// never open to more users than the source is, and a read-only source folder can still receive its entries.
+    /// </summary>
+    private static void CreateFilledFolder(string folder, UnixFileMode? mode)
+    {
+        UnixOwnership.CreateDirectory(folder, mode is { } bits ? (bits & Permissions) | UserWritable : null);
+
+        // The umask may have taken the owner's bits away.
+        if (OperatingSystem.IsLinux() && (File.GetUnixFileMode(folder) & UserWritable) != UserWritable)
+        {
+            SetFolderMode(folder, UserWritable);
+        }
+    }
+
+    private (UnixFileMode? Mode, DateTime Modified) ReadFolderAttributes(string folder)
     {
         UnixFileMode? mode = null;
         if (OperatingSystem.IsLinux())
         {
             mode = File.GetUnixFileMode(folder) & Permissions;
+            if (Copying)
+            {
+                mode = UnixAttributes.GroupBitsWithoutAcl(folder, mode.Value);
+            }
         }
 
         return (mode, new DirectoryInfo(folder).LastWriteTimeUtc);

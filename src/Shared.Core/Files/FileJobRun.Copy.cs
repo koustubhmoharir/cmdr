@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using Microsoft.Win32.SafeHandles;
 
 namespace Shared.Core;
 
@@ -50,6 +51,12 @@ internal sealed partial class FileJobRun
             }
 
             placed = true;
+            if (Moving)
+            {
+                // Before the source is deleted: the new name must be on the disk, not only the content.
+                FlushFolder(folder);
+            }
+
             return false;
         }
         finally
@@ -89,7 +96,7 @@ internal sealed partial class FileJobRun
         long length = first.Length;
         DateTime modified = first.LastWriteTimeUtc;
 
-        // The mode is copied without setuid, setgid and sticky, as cp does without -p.
+        // A copy takes the mode without setuid, setgid and sticky, as cp does without -p.
         UnixFileMode mode = File.GetUnixFileMode(src.SafeFileHandle) & Permissions;
         var options = new FileStreamOptions
         {
@@ -102,7 +109,7 @@ internal sealed partial class FileJobRun
         using (var dst = new FileStream(temp, options))
         {
             UnixOwnership.GiveNewFileAway(dst.SafeFileHandle, folder);
-            long written = CopyBytes(src, dst);
+            long written = CopyBytes(src, dst, OperatingSystem.IsLinux() && IsSparse(src.SafeFileHandle));
 
             // A move deletes the source next, so its copy must be on the disk by then. A plain copy has the source to fall back on, and forcing each
             // file to the disk would make copying many small files very slow.
@@ -112,7 +119,15 @@ internal sealed partial class FileJobRun
                 throw new IOException($"The copy of '{source}' is {dst.Length} bytes, but {written} bytes were written.");
             }
 
-            File.SetUnixFileMode(dst.SafeFileHandle, mode);
+            if (OperatingSystem.IsLinux())
+            {
+                // After the content, so that no write follows and clears setuid or setgid.
+                mode = Moving
+                    ? KeepForMove(src.SafeFileHandle, dst.SafeFileHandle, folder: false) ?? mode
+                    : UnixAttributes.GroupBitsWithoutAcl(src.SafeFileHandle, mode);
+            }
+
+            UnixAttributes.TrySetMode(dst.SafeFileHandle, mode);
         }
 
         FileInfo after = new(source);
@@ -125,8 +140,100 @@ internal sealed partial class FileJobRun
     }
 
     /// <summary>
-    /// Copies a link as a link with the same target text, so a relative link still points at the same thing from its new place. Its owner and
-    /// its own modified time are kept; the target is never touched.
+    /// Gives the target of a move to another file system what a rename would have kept, as mv does: owner and group when the system
+    /// allows, then the ACLs and other extended attributes, as far as they can be copied.
+    /// </summary>
+    /// <returns>The mode to set on the target, or null when the owners cannot be read.</returns>
+    [SupportedOSPlatform("linux")]
+    private static UnixFileMode? KeepForMove(UnixAttributes.Node source, UnixAttributes.Node target, bool folder)
+    {
+        if (ReadOwnership(source) is not { } from)
+        {
+            return null;
+        }
+
+        UnixOwnership.KeepOwner(target, from.Uid, from.Gid);
+        UnixAttributes.CopyOthers(source, target);
+        UnixAttributes.TryCopyAcl(source, target);
+        if (folder)
+        {
+            UnixAttributes.TryCopyAcl(source, target, UnixAttributes.DefaultAcl);
+        }
+
+        if (ReadOwnership(target) is not { } to)
+        {
+            return null;
+        }
+
+        UnixFileMode mode = MovedMode(from.Mode, sameOwners: from.Uid == to.Uid && from.Gid == to.Gid, folder);
+
+        // Without the ACL, the group bits of the source's mode (its mask) could give the group more than it had.
+        return UnixAttributes.Read(target, UnixAttributes.AccessAcl, out _) is null ? UnixAttributes.GroupBitsWithoutAcl(source, mode) : mode;
+
+        static UnixOwnership.FileOwnership? ReadOwnership(UnixAttributes.Node node) =>
+            node.Handle is { } handle ? UnixOwnership.TryReadOwnership(handle) : UnixOwnership.TryReadOwnership(node.Path!, followLink: false);
+    }
+
+    /// <summary>
+    /// The mode of a moved item. setuid, setgid and sticky are kept only when the owner and group of the result are those of the source,
+    /// except that a folder always keeps sticky.
+    /// </summary>
+    [UnsupportedOSPlatform("windows")]
+    internal static UnixFileMode MovedMode(UnixFileMode source, bool sameOwners, bool folder) =>
+        sameOwners ? source : source & (folder ? Permissions | UnixFileMode.StickyBit : Permissions);
+
+    /// <summary>Whether the file has holes: fewer blocks allocated than its length needs.</summary>
+    [SupportedOSPlatform("linux")]
+    private static bool IsSparse(SafeFileHandle file)
+    {
+        const int atEmptyPath = 0x1000;
+        const uint statxSizeAndBlocks = 0x200 | 0x400;
+        bool added = false;
+        try
+        {
+            file.DangerousAddRef(ref added);
+            return LinuxNative.Statx(file.DangerousGetHandle().ToInt32(), "", atEmptyPath, statxSizeAndBlocks, out LinuxNative.StatxBuffer stat) == 0
+                && stat.Blocks * 512 < stat.Size;
+        }
+        catch (EntryPointNotFoundException)
+        {
+            return false;
+        }
+        finally
+        {
+            if (added)
+            {
+                file.DangerousRelease();
+            }
+        }
+    }
+
+    /// <summary>A test hook: told of each folder as it is flushed.</summary>
+    internal static readonly AsyncLocal<Action<string>?> FolderFlushed = new();
+
+    /// <summary>Writes a folder's entries to the disk, best effort: some file systems cannot flush a folder. Linux only.</summary>
+    private static void FlushFolder(string folder)
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+
+        const int readOnlyCloseOnExec = 0x80000; // O_RDONLY | O_CLOEXEC
+        int descriptor = LinuxNative.Open(folder, readOnlyCloseOnExec);
+        if (descriptor < 0)
+        {
+            return;
+        }
+
+        _ = LinuxNative.FSync(descriptor);
+        _ = LinuxNative.Close(descriptor);
+        FolderFlushed.Value?.Invoke(folder);
+    }
+
+    /// <summary>
+    /// Copies a link as a link with the same target text, so a relative link still points at the same thing from its new place. Its own
+    /// modified time is kept, and a move keeps its owner and group when the system allows; the target is never touched.
     /// </summary>
     [UnsupportedOSPlatform("windows")]
     private void CopyLinkOnUnix(string source, string temp, string folder)
@@ -137,6 +244,12 @@ internal sealed partial class FileJobRun
         File.CreateSymbolicLink(temp, text);
 
         GiveLinkAway(temp, folder);
+        if (Moving && OperatingSystem.IsLinux() && UnixOwnership.TryReadOwnership(source, followLink: false) is { } from)
+        {
+            UnixOwnership.KeepOwner(temp, from.Uid, from.Gid);
+            UnixAttributes.CopyOthers(source, temp);
+        }
+
         if (LinuxNative.UtimensAt(AtFdcwd, temp, ToTimes(modified), AtSymlinkNofollow) != 0)
         {
             throw NativeFailure(Marshal.GetLastPInvokeError());
@@ -227,9 +340,12 @@ internal sealed partial class FileJobRun
         }
     }
 
-    /// <summary>Copies the stream in chunks. Cancellation is checked before each chunk, and progress is reported after it.</summary>
+    /// <summary>
+    /// Copies the stream in chunks. Cancellation is checked before each chunk, and progress is reported after it. With
+    /// <paramref name="sparse"/>, a chunk of zeros is skipped, which leaves a hole.
+    /// </summary>
     /// <returns>The bytes copied.</returns>
-    private long CopyBytes(Stream source, Stream destination)
+    private long CopyBytes(Stream source, Stream destination, bool sparse)
     {
         byte[] buffer = ArrayPool<byte>.Shared.Rent(ChunkSize);
         try
@@ -241,10 +357,23 @@ internal sealed partial class FileJobRun
                 int read = source.Read(buffer, 0, buffer.Length);
                 if (read == 0)
                 {
+                    if (sparse)
+                    {
+                        destination.SetLength(total); // a hole at the end was only skipped over
+                    }
+
                     return total;
                 }
 
-                destination.Write(buffer, 0, read);
+                if (sparse && buffer.AsSpan(0, read).IndexOfAnyExcept((byte)0) < 0)
+                {
+                    destination.Seek(read, SeekOrigin.Current);
+                }
+                else
+                {
+                    destination.Write(buffer, 0, read);
+                }
+
                 total += read;
                 _progress.AddBytes(read);
             }

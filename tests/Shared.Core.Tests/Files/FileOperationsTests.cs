@@ -328,6 +328,38 @@ public class FileOperationsTests
         Assert.Equal("F", File.ReadAllText(dir.File(Path.Combine("renamed", "f.txt"))));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Rename_DoesNotReplaceWhatAppearsAfterTheCheck(bool folder)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+
+        using var dir = new TempDir();
+        string source = dir.File("mine");
+        if (folder) Directory.CreateDirectory(source);
+        else File.WriteAllText(source, "mine");
+
+        FileOperations.BeforeRename.Value = target =>
+        {
+            if (folder) Directory.CreateDirectory(target);
+            else File.WriteAllText(target, "theirs");
+        };
+        FileOperationException error;
+        try
+        {
+            error = Assert.Throws<FileOperationException>(() => FileOperations.Rename(source, "theirs"));
+        }
+        finally
+        {
+            FileOperations.BeforeRename.Value = null;
+        }
+
+        Assert.True(error.IsRenameCollision);
+        Assert.True(Path.Exists(source));
+        if (!folder) Assert.Equal("theirs", File.ReadAllText(dir.File("theirs")));
+    }
+
     [Fact]
     public void Rename_ChangesOnlyTheCaseOfAName()
     {
