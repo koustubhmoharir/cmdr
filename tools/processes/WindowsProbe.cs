@@ -45,6 +45,11 @@ internal static unsafe class WindowsProbe
 
     internal static void VirtualMachine()
     {
+        // Whether Windows holds the memory that Linux says it uses, or only the working set of vmmem.
+        byte* memory = stackalloc byte[64];
+        *(uint*)memory = 64;
+        if (GlobalMemoryStatusEx(memory) != 0)
+            Console.WriteLine($"Physical memory: {Mb(*(long*)(memory + 8))}, in use {Mb(*(long*)(memory + 8) - *(long*)(memory + 16))}; working sets of all processes {Mb(List().Sum(r => r.WorkingSet))}");
         var before = List();
         Thread.Sleep(1000);
         var after = List();
@@ -172,6 +177,7 @@ internal static unsafe class WindowsProbe
     [DllImport("ntdll.dll")] private static extern int NtQuerySystemInformation(int kind, byte* buffer, uint size, out uint needed);
     [DllImport("ntdll.dll")] private static extern int NtQueryInformationProcess(nint process, int kind, byte* buffer, uint size, out uint needed);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern nint OpenProcess(uint access, int inherit, uint pid);
+    [DllImport("kernel32.dll")] private static extern int GlobalMemoryStatusEx(byte* status);
     [DllImport("kernel32.dll")] private static extern int CloseHandle(nint handle);
     [DllImport("advapi32.dll", SetLastError = true)] private static extern int OpenProcessToken(nint process, uint access, out nint token);
     [DllImport("advapi32.dll", SetLastError = true)] private static extern int GetTokenInformation(nint token, int kind, byte* buffer, uint size, out uint needed);

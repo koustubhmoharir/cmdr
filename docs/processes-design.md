@@ -127,7 +127,8 @@ Each distro has [a process list of its own](https://wsl.dev/technical-documentat
 - **Only running distros** are read (`wsl.exe --list --running`), so opening the tab starts none.
 - **A distro may go to sleep.** An open reader can keep it awake. It ends when the tab is hidden, and when nothing but the distro's own system processes is
   left in it. The row then says so, and F5 reads it again.
-- **No double counting.** The WSL row has what Windows reports for the virtual machine. The rest after its processes is *Linux cache and system*.
+- **No double counting.** The virtual machine's process is not listed besides the WSL row. What the distros' processes do not account for is *Linux cache and
+  system*. Which memory the WSL row shows is open, see [the measurements](#measured-on-windows-2026-12-29).
 - **A slow or failed distro** has the message on its own row, with a time limit. The Windows list does not wait for it.
 
 Finding the distros, running a command in one and not keeping it awake is a part of its own, with no process knowledge. Services could later use it to list
@@ -156,11 +157,26 @@ tested without processes. The Linux reading and the script are tested against pr
 
 Not planned for now: network and GPU use of a process, and changing priorities.
 
+## Measured on Windows (2026-12-29)
+
+The first run of the probe, on Windows 11 (build 26300, 8 processors) from a normal account, with FedoraLinux-44 running:
+
+- **The list** takes 4 ms for 292 processes, with the private working set of 290. The program's path is known for 290 too, without opening the process.
+- **Command line and user** are known for 146 processes and withheld for 144. The session list gives no more users.
+- **One UAC prompt** gives 285 command lines and all 291 users, with the debug privilege, which the elevated step therefore turns on. Without it 270 and 274.
+  Reading and sending took 0.3 s, and both ends of the pipe could verify each other.
+- **Three parents were younger than their children**, so the check for a reused PID is needed.
+- **The reader** was ready after 1.1 s, then took 13 to 23 ms for 113 processes and 130 ms for the ports. It ended with its input, and also when its
+  `wsl.exe` was killed. The Windows list is therefore shown first, and the distros join it.
+- **The virtual machine** is `vmmemWSL`, a child of `vmwp.exe`. Its CPU is usable. Its disk counter is 0, so the disk value of the WSL row is the sum of the distros.
+
+**Open: the memory of the WSL row.** Windows reports 1.8 GB for `vmmemWSL` (13.8 GB committed), while the processes inside have 2.5 GB of their own and Linux has 11 GB
+in use, its cache included. The row cannot have the value of Windows with these processes below it. The probe now also prints the physical memory in use, which tells
+which of the two is held in fact.
+
 ## To confirm on Windows
 
-- What a normal account gets: the private working set, command lines, users and paths of the processes of others. How long a read takes.
-- The name and the memory of the virtual machine's process, and how they compare with the sum inside the distros.
-- Whether the reader works in every distro, small ones such as `docker-desktop` too, how long an answer takes, and whether it ends with its input and with
-  its `wsl.exe`.
-- Whether an open reader keeps a distro awake, and whether the distro stops after the reader ends.
-- Whether the pipe works across UAC, also when a different administrator account approves, and what is still withheld then.
+- The memory of the WSL row, see above.
+- Whether an open reader keeps a distro awake, and whether the distro stops after the reader ends (`--idle`).
+- Whether the reader works in a small distro such as `docker-desktop`.
+- Whether the pipe works when a different administrator account approves.
