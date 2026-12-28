@@ -19,6 +19,9 @@ internal sealed class ArchiveSpillFolder : IDisposable
 
     // A folder without a lock file is only removed when it is this old, since another process may be making it right now.
     private static readonly TimeSpan StaleAge = TimeSpan.FromHours(1);
+
+    // A lock file is made a moment before it is locked, so a free lock says nothing while the file is this new.
+    private static readonly TimeSpan LockGrace = TimeSpan.FromMinutes(1);
     private static readonly Regex FolderName = new(@"^termex-archive-[0-9a-f]{8}\.tmp$", RegexOptions.CultureInvariant);
 
     private FileStream? _lock;
@@ -153,7 +156,10 @@ internal sealed class ArchiveSpillFolder : IDisposable
         }
     }
 
-    /// <summary>A folder is stale when its lock is free. One without a lock file is stale only when it is old enough.</summary>
+    /// <summary>
+    /// A folder is stale when its lock is free. One without a lock file is stale only when it is old enough. A new lock is not even tried, since
+    /// its maker may be about to take it, and would fail while it is held here.
+    /// </summary>
     private static bool IsStale(string folder, DateTime cutoff)
     {
         string lockPath = System.IO.Path.Join(folder, LockName);
@@ -161,6 +167,9 @@ internal sealed class ArchiveSpillFolder : IDisposable
         {
             case EntryKind.Missing:
                 return new DirectoryInfo(folder).LastWriteTimeUtc < cutoff;
+
+            case EntryKind.File when File.GetLastWriteTimeUtc(lockPath) > DateTime.UtcNow - LockGrace:
+                return false;
 
             case EntryKind.File:
                 try

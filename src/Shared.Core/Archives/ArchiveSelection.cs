@@ -1,5 +1,8 @@
 namespace Shared.Core;
 
+/// <summary>A selected pending addition: its entry, the file on disk it is read from, and the size that the disk had when it was selected.</summary>
+internal sealed record ArchiveAddedSelection(ArchiveEntry Entry, string DiskPath, long Size);
+
 /// <summary>
 /// The entries that are copied out of an archive: the chosen paths and what is below them, as the extraction places them. It holds the
 /// archive's store, so the archive can be read until the selection is disposed, even when its document is closed in the meantime.
@@ -14,6 +17,7 @@ public sealed class ArchiveSelection : IDisposable
     private readonly IReadOnlyList<ArchiveEntry> _ahead;
     private readonly IReadOnlyDictionary<ContentKey, ArchiveEntry> _files;
     private readonly IReadOnlyList<ArchiveEntry> _hardLinks;
+    private readonly IReadOnlyList<ArchiveAddedSelection> _added;
     private bool _disposed;
 
     private ArchiveSelection(
@@ -22,7 +26,8 @@ public sealed class ArchiveSelection : IDisposable
         int count,
         IReadOnlyList<ArchiveEntry> ahead,
         IReadOnlyDictionary<ContentKey, ArchiveEntry> files,
-        IReadOnlyList<ArchiveEntry> hardLinks)
+        IReadOnlyList<ArchiveEntry> hardLinks,
+        IReadOnlyList<ArchiveAddedSelection> added)
     {
         _store = store;
         BaseFolder = baseFolder;
@@ -30,6 +35,7 @@ public sealed class ArchiveSelection : IDisposable
         _ahead = ahead;
         _files = files;
         _hardLinks = hardLinks;
+        _added = added;
     }
 
     /// <summary>The number of selected paths, after the paths that lie inside another selected path are dropped.</summary>
@@ -46,7 +52,7 @@ public sealed class ArchiveSelection : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var planner = ArchivePlanner.ForScan(_store.Format, caseInsensitive);
-        foreach (ArchiveEntry entry in _ahead.Concat(_files.Values).Concat(_hardLinks))
+        foreach (ArchiveEntry entry in _ahead.Concat(_files.Values).Concat(_hardLinks).Concat(_added.Select(added => added.Entry)))
         {
             planner.Plan(entry);
         }
@@ -58,7 +64,7 @@ public sealed class ArchiveSelection : IDisposable
     internal IArchiveReader OpenReader(CancellationToken cancellation)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        return new ArchiveSelectionReader(_store, cancellation, _ahead, _files, _hardLinks);
+        return new ArchiveSelectionReader(_store, cancellation, _ahead, _files, _hardLinks, _added);
     }
 
     /// <summary>Gives back the selection's reference to the archive. Its entries can no longer be read.</summary>
@@ -124,7 +130,7 @@ public sealed class ArchiveSelection : IDisposable
         var primaries = new Dictionary<ContentKey, ArchiveNode>();
         foreach (ArchiveNode node in included)
         {
-            if (node.Kind == ArchiveNodeKind.File && !node.IsHardLink)
+            if (node.Kind == ArchiveNodeKind.File && !node.IsHardLink && node.DiskPath is null)
             {
                 primaries[node.Content!.Value] = node;
             }
@@ -143,6 +149,7 @@ public sealed class ArchiveSelection : IDisposable
         var links = new List<ArchiveEntry>();
         var files = new Dictionary<ContentKey, ArchiveEntry>();
         var hardLinks = new List<ArchiveEntry>();
+        var added = new List<ArchiveAddedSelection>();
         foreach (ArchiveNode node in included)
         {
             string name = RelativeName(node.Path, baseFolder);
@@ -154,6 +161,11 @@ public sealed class ArchiveSelection : IDisposable
 
                 case ArchiveNodeKind.Link:
                     links.Add(new ArchiveEntry(name, ArchiveEntryKind.SymbolicLink, node.Size ?? 0, node.ModifiedUtc, node.Mode, LinkName: node.LinkTarget));
+                    break;
+
+                // A pending addition's content is on disk, not in the archive. Its size is taken now, and checked when it is opened.
+                case ArchiveNodeKind.File when node.DiskPath is { } disk:
+                    added.Add(AddedFileOf(node, name, disk));
                     break;
 
                 default:
@@ -178,7 +190,19 @@ public sealed class ArchiveSelection : IDisposable
         var ahead = new List<ArchiveEntry>(folders.Count + links.Count);
         ahead.AddRange(folders);
         ahead.AddRange(links);
-        return new ArchiveSelection(store, baseFolder, tops.Count, ahead, files, hardLinks);
+        return new ArchiveSelection(store, baseFolder, tops.Count, ahead, files, hardLinks, added);
+    }
+
+    /// <summary>The selected pending addition, with its size as the disk has it now.</summary>
+    private static ArchiveAddedSelection AddedFileOf(ArchiveNode node, string name, string disk)
+    {
+        if (!ArchiveAddition.IsRegularFile(disk))
+        {
+            throw new ArchiveException($"'{node.Name}' is gone, or is no longer a regular file, so it cannot be copied out.");
+        }
+
+        long size = new FileInfo(disk).Length;
+        return new ArchiveAddedSelection(new ArchiveEntry(name, ArchiveEntryKind.File, size, node.ModifiedUtc, node.Mode), disk, size);
     }
 
     /// <summary>Adds every entry below a folder, parents first, leaving out what is deleted and what is below it.</summary>

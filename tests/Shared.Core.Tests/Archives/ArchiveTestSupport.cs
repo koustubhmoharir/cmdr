@@ -237,3 +237,211 @@ internal static class Umask
         }
     }
 }
+
+/// <summary>
+/// Writes zip files byte by byte, so that a test can make the layouts that the library does not: a prefix before the first entry, a data
+/// descriptor, an unknown extra field, comments and names that are not UTF-8. Entries are stored, with their CRC-32.
+/// </summary>
+internal sealed class RawZip
+{
+    private readonly List<RawEntry> _entries = [];
+    private int _prefix;
+    private string _comment = string.Empty;
+
+    private sealed record RawEntry(byte[] Name, byte[] Data, byte[] Extra, byte[] Comment, bool Descriptor, bool Utf8, bool WideDescriptor);
+
+    /// <summary>
+    /// Adds an entry. A name that is not UTF-8 is written in the given encoding, without the UTF-8 flag. A wide descriptor has 64-bit sizes,
+    /// as writers of large entries use, and its local header has no sizes.
+    /// </summary>
+    public RawZip Add(string name, string text, byte[]? extra = null, string? comment = null, bool descriptor = false, Encoding? encoding = null, bool wideDescriptor = false)
+    {
+        Encoding names = encoding ?? Encoding.UTF8;
+        _entries.Add(new RawEntry(
+            names.GetBytes(name),
+            Encoding.UTF8.GetBytes(text),
+            extra ?? [],
+            Encoding.UTF8.GetBytes(comment ?? string.Empty),
+            descriptor,
+            Utf8: names == Encoding.UTF8,
+            WideDescriptor: wideDescriptor));
+        return this;
+    }
+
+    /// <summary>Puts junk bytes before the first entry, and counts the offsets from them, as a self-extracting archive does.</summary>
+    public RawZip WithPrefix(int length)
+    {
+        _prefix = length;
+        return this;
+    }
+
+    /// <summary>The comment of the archive.</summary>
+    public RawZip WithComment(string comment)
+    {
+        _comment = comment;
+        return this;
+    }
+
+    public void WriteTo(string path)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var bytes = new List<byte>();
+        bytes.AddRange(new byte[_prefix]);
+        var central = new List<byte>();
+        foreach (RawEntry entry in _entries)
+        {
+            uint crc = ArchiveCrc32.Finish(ArchiveCrc32.Update(ArchiveCrc32.Initial, entry.Data));
+            ushort flags = (ushort)((entry.Descriptor ? 8 : 0) | (entry.Utf8 ? 0x800 : 0));
+            int offset = bytes.Count;
+            var local = new List<byte>();
+            Put32(local, 0x04034B50);
+            Put16(local, 20);
+            Put16(local, flags);
+            Put16(local, 0);
+            Put16(local, 0);
+            Put16(local, 0x21);
+            Put32(local, entry.Descriptor ? 0 : crc);
+            Put32(local, entry.Descriptor ? 0 : (uint)entry.Data.Length);
+            Put32(local, entry.Descriptor ? 0 : (uint)entry.Data.Length);
+            Put16(local, (ushort)entry.Name.Length);
+            Put16(local, (ushort)entry.Extra.Length);
+            local.AddRange(entry.Name);
+            local.AddRange(entry.Extra);
+            local.AddRange(entry.Data);
+            if (entry.Descriptor)
+            {
+                Put32(local, 0x08074B50);
+                Put32(local, crc);
+                if (entry.WideDescriptor)
+                {
+                    Put64(local, (ulong)entry.Data.Length);
+                    Put64(local, (ulong)entry.Data.Length);
+                }
+                else
+                {
+                    Put32(local, (uint)entry.Data.Length);
+                    Put32(local, (uint)entry.Data.Length);
+                }
+            }
+
+            bytes.AddRange(local);
+            Put32(central, 0x02014B50);
+            Put16(central, 0x314);
+            Put16(central, 20);
+            Put16(central, flags);
+            Put16(central, 0);
+            Put16(central, 0);
+            Put16(central, 0x21);
+            Put32(central, crc);
+            Put32(central, (uint)entry.Data.Length);
+            Put32(central, (uint)entry.Data.Length);
+            Put16(central, (ushort)entry.Name.Length);
+            Put16(central, (ushort)entry.Extra.Length);
+            Put16(central, (ushort)entry.Comment.Length);
+            Put16(central, 0);
+            Put16(central, 0);
+            Put32(central, 0x81A4u << 16);
+            Put32(central, (uint)offset);
+            central.AddRange(entry.Name);
+            central.AddRange(entry.Extra);
+            central.AddRange(entry.Comment);
+        }
+
+        int directoryStart = bytes.Count;
+        bytes.AddRange(central);
+        byte[] comment = Encoding.UTF8.GetBytes(_comment);
+        var end = new List<byte>();
+        Put32(end, 0x06054B50);
+        Put16(end, 0);
+        Put16(end, 0);
+        Put16(end, (ushort)_entries.Count);
+        Put16(end, (ushort)_entries.Count);
+        Put32(end, (uint)central.Count);
+        Put32(end, (uint)directoryStart);
+        Put16(end, (ushort)comment.Length);
+        end.AddRange(comment);
+        bytes.AddRange(end);
+        File.WriteAllBytes(path, bytes.ToArray());
+    }
+
+    private static void Put16(List<byte> target, ushort value)
+    {
+        target.Add((byte)value);
+        target.Add((byte)(value >> 8));
+    }
+
+    private static void Put64(List<byte> target, ulong value)
+    {
+        Put32(target, (uint)value);
+        Put32(target, (uint)(value >> 32));
+    }
+
+    private static void Put32(List<byte> target, uint value)
+    {
+        Put16(target, (ushort)value);
+        Put16(target, (ushort)(value >> 16));
+    }
+}
+
+/// <summary>Saves a document on the calling thread, the way the tab does it with a worker: a snapshot, the run, and the adoption.</summary>
+internal static class Saves
+{
+    public static void Now(ArchiveDocument document, Action<long, long>? progress = null, CancellationToken token = default)
+    {
+        using ArchiveSave save = document.BeginSave();
+        using ArchiveSaveResult result = save.Run(progress, token);
+        Assert.True(document.Adopt(result));
+    }
+}
+
+/// <summary>What a document shows, for comparing trees: one line per entry, and the text of each file.</summary>
+internal static class Trees
+{
+    /// <summary>One line per entry below the root: path, kind, size and the target of a link. Deleted entries are left out.</summary>
+    public static string[] Lines(ArchiveListing listing) =>
+        listing.Below(string.Empty)
+            .Where(node => node.Change != ArchiveChange.Deleted)
+            .Select(node => $"{node.Path} {node.Kind} {(node.Kind == ArchiveNodeKind.Folder ? "-" : node.Size?.ToString())} {node.LinkTarget ?? "-"}")
+            .ToArray();
+
+    /// <summary>The text of every file below the root, keyed by path.</summary>
+    public static Dictionary<string, string> Texts(ArchiveListing listing)
+    {
+        var texts = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (ArchiveNode node in listing.Below(string.Empty).Where(node => node.Kind == ArchiveNodeKind.File && node.Change != ArchiveChange.Deleted))
+        {
+            using Stream content = listing.OpenContent(node.Path, default);
+            using var copy = new MemoryStream();
+            content.CopyTo(copy);
+            texts[node.Path] = Encoding.UTF8.GetString(copy.ToArray());
+        }
+
+        return texts;
+    }
+}
+
+/// <summary>Runs an external tool that the test uses to check a saved file, when the tool is on the path.</summary>
+internal static class ExternalTool
+{
+    /// <summary>Runs the tool with the arguments, and returns its exit code, or null when the tool is not installed.</summary>
+    public static int? Run(string tool, params string[] arguments)
+    {
+        string? path = Environment.GetEnvironmentVariable("PATH")?.Split(Path.PathSeparator).Select(folder => Path.Combine(folder, tool)).FirstOrDefault(File.Exists);
+        if (path is null)
+        {
+            return null;
+        }
+
+        var start = new System.Diagnostics.ProcessStartInfo(path) { RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (string argument in arguments)
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        using System.Diagnostics.Process process = System.Diagnostics.Process.Start(start)!;
+        process.StandardOutput.ReadToEnd();
+        process.StandardError.ReadToEnd();
+        process.WaitForExit();
+        return process.ExitCode;
+    }
+}

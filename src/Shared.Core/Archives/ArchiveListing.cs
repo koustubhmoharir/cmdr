@@ -88,7 +88,17 @@ public sealed class ArchiveListing
     public Stream OpenContent(string path, CancellationToken cancellation)
     {
         ArchiveNode node = Find(path) ?? throw new ArgumentException($"'{path}' is not an entry of the archive.", nameof(path));
-        if (node.Kind != ArchiveNodeKind.File || node.Content is not { } key)
+        if (node.Kind != ArchiveNodeKind.File)
+        {
+            throw new ArgumentException($"'{path}' is not a file.", nameof(path));
+        }
+
+        if (node.DiskPath is { } disk)
+        {
+            return OpenAddedContent(path, disk, cancellation);
+        }
+
+        if (node.Content is not { } key)
         {
             throw new ArgumentException($"'{path}' is not a file.", nameof(path));
         }
@@ -203,6 +213,154 @@ public sealed class ArchiveListing
                 return new ArchiveNode(path, ArchiveNodeKind.File, planned.Size, planned.ModifiedUtc, planned.Mode, null, content, isHardLink: false);
             }
         }
+    }
+
+    /// <summary>
+    /// The tree with the pending changes laid over the archive's own tree. A base entry at or under a removed path stays in the tree as
+    /// deleted, until the save. An added item replaces the entry of its path. A removed folder that has added items below it is kept, and
+    /// is shown as a folder without a change. The work is linear in the size of the tree.
+    /// </summary>
+    internal static ArchiveListing Apply(ArchiveListing baseListing, ArchiveEdits edits)
+    {
+        var keptFolders = new HashSet<string>(PathComparison.Comparer);
+        foreach (string path in edits.Added.Keys)
+        {
+            string parent = ArchivePaths.Parent(path);
+            while (parent.Length > 0 && keptFolders.Add(parent))
+            {
+                parent = ArchivePaths.Parent(parent);
+            }
+        }
+
+        // The base entries in their own order, parents before children, then the added items that have no base entry.
+        var ordered = new List<ArchiveNode>();
+        var pending = new Stack<ArchiveNode>();
+        PushBaseChildren(baseListing, pending, string.Empty);
+        while (pending.Count > 0)
+        {
+            ArchiveNode node = pending.Pop();
+            ordered.Add(Resolve(baseListing, edits, keptFolders, node));
+            PushBaseChildren(baseListing, pending, node.Path);
+        }
+
+        foreach (string path in edits.Added.Keys.Order(StringComparer.Ordinal))
+        {
+            if (baseListing.Find(path) is null)
+            {
+                ordered.Add(AddedNode(baseListing, edits.Added[path], replaces: false));
+            }
+        }
+
+        var nodes = new Dictionary<string, ArchiveNode>(PathComparison.Comparer);
+        var children = new Dictionary<string, List<ArchiveNode>>(PathComparison.Comparer);
+        ArchiveNode root = baseListing.Find(string.Empty)!;
+        nodes[string.Empty] = root;
+        children[string.Empty] = [];
+        foreach (ArchiveNode node in ordered)
+        {
+            Attach(node, nodes, children);
+        }
+
+        int fileCount = 0;
+        long totalSize = 0;
+        foreach (ArchiveNode node in nodes.Values)
+        {
+            if (node.Kind == ArchiveNodeKind.File && node.Change != ArchiveChange.Deleted)
+            {
+                fileCount++;
+                totalSize = node.Size is { } size && size > long.MaxValue - totalSize ? long.MaxValue : totalSize + (node.Size ?? 0);
+            }
+        }
+
+        return new ArchiveListing(baseListing._store, nodes, children, fileCount, totalSize, baseListing.Refused);
+    }
+
+    private static void PushBaseChildren(ArchiveListing baseListing, Stack<ArchiveNode> stack, string folder)
+    {
+        if (baseListing._children.TryGetValue(folder, out List<ArchiveNode>? list))
+        {
+            for (int i = list.Count - 1; i >= 0; i--)
+            {
+                stack.Push(list[i]);
+            }
+        }
+    }
+
+    private static ArchiveNode Resolve(ArchiveListing baseListing, ArchiveEdits edits, HashSet<string> keptFolders, ArchiveNode node)
+    {
+        if (edits.Added.ContainsKey(node.Path))
+        {
+            return AddedNode(baseListing, edits.Added[node.Path], replaces: true);
+        }
+
+        if (edits.IsRemoved(node.Path) && !(node.Kind == ArchiveNodeKind.Folder && keptFolders.Contains(node.Path)))
+        {
+            return new ArchiveNode(node.Path, node.Kind, node.Size, node.ModifiedUtc, node.Mode, node.LinkTarget, node.Content, node.IsHardLink)
+            {
+                Change = ArchiveChange.Deleted,
+            };
+        }
+
+        return node;
+    }
+
+    private static ArchiveNode AddedNode(ArchiveListing baseListing, ArchiveAddedItem item, bool replaces)
+    {
+        long? size = item.Kind == ArchiveNodeKind.Folder ? null : item.Size;
+        return new ArchiveNode(item.Path, item.Kind, size, item.ModifiedUtc, item.Mode, item.LinkTarget, content: null, isHardLink: false)
+        {
+            Change = replaces || baseListing.Find(item.Path) is not null ? ArchiveChange.Replaced : ArchiveChange.Added,
+            DiskPath = item.DiskPath,
+        };
+    }
+
+    /// <summary>
+    /// Adds a node below its folder. A folder above it that is missing is made, as the tree of an archive has it. An entry below a file is not
+    /// shown: a removed entry of a file that is replaced has nothing to show.
+    /// </summary>
+    private static void Attach(ArchiveNode node, Dictionary<string, ArchiveNode> nodes, Dictionary<string, List<ArchiveNode>> children)
+    {
+        string parent = ArchivePaths.Parent(node.Path);
+        if (!EnsureFolder(parent, nodes, children) || nodes.ContainsKey(node.Path))
+        {
+            return;
+        }
+
+        nodes[node.Path] = node;
+        children[parent].Add(node);
+        if (node.Kind == ArchiveNodeKind.Folder)
+        {
+            children[node.Path] = [];
+        }
+    }
+
+    private static bool EnsureFolder(string path, Dictionary<string, ArchiveNode> nodes, Dictionary<string, List<ArchiveNode>> children)
+    {
+        if (nodes.TryGetValue(path, out ArchiveNode? existing))
+        {
+            return existing.Kind == ArchiveNodeKind.Folder;
+        }
+
+        if (!EnsureFolder(ArchivePaths.Parent(path), nodes, children))
+        {
+            return false;
+        }
+
+        var folder = new ArchiveNode(path, ArchiveNodeKind.Folder, null, null, null, null, null, isHardLink: false);
+        nodes[path] = folder;
+        children[path] = [];
+        children[ArchivePaths.Parent(path)].Add(folder);
+        return true;
+    }
+
+    private static Stream OpenAddedContent(string path, string disk, CancellationToken cancellation)
+    {
+        if (!ArchiveAddition.IsRegularFile(disk))
+        {
+            throw new ArchiveException($"'{ArchivePaths.NameOf(path)}' is gone, or is no longer a regular file, so its content cannot be read.");
+        }
+
+        return new ArchiveFile(disk, cancellation);
     }
 
     private void PushChildren(Stack<ArchiveNode> stack, string folder)

@@ -14,11 +14,11 @@ internal readonly record struct ArchiveStamp(long Length, DateTime LastWriteUtc)
 internal sealed class ArchiveStore
 {
     private readonly object _gate = new();
-    private readonly ArchiveStamp _stamp;
+    private ArchiveStamp _stamp;
     private ArchiveSpillFolder? _spill;
     private int _references = 1;
 
-    private ArchiveStore(string filePath, ArchiveFormat format, string workingPath, ArchiveStamp stamp, ArchiveSpillFolder? spill)
+    private ArchiveStore(string filePath, ArchiveFormat format, string workingPath, ArchiveStamp stamp, ArchiveSpillFolder? spill, string spillParent)
     {
         FilePath = filePath;
         Format = format;
@@ -26,16 +26,20 @@ internal sealed class ArchiveStore
         _stamp = stamp;
         _spill = spill;
         IsSpilled = spill is not null;
+        SpillParent = spillParent;
     }
 
-    /// <summary>The archive's file, as it was given.</summary>
-    internal string FilePath { get; }
+    /// <summary>The archive's file, as it was given. A saved archive is given its own path again by <see cref="Retarget"/>.</summary>
+    internal string FilePath { get; private set; }
 
     /// <summary>The format of the archive, outside any compression.</summary>
     internal ArchiveFormat Format { get; }
 
     /// <summary>The file that contents are read from: the archive itself, or the plain tar of a compressed one.</summary>
-    internal string WorkingPath { get; }
+    internal string WorkingPath { get; private set; }
+
+    /// <summary>The folder in which temporary folders of this archive are made: the given parent, or the default one.</summary>
+    internal string SpillParent { get; }
 
     /// <summary>The format of <see cref="WorkingPath"/>. A compressed tar is read as the plain tar it holds.</summary>
     internal ArchiveFormat WorkingFormat => IsSpilled ? ArchiveFormat.Tar : Format;
@@ -57,25 +61,20 @@ internal sealed class ArchiveStore
     /// <exception cref="IOException">The file or the temporary folder cannot be read or written.</exception>
     internal static ArchiveStore Open(string filePath, CancellationToken cancellation, string? spillParent)
     {
-        var info = new FileInfo(filePath);
-        if (!info.Exists)
-        {
-            throw new FileNotFoundException($"'{System.IO.Path.GetFileName(filePath)}' is not there.", filePath);
-        }
-
-        var stamp = new ArchiveStamp(info.Length, info.LastWriteTimeUtc);
+        ArchiveStamp stamp = StampOf(filePath) ?? throw new FileNotFoundException($"'{System.IO.Path.GetFileName(filePath)}' is not there.", filePath);
         ArchiveFormat format = ArchiveOpener.Detect(filePath);
+        string parent = spillParent ?? ArchiveSpillFolder.DefaultParent;
         if (!IsCompressedTar(format))
         {
-            return new ArchiveStore(filePath, format, filePath, stamp, spill: null);
+            return new ArchiveStore(filePath, format, filePath, stamp, spill: null, parent);
         }
 
-        ArchiveSpillFolder spill = ArchiveSpillFolder.Create(spillParent ?? ArchiveSpillFolder.DefaultParent);
+        ArchiveSpillFolder spill = ArchiveSpillFolder.Create(parent);
         try
         {
             string tar = System.IO.Path.Join(spill.Folder, "archive.tar");
             ArchiveOpener.WriteTar(format, filePath, tar, cancellation);
-            return new ArchiveStore(filePath, format, tar, stamp, spill);
+            return new ArchiveStore(filePath, format, tar, stamp, spill, parent);
         }
         catch
         {
@@ -120,11 +119,46 @@ internal sealed class ArchiveStore
     }
 
     /// <summary>Whether the file has changed, or is gone, since the stamp was taken.</summary>
-    internal bool ChangedOnDisk()
+    internal bool ChangedOnDisk() => StampOf(FilePath) is not { } now || now != _stamp;
+
+    /// <summary>
+    /// The length and last write time of the file that a path finally leads to, following a symbolic link. A link's own time is not the
+    /// time of its target, so the target is the one measured. Null when the file is not there, or a link leads nowhere.
+    /// </summary>
+    internal static ArchiveStamp? StampOf(string filePath)
     {
-        var info = new FileInfo(FilePath);
-        info.Refresh();
-        return !info.Exists || info.Length != _stamp.Length || info.LastWriteTimeUtc != _stamp.LastWriteUtc;
+        var info = new FileInfo(filePath);
+        FileSystemInfo? target;
+        try
+        {
+            target = info.ResolveLinkTarget(returnFinalTarget: true);
+        }
+        catch (FileNotFoundException)
+        {
+            // The path is not there at all, so there is no file to stamp.
+            return null;
+        }
+
+        var file = target as FileInfo ?? info;
+        file.Refresh();
+        return file.Exists ? new ArchiveStamp(file.Length, file.LastWriteTimeUtc) : null;
+    }
+
+    /// <summary>
+    /// Points a store at the archive's file after a save has replaced it. The contents of a compressed tar stay in its temporary copy, since
+    /// they are the same; otherwise they are read from the file itself. The store keeps its references.
+    /// </summary>
+    internal void Retarget(string filePath, ArchiveStamp stamp)
+    {
+        lock (_gate)
+        {
+            FilePath = filePath;
+            _stamp = stamp;
+            if (!IsSpilled)
+            {
+                WorkingPath = filePath;
+            }
+        }
     }
 
     /// <summary>

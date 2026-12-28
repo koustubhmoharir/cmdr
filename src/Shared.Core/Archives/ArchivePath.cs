@@ -64,6 +64,20 @@ internal static class ArchivePath
         return new Parsed(parts, null);
     }
 
+    /// <summary>The key of a name, with '/' between its parts, or null when the name has no usable path.</summary>
+    /// <param name="name">The name as the archive has it, or null.</param>
+    /// <param name="backslashSeparates">Whether a backslash also separates parts, as in a zip.</param>
+    internal static string? KeyOf(string? name, bool backslashSeparates)
+    {
+        if (name is null)
+        {
+            return null;
+        }
+
+        Parsed parsed = Parse(name, backslashSeparates);
+        return parsed.Refusal is not null || parsed.Parts.Count == 0 ? null : string.Join('/', parsed.Parts);
+    }
+
     /// <summary>
     /// Whether a link's target stays inside the extracted tree. A target may begin with as many <c>..</c> parts as the link's folder is
     /// deep inside that tree, and no <c>..</c> may follow another part, so that a chain of links cannot climb out.

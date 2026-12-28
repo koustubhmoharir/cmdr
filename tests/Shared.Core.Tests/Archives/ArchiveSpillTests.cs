@@ -135,10 +135,24 @@ public class ArchiveSpillTests
         new TarBuilder().File("a.txt", "alpha").WriteTo(work.At("in/a.tar.gz"), gzip: true);
         string crashed = MakeFolder(work.At("spill"), "termex-archive-2b3c4d5e.tmp");
         File.WriteAllText(Path.Join(crashed, "lock"), string.Empty);
+        File.SetLastWriteTimeUtc(Path.Join(crashed, "lock"), DateTime.UtcNow.AddMinutes(-2));
 
         using ArchiveDocument document = ArchiveDocument.Open(work.At("in/a.tar.gz"), default, work.At("spill"));
 
         Assert.False(Directory.Exists(crashed));
+    }
+
+    [Fact]
+    public void FolderWithAFreshFreeLock_IsKept()
+    {
+        using var work = new Work();
+        new TarBuilder().File("a.txt", "alpha").WriteTo(work.At("in/a.tar.gz"), gzip: true);
+        string starting = MakeFolder(work.At("spill"), "termex-archive-4d5e6f70.tmp");
+        File.WriteAllText(Path.Join(starting, "lock"), string.Empty);
+
+        using ArchiveDocument document = ArchiveDocument.Open(work.At("in/a.tar.gz"), default, work.At("spill"));
+
+        Assert.True(File.Exists(Path.Join(starting, "lock")));
     }
 
     [Fact]
@@ -148,6 +162,7 @@ public class ArchiveSpillTests
         new TarBuilder().File("a.txt", "alpha").WriteTo(work.At("in/a.tar.gz"), gzip: true);
         string busy = MakeFolder(work.At("spill"), "termex-archive-3c4d5e6f.tmp");
         using var held = new FileStream(Path.Join(busy, "lock"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+        File.SetLastWriteTimeUtc(held.SafeFileHandle, DateTime.UtcNow.AddHours(-2));
         File.WriteAllText(Path.Join(busy, "data.tar"), "kept");
         Directory.SetLastWriteTimeUtc(busy, DateTime.UtcNow.AddHours(-2));
 

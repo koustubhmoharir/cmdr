@@ -1,6 +1,6 @@
 namespace Shared.Core;
 
-/// <summary>What a pending change does to an entry. Nothing can be changed yet, so every node is <see cref="None"/> for now.</summary>
+/// <summary>What a pending change does to an entry. An entry that is not changed is <see cref="None"/>.</summary>
 public enum ArchiveChange
 {
     None,
@@ -67,4 +67,10 @@ public sealed class ArchiveNode
 
     /// <summary>Whether the entry is a hard link. It is a file for callers, but the selection writes it as a link to the file it copies.</summary>
     internal bool IsHardLink { get; }
+
+    /// <summary>
+    /// The file on disk that an added entry holds. Its content, and its size when it is saved, come from that file. Null for every entry that
+    /// is in the archive.
+    /// </summary>
+    internal string? DiskPath { get; init; }
 }

@@ -279,6 +279,64 @@ public class ArchiveSelectionTests
         Assert.Equal("alpha", ReadFirst(document, "top/sub/a.txt"));
     }
 
+    [Fact]
+    public void AddedFile_IsCopiedOutWithTheFolderThatHoldsIt()
+    {
+        using var work = new Work();
+        new ZipBuilder().File("top/a.txt", "alpha").WriteTo(work.At("in/top.zip"));
+        Directory.CreateDirectory(work.At("src"));
+        File.WriteAllText(work.At("src/new.txt"), "fresh");
+        Directory.CreateDirectory(work.At("out"));
+        using ArchiveDocument document = ArchiveDocument.Open(work.At("in/top.zip"), default);
+        document.Add("top", ArchiveAddition.Read([work.At("src/new.txt")], default));
+
+        FileJobResult result = Selections.Copy(document, "top", ["top/new.txt"], work.At("out"));
+
+        Assert.Empty(result.Errors);
+        Assert.Equal("fresh", Files.Read(work.At("out/new.txt")));
+        Extracts.AssertClean(work);
+    }
+
+    [Fact]
+    public void OnlyAddedFiles_AreReadWithoutAPassOverTheArchive()
+    {
+        using var work = new Work();
+        new ZipBuilder().File("top/a.txt", "alpha").WriteTo(work.At("in/top.zip"));
+        Directory.CreateDirectory(work.At("src"));
+        File.WriteAllText(work.At("src/new.txt"), "fresh");
+        using ArchiveDocument document = ArchiveDocument.Open(work.At("in/top.zip"), default);
+        document.Add("top", ArchiveAddition.Read([work.At("src/new.txt")], default));
+        using ArchiveSelection selection = document.Listing.Select("top", ["top/new.txt"]);
+        File.WriteAllText(work.At("in/top.zip"), "not an archive any more");
+
+        using IArchiveReader reader = selection.OpenReader(default);
+        ArchiveEntry? entry = reader.Next();
+
+        Assert.Equal("new.txt", entry!.RawName);
+        using var copy = new MemoryStream();
+        reader.Content.CopyTo(copy);
+        Assert.Equal("fresh", System.Text.Encoding.UTF8.GetString(copy.ToArray()));
+        Assert.Null(reader.Next());
+    }
+
+    [Fact]
+    public void AddedFile_ChangedSizeSinceItWasSelected_FailsNamingIt()
+    {
+        using var work = new Work();
+        new ZipBuilder().File("top/a.txt", "alpha").WriteTo(work.At("in/top.zip"));
+        Directory.CreateDirectory(work.At("src"));
+        File.WriteAllText(work.At("src/new.txt"), "fresh");
+        using ArchiveDocument document = ArchiveDocument.Open(work.At("in/top.zip"), default);
+        document.Add("top", ArchiveAddition.Read([work.At("src/new.txt")], default));
+        using ArchiveSelection selection = document.Listing.Select("top", ["top/new.txt"]);
+        File.WriteAllText(work.At("src/new.txt"), "a longer text than the selection saw");
+
+        using IArchiveReader reader = selection.OpenReader(default);
+        ArchiveException error = Assert.Throws<ArchiveException>(() => reader.Next());
+
+        Assert.Contains("new.txt", error.Message);
+    }
+
     private static string ReadFirst(ArchiveDocument document, string path)
     {
         using Stream content = document.Listing.OpenContent(path, default);
