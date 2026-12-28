@@ -476,7 +476,7 @@ public sealed class BrowserSplitTests
             string hints = Row(h, 11);
             Assert.Contains("Alt+C Copy  Alt+M Move", hints);
             Assert.Equal(1, hints.Split("^F Find").Length - 1);
-            Assert.Contains("^F Find  Alt+T Tabs", hints);
+            Assert.Matches("^Alt\\+C Copy  Alt\\+M Move  \\^R Rename  \\^F Find +F10 Item  ⇧F10 Folder  \\^P Commands$", hints);
             Assert.Equal(80, hints.Length);
 
             List<string> names = PaletteNames(h);
@@ -500,17 +500,27 @@ public sealed class BrowserSplitTests
             foreach (bool tick in Split(h)) yield return tick;
             Assert.Contains("F10 Item", Row(h, 11));
 
-            h.Browser.Width = 43;
-            yield return true;
-            Assert.Equal("Alt+C Copy  Alt+M Move  ^F Find  Alt+T Tabs", Row(h, 11).TrimEnd());
-            h.App.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonClicked, ScreenPosition = new(25, 11) });
+            // At 80 columns ^F fits, and a click on it opens the find.
+            h.App.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonClicked, ScreenPosition = new(36, 11) });
             yield return true;
             Assert.True(h.Active.FindRow.Visible);
             Press(h, Key.Esc);
-            h.Browser.Width = 41;
+
+            // The left side is dropped from its end only: first ^F, then ^R. The right side moves with the width, and its click targets with it.
+            h.Browser.Width = 77;
             yield return true;
-            // Move no longer fits, and the shorter hint of the item menu does.
-            Assert.Equal("Alt+C Copy  F10 Item  ^F Find  Alt+T Tabs", Row(h, 11).TrimEnd());
+            Assert.Matches("^Alt\\+C Copy  Alt\\+M Move  \\^R Rename +F10 Item  ⇧F10 Folder  \\^P Commands$", Row(h, 11).TrimEnd());
+            h.Browser.Width = 60;
+            yield return true;
+            Assert.Matches("^Alt\\+C Copy  Alt\\+M Move +F10 Item  ⇧F10 Folder  \\^P Commands$", Row(h, 11).TrimEnd());
+            bool palette = false;
+            h.Browser.ShowPalette = _ => palette = true;
+            h.App.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonClicked, ScreenPosition = new(52, 11) });
+            yield return true;
+            Assert.True(palette);
+            h.Browser.Width = 43;
+            yield return true;
+            Assert.Equal("F10 Item  ⇧F10 Folder  ^P Commands", Row(h, 11).Trim());
 
             h.Browser.Width = Dim.Fill();
             yield return true;

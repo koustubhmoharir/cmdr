@@ -256,9 +256,15 @@ public sealed partial class FileListView : View
 
     /// <summary>
     /// Raised when the context key (<see cref="PopoverMenu.DefaultKey"/>, F10) is pressed, and on a right click. The point is on the screen:
-    /// the cursor row's name for a key, the clicked row, or the click itself on blank space.
+    /// the cursor row's name for a key, the clicked row, or the click itself on blank space when <see cref="BlankContextRequested"/> has no handler.
     /// </summary>
     public event Action<Point>? ContextRequested;
+
+    /// <summary>
+    /// Raised on a right click on blank space, below the rows, with the point of the click on the screen. It changes neither the cursor nor the
+    /// marks. While it has no handler, <see cref="ContextRequested"/> is raised instead.
+    /// </summary>
+    public event Action<Point>? BlankContextRequested;
 
     /// <summary>
     /// Raised on a right click on the header of a column that has a <see cref="FileListColumn.Menu"/>, and on the Name header, which asks for

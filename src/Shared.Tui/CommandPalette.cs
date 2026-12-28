@@ -27,6 +27,12 @@ public sealed record PaletteCommand(string Name, Key Key, string KeyText)
     /// running job's path is cut in the middle (see <see cref="FilePaths.CutMiddle"/>). The filter still matches the whole name.
     /// </summary>
     public Func<string, int, string>? Cut { get; init; }
+
+    /// <summary>
+    /// The heading the palette lists the command under, such as <c>Item</c>, or null for none. The commands of a section are next to each other,
+    /// and its heading is a dim row before the first of them that the filter leaves.
+    /// </summary>
+    public string? Section { get; init; }
 }
 
 /// <summary>
@@ -162,10 +168,11 @@ public sealed class CommandPaletteDialog : FilterListDialog
             app,
             string.Empty,
             CommandPalette.MaxWidth,
-            commands.Count,
+            commands.Count + Sections(commands),
             0,
             (filter, width) => CommandPaletteRows.Rows(commands, filter, width),
-            singleClickAccepts)
+            singleClickAccepts,
+            grouped: Sections(commands) > 0)
     {
         KeepTerminalTitle();
     }
@@ -180,6 +187,10 @@ public sealed class CommandPaletteDialog : FilterListDialog
         WidthLimit = contentWidth + SidePadding + GetAdornmentsThickness().Horizontal;
         AnchorTo(anchor);
     }
+
+    // The number of heading rows of the whole list.
+    private static int Sections(IReadOnlyList<PaletteCommand> commands) =>
+        commands.Select(command => command.Section).Where(section => section is not null).Distinct().Count();
 
     // The dialog has no title, and an empty one must not replace the terminal's title (the application's window title stays).
     private void KeepTerminalTitle() => Border.Settings &= ~BorderSettings.TerminalTitle;

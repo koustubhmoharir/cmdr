@@ -540,19 +540,19 @@ public sealed partial class BrowserViewTests
             int last = h.App.Screen.Height - 1;
             Press(h, Key.F.WithAlt);
             yield return true;
-            Assert.Contains("Alt+C Case  Alt+W Word  Alt+R Regex  Alt+I Ignored  ↓ Results", Row(h, last));
+            Assert.StartsWith("Alt+C Case  Alt+W Word  Alt+R Regex  Alt+I Ignored   ", Row(h, last), StringComparison.Ordinal);
 
             foreach (bool tick in TypeContent(h, "alpha", lines: 6)) yield return tick;
             Press(h, Key.CursorDown);
             yield return true;
             Assert.True(h.List.HasFocus);
-            Assert.Contains("← → Tree  ^D Hide  Alt+← → Scope  Del Delete  Alt+0 Fold", Row(h, last));
+            Assert.StartsWith("^D Hide  Alt+← → Scope  Alt+0 Fold   ", Row(h, last), StringComparison.Ordinal);
 
             Press(h, Key.Home);
             Press(h, Key.CursorUp);
             yield return true;
             Assert.True(h.Browser.ContentFind.TextField.HasFocus);
-            Assert.Contains("Alt+C Case  Alt+W Word  Alt+R Regex  Alt+I Ignored  ↓ Results", Row(h, last));
+            Assert.StartsWith("Alt+C Case  Alt+W Word  Alt+R Regex  Alt+I Ignored   ", Row(h, last), StringComparison.Ordinal);
         }
     }
 
@@ -565,7 +565,45 @@ public sealed partial class BrowserViewTests
         {
             Press(h, Key.F.WithAlt);
             yield return true;
-            Assert.Contains("Alt+C Case  Alt+W Word  Alt+R Regex  Alt+I Ignored", Row(h, h.App.Screen.Height - 1));
+            // The toggles belong to the field, so ⇧F10 Folder is dropped before them.
+            string row = Row(h, h.App.Screen.Height - 1);
+            Assert.Contains("Alt+C Case  Alt+W Word  Alt+R Regex  Alt+I Ignored", row);
+            Assert.Matches("F10 Item  \\^P Commands$", row.TrimEnd());
+        }
+    }
+
+    [Fact]
+    public void Open_of_the_item_menu_and_the_palette_opens_a_matching_line_as_Enter_does()
+    {
+        Scenario(ContentTree, Body, width: 100, height: 24);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            foreach (bool tick in TypeContent(h, "alpha", lines: 6)) yield return tick;
+            h.List.SetFocus();
+
+            // The second matching line of docs/a.txt, so that opening the file alone would not do.
+            for (int i = 0; i < 20 && !(h.List.Current?.Name == "a.txt" && h.Host.OpenedAt is [.., { Line: 3 }]); i++)
+            {
+                Press(h, Key.CursorDown);
+                if (h.List.Current?.Name == "a.txt") Press(h, Key.Enter);
+                yield return true;
+            }
+
+            var entered = h.Host.OpenedAt[^1];
+            Assert.Equal(3, entered.Line);
+            h.Host.OpenedAt.Clear();
+            h.Host.Opened.Clear();
+
+            IReadOnlyList<PaletteCommand> menu = [];
+            h.Browser.ShowMenu = (_, groups) => menu = [.. groups.SelectMany(group => group)];
+            Press(h, Key.F10);
+            menu.Single(command => command.Name == "Open").Execute!();
+            PaletteOf(h).Single(command => command.Name == "Open").Execute!();
+
+            Assert.Equal([(entered.Path, entered.Line, entered.Column), (entered.Path, entered.Line, entered.Column)],
+                h.Host.OpenedAt.Select(opened => (opened.Path, opened.Line, opened.Column)));
+            Assert.Empty(h.Host.Opened);
         }
     }
 

@@ -504,6 +504,11 @@ internal sealed class FilePreview : View
     /// </summary>
     public event Action<string, FilePlace?>? OpenRequested;
 
+    /// <summary>
+    /// Raised when F10 is pressed: the owner shows the preview's menu. While it has no handler, F10 is left to the other parts.
+    /// </summary>
+    internal event Action<System.Drawing.Point?>? MenuRequested;
+
     /// <summary>Raised when Left is pressed without the cursor. The owner closes the preview.</summary>
     public event Action? CloseRequested;
 
@@ -562,6 +567,17 @@ internal sealed class FilePreview : View
         .. cursor ? new[] { KeyHints.Bound(CopyKey, "^C Copy") } : Array.Empty<Hint>(),
         .. includeOpen ? new[] { KeyHints.Bound(Key.Enter, "Enter Open") } : Array.Empty<Hint>(),
         cursor ? KeyHints.Bound(Key.Esc, "Esc Back") : KeyHints.Bound(Key.CursorLeft, "← Back")
+    ];
+
+    /// <summary>The left part of the hints of a preview in a pane of the browser or the archive tab: its actions, without Esc, Enter or arrows.</summary>
+    /// <param name="cursor">Whether the cursor is shown.</param>
+    internal static Hint[] PaneHintItems(bool cursor) =>
+    [
+        KeyHints.Bound(CursorKey, cursor ? "Space Hide cursor" : "Space Cursor"),
+        KeyHints.Bound(FindKey, "^F Find"),
+        KeyHints.Bound(GoToLineKey, "^G Go to line"),
+        KeyHints.Bound(Key.W.WithAlt, "Alt+W Wrap"),
+        .. cursor ? new[] { KeyHints.Bound(CopyKey, "^C Copy") } : Array.Empty<Hint>()
     ];
 
     /// <summary>
@@ -800,6 +816,12 @@ internal sealed class FilePreview : View
             return true;
         }
 
+        if (key == Key.F10 && MenuRequested is { } menu)
+        {
+            menu(null);
+            return true;
+        }
+
         if (key == Key.F5)
         {
             Reload();
@@ -934,6 +956,20 @@ internal sealed class FilePreview : View
             return true;
         }
 
+        // Where there is a preview menu, a right-click opens it. The text gets no event of the right button, so that it keeps its selection and shows no
+        // menu of its own.
+        if (MenuRequested is { } menu && (mouse.Flags & RightButton) != 0)
+        {
+            if (mouse.Flags.HasFlag(MouseFlags.RightButtonClicked))
+            {
+                if (_showCaret) _area.SetFocus();
+                else SetFocus();
+                menu(mouse.ScreenPosition);
+            }
+
+            return true;
+        }
+
         if (_showCaret)
         {
             return false;
@@ -942,6 +978,9 @@ internal sealed class FilePreview : View
         FocusWithoutCursor();
         return true;
     }
+
+    private const MouseFlags RightButton = MouseFlags.RightButtonPressed | MouseFlags.RightButtonReleased | MouseFlags.RightButtonClicked
+        | MouseFlags.RightButtonDoubleClicked | MouseFlags.RightButtonTripleClicked;
 
     /// <inheritdoc/>
     protected override bool OnKeyDown(Key key) => HandleKey(key) || base.OnKeyDown(key);

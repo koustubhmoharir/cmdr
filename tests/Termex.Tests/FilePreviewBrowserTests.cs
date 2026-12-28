@@ -356,7 +356,8 @@ public sealed class FilePreviewBrowserTests
             Assert.False(h.PathBox.Enabled);
             Assert.True(ScreenHas(h, "preview  Top  61 lines"));
             string hints = Row(h, h.App.Screen.Height - 1);
-            Assert.Contains("↑↓ Scroll  Space Cursor  ^F Find", hints);
+            Assert.StartsWith("Space Cursor  ^F Find  ^G Go to line ", hints, StringComparison.Ordinal);
+            Assert.Contains("F10 Menu  ^P Commands  Alt+T Tabs", hints);
             Assert.EndsWith("Alt+T Tabs", hints.TrimEnd());
             Assert.Equal(1, hints.Split("^F Find").Length - 1);
         }
@@ -639,6 +640,59 @@ public sealed class FilePreviewBrowserTests
             string expected = Convert.ToBase64String(Encoding.UTF8.GetBytes("line 01\n"));
             Assert.Single(written);
             Assert.Contains(expected, written[0]);
+        }
+    }
+
+    // A right click as a terminal sends it: the button pressed, released and then clicked, at a cell of the preview's text.
+    private static System.Drawing.Point RightClick(Harness h)
+    {
+        h.App.LayoutAndDraw();
+        System.Drawing.Rectangle area = h.Preview.Area.FrameToScreen();
+        var point = new System.Drawing.Point(area.X + 3, area.Y + 4);
+        foreach (MouseFlags flags in new[] { MouseFlags.RightButtonPressed, MouseFlags.RightButtonReleased, MouseFlags.RightButtonClicked })
+        {
+            h.App.Mouse.RaiseMouseEvent(new Terminal.Gui.Input.Mouse { Flags = flags, ScreenPosition = point });
+        }
+
+        return point;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_right_click_in_the_preview_opens_the_preview_menu_at_the_pointer_and_keeps_the_selection(bool cursor)
+    {
+        Scenario(root => Write(root, "text.txt", Text()), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            foreach (bool tick in OpenPreview(h, "text.txt")) yield return tick;
+            if (cursor)
+            {
+                Press(h, Key.Space);
+                Press(h, Key.CursorDown.WithShift);
+                Assert.Equal("line 01\n", h.Preview.Area.SelectedText);
+            }
+
+            int caret = h.Preview.Area.CaretOffset;
+            var menus = new List<(System.Drawing.Rectangle Anchor, string[] Names)>();
+            h.Browser.ShowMenu = (anchor, groups) => menus.Add((anchor, [.. groups.SelectMany(group => group).Select(command => command.Name)]));
+
+            System.Drawing.Point point = RightClick(h);
+            yield return true;
+
+            var menu = Assert.Single(menus);
+            Assert.Equal(point, menu.Anchor.Location);
+            Assert.Equal("Open", menu.Names[0]);
+            Assert.Contains(cursor ? "Hide cursor" : "Show cursor", menu.Names);
+            Assert.Equal(cursor, menu.Names.Contains("Copy"));
+
+            // The text has no menu of its own, and the caret and the selection are as they were.
+            Assert.Null(h.App.Popovers!.GetActivePopover());
+            Assert.Equal(cursor, h.Preview.Area.HasSelection);
+            if (cursor) Assert.Equal("line 01\n", h.Preview.Area.SelectedText);
+            Assert.Equal(caret, h.Preview.Area.CaretOffset);
+            Assert.True(h.Preview.HasFocus);
         }
     }
 
@@ -988,7 +1042,7 @@ public sealed class FilePreviewBrowserTests
     [Fact]
     public void The_hints_follow_the_active_pane_in_a_split()
     {
-        // Wide enough for the Back hint beside the longer right part of the hints.
+        // Wide enough for the preview hints beside the right part.
         Scenario(root => Write(root, "text.txt", Text()), Body, width: 110);
 
         IEnumerable<bool> Body(Harness h)
@@ -997,14 +1051,14 @@ public sealed class FilePreviewBrowserTests
             foreach (bool tick in UiScenario.Until(() => h.Browser.Other is not null, "The split")) yield return tick;
             foreach (bool tick in OpenPreview(h, "text.txt")) yield return tick;
             int last = h.App.Screen.Height - 1;
-            Assert.True(Row(h, last).Contains("← Back", StringComparison.Ordinal), Dump(h, "the split, previewing"));
+            Assert.True(Row(h, last).Contains("Space Cursor", StringComparison.Ordinal), Dump(h, "the split, previewing"));
 
             Press(h, Key.Tab);
             Assert.Contains("Alt+C Copy  Alt+M Move", Row(h, last));
-            Assert.DoesNotContain("← Back", Row(h, last));
+            Assert.DoesNotContain("Space Cursor", Row(h, last));
 
             Press(h, Key.Tab);
-            Assert.Contains("← Back", Row(h, last));
+            Assert.Contains("Space Cursor", Row(h, last));
         }
     }
 
@@ -1329,7 +1383,7 @@ public sealed class FilePreviewBrowserTests
             Assert.Contains("Show cursor", names);
             Assert.DoesNotContain("Hide cursor", names);
             Assert.DoesNotContain("Copy", names);
-            foreach (string name in new[] { "Find", "Find next", "Find previous", "Word wrap", "Open", "Close", "Refresh", "Path" })
+            foreach (string name in new[] { "Find…", "Find next", "Find previous", "Word wrap", "Open", "Close", "Refresh", "Go to folder…" })
             {
                 Assert.Contains(name, names);
             }

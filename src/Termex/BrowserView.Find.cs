@@ -6,14 +6,13 @@ namespace Termex;
 /// <summary>The finds of the active pane. The pane shows them and closes them; the browser's keys and menus call them.</summary>
 internal sealed partial class BrowserView
 {
-    // Show the content search toggles and the key that moves focus to the results.
+    // The content search's toggles.
     private static Hint[] ContentFieldHints =>
     [
         KeyHints.Bound(Key.C.WithAlt, "Alt+C Case"),
         KeyHints.Bound(Key.W.WithAlt, "Alt+W Word"),
         KeyHints.Bound(Key.R.WithAlt, "Alt+R Regex"),
-        KeyHints.Bound(Key.I.WithAlt, "Alt+I Ignored"),
-        KeyHints.Bound(Key.CursorDown, "↓ Results")
+        KeyHints.Bound(Key.I.WithAlt, "Alt+I Ignored")
     ];
 
     // Ctrl+F shows the name find of the active pane, or takes the focus back to its field when it is shown. The recent files are relative to the folder shown.

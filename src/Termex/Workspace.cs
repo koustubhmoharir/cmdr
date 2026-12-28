@@ -1132,14 +1132,13 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
     }
 
     // The dropdown under the title: the browser and the open documents first (the one shown marked with a dot), then the file commands, the tab
-    // commands, the terminal actions and Quit. Focus goes to the document first, so a cancel leaves it there. The terminal actions start in the
-    // browser's folder when the browser is shown, else in the document's folder.
+    // commands, the terminal actions and Quit. Focus goes to the document first, so a cancel leaves it there. A browser has no terminal actions here
+    // (they are in its folder menu); they start in the folder of the browser for a tool's tab, else in the document's folder.
     private void Menu()
     {
         if (_closing) return;
         if (_temporaryBrowser?.HasFocus != true) _active?.Session.View.SetFocus();
-        string HereDirectory() => _temporaryBrowser is { HasFocus: true } pane ? pane.Folder
-            : _browserShown || _active?.Session is ToolSession ? _browser.Folder
+        string HereDirectory() => _active?.Session is ToolSession ? _browser.Folder
             : Path.GetDirectoryName(_active?.Session.Path) ?? _launchDirectory;
         Tab? active = _active;
 
@@ -1179,11 +1178,13 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
         }
         if (_tabs.Count > 0 || _browsers.Count > 1) tabCommands.Add(new PaletteCommand("Close all", () => CloseSet(_tabs.ToArray(), ExceptFirstBrowser(), false)));
         if (active?.Factory != null) tabCommands.Add(new PaletteCommand(IEditorHostFilePath.CommandName, ShowFilePathMenu));
-        var terminal = new List<PaletteCommand>
-        {
+        // A browser, a tab or the temporary one, has these in its folder menu, so only a document's menu offers them here.
+        bool inBrowser = _temporaryBrowser?.HasFocus == true || _browserShown;
+        List<PaletteCommand> terminal = inBrowser ? [] :
+        [
             new("Open shell here", () => RunTerminalAction(TerminalAction.OpenShell, HereDirectory())),
             new("Run command…", () => RunTerminalAction(TerminalAction.RunCommand, HereDirectory())),
-        };
+        ];
         var quit = new List<PaletteCommand> { new("Quit", Quit, "^Q") };
         var anchor = _menu.ViewportToScreen(new System.Drawing.Point(0, _menu.Viewport.Height - 1));
         CommandPalette.ShowContext(App, new System.Drawing.Rectangle(anchor, new System.Drawing.Size(1, 1)), tabs, files, tabCommands, terminal, quit);

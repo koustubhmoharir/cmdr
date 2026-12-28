@@ -16,6 +16,10 @@ internal static class CommandPaletteRows
     /// <param name="commands">The commands, in the order they are shown.</param>
     /// <param name="filter">The text typed in the filter field.</param>
     /// <param name="width">The width of the list in columns, which the labels fill.</param>
+    /// <remarks>
+    /// A heading row (item -1) comes before the first matching command of each section (see <see cref="PaletteCommand.Section"/>), so a section
+    /// with no match has none. The filter does not match the headings.
+    /// </remarks>
     /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
     internal static IReadOnlyList<FilterRow> Rows(IReadOnlyList<PaletteCommand> commands, string filter, int width)
     {
@@ -23,7 +27,7 @@ internal static class CommandPaletteRows
         ArgumentNullException.ThrowIfNull(filter);
 
         string[] words = filter.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        return commands
+        var matches = commands
             .Select((command, index) => (command, index))
             .Where(pair => Matches(pair.command, words))
             .Select(pair =>
@@ -34,8 +38,22 @@ internal static class CommandPaletteRows
                     Preview = pair.command.Preview,
                     Shortcut = TextWidth.Columns(pair.command.KeyText) > width ? label : pair.command.KeyText,
                 };
-            })
-            .ToList();
+            });
+
+        var rows = new List<FilterRow>();
+        string? section = null;
+        foreach (FilterRow row in matches)
+        {
+            if (commands[row.Item].Section is { } next && next != section)
+            {
+                section = next;
+                rows.Add(new FilterRow(-1, next) { IsHeading = true });
+            }
+
+            rows.Add(row);
+        }
+
+        return rows;
     }
 
     internal static IReadOnlyList<FilterRow> GroupedRows(IReadOnlyList<PaletteCommand>[] groups, string filter, int width)

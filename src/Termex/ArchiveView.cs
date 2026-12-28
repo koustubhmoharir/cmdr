@@ -53,6 +53,7 @@ internal sealed partial class ArchiveView : View
         _display = display;
         CanFocus = true;
         AskPath = (title, folder, buttons, initial, done) => BrowserPathDialog.Ask(app, this, title, folder, buttons, initial, done);
+        ShowMenu = (point, groups) => CommandPalette.ShowContext(app, new System.Drawing.Rectangle(point, new System.Drawing.Size(1, 1)), groups);
 
         _rule = new TabRule { X = 0, Y = 1, Width = Dim.Fill(), Height = 1 };
         _crumbs.Navigate += path =>
@@ -65,6 +66,8 @@ internal sealed partial class ArchiveView : View
         // The list and the preview end above the hints, as the browser's panes do.
         _preview = new FilePreview(app) { X = 0, Y = 2, Width = Dim.Fill(), Height = Dim.Fill(1), Visible = false };
         _preview.Changed += UpdateStatus;
+        _preview.Changed += ShowHints;
+        _preview.MenuRequested += at => ShowPreviewMenu(at);
         _preview.Shown += OnPreviewShown;
         _preview.Closed += OnPreviewClosed;
         _preview.Notice += message => Notice?.Invoke(message);
@@ -76,6 +79,7 @@ internal sealed partial class ArchiveView : View
         _preview.CloseRequested += ClosePreview;
 
         _hints = new HintsLine { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1 };
+        _hints.ViewportChanged += (_, _) => ShowHints();
         ShowHints();
 
         Add(_crumbs, _status, _previewHeader, _rule, _notice, _findRow, _preview, _preview.FindBar, _hints);
@@ -120,6 +124,9 @@ internal sealed partial class ArchiveView : View
 
     /// <summary>Asks the path question of a copy without a split browser. Replaced by tests.</summary>
     internal PathQuestion AskPath { get; set; }
+
+    /// <summary>Shows a menu of the tab at a point of the screen. Replaced by tests.</summary>
+    internal Action<System.Drawing.Point, IReadOnlyList<PaletteCommand>[]> ShowMenu { get; set; }
 
     /// <summary>The document of the archive, as it was read, or null while it is read or after a failure.</summary>
     internal ArchiveDocument? Document => _document;
@@ -191,7 +198,8 @@ internal sealed partial class ArchiveView : View
         list.FileActivated += OnFileActivated;
         list.PreviewRequested += OnPreviewRequested;
         list.Notice += message => Notice?.Invoke(message);
-        list.ContextRequested += point => ShowContextMenu(point);
+        list.ContextRequested += point => ShowItemMenu(point);
+        list.BlankContextRequested += point => ShowFolderMenu(point);
         list.HeaderContextRequested += (menu, anchor) => ShowColumnMenu(menu, anchor);
         _list = list;
         Add(list);
@@ -399,6 +407,7 @@ internal sealed partial class ArchiveView : View
         _previewHeader.Visible = header;
         UpdateListLayout();
         UpdateStatus();
+        ShowHints();
     }
 
     // The list starts below the find row, when it is shown, and the rule above the list keeps its place.
@@ -479,30 +488,30 @@ internal sealed partial class ArchiveView : View
         _ => format.ToString(),
     };
 
-    // The hints of the preview, or those of the list: the changes are named while they apply.
-    private void ShowHints() => _hints.Show(_preview.IsShown ? PreviewHints : ListHints(), ListRight);
-
-    private Hint ListHints()
+    // The hints of the preview, or those of the list, whose changes are named while they apply. The menu keys are at the right (see PaneHints).
+    private void ShowHints()
     {
-        var hints = new List<Hint> { KeyHints.Bound(Key.C.WithAlt, "Alt+C Copy out") };
-        if (CanDelete) hints.Add(KeyHints.Bound(Key.Delete, "Del Delete"));
-        if (CanUndo) hints.Add(KeyHints.Bound(Key.Z.WithCtrl, "^Z Undo"));
-        if (CanSave) hints.Add(KeyHints.Bound(Key.S.WithCtrl, "^S Save"));
-        hints.Add(KeyHints.Bound(Key.X.WithAlt, "Alt+X Extract"));
-        hints.Add(KeyHints.Bound(Key.F.WithCtrl, "^F Find"));
-        hints.Add(KeyHints.Bound(Key.S.WithAlt, "Alt+S Sort"));
-        hints.Add(KeyHints.Bound(Key.F5, "F5 Read again"));
-        return KeyHints.Join([.. hints]);
+        if (_preview.IsShown)
+        {
+            // Alt+T comes after ^F Find, the second of the preview's hints.
+            PaneHints.Show(_hints, FilePreview.PaneHintItems(_preview.ShowsCursor), 0, 2, PaneHints.PreviewMenu);
+            return;
+        }
+
+        var left = new List<Hint>
+        {
+            KeyHints.Bound(Key.C.WithAlt, "Alt+C Copy out"),
+            KeyHints.Bound(Key.X.WithAlt, "Alt+X Extract"),
+        };
+        if (CanSave) left.Add(KeyHints.Bound(Key.S.WithCtrl, "^S Save"));
+        if (CanUndo) left.Add(KeyHints.Bound(Key.Z.WithCtrl, "^Z Undo"));
+
+        // There is no ^F hint while the find is open, and a search's rows are not sorted.
+        if (!_findRow.Visible) left.Add(KeyHints.Bound(Key.F.WithCtrl, "^F Find"));
+        int beforeTabs = left.Count;
+        if (_list is not { IsSearching: true }) left.Add(KeyHints.Bound(Key.S.WithAlt, "Alt+S Sort"));
+        PaneHints.Show(_hints, left, 0, beforeTabs, PaneHints.ItemMenu, PaneHints.FolderMenu);
     }
-
-    private static readonly Hint PreviewHints = KeyHints.Join(
-        KeyHints.Bound(Key.Esc, "Esc Close"),
-        KeyHints.Bound(Key.F.WithCtrl, "^F Find"),
-        KeyHints.Bound(Key.Enter, "Enter Open"));
-
-    private static readonly Hint ListRight = KeyHints.Join(
-        KeyHints.Bound(Key.F10, "F10 Item"),
-        CommandPalette.Hint);
 
     /// <summary>The tab's own row: a run of segments, each in its colour, on the plain band of the rows.</summary>
     internal sealed class ArchiveTextRow : View

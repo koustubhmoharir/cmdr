@@ -156,7 +156,7 @@ public sealed partial class BrowserViewTests
             yield return true;
 
             // The find's hints name its keys; hiding a folder is in the palette, which the hints do not repeat.
-            Assert.Contains("← → Tree  Space Mark  ^B Pin  ^X Unlist  Del Delete  Alt+0 Fold", Row(h, h.App.Screen.Height - 1));
+            Assert.StartsWith("Space Mark  ^B Pin  ^X Unlist  Alt+0 Fold   ", Row(h, h.App.Screen.Height - 1), StringComparison.Ordinal);
 
             IReadOnlyList<PaletteCommand> commands = PaletteOf(h);
             Assert.Contains(commands, command => command.Name == "Hide folder from the search");
@@ -309,18 +309,18 @@ public sealed partial class BrowserViewTests
             int last = h.App.Screen.Height - 1;
             Press(h, Key.F.WithCtrl);
             yield return true;
-            Assert.Contains("↓ List  ^B Pin  Alt+0 Fold", Row(h, last));
+            Assert.StartsWith("^B Pin  Alt+0 Fold   ", Row(h, last), StringComparison.Ordinal);
 
             Press(h, Key.CursorDown);
             yield return true;
             Assert.True(h.List.HasFocus);
-            Assert.Contains("← → Tree  Space Mark  ^B Pin  ^X Unlist  Del Delete  Alt+0 Fold", Row(h, last));
+            Assert.StartsWith("Space Mark  ^B Pin  ^X Unlist  Alt+0 Fold   ", Row(h, last), StringComparison.Ordinal);
             Assert.EndsWith("Alt+T Tabs", Row(h, last).TrimEnd());
 
             Press(h, Key.CursorUp);
             yield return true;
             Assert.True(h.Browser.FindField.HasFocus);
-            Assert.Contains("↓ List  ^B Pin  Alt+0 Fold", Row(h, last));
+            Assert.StartsWith("^B Pin  Alt+0 Fold   ", Row(h, last), StringComparison.Ordinal);
         }
     }
 

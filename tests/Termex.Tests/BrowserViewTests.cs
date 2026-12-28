@@ -154,7 +154,16 @@ public sealed partial class BrowserViewTests
         return shown ?? throw new InvalidOperationException("The palette was not shown.");
     }
 
-    // The names of the context menu's commands, in order, for the menus the browser showed.
+    // The names of the folder menu's commands (Shift+F10), in order.
+    private static List<string> FolderMenuNames(Harness h)
+    {
+        var shown = new List<string>();
+        h.Browser.ShowMenu = (_, groups) => shown.AddRange(groups.SelectMany(group => group).Select(command => command.Name));
+        Press(h, Key.F10.WithShift);
+        return shown;
+    }
+
+    // The names of the item menu's commands, in order, for the menus the browser showed.
     private static List<string> MenuNames(Harness h)
     {
         var shown = new List<string>();
@@ -179,9 +188,7 @@ public sealed partial class BrowserViewTests
             Assert.Contains("a.txt", Row(h, 3));
             Assert.DoesNotContain("Enter Open", Row(h, last));
             Assert.DoesNotContain("← Up", Row(h, last));
-            Assert.Contains("^F Find", Row(h, last));
-            Assert.Contains("F10 Item", Row(h, last));
-            Assert.Contains("Alt+T Tabs", Row(h, last));
+            Assert.Matches("^Alt\\+C Copy  Alt\\+M Move  \\^R Rename  \\^F Find +F10 Item  ⇧F10 Folder  \\^P Commands$", Row(h, last).TrimEnd());
             Assert.DoesNotContain("^Q Quit", Row(h, last));
             yield return true;
         }
@@ -190,14 +197,16 @@ public sealed partial class BrowserViewTests
     [Fact]
     public void Hints_show_all_browser_actions_on_a_wide_row()
     {
-        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Wide, width: 110);
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Wide, width: 120);
 
         IEnumerable<bool> Wide(Harness h)
         {
             int last = h.App.Screen.Height - 1;
-            Assert.Contains("Space Mark  ^R Rename  Del Delete", Row(h, last));
-            Assert.EndsWith("F10 Item  ^F Find  Alt+T Tabs", Row(h, last).TrimEnd());
-            Assert.Contains(PaletteOf(h), command => command.Name == "Context menu" && command.Key == Key.F10);
+            Assert.StartsWith("Alt+C Copy  Alt+M Move  ^R Rename  ^F Find  ^N New  Space Mark   ", Row(h, last), StringComparison.Ordinal);
+            Assert.EndsWith("F10 Item  ⇧F10 Folder  ^P Commands  Alt+T Tabs", Row(h, last).TrimEnd());
+            Assert.DoesNotContain("Del Delete", Row(h, last));
+            Assert.Contains(PaletteOf(h), command => command.Name == "Item menu" && command.Key == Key.F10);
+            Assert.Contains(PaletteOf(h), command => command.Name == "Folder menu" && command.Key == Key.F10.WithShift);
             yield return true;
         }
     }
@@ -212,7 +221,7 @@ public sealed partial class BrowserViewTests
         {
             string hints = Row(h, h.App.Screen.Height - 1);
             Assert.Contains("F6 Editor", hints);
-            Assert.Contains("Ctrl+T Move to tab", hints);
+            Assert.StartsWith("F6 Editor  ^T Move to tab  ^F Find  ^N New  Space Mark   ", hints, StringComparison.Ordinal);
             Assert.DoesNotContain("Del Delete", hints);
             var commands = PaletteOf(h).Select(command => command.Name).ToArray();
             Assert.Contains("Move to tab", commands);
@@ -355,7 +364,8 @@ public sealed partial class BrowserViewTests
 
         static IEnumerable<bool> Body(Harness h)
         {
-            Assert.Matches(@"\^F Find  Alt\+T Tabs$", Row(h, h.App.Screen.Height - 1).TrimEnd());
+            Assert.Matches(@"^Alt\+C Copy  Alt\+M Move  \^R Rename  \^F Find +F10 Item  ⇧F10 Folder  \^P Commands$",
+                Row(h, h.App.Screen.Height - 1).TrimEnd());
             yield return true;
         }
     }
@@ -1610,6 +1620,11 @@ public sealed partial class BrowserViewTests
     private static FolderEntry EntryNamed(string name) =>
         new(name, System.IO.Path.Combine(System.IO.Path.GetTempPath(), name), false, false, 1, null);
 
+    // The folder menu of a browser with one side and no find.
+    private static string[] PlainFolderMenu() =>
+        ["New file…", "New folder…", "New scratchpad…", "Go to folder…", "Find by name", "Find in files", "Sort by…", "File types…", "Column formats…", "Refresh",
+            "Split", "New browser tab", "Open shell here", "Run command…"];
+
     [Fact]
     public void The_context_menu_offers_nothing_on_an_empty_folder()
     {
@@ -1617,9 +1632,11 @@ public sealed partial class BrowserViewTests
 
         IEnumerable<bool> Body(Harness h)
         {
-            List<string> names = MenuNames(h);
+            List<string> item = MenuNames(h);
             yield return true;
-            Assert.Equal(["New file…", "New scratchpad…", "New folder…", "Path", "Find", "Find in files", "Sort by…", "File types…", .. FormatItemNames(), "Refresh", "Split", "New browser tab", "Open shell here", "Run command…"], names);
+            Assert.Empty(item);
+            Assert.Equal("No item here. ⇧F10 shows the folder's commands.", Assert.Single(h.Host.Info));
+            Assert.Equal(PlainFolderMenu(), FolderMenuNames(h));
         }
     }
 
@@ -1632,7 +1649,8 @@ public sealed partial class BrowserViewTests
         {
             List<string> names = MenuNames(h);
             yield return true;
-            Assert.Equal(["Open", "Open with…", "New file…", "New scratchpad…", "New folder…", "Rename…", "Copy…", "Move…", "Delete", "Delete permanently", "Copy b.txt", "Path", "Find", "Find in files", "Sort by…", "File types…", .. FormatItemNames(), "Refresh", "Split", "New browser tab", "Open shell here", "Run command…"], names);
+            Assert.Equal(["Open", "Open with…", "Preview", "Copy…", "Move…", "Rename…", "Delete", "Copy b.txt"], names);
+            Assert.Equal(PlainFolderMenu(), FolderMenuNames(h));
         }
     }
 
@@ -1649,9 +1667,7 @@ public sealed partial class BrowserViewTests
         {
             List<string> folder = MenuNames(h);
             yield return true;
-            Assert.Equal("Open", folder[0]);
-            Assert.DoesNotContain("Open with…", folder);
-            Assert.Contains("Copy sub", folder);
+            Assert.Equal(["Open", "Copy…", "Move…", "Rename…", "Delete", "Copy sub"], folder);
 
             Press(h, Key.Space);
             Press(h, Key.CursorDown);
@@ -1659,7 +1675,7 @@ public sealed partial class BrowserViewTests
             yield return true;
             List<string> several = MenuNames(h);
             yield return true;
-            Assert.Equal(["Open", "New file…", "New scratchpad…", "New folder…", "Copy…", "Move…", "Delete", "Delete permanently", "Path", "Find", "Find in files", "Sort by…", "File types…", .. FormatItemNames(), "Refresh", "Split", "New browser tab", "Open shell here", "Run command…"], several);
+            Assert.Equal(["Open", "Copy…", "Move…", "Delete"], several);
         }
     }
 
@@ -1830,10 +1846,19 @@ public sealed partial class BrowserViewTests
 
         IEnumerable<bool> Body(Harness h)
         {
-            List<string> menu = MenuNames(h);
-            List<string> palette = PaletteOf(h).Select(command => command.Name).ToList();
+            List<string> item = MenuNames(h);
+            List<string> folder = FolderMenuNames(h);
+            IReadOnlyList<PaletteCommand> palette = PaletteOf(h);
             yield return true;
-            Assert.Equal(menu.Append("Context menu"), palette);
+            string[] Section(string section) => [.. palette.Where(command => command.Section == section).Select(command => command.Name)];
+            Assert.Equal(["Open", "Open with…", "Preview", "Copy…", "Move…", "Rename…", "Delete", "Delete permanently", "Copy b.txt", "Mark", "Item menu"], Section("Item"));
+            Assert.Equal(["New file…", "New folder…", "New scratchpad…", "Go to folder…", "Parent folder", "Back", "Mark all", "Open shell here", "Run command…", "Folder menu"],
+                Section("Folder"));
+            Assert.Equal(["Find by name", "Find in files", "Sort by…", "File types…", .. FormatItemNames(), "Refresh", "Split", "New browser tab"], Section("View"));
+            Assert.Equal(palette.Count, Section("Item").Length + Section("Folder").Length + Section("View").Length);
+
+            // Every command of the two menus is in the palette; Column formats is there as its three commands.
+            Assert.Empty(item.Concat(folder).Except(palette.Select(command => command.Name)).Except(["Column formats…"]));
         }
     }
 

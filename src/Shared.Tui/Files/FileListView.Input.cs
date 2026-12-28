@@ -96,7 +96,7 @@ public sealed partial class FileListView
 
         if (key == Key.Enter)
         {
-            Activate();
+            ActivateCurrent();
             return true;
         }
 
@@ -217,7 +217,7 @@ public sealed partial class FileListView
 
             _run = null;
             MoveCursorTo(row);
-            Activate();
+            ActivateCurrent();
             return true;
         }
 
@@ -269,7 +269,7 @@ public sealed partial class FileListView
             }
             else if (point.Y >= RowsTop)
             {
-                ContextRequested?.Invoke(mouse.ScreenPosition);
+                (BlankContextRequested ?? ContextRequested)?.Invoke(mouse.ScreenPosition);
             }
 
             return true;
@@ -322,10 +322,13 @@ public sealed partial class FileListView
         return false;
     }
 
-    // Opens the entry under the cursor when it is a folder, else raises FileActivated for it. In a find with words a folder, or a header, narrows the search
-    // to it instead, and a line row of a content search raises LineActivated for its file and line. In an empty find a folder raises FolderActivated, as
-    // the owner shows it, since no search runs there. Nothing happens while a folder is loading.
-    private void Activate()
+    /// <summary>
+    /// What Enter does on the cursor's row, which an owner's Open command runs too. It opens the entry when it is a folder, else raises
+    /// <see cref="FileActivated"/> for it. In a find with words a folder, or a header, narrows the search to it instead, and a line row of a content
+    /// search raises <see cref="LineActivated"/> for its file and line. In an empty find a folder raises <see cref="FolderActivated"/>, as the owner
+    /// shows it, since no search runs there. Nothing happens while a folder is loading.
+    /// </summary>
+    public void ActivateCurrent()
     {
         if (IsLoading || Current is not { } entry)
         {

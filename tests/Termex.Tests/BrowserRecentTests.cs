@@ -1229,7 +1229,7 @@ public sealed partial class BrowserViewTests
             yield return true;
 
             int last = f.H.App.Screen.Height - 1;
-            Assert.Contains("↓ List  ^B Pin  Alt+0 Fold", Row(f.H, last));
+            Assert.StartsWith("^B Pin  Alt+0 Fold   ", Row(f.H, last), StringComparison.Ordinal);
             Assert.EndsWith("Alt+T Tabs", Row(f.H, last).TrimEnd());
             Assert.DoesNotContain("^F Find", Row(f.H, last));
         }
@@ -1245,7 +1245,7 @@ public sealed partial class BrowserViewTests
             yield return true;
 
             int last = f.H.App.Screen.Height - 1;
-            Assert.Matches("^↓ List  \\^B Pin  Alt\\+0 Fold +F10 Item  Alt\\+T Tabs$", Row(f.H, last).TrimEnd());
+            Assert.Matches("^\\^B Pin  Alt\\+0 Fold +F10 Item  ⇧F10 Folder  \\^P Commands  Alt\\+T Tabs$", Row(f.H, last).TrimEnd());
         }
     }
 
@@ -1461,6 +1461,12 @@ public sealed partial class BrowserViewTests
             AssertElsewhereHeader(h, $"{key} in the {what}");
         }
 
+        // The header has no item, so F10 shows no menu and says so. The folder menu has nothing of a file or a folder of the list either.
+        Assert.Empty(menus);
+        Assert.Contains("No item here. ⇧F10 shows the folder's commands.", h.Host.Info);
+        Press(h, Key.F10.WithShift);
+        yield return true;
+        AssertElsewhereHeader(h, $"Shift+F10 in the {what}");
         Assert.NotEmpty(menus);
         foreach (string[] names in menus)
         {

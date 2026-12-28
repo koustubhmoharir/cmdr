@@ -244,10 +244,25 @@ internal sealed partial class BrowserView : View
     /// <inheritdoc/>
     protected override bool OnKeyDown(Key key)
     {
-        if (key == Key.F10 && !_active.List.HasFocus && !_active.IsPreviewing)
+        // A preview has its own menu on F10, and no folder menu. A shown preview usually takes F10 itself; this is for the parts beside it.
+        if (_active.IsPreviewing && (key == Key.F10 || key == Key.F10.WithShift))
+        {
+            if (key == Key.F10) ShowPreviewMenu(_active);
+            return true;
+        }
+
+        if (key == Key.F10 && !_active.List.HasFocus)
         {
             _active.List.SetFocus();
             _active.List.NewKeyDownEvent(key);
+            return true;
+        }
+
+        // The folder menu, from the list or from the location or a find's field.
+        if (key == Key.F10.WithShift)
+        {
+            _active.List.SetFocus();
+            ShowFolderMenu(FolderMenuPoint(_active.List));
             return true;
         }
 
@@ -481,7 +496,9 @@ internal sealed partial class BrowserView : View
                 _host.OpenFileAt(entry.FullPath, query.Pattern, line.LineNumber, BrowserPane.FirstMatchColumn(line));
             }
         };
-        pane.List.ContextRequested += point => ShowContextMenu(point);
+        pane.List.ContextRequested += point => ShowItemMenu(point);
+        pane.List.BlankContextRequested += point => ShowFolderMenu(point);
+        pane.Preview.MenuRequested += at => ShowPreviewMenu(pane, at);
         pane.List.HeaderContextRequested += ShowColumnMenu;
         pane.HasFocusChanged += (_, e) =>
         {
@@ -641,67 +658,82 @@ internal sealed partial class BrowserView : View
         if (Other is { } other) { other.List.Refresh(); other.RefreshGit(); }
     }
 
-    // Reserve the menu and find keys first. In a split, keep Copy and Move ahead of Context.
-    // Build both sides from the hints that fit so the click targets move with their labels.
+    // The actions of what the active pane shows at the left, in a fixed order, and the menu keys at the right (see PaneHints). Del, Enter, Esc and the
+    // plain arrows have no hints.
     private void ShowHints()
     {
-        int remaining = _hints.Viewport.Width;
         var left = new List<Hint>();
-        var right = new List<Hint>();
-
-        void Offer(Hint hint, bool onRight = false)
-        {
-            int width = TextWidth.Columns(hint.Text);
-            if (left.Count + right.Count > 0) width += KeyHints.Separator.Length;
-            if (width > remaining) return;
-            remaining -= width;
-            if (onRight) right.Insert(0, hint);
-            else left.Add(hint);
-        }
-
         if (IsTemporary)
         {
-            Offer(KeyHints.Bound(Key.F6, "F6 Editor"));
-            Offer(KeyHints.Bound(Key.T.WithCtrl, "Ctrl+T Move to tab"));
+            left.Add(KeyHints.Bound(Key.F6, "F6 Editor"));
+            left.Add(KeyHints.Bound(Key.T.WithCtrl, "^T Move to tab"));
         }
-        Offer(KeyHints.Bound(Key.T.WithAlt, "Alt+T Tabs"), onRight: true);
-        if (!_active.IsPreviewing && !_active.IsNameFind) Offer(KeyHints.Bound(Key.F.WithCtrl, "^F Find"), onRight: true);
 
-        bool listing = !_active.IsPreviewing && !_active.IsNameFind && !_active.ContentFind.HasFieldFocus;
-        if (listing && CopyTarget is { } target) Offer(KeyHints.Bound(Key.C.WithAlt, $"Alt+C Copy into {target.Name}"));
-
-        if (listing && !_active.List.IsSearching)
+        if (_active.IsPreviewing)
         {
-            if (_panes.Count > 1)
-            {
-                Offer(KeyHints.Bound(Key.C.WithAlt, "Alt+C Copy"));
-                Offer(KeyHints.Bound(Key.M.WithAlt, "Alt+M Move"));
-            }
-            else Offer(KeyHints.Bound(Key.Space, "Space Mark"));
+            Hint[] preview = FilePreview.PaneHintItems(_active.Preview.ShowsCursor);
+
+            // Alt+T comes after ^F Find, the second of the preview's hints.
+            int afterFind = left.Count + 2;
+            left.AddRange(preview);
+            PaneHints.Show(_hints, left, 0, afterFind, PaneHints.PreviewMenu);
+            return;
         }
 
-        if (listing && _serversHint != null) Offer(_serversHint, onRight: true);
-        if (!_active.IsPreviewing && !_active.ContentFind.HasFieldFocus)
-            Offer(KeyHints.Bound(Key.F10, "F10 Item"), onRight: true);
+        // The hints that belong to the state itself, with those before them, stay before ⇧F10 Folder on a narrow row.
+        int stateHints = 0;
+        int beforeTabs;
+        if (_active.IsNameFind)
+        {
+            left.AddRange(_active.FindField.HasFocus ? NameFieldHints : NameListHints);
+            beforeTabs = left.Count;
+        }
+        else if (_active.ContentFind.HasFieldFocus)
+        {
+            left.AddRange(ContentFieldHints);
+            stateHints = beforeTabs = left.Count;
+        }
+        else
+        {
+            if (CopyTarget is { } target)
+            {
+                left.Add(KeyHints.Bound(Key.C.WithAlt, $"Alt+C Copy into {target.Name}"));
+                stateHints = left.Count;
+            }
 
-        Hint[] actions = _active.IsPreviewing ? FilePreview.HintItems(_active.Preview.ShowsCursor)
-            : _active.IsNameFind ? (_active.FindField.HasFocus ? NameFieldHints : NameListHintsFor(IsTemporary))
-            : _active.ContentFind.HasFieldFocus ? ContentFieldHints
-            : _active.List.IsSearching ?
-            [
-                KeyHints.Bound(Key.CursorLeft, "← → Tree"),
-                KeyHints.Bound(Key.D.WithCtrl, "^D Hide"),
-                KeyHints.Bound(Key.CursorLeft.WithAlt, "Alt+← → Scope"),
-                .. (IsTemporary ? Array.Empty<Hint>() : new[] { KeyHints.Bound(Key.Delete, "Del Delete") }),
-                KeyHints.Bound(Key.D0.WithAlt, "Alt+0 Fold")
-            ] :
-            IsTemporary ? [] :
-            [
-                KeyHints.Bound(Key.R.WithCtrl, "^R Rename"),
-                KeyHints.Bound(Key.Delete, "Del Delete")
-            ];
-        foreach (Hint action in actions) Offer(action);
-        _hints.Show(KeyHints.Join([.. left]), KeyHints.Join([.. right]));
+            if (_active.List.IsSearching)
+            {
+                left.Add(KeyHints.Bound(Key.D.WithCtrl, "^D Hide"));
+                left.Add(KeyHints.Bound(Key.CursorLeft.WithAlt, "Alt+← → Scope"));
+                left.Add(KeyHints.Bound(Key.D0.WithAlt, "Alt+0 Fold"));
+                beforeTabs = left.Count;
+            }
+            else
+            {
+                if (!IsTemporary)
+                {
+                    left.Add(KeyHints.Bound(Key.C.WithAlt, "Alt+C Copy"));
+                    left.Add(KeyHints.Bound(Key.M.WithAlt, "Alt+M Move"));
+                    left.Add(KeyHints.Bound(Key.R.WithCtrl, "^R Rename"));
+                }
+
+                // A running server is a state to see, so its hint also stays before ⇧F10 Folder.
+                if (_serversHint != null)
+                {
+                    left.Add(_serversHint);
+                    stateHints = left.Count;
+                }
+
+                // There is no ^F hint while a find is open.
+                if (!_active.ContentFind.Visible) left.Add(KeyHints.Bound(Key.F.WithCtrl, "^F Find"));
+                beforeTabs = left.Count;
+                left.Add(KeyHints.Bound(Key.N.WithCtrl, "^N New"));
+                left.Add(KeyHints.Bound(Key.Space, "Space Mark"));
+            }
+
+        }
+
+        PaneHints.Show(_hints, left, stateHints, beforeTabs, PaneHints.ItemMenu, PaneHints.FolderMenu);
     }
 
     // The line between the two panes of a split: a dim bar in each row above the hints.

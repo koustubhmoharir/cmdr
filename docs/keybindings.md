@@ -150,7 +150,7 @@ Of Ctrl+digit only the one that is taken is listed.
 | F7 | | | | | | | | | | | |
 | F8 | | | | | | Next problem | | table designer: next problem | | | |
 | F9 | | | | | Recalculate formulas | | | | | | |
-| F10 | | browser, archive, document: context menu | Context menu | | | | | Context menu; catalog: table statements; designer: column menu | Context menu | | context menu in text boxes and file lists |
+| F10 | | browser, archive: item menu; preview: its menu; document: context menu | Context menu | | | | | Context menu; catalog: table statements; designer: column menu | Context menu | | context menu in text boxes and file lists |
 | F11 | | | | | | | | | | | |
 | F12 | | code: go to definition | | | | | | Show definition | | | |
 
@@ -167,7 +167,7 @@ Of Ctrl+digit only the one that is taken is listed.
 | Shift+F7 | | | | | | | | | | | |
 | Shift+F8 | | | | | | Previous problem | | table designer: previous problem | | | |
 | Shift+F9 | | | | | | | | | | | |
-| Shift+F10 | | | | | | | | | | | |
+| Shift+F10 | | browser, archive: folder menu | | | | | | | | | |
 | Shift+F11 | | | | | | | | | | | |
 | Shift+F12 | | code: find references | | | | | | | | | |
 

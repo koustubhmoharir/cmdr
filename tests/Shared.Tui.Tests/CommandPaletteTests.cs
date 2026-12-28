@@ -152,6 +152,84 @@ public sealed class CommandPaletteTests
         Assert.Equal("^P Commands", CommandPalette.Hint.Text);
     }
 
+    // Two sections of two commands each, with a heading row before each.
+    private static readonly PaletteCommand[] Sectioned =
+    [
+        Next with { Section = "Item" }, Save with { Section = "Item" }, Previous with { Section = "View" }, Zoom with { Section = "View" },
+    ];
+
+    [Fact]
+    public void The_selection_skips_the_headings_of_the_sections()
+    {
+        var selected = new List<int>();
+
+        Run(Sectioned, (app, dialog) =>
+        {
+            void Press(Key key)
+            {
+                app.Keyboard.RaiseKeyDownEvent(key);
+                selected.Add(dialog.Rows[dialog.List.SelectedItem!.Value].Item);
+            }
+
+            selected.Add(dialog.Rows[dialog.List.SelectedItem!.Value].Item);
+            Press(Key.CursorUp);
+            Press(Key.CursorDown);
+            Press(Key.CursorDown);
+            Press(Key.CursorUp);
+            Press(Key.End);
+            Press(Key.Home);
+            Press(Key.PageDown);
+            Press(Key.PageUp);
+            app.Keyboard.RaiseKeyDownEvent(Key.Esc);
+        });
+
+        Assert.Equal([0, 0, 1, 2, 1, 3, 0, 3, 0], selected);
+    }
+
+    [Fact]
+    public void A_click_on_a_heading_does_nothing()
+    {
+        var keys = new List<Key>();
+        bool stillOpen = false;
+
+        Run(Sectioned, (app, dialog) =>
+        {
+            app.LayoutAndDraw();
+            int before = dialog.List.SelectedItem!.Value;
+            System.Drawing.Rectangle list = dialog.List.FrameToScreen();
+            foreach (MouseFlags flags in new[] { MouseFlags.LeftButtonClicked, MouseFlags.LeftButtonDoubleClicked })
+            {
+                // The fourth row is the second heading.
+                app.Mouse.RaiseMouseEvent(new Mouse { Flags = flags, ScreenPosition = new(list.X + 3, list.Y + 3) });
+            }
+
+            stillOpen = app.TopRunnableView == dialog && dialog.List.SelectedItem == before;
+            app.Keyboard.RaiseKeyDownEvent(Key.Esc);
+        }, keys);
+
+        Assert.True(stillOpen);
+        Assert.DoesNotContain(Save.Key, keys);
+    }
+
+    [Fact]
+    public void Enter_after_a_filter_runs_the_command_under_its_heading_and_nothing_when_no_section_is_left()
+    {
+        var keys = new List<Key>();
+
+        bool shown = Run(Sectioned, (app, dialog) =>
+        {
+            dialog.Filter.Text = "zzz";
+            Assert.Empty(dialog.Rows);
+            app.Keyboard.RaiseKeyDownEvent(Key.Enter);
+            Assert.Same(dialog, app.TopRunnableView);
+            dialog.Filter.Text = "zoom";
+            app.Keyboard.RaiseKeyDownEvent(Key.Enter);
+        }, keys);
+
+        Assert.True(shown);
+        Assert.Equal(Zoom.Key, keys[^1]);
+    }
+
     // Shows the palette over the commands. The steps run once it is open, against the dialog and the application. A palette that the steps leave
     // open is closed by the watch after a while, and the test fails. Returns what Show returned. The keys the application receives are added to
     // keys, when given.

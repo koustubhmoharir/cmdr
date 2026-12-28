@@ -254,7 +254,7 @@ public sealed class WorkspaceBrowserTests
             Assert.True(document.View.HasFocus);
             c.App.LayoutAndDraw();
             string hints = Row(c.App, origin.Y);
-            int move = hints.IndexOf("Ctrl+T Move to tab", StringComparison.Ordinal);
+            int move = hints.IndexOf("^T Move to tab", StringComparison.Ordinal);
             Assert.True(move >= 0);
             c.App.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonClicked, ScreenPosition = new(move, origin.Y) });
             Assert.Null(c.Workspace.TemporaryBrowser);
@@ -740,8 +740,8 @@ public sealed class WorkspaceBrowserTests
             c.Browser.List.Open(System.IO.Path.Combine(c.Root, "sub"));
             c.App.LayoutAndDraw();
 
-            // The workspace menu, with the browser shown: the shell starts in the browser's folder, not the document's.
-            ChooseInPalette(c.App, "Open shell", () => c.App.Keyboard.RaiseKeyDownEvent(Key.T.WithAlt));
+            // The folder menu of the browser: the shell starts in the browser's folder, not the document's.
+            ChooseInPalette(c.App, "Open shell", () => c.App.Keyboard.RaiseKeyDownEvent(Key.F10.WithShift));
             Assert.Equal(new[] { (TerminalAction.OpenShell, System.IO.Path.Combine(c.Root, "sub")) }, started);
         });
     }
@@ -811,8 +811,7 @@ public sealed class WorkspaceBrowserTests
             Assert.Contains("1 item", Row(c.App, 1));
             Assert.Contains("─", Row(c.App, 2));
             Assert.Contains("a.txt", Row(c.App, 4));
-            Assert.Contains("Space Mark", Row(c.App, 14));
-            Assert.EndsWith("Alt+T Tabs", Row(c.App, 14).TrimEnd());
+            Assert.Matches("^Alt\\+C Copy  Alt\\+M Move  \\^R Rename  \\^F Find +F10 Item  ⇧F10 Folder  \\^P Commands$", Row(c.App, 14).TrimEnd());
         }, width: 80, height: 15);
     }
 

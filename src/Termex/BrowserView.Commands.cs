@@ -45,10 +45,18 @@ internal sealed partial class BrowserView
         return fields;
     }
 
-    // The menus: the groups of the context menu, which the palette lists as one. A group with no command is left out. They are for the active pane.
-    private IReadOnlyList<PaletteCommand>[] CommandGroups()
+    // Each command has one main menu, by what it acts on: the item menu has the commands of the cursor's entry or the marked ones, and the folder menu
+    // those of the folder and of the view. The palette lists all of them, under headings. A group with no command is left out. They are for the
+    // active pane.
+    private static IReadOnlyList<PaletteCommand>[] Groups(params IEnumerable<PaletteCommand>[] groups) =>
+        groups.Select(group => (IReadOnlyList<PaletteCommand>)group.ToArray()).Where(group => group.Count > 0).ToArray();
+
+    private static IEnumerable<PaletteCommand> Under(string section, IEnumerable<PaletteCommand> commands) =>
+        commands.Select(command => command with { Section = section });
+
+    // The item menu. It is empty when there is no item: an empty folder, or a header that has nothing to do.
+    private IReadOnlyList<PaletteCommand>[] ItemGroups()
     {
-        if (_active.IsPreviewing) return PreviewGroups();
         FileListView list = _active.List;
         IReadOnlyList<FolderEntry> targets = list.Selected;
         bool any = targets.Count > 0;
@@ -56,112 +64,240 @@ internal sealed partial class BrowserView
         var open = new List<PaletteCommand>();
         if (any) open.Add(new PaletteCommand("Open", OpenSelected, "Enter"));
         if (single && !targets[0].IsFolder) open.Add(new PaletteCommand("Open with…", OpenWithSelected, "^Enter"));
+        if (single && list.CanPreviewCurrent && PathComparison.Comparer.Equals(list.Current!.FullPath, targets[0].FullPath))
+        {
+            open.Add(new PaletteCommand("Preview", list.PreviewCurrent, "→"));
+        }
 
-        var change = new List<PaletteCommand> { new("New file…", () => NewItem(FileButton), "^N"), new("New scratchpad…", NewScratchpad) };
-        if (!IsTemporary) change.Add(new("New folder…", () => NewItem(FolderButton), "^Shift+N"));
-        if (!IsTemporary && single) change.Add(new PaletteCommand("Rename…", Rename, "^R"));
+        var change = new List<PaletteCommand>();
         if (!IsTemporary && any)
         {
             string copyText = Other is null ? "Copy…" : "Copy to other side";
             string moveText = Other is null ? "Move…" : "Move to other side";
             change.Add(new PaletteCommand(copyText, () => CopyOrMove(FileJobKind.Copy), "Alt+C"));
             change.Add(new PaletteCommand(moveText, () => CopyOrMove(FileJobKind.Move), "Alt+M"));
+            if (single) change.Add(new PaletteCommand("Rename…", Rename, "^R / F2"));
             if (IsArchive(list.Current)) change.Add(new PaletteCommand("Extract…", Extract, "Alt+X"));
             change.Add(new PaletteCommand("Delete", () => Delete(false), "Del"));
-            change.Add(new PaletteCommand("Delete permanently", () => Delete(true), "Shift+Del"));
         }
 
         if (CopyTarget is { } into && any) change.Add(new PaletteCommand($"Copy into {into.Name}", CopyToTarget, "Alt+C"));
 
         IReadOnlyList<PaletteCommand> copy = single ? _host.CopyPathItems(targets[0].FullPath) : [];
-        List<PaletteCommand> view =
+        var find = new List<PaletteCommand>();
+        if (_active.IsNameFind) find.AddRange(NameFindCommands());
+        if (list.IsSearching && list.Current is { IsFolder: true } && !list.CurrentIsHeader)
+        {
+            find.Add(new PaletteCommand("Hide folder from the search", list.HideCurrent, "^D"));
+        }
+
+        return Groups(open, change, copy, find);
+    }
+
+    private List<PaletteCommand> NewCommands()
+    {
+        var commands = new List<PaletteCommand> { new("New file…", () => NewItem(FileButton), "^N") };
+        if (!IsTemporary) commands.Add(new("New folder…", () => NewItem(FolderButton), "^Shift+N"));
+        commands.Add(new("New scratchpad…", NewScratchpad));
+        return commands;
+    }
+
+    private PaletteCommand GoToFolderCommand() => new("Go to folder…", _active.FocusPath, "Alt+D / ^L");
+
+    private PaletteCommand[] FindByCommands() =>
+    [
+        new("Find by name", ShowFind, "^F"),
+        new("Find in files", ShowContentFind, "Alt+F"),
+    ];
+
+    // The sort menu is left out during a search, whose rows are not sorted.
+    private IEnumerable<PaletteCommand> SortCommands() => _active.List.IsSearching
+        ? []
+        : [new PaletteCommand("Sort by…", () => ChooseColumnMenu(FileListColumnMenu.Sort), "Alt+S")];
+
+    private IEnumerable<PaletteCommand> SplitCommands()
+    {
+        if (IsTemporary)
+        {
+            yield return new PaletteCommand("Move to tab", () => _host.NewBrowserTab(this), "^T");
+            yield break;
+        }
+
+        yield return _panes.Count > 1 ? new PaletteCommand("Close this side", ToggleSplit, "F6") : new PaletteCommand("Split", ToggleSplit, "F6");
+        yield return new PaletteCommand("New browser tab", () => _host.NewBrowserTab(this), "⇧F6");
+    }
+
+    private IEnumerable<PaletteCommand> OtherSideCommands()
+    {
+        if (Other is not { } other) return [];
+        return [new PaletteCommand("Other side to this folder", () => other.List.Open(_active.Folder))];
+    }
+
+    private PaletteCommand[] TerminalCommands()
+    {
+        string folder = _active.List.Folder;
+        return
         [
-            new("Path", _active.FocusPath, "Alt+D / ^L"),
-            new("Find", ShowFind, "^F"),
-            new("Find in files", ShowContentFind, "Alt+F"),
-            // The sort menu is left out during a search, whose rows are not sorted.
-            .. list.IsSearching ? Array.Empty<PaletteCommand>() : [new PaletteCommand("Sort by…", () => ChooseColumnMenu(FileListColumnMenu.Sort), "Alt+S")],
+            new("Open shell here", () => _host.RunTerminalAction(TerminalAction.OpenShell, folder)),
+            new("Run command…", () => _host.RunTerminalAction(TerminalAction.RunCommand, folder)),
+        ];
+    }
+
+    // Expanding and collapsing all the rows of a find. Alt+0 does the one of the two that it would do now, so only that one has its key.
+    private static IEnumerable<PaletteCommand> FoldCommands(FileListView list)
+    {
+        if (!list.IsSearching || !list.CanCollapseAll) yield break;
+        yield return new PaletteCommand("Expand all", list.ExpandAll, list.IsAnyCollapsed ? "Alt+0" : string.Empty);
+        yield return new PaletteCommand("Collapse all", list.CollapseAll, list.IsAnyCollapsed ? string.Empty : "Alt+0");
+    }
+
+    // Going to the folders that the find has searched.
+    private static IEnumerable<PaletteCommand> ScopeCommands(FileListView list)
+    {
+        if (list.CanScopeBack) yield return new PaletteCommand("Search the previous folder", list.ScopeBack, "Alt+←");
+        if (list.CanScopeForward) yield return new PaletteCommand("Search the next folder", list.ScopeForward, "Alt+→");
+    }
+
+    private IReadOnlyList<PaletteCommand>[] FolderGroups()
+    {
+        FileListView list = _active.List;
+        PaletteCommand[] find = [GoToFolderCommand(), .. FindByCommands(), .. FoldCommands(list), .. ScopeCommands(list)];
+        PaletteCommand[] view = [.. SortCommands(), new("File types…", ChooseFileType), new("Column formats…", ChooseFormats), new("Refresh", RefreshActive, "F5")];
+        PaletteCommand[] split = [.. SplitCommands(), .. OtherSideCommands()];
+
+        // A find has more commands, so two groups are joined there, and the menu still fits 80 by 24.
+        return list.IsSearching
+            ? Groups(NewCommands(), find, [.. view, .. split], TerminalCommands())
+            : Groups(NewCommands(), find, view, split, TerminalCommands());
+    }
+
+    private void ShowItemMenu(System.Drawing.Point point)
+    {
+        if (_active.IsPreviewing)
+        {
+            ShowPreviewMenu(_active);
+            return;
+        }
+
+        IReadOnlyList<PaletteCommand>[] groups = ItemGroups();
+        if (groups.Length == 0) _host.ShowInfo("No item here. ⇧F10 shows the folder's commands.");
+        else ShowMenu(PointAnchor(point), groups);
+    }
+
+    private void ShowFolderMenu(System.Drawing.Point point) => ShowMenu(PointAnchor(point), FolderGroups());
+
+    private static System.Drawing.Rectangle PointAnchor(System.Drawing.Point point) => new(point, new System.Drawing.Size(1, 1));
+
+    // Where the folder menu opens for its key: at the top of the list's rows.
+    private static System.Drawing.Point FolderMenuPoint(FileListView list) => list.ViewportToScreen(new System.Drawing.Point(2, 1));
+
+    // At the pointer of a right-click, or else, for the key, at the top of the preview.
+    private void ShowPreviewMenu(BrowserPane pane, System.Drawing.Point? at = null)
+    {
+        pane.Preview.FocusedPart.SetFocus();
+        MakeActive(pane);
+        ShowMenu(PointAnchor(at ?? pane.Preview.ViewportToScreen(new System.Drawing.Point(2, 0))), PreviewGroups());
+    }
+
+    private void ShowCommandPalette() => ShowPalette(_active.IsPreviewing ? PreviewPalette() : ListPalette());
+
+    // Every command of the list: those of the menus, and the keys that no menu has.
+    private IReadOnlyList<PaletteCommand> ListPalette()
+    {
+        FileListView list = _active.List;
+        var item = ItemGroups().SelectMany(group => group).ToList();
+        int delete = item.FindIndex(command => command.Name == "Delete");
+        if (delete >= 0) item.Insert(delete + 1, new PaletteCommand("Delete permanently", () => Delete(true), "Shift+Del"));
+        if (list.Current is not null && !list.CurrentIsHeader) item.Add(new PaletteCommand("Mark", () => list.NewKeyDownEvent(Key.Space), "Space"));
+        item.Add(new PaletteCommand("Item menu", Key.F10, "F10"));
+
+        var folder = new List<PaletteCommand>(NewCommands()) { GoToFolderCommand() };
+        if (!list.IsSearching)
+        {
+            folder.Add(new PaletteCommand("Parent folder", list.Up, "← / Alt+↑"));
+            folder.Add(new PaletteCommand("Back", list.Back, "Alt+←"));
+            if (list.CanGoForward) folder.Add(new PaletteCommand("Forward", list.Forward, "Alt+→"));
+        }
+
+        if (list.Entries.Count > 0) folder.Add(new PaletteCommand("Mark all", () => list.NewKeyDownEvent(Key.A.WithCtrl), "^A"));
+        folder.AddRange(OtherSideCommands());
+        folder.AddRange(TerminalCommands());
+        folder.AddRange(ScopeCommands(list));
+        folder.Add(new PaletteCommand("Folder menu", Key.F10.WithShift, "⇧F10"));
+
+        PaletteCommand[] view =
+        [
+            .. FindByCommands(),
+            .. SortCommands(),
             new("File types…", ChooseFileType),
             .. FormatCommands(),
             new("Refresh", RefreshActive, "F5"),
+            .. SplitCommands(),
+            .. FoldCommands(list),
         ];
-        if (IsTemporary) view.Add(new PaletteCommand("Move to tab", () => _host.NewBrowserTab(this), "^T"));
-        else
-        {
-            view.Add(_panes.Count > 1 ? new PaletteCommand("Close this side", ToggleSplit, "F6") : new PaletteCommand("Split", ToggleSplit, "F6"));
-            view.Add(new PaletteCommand("New browser tab", () => _host.NewBrowserTab(this), "⇧F6"));
-        }
-        if (list.IsSearching) view.AddRange(FindCommands(list));
-        if (Other is { } other) view.Add(new PaletteCommand("Other side to this folder", () => other.List.Open(_active.Folder)));
-        var terminal = new List<PaletteCommand>
-        {
-            new("Open shell here", () => _host.RunTerminalAction(TerminalAction.OpenShell, list.Folder)),
-            new("Run command…", () => _host.RunTerminalAction(TerminalAction.RunCommand, list.Folder)),
-        };
-        IReadOnlyList<PaletteCommand>[] found = _active.IsNameFind ? NameFindGroups() : [];
-        IReadOnlyList<PaletteCommand>[] groups = [open, change, copy, view, terminal, .. found];
-        return groups.Where(group => group.Count > 0).ToArray();
+        return [.. Under("Item", item), .. Under("Folder", folder), .. Under("View", view)];
     }
 
-    // The commands of a find session: hiding the folder under the cursor, going to the folders the search was in, and expanding or collapsing all the rows that
-    // can be. They are listed while it runs. Alt+0 does the one of the two that it would do now, so only that one has its key.
-    private static IEnumerable<PaletteCommand> FindCommands(FileListView list)
+    // The commands of a shown preview, in the groups of its menu. The keys are the preview's, and each command raises its key. The archive tab shows
+    // the same menu for its preview.
+    internal static IReadOnlyList<PaletteCommand>[] PreviewMenuGroups(FilePreview preview, IReadOnlyList<PaletteCommand> copy)
     {
-        if (list.Current is { IsFolder: true } && !list.CurrentIsHeader) yield return new PaletteCommand("Hide folder from the search", list.HideCurrent, "^D");
-        if (list.CanScopeBack) yield return new PaletteCommand("Search the previous folder", list.ScopeBack, "Alt+←");
-        if (list.CanScopeForward) yield return new PaletteCommand("Search the next folder", list.ScopeForward, "Alt+→");
-        if (list.CanCollapseAll)
-        {
-            yield return new PaletteCommand("Expand all", list.ExpandAll, list.IsAnyCollapsed ? "Alt+0" : string.Empty);
-            yield return new PaletteCommand("Collapse all", list.CollapseAll, list.IsAnyCollapsed ? string.Empty : "Alt+0");
-        }
-    }
-
-    private void ShowContextMenu(System.Drawing.Point point) =>
-        ShowMenu(new System.Drawing.Rectangle(point, new System.Drawing.Size(1, 1)), CommandGroups());
-
-    private void ShowCommandPalette()
-    {
-        IEnumerable<PaletteCommand> commands = CommandGroups().SelectMany(group => group);
-        if (!_active.IsPreviewing) commands = commands.Append(new PaletteCommand("Context menu", Key.F10, "F10"));
-        ShowPalette(commands.ToArray());
-    }
-
-    // The commands of a shown preview, and the copy items of its file. The keys are the preview's, and each command raises its key.
-    private IReadOnlyList<PaletteCommand>[] PreviewGroups()
-    {
-        bool cursor = _active.Preview.ShowsCursor;
-        var view = new List<PaletteCommand>
-        {
-            new("Find", FilePreview.FindKey, "^F"),
-            new("Go to line…", () => _active.Preview.GoToLine(), "^G"),
+        bool cursor = preview.ShowsCursor;
+        var open = new List<PaletteCommand> { new("Open", Key.Enter, "Enter") };
+        if (cursor) open.Add(new PaletteCommand("Copy", FilePreview.CopyKey, "^C"));
+        PaletteCommand[] view =
+        [
+            new("Find…", FilePreview.FindKey, "^F"),
+            new("Go to line…", () => preview.GoToLine(), "^G"),
             new("Find next", Key.F3, "F3"),
             new("Find previous", Key.F3.WithShift, "⇧F3"),
             new("Word wrap", Key.W.WithAlt, "Alt+W"),
             new(cursor ? "Hide cursor" : "Show cursor", FilePreview.CursorKey, "Space"),
-        };
-        if (cursor) view.Add(new PaletteCommand("Copy", FilePreview.CopyKey, "^C"));
-        view.Add(new PaletteCommand("Open", Key.Enter, "Enter"));
-        view.Add(new PaletteCommand("Close", Key.Esc, "Esc"));
-        view.Add(new PaletteCommand("Refresh", Key.F5, "F5"));
-        view.Add(new PaletteCommand("Path", Key.L.WithCtrl, "Alt+D / ^L"));
-        if (IsTemporary) view.Add(new PaletteCommand("Move to tab", () => _host.NewBrowserTab(this), "^T"));
-        IReadOnlyList<PaletteCommand> copy = _host.CopyPathItems(_active.PreviewPath!);
-        IReadOnlyList<PaletteCommand>[] groups = [view, copy];
-        return groups.Where(group => group.Count > 0).ToArray();
+        ];
+        PaletteCommand[] close = [new("Close", Key.Esc, "Esc"), new("Refresh", Key.F5, "F5")];
+        return Groups(open, view, copy, close);
+    }
+
+    private IReadOnlyList<PaletteCommand>[] PreviewGroups() =>
+        PreviewMenuGroups(_active.Preview, _host.CopyPathItems(_active.PreviewPath!));
+
+    // Every command of a preview: its menu, and the browser's keys that work while it shows.
+    private IReadOnlyList<PaletteCommand> PreviewPalette()
+    {
+        string file = _active.PreviewPath!;
+        IReadOnlyList<PaletteCommand>[] menu = PreviewGroups();
+        IReadOnlyList<PaletteCommand> copy = _host.CopyPathItems(file);
+        var names = copy.Select(command => command.Name).ToHashSet();
+        var commands = menu.SelectMany(group => group).ToList();
+        PaletteCommand[] item = [.. commands.Where(command => command.Name is "Open" or "Copy" || names.Contains(command.Name))];
+        PaletteCommand[] folder = [new("Go to folder…", Key.L.WithCtrl, "Alt+D / ^L"), .. TerminalCommands()];
+        PaletteCommand[] view =
+        [
+            .. commands.Where(command => command.Name is not ("Open" or "Copy") && !names.Contains(command.Name)),
+            .. SplitCommands(),
+            new("Preview menu", Key.F10, "F10"),
+        ];
+        return [.. Under("Item", item), .. Under("Folder", folder), .. Under("View", view)];
     }
 
     // The screen area where a menu for the cursor's entry opens: the cursor's row, or else a cell at the list's top when the row is not shown.
     private static System.Drawing.Rectangle CursorAnchor(FileListView list) =>
         list.CursorBounds ?? new System.Drawing.Rectangle(list.ViewportToScreen(new System.Drawing.Point(0, 1)), new System.Drawing.Size(1, 1));
 
-    // Open: a folder is entered, as Enter enters it; a file is opened. With several marked entries each file opens in order and the folders are skipped.
+    // Open: on the cursor's entry it does what Enter does on the row. One marked entry elsewhere is opened as Enter opens an entry of its kind. With
+    // several marked entries each file opens in order and the folders are skipped.
     private void OpenSelected()
     {
         FileListView list = _active.List;
         IReadOnlyList<FolderEntry> targets = list.Selected;
         if (targets.Count == 1)
         {
+            if (!list.CurrentIsHeader && list.Current is { } current && PathComparison.Comparer.Equals(current.FullPath, targets[0].FullPath))
+            {
+                list.ActivateCurrent();
+                return;
+            }
+
             FolderEntry entry = targets[0];
             if (!entry.IsFolder) OpenFromPane(_active, entry.FullPath);
             else if (_active.IsNameFind && list.SearchTerms.Length == 0) ShowRecentFolder(_active, entry.FullPath);
@@ -221,23 +357,26 @@ internal sealed partial class BrowserView
     // The name of a choice, with the dot of the current one, or a blank in its place, so that the names line up.
     private static string Marked(string name, bool current) => $"{(current ? "●" : " ")} {name}";
 
-    // The items of the format menus of the view group: Size and Date, and Mode where the Mode column is shown. They open the menu of the column.
-    private IReadOnlyList<PaletteCommand> FormatCommands()
+    // The palette's entries of the format menus: Size and Date, and Mode where the Mode column is shown. They open the menu of the column.
+    private IReadOnlyList<PaletteCommand> FormatCommands(string suffix = " format…")
     {
         var commands = new List<PaletteCommand>
         {
-            new("Size format…", () => ChooseColumnMenu(FileListColumnMenu.Size)),
-            new("Date format…", () => ChooseColumnMenu(FileListColumnMenu.Modified)),
+            new($"Size{suffix}", () => ChooseColumnMenu(FileListColumnMenu.Size)),
+            new($"Date{suffix}", () => ChooseColumnMenu(FileListColumnMenu.Modified)),
         };
         if (_columns.Any(column => column.Menu == FileListColumnMenu.Mode))
         {
-            commands.Add(new PaletteCommand("Mode format…", () => ChooseColumnMenu(FileListColumnMenu.Mode)));
+            commands.Add(new PaletteCommand($"Mode{suffix}", () => ChooseColumnMenu(FileListColumnMenu.Mode)));
         }
 
         return commands;
     }
 
-    // A column's menu from the view group or the key: under the column's header when it is shown, else under the status, as the file types are. The sort
+    // Column formats… of the folder menu: a small menu of the columns that have a format, under the status.
+    private void ChooseFormats() => ShowMenu(_active.StatusLabel.FrameToScreen(), [FormatCommands("…")]);
+
+    // A column's menu from a menu, the palette or the key: under the column's header when it is shown, else under the status, as the file types are. The sort
     // menu is under the Name header.
     private void ChooseColumnMenu(FileListColumnMenu menu) =>
         ShowColumnMenu(menu, _active.List.HeaderBounds(menu) ?? _active.StatusLabel.FrameToScreen());

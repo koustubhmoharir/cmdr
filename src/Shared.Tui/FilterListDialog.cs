@@ -16,6 +16,9 @@ public sealed record FilterRow(int Item, string Label)
     public (Terminal.Gui.Drawing.Color Text, Terminal.Gui.Drawing.Color Background)? Preview { get; init; }
 
     public bool IsContext { get; init; }
+
+    /// <summary>Whether the row is a section's heading: drawn dim, and never selected (its item is -1).</summary>
+    public bool IsHeading { get; init; }
     public Color? Foreground { get; init; }
     public string LineNumber { get; init; } = "";
 
@@ -141,7 +144,9 @@ public abstract class FilterListDialog : FilterDialogBase<int?>
         int selected = rowIndex ?? RowOf(item) ?? 0;
         if (item is null && rowIndex is null)
             while (selected + 1 < _rows.Count && _rows[selected].IsContext) selected++;
-        _list.SelectedItem = _rows.Count == 0 ? null : Math.Clamp(selected, 0, _rows.Count - 1);
+        selected = Math.Clamp(selected, 0, Math.Max(0, _rows.Count - 1));
+        while (_grouped && selected + 1 < _rows.Count && _rows[selected].Item < 0) selected++;
+        _list.SelectedItem = _rows.Count == 0 ? null : selected;
     }
 
     // The index of the row whose item is the given one, or null when there is none.
@@ -208,13 +213,25 @@ public abstract class FilterListDialog : FilterDialogBase<int?>
         int direction = key == Key.CursorUp || key == Key.PageUp || key == Key.End ? -1 : 1;
         int target = key == Key.Home ? 0 : key == Key.End ? _rows.Count - 1 :
             Math.Clamp(current + direction * (key == Key.PageUp || key == Key.PageDown ? Math.Max(1, _list.Viewport.Height) : 1), 0, _rows.Count - 1);
+        int start = target;
         while (target >= 0 && target < _rows.Count && _rows[target].Item < 0) target += direction;
-        if (target >= 0 && target < _rows.Count) _list.SelectedItem = target;
+        if (target < 0 || target >= _rows.Count)
+        {
+            // Past the first or the last command, at a heading: the nearest command the other way.
+            target = start;
+            while (target >= 0 && target < _rows.Count && _rows[target].Item < 0) target -= direction;
+        }
+
+        if (target < 0 || target >= _rows.Count) return true;
+        _list.SelectedItem = target;
+
+        // The heading above the first command is shown with it.
+        if (_rows.Take(target).All(row => row.Item < 0)) _list.Viewport = _list.Viewport with { Y = 0 };
         return true;
     }
 
     // The row as the list draws it: a blank column on each side of the label, or a separator continued to both borders.
-    private static string Padded(FilterRow row) => row.Item < 0 ? $"─{row.Label}─" : $" {row.Label} ";
+    private static string Padded(FilterRow row) => row.Item < 0 && !row.IsHeading ? $"─{row.Label}─" : $" {row.Label} ";
 
     private sealed class FilterSource(IReadOnlyList<FilterRow> rows)
         : ListWrapper<string>(new ObservableCollection<string>(rows.Select(Padded))), IListDataSource
@@ -222,6 +239,17 @@ public abstract class FilterListDialog : FilterDialogBase<int?>
         void IListDataSource.Render(ListView list, bool selected, int item, int col, int line, int width, int viewportX)
         {
             FilterRow row = rows[item];
+            if (row.IsHeading)
+            {
+                var before = list.GetCurrentAttribute();
+                list.Move(col, line);
+                list.SetAttribute(before with { Foreground = PickerColors.Directory, Style = TextStyle.Faint });
+                string text = TextWidth.Truncate($" {row.Label}", width);
+                list.AddStr(text + new string(' ', Math.Max(0, width - TextWidth.Columns(text))));
+                list.SetAttribute(before);
+                return;
+            }
+
             if (row.Item < 0 || viewportX != 0 || width <= SidePadding)
             {
                 base.Render(list, selected, item, col, line, width, viewportX);

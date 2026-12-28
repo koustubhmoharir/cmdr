@@ -129,6 +129,42 @@ public sealed class MenuKeysTests
         });
     }
 
+    [Fact]
+    public void The_workspace_menu_has_the_shell_commands_in_a_document_and_not_in_a_browser()
+    {
+        Run("a.txt", "one", (app, workspace) =>
+        {
+            string[] Tabs() => Assert.Single(Menus(app, () => app.Keyboard.RaiseKeyDownEvent(Key.T.WithAlt)));
+            static bool Has(string[] menu, string command) => menu.Any(row => row.Contains(command, StringComparison.Ordinal));
+
+            string[] document = Tabs();
+            Assert.True(Has(document, "Open shell here"));
+            Assert.True(Has(document, "Run command…"));
+
+            // The temporary browser, above the document.
+            app.Keyboard.RaiseKeyDownEvent(Key.O.WithCtrl);
+            app.LayoutAndDraw();
+            Assert.True(workspace.TemporaryBrowser!.HasFocus);
+            string[] temporary = Tabs();
+            Assert.False(Has(temporary, "Open shell here"));
+            Assert.False(Has(temporary, "Run command…"));
+            Assert.True(Has(temporary, "Quit"));
+
+            // A browser tab, and its Alt+T hint clicked.
+            workspace.Browse();
+            app.LayoutAndDraw();
+            string[] screen = Screen(app);
+            int row = Array.FindLastIndex(screen, line => line.Contains("^P Commands", StringComparison.Ordinal));
+            int column = screen[row].IndexOf("Alt+T Tabs", StringComparison.Ordinal);
+            Assert.True(column >= 0);
+            string[] browser = Assert.Single(Menus(app, () => app.Mouse.RaiseMouseEvent(
+                new Mouse { Flags = MouseFlags.LeftButtonClicked, ScreenPosition = new(column + 1, row) })));
+            Assert.True(Has(browser, "Find and recent files"));
+            Assert.False(Has(browser, "Open shell here"));
+            Assert.False(Has(browser, "Run command…"));
+        }, width: 120);
+    }
+
     // Runs open, and answers each palette that it leads to, in turn, with the given keys (Esc when there are none left). Returns the screen of
     // each, as it was when it opened.
     private static List<string[]> Menus(IApplication app, Action open, params Key[][] answers)
@@ -157,14 +193,14 @@ public sealed class MenuKeysTests
     }
 
     // A workspace over a new folder, showing the file of that name, or the browser when there is no name.
-    private static void Run(string? name, string text, Action<IApplication, Workspace> steps)
+    private static void Run(string? name, string text, Action<IApplication, Workspace> steps, int width = 100)
     {
         string folder = Directory.CreateTempSubdirectory("termex-keys-").FullName;
         try
         {
             using IApplication app = Application.Create();
             app.Init("ansi");
-            app.Driver!.SetScreenSize(100, 30);
+            app.Driver!.SetScreenSize(width, 30);
             using var workspace = new Workspace(app, [new MarkdownEditorFactory(), new TextEditorFactory()], folder, null);
             if (name is not null) File.WriteAllText(System.IO.Path.Combine(folder, name), text);
             UiScenario.Run(app, workspace, Steps);

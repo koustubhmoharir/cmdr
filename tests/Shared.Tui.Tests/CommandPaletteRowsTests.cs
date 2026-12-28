@@ -16,6 +16,25 @@ public sealed class CommandPaletteRowsTests
     private static readonly PaletteCommand[] Commands = [Next, Save, Previous, Zoom];
 
     [Fact]
+    public void Each_section_with_a_match_has_one_heading_before_its_commands()
+    {
+        PaletteCommand[] sectioned =
+        [
+            Next with { Section = "Item" }, Save with { Section = "Item" }, Previous with { Section = "View" }, Zoom with { Section = "View" },
+        ];
+
+        IReadOnlyList<FilterRow> all = CommandPaletteRows.Rows(sectioned, string.Empty, 30);
+        IReadOnlyList<FilterRow> some = CommandPaletteRows.Rows(sectioned, "find prev", 30);
+        IReadOnlyList<FilterRow> none = CommandPaletteRows.Rows(sectioned, "item", 30);
+
+        Assert.Equal([-1, 0, 1, -1, 2, 3], all.Select(row => row.Item));
+        Assert.Equal(["Item", "View"], all.Where(row => row.IsHeading).Select(row => row.Label));
+        Assert.Equal([-1, 2], some.Select(row => row.Item));
+        Assert.Equal("View", some[0].Label);
+        Assert.Empty(none);
+    }
+
+    [Fact]
     public void An_empty_filter_gives_every_command_in_order()
     {
         IReadOnlyList<FilterRow> rows = CommandPaletteRows.Rows(Commands, string.Empty, 30);

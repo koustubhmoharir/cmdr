@@ -191,6 +191,29 @@ public sealed partial class FileListView
         }
     }
 
+    /// <summary>
+    /// Whether Right would ask for a preview of the cursor's row now: a file in a listing, and in a find a line row, or a file row that has no rows
+    /// to expand. False on a header, on a folder, and while the list loads.
+    /// </summary>
+    public bool CanPreviewCurrent
+    {
+        get
+        {
+            if (IsLoading || _cursor < 0 || _cursor >= _shown.Length || Current is not { } entry || _shown[_cursor].IsHeader) return false;
+            if (!IsSearching) return !entry.IsFolder;
+            FindRow row = _shown[_cursor];
+            return row.Line is not null || (!FindRows.CanCollapse(row) && !entry.IsFolder);
+        }
+    }
+
+    /// <summary>Asks for the preview of the cursor's row, as Right does. Nothing happens when <see cref="CanPreviewCurrent"/> is false.</summary>
+    public void PreviewCurrent()
+    {
+        if (!CanPreviewCurrent) return;
+        if (IsSearching) RightInFind();
+        else PreviewRequested?.Invoke(Current!);
+    }
+
     // Whether the collapse and expand all may act: a find session that is not loading, and a list not disposed.
     private bool CanRunCollapseAll => !_disposed && IsSearching && !IsLoading;
 

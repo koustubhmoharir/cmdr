@@ -224,7 +224,7 @@ public sealed class ArchiveChangeTests
             // The next key takes the message away from the hints. On a deleted entry Del has nothing to do.
             Press(c, Key.CursorDown);
             foreach (string hint in new[] { "^Z Undo", "^S Save" }) Assert.Contains(hint, HintsOf(c, c.View.Hints));
-            Assert.DoesNotContain("Del Delete", HintsOf(c, c.View.Hints));
+            Assert.DoesNotContain(c.View.PaletteCommands(), command => command.Name == "Delete");
             Press(c, Key.CursorUp);
 
             Press(c, Key.Delete);
@@ -235,7 +235,7 @@ public sealed class ArchiveChangeTests
             Assert.False(c.Session.IsDirty);
             Assert.True(c.Session.Revision > revision);
             Assert.DoesNotContain("*", Lines(c)[0]);
-            Assert.Contains("Del Delete", HintsOf(c, c.View.Hints));
+            Assert.Contains(c.View.PaletteCommands(), command => command.Name == "Delete");
             Assert.DoesNotContain("^S Save", HintsOf(c, c.View.Hints));
             Press(c, Key.Y.WithCtrl);
             Assert.True(c.Session.IsDirty);
@@ -311,7 +311,7 @@ public sealed class ArchiveChangeTests
             foreach (bool tick in Wait(() => c.Session?.ArchiveView.List is not null, "The archive")) yield return tick;
             FocusArchive(c);
             Assert.Contains("read-only", c.View.StatusText);
-            Assert.DoesNotContain("Del Delete", HintsOf(c, c.View.Hints));
+            Assert.DoesNotContain(c.View.PaletteCommands(), command => command.Name == "Delete");
             string reason = c.View.Document!.ReadOnlyReason!;
             string start = reason[..40];
 
@@ -646,7 +646,8 @@ public sealed class ArchiveChangeTests
             }
 
             Press(c, Key.CursorDown);
-            foreach (string hint in new[] { "Del Delete", "^Z Undo", "^S Save" }) Assert.DoesNotContain(hint, HintsOf(c, c.View.Hints));
+            foreach (string hint in new[] { "^Z Undo", "^S Save" }) Assert.DoesNotContain(hint, HintsOf(c, c.View.Hints));
+            Assert.DoesNotContain(c.View.PaletteCommands(), command => command.Name == "Delete");
             Assert.Equal("None", Listed(c, "docs"));
             foreach (bool tick in Enter(c, "docs")) yield return tick;
             foreach (bool tick in Select(c, "a.txt")) yield return tick;
@@ -848,7 +849,8 @@ public sealed class ArchiveChangeTests
             Press(c, Key.F5);
             foreach (bool tick in Wait(() => DialogScope.Of(c.View)?.HasOpenDialog == true, "The dropped additions")) yield return tick;
 
-            Assert.Contains(Lines(c), line => line.Contains("is not added any more"));
+            // The dialog is open before its first draw.
+            foreach (bool tick in Wait(() => Lines(c).Any(line => line.Contains("is not added any more")), "The dialog's text")) yield return tick;
             Assert.True(Info(c, "changed on disk"), LastRow(c));
             Assert.False(c.Session!.IsDirty);
             Press(c, Key.Enter);

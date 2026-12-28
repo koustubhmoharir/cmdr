@@ -9,22 +9,19 @@ namespace Termex;
 /// </summary>
 internal sealed partial class BrowserView
 {
-    // The hints of the name find's field, at the left: the list is one Down away, and the find's own keys are the field's.
+    // The hints of the name find's field, at the left: the find's own keys.
     private static Hint[] NameFieldHints =>
     [
-        KeyHints.Bound(Key.CursorDown, "↓ List"),
         KeyHints.Bound(Key.B.WithCtrl, "^B Pin"),
         KeyHints.Bound(Key.D0.WithAlt, "Alt+0 Fold")
     ];
 
     // The hints of the name find's list, at the left. Each key does what it does in a listing, on any row, and the header rows refuse the file commands.
-    private static Hint[] NameListHintsFor(bool temporary) =>
+    private static Hint[] NameListHints =>
     [
-        KeyHints.Bound(Key.CursorLeft, "← → Tree"),
         KeyHints.Bound(Key.Space, "Space Mark"),
         KeyHints.Bound(Key.B.WithCtrl, "^B Pin"),
         KeyHints.Bound(Key.X.WithCtrl, "^X Unlist"),
-        .. (temporary ? Array.Empty<Hint>() : new[] { KeyHints.Bound(Key.Delete, "Del Delete") }),
         KeyHints.Bound(Key.D0.WithAlt, "Alt+0 Fold")
     ];
 
@@ -108,24 +105,19 @@ internal sealed partial class BrowserView
         pane.List.Open(folder);
     }
 
-    // The commands of the name find for the row under the cursor, after the browser's own: Pin or Unpin, Remove from recent files, and Show folder for a folder
-    // or a header. A header has no pin, and a row that is not a recent file has no removal. In an empty find Enter shows the folder, which the browser's own
-    // Open does for a folder row, so Show folder is only there for a header; with words Enter narrows the find, so Show folder has no key.
-    private IReadOnlyList<PaletteCommand>[] NameFindGroups()
+    // The item commands of the name find for the row under the cursor: Pin or Unpin, Remove from recent files, and Show folder for a folder or a header.
+    // A header has no pin, and a row that is not a recent file has no removal. In an empty find Enter shows the folder, which the item menu's own Open
+    // does for a folder row, so Show folder is only there for a header; with words Enter narrows the find, so Show folder has no key.
+    private IEnumerable<PaletteCommand> NameFindCommands()
     {
-        var pin = new List<PaletteCommand>();
-        if (_active.CanPinCursor) pin.Add(new PaletteCommand(_active.CursorPinned ? "Unpin" : "Pin", PinCursorOfActive, "^B"));
-        if (_active.CursorInRecent) pin.Add(new PaletteCommand("Remove from recent files", RemoveCursorOfActive, "^X"));
+        if (_active.CanPinCursor) yield return new PaletteCommand(_active.CursorPinned ? "Unpin" : "Pin", PinCursorOfActive, "^B");
+        if (_active.CursorInRecent) yield return new PaletteCommand("Remove from recent files", RemoveCursorOfActive, "^X");
 
-        var show = new List<PaletteCommand>();
         bool empty = _active.List.SearchTerms.Length == 0;
         if (_active.List.Current is { IsFolder: true } && (!empty || _active.List.CurrentIsHeader))
         {
-            show.Add(new PaletteCommand("Show folder", ShowCursorFolder, empty ? "Enter" : string.Empty));
+            yield return new PaletteCommand("Show folder", ShowCursorFolder, empty ? "Enter" : string.Empty);
         }
-
-        IReadOnlyList<PaletteCommand>[] groups = [pin, show];
-        return groups.Where(group => group.Count > 0).ToArray();
     }
 
     // Show folder for the cursor's folder row or header, from the menu: as Enter shows it.

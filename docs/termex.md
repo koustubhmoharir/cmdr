@@ -68,11 +68,13 @@ undo history, running actions, or temporary tabs such as Services, journal and R
 | Ctrl+F4 | Close the active tab. The last browser tab stays |
 | Ctrl+S | Save the active document |
 | Ctrl+P | Open the command palette |
-| F10 | Open the context menu of the item, or of the text at the caret |
+| F10 | Open the item menu of a browser or archive tab, the menu of a preview, or the context menu of the text at the caret |
+| Shift+F10 | Open the folder menu of a browser or archive tab |
 | Alt+T or the `termex ▾` title on the tab row | Open the workspace menu and searchable tab list |
 | Ctrl+Q | Quit |
 
-The menu lists the browser and the open documents, then Open file, Find and recent files, [Clean up disk](cleanup.md), the tab commands (including Copy file path), the terminal actions and Quit. The copy items are `Copy name`, `Copy relative path` (to the repository, or the current directory) and `Copy full path`. A copy goes to the terminal and to the clipboard, and the last row says what was copied until the next key or click. Tab labels
+The menu lists the browser and the open documents, then Open file, Find and recent files, [Clean up disk](cleanup.md), the tab commands (including Copy file path), the terminal actions and Quit. The terminal actions are left out while a
+browser tab or the temporary browser has the focus, since its folder menu has them. The copy items are `Copy name`, `Copy relative path` (to the repository, or the current directory) and `Copy full path`. A copy goes to the terminal and to the clipboard, and the last row says what was copied until the next key or click. Tab labels
 show `*` for unsaved changes. Switching tabs keeps each document's state. Closing dirty documents asks
 whether to save, discard or cancel. CSV formula columns exist only for the session, so closing or
 reloading a grid with populated formulas warns even after a save. See [CSV formulas](csvedit-formulas.md).
@@ -147,13 +149,14 @@ The temporary browser supports navigation, New file, New scratchpad and Open wit
 | Alt+S | Sort by: a menu of Name, Type, Size and Modified, with a dot at the column the list is sorted by. Choosing another column sorts by it, and choosing the current one reverses it. It does nothing during a search |
 | Right-click the Name header | The sort menu, as Alt+S. Not during a name find, whose rows are not sorted |
 | Right-click a Size, Modified or Mode header | The format of that column |
-| Right-click or F10 | Open the context menu for the selected item |
+| Right-click a row, or F10 or the Menu key | Open the item menu (see [Menus and hints](#menus-and-hints)) |
+| Right-click blank space, or Shift+F10 | Open the folder menu |
 | Ctrl+P | Open the browser command palette |
 | `Copy name`, `Copy relative path`, `Copy full path` (item menu, palette) | Copy a path of the entry under the cursor |
 | Esc | Close the innermost browser state, then dismiss a temporary browser. An idle permanent browser stays open |
 
 When entries are marked, commands act on the marked entries only. Marks end when you go to another folder or
-start a search. The menu also has Open with, New file, New folder, Sort by (outside a search), File types, the format items and the terminal actions. A typed path may be
+start a search. A typed path may be
 relative to the folder shown, or start with `~`. Deleting a link deletes only the link. Entries open in a tab,
 and folders that contain one, cannot be renamed, moved, deleted or overwritten. On a narrow terminal the columns at the right are
 left out. See [Workspace](#workspace) for the browser settings saved with `--restore`. Searches, marks and folder history
@@ -172,6 +175,56 @@ the cursor's row and on a marked row the extension is a block of its own colour,
 orange for the characters a find matched.
 
 Some terminals send Ctrl+Enter as Enter. There, use the right-click menu's Open with… instead.
+
+### Menus and hints
+
+Each command has one main menu, chosen by what it acts on. A right click on blank space changes neither the cursor nor the marks.
+
+**The item menu** (F10, the Menu key, or a right click on a row) has what acts on the entry under the cursor or on the marked ones:
+
+- Open, which does what Enter does on the row (on a matching line of Find in files it opens the file at that line), Open with…, and Preview
+  for a file that can be previewed there;
+- Copy…, Move… (Copy to other side and Move to other side in a split), Rename…, Extract… for an archive, and Delete;
+- the three copy path items;
+- in a find, Pin or Unpin, Remove from recent files, Show folder and Hide folder from the search, where they apply.
+
+A temporary browser has only what it offers for entries: Open, Open with…, Preview, Copy into an archive, and the copy path items. When there
+is no entry, as in an empty folder, F10 shows a message that names Shift+F10. Delete permanently is not in the menu: use Shift+Delete or the palette.
+
+**The folder menu** (Shift+F10, also from the location and the find fields, or a right click on blank space) has:
+
+- New file…, New folder… and New scratchpad…;
+- Go to folder…, Find by name and Find in files;
+- Sort by… (outside a search), File types…, Column formats… (a menu of Size…, Date… and Mode…) and Refresh;
+- Split or Close this side, New browser tab (Move to tab in a temporary browser), and Other side to this folder;
+- Open shell here and Run command…;
+- in a find, Expand all, Collapse all, Search the previous folder and Search the next folder, where they apply. They follow Find in files, and
+  the view commands and the split commands then share one group, so that the menu fits a terminal of 24 rows.
+
+**A preview** has its own menu on F10, and on a right click in it, where the menu opens at the pointer and the selection stays: Open, Copy
+(while the cursor shows), Find…, Go to line…, Find next, Find previous, Word wrap, Show or Hide cursor, the copy path items, Close and
+Refresh. It has no folder menu.
+
+**The palette** (Ctrl+P) lists every command, under the headings Item, Folder and View, including the ones that have only a key, such as Mark,
+Back, Parent folder and the two menus. Typing filters the commands, and a heading with no match is hidden.
+
+**The hints row** names actions at the left and, at the right, always the same keys: `F10 Item  ⇧F10 Folder  ^P Commands  Alt+T Tabs` (`F10 Menu`
+for a preview, which has no folder hint). Delete, Enter, Esc and the arrows have no hints.
+
+| What is shown | Left side |
+| --- | --- |
+| A folder | Alt+C Copy, Alt+M Move, ^R Rename, `^⇧L Servers (n)` while servers run, ^F Find, ^N New, Space Mark |
+| A temporary browser | F6 Editor, ^T Move to tab, Alt+C Copy into an archive where it is offered, then ^F Find, ^N New and Space Mark |
+| A preview | Space Cursor or Space Hide cursor, ^F Find, ^G Go to line, Alt+W Wrap, ^C Copy (with the cursor) |
+| The find by name | ^B Pin and Alt+0 Fold; in its list also Space Mark and ^X Unlist |
+| The field of Find in files | Alt+C Case, Alt+W Word, Alt+R Regex, Alt+I Ignored |
+| The results of Find in files | ^D Hide, Alt+← → Scope, Alt+0 Fold |
+| An archive tab | Alt+C Copy out, Alt+X Extract, ^S Save and ^Z Undo when they apply, ^F Find, Alt+S Sort |
+
+On a narrow row hints are left out, in this order of what stays: ^P, F10, Shift+F10, then the left hints from the first, with Alt+T after ^F Find
+and before ^N New (after the left hints where there is neither). The left side loses hints only from its end. In the field of Find in files,
+in a temporary browser above an archive and while servers run, the toggles of the field, Alt+C Copy into or the servers, with the hints before
+them, stay before Shift+F10.
 
 ### Several browser tabs
 
@@ -337,8 +390,8 @@ shown in pieces of at most 4,000 characters, and the status counts the lines of 
 
 ### Columns and formats
 
-The Size, Modified and Mode columns each have a format. Right-click the column's header, or choose Size format…,
-Date format… or Mode format… from the menu (Ctrl+P lists them too). The current choice has a dot.
+The Size, Modified and Mode columns each have a format. Right-click the column's header, choose Column formats… in the
+folder menu, or choose Size format…, Date format… or Mode format… in the palette. The current choice has a dot.
 
 - Size: Automatic, which picks the unit that keeps the number under 1,024, or a fixed unit: B, KB, MB or GB.
 - Modified: Automatic, one of the presets, or Custom…, which takes a .NET date format such as `dd.MM.yyyy HH:mm`.
@@ -465,6 +518,10 @@ such as a `.jar` or a `.docx`, choose **Archive** under Open with. Nothing is un
 | Ctrl+Z / Ctrl+Y | Undo / redo a change |
 | Ctrl+S | Save the changes into the archive |
 | F5 | Read the archive again |
+| F10 or right-click a row | The item menu: Open (as Enter; Open read-only for a file), Preview, Copy out… and Delete |
+| F10 or right-click in a preview | The preview's menu |
+| Shift+F10 or right-click blank space | The folder menu: Extract…, Undo, Redo, Save, Find, Sort by…, Column formats…, Refresh and Left-out entries… |
+| Ctrl+P | The palette, with every command under Item, Folder and View |
 | Ctrl+O | Show or close a directory browser above the archive. F6 changes sides |
 
 **Copy out and add.** With the directory browser open, Alt+C copies to the other side: from the archive to the browser's folder at once, or
