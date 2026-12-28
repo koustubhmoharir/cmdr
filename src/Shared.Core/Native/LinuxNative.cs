@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 
 namespace Shared.Core;
 
@@ -40,6 +41,25 @@ internal static partial class LinuxNative
     /// <returns>0 on success, -1 on failure (the error is available from <see cref="Marshal.GetLastPInvokeError"/>).</returns>
     [LibraryImport("libc", EntryPoint = "rename", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial int Rename(string oldPath, string newPath);
+
+    /// <summary>Gives a file a second name. A symbolic link is not followed.</summary>
+    /// <returns>0 on success, -1 on failure (the error is available from <see cref="Marshal.GetLastPInvokeError"/>).</returns>
+    [LibraryImport("libc", EntryPoint = "link", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int Link(string existingPath, string newPath);
+
+    /// <summary>
+    /// Opens a folder, never through a link, so that what is then done to the handle is done to that folder. Null when it cannot be
+    /// opened (the error is available from <see cref="Marshal.GetLastPInvokeError"/>).
+    /// </summary>
+    internal static SafeFileHandle? OpenFolderNoFollow(string path)
+    {
+        const int readOnlyCloseOnExec = 0x80000; // O_RDONLY | O_CLOEXEC
+
+        // O_DIRECTORY | O_NOFOLLOW, whose values depend on the CPU (see LinuxDirectory). Only x86-64 has been run here.
+        bool x86 = RuntimeInformation.ProcessArchitecture is Architecture.X64 or Architecture.X86;
+        int descriptor = Open(path, readOnlyCloseOnExec | (x86 ? 0x10000 | 0x20000 : 0x4000 | 0x8000));
+        return descriptor < 0 ? null : new SafeFileHandle(descriptor, ownsHandle: true);
+    }
 
     /// <summary>Changes the owner and group of a link itself, not its target.</summary>
     /// <returns>0 on success, -1 on failure (the error is available from <see cref="Marshal.GetLastPInvokeError"/>).</returns>
@@ -137,6 +157,10 @@ internal static partial class LinuxNative
         /// <summary>The modification time in seconds.</summary>
         [FieldOffset(112)]
         public long MtimeSec;
+
+        /// <summary>The modification time's nanoseconds.</summary>
+        [FieldOffset(120)]
+        public uint MtimeNsec;
 
         /// <summary>The birth time in seconds, when STATX_BTIME is in the mask.</summary>
         [FieldOffset(80)]

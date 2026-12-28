@@ -585,7 +585,14 @@ internal sealed partial class FileJobRun
         if (_batchHost is not null) return StartBatchFolder(source, target, stack, moving);
         List<string> names = ListNames(source);
         (UnixFileMode? mode, DateTime modified) = ReadFolderAttributes(source);
-        CreateFilledFolder(target, mode);
+        if (moving && OperatingSystem.IsLinux())
+        {
+            if (!TryCreateFolder(source, target, ref mode, moving)) return TakenAgain;
+        }
+        else
+        {
+            CreateFilledFolder(target, mode);
+        }
 
         stack.Push(new Frame(source, target, names, Created: true, Moving: moving, mode, modified, _errors.Count, _skipEvents));
         return new PlaceResult(target, false);
@@ -642,7 +649,14 @@ internal sealed partial class FileJobRun
         {
             if (OperatingSystem.IsLinux() && frame.Mode is { } mode)
             {
-                SetFolderMode(frame.Target, frame.Moving ? KeepForMove(frame.Source, frame.Target, folder: true) ?? mode : mode);
+                if (frame.Moving)
+                {
+                    FinishMovedFolder(frame.Source, frame.Target, mode);
+                }
+                else
+                {
+                    SetFolderMode(frame.Target, mode);
+                }
             }
 
             if (frame.Modified is { } modified)
@@ -802,7 +816,8 @@ internal sealed partial class FileJobRun
 
     /// <summary>
     /// Creates a folder that is about to be filled. It is created with the source's bits and write access for its owner, so that it is
-    /// never open to more users than the source is, and a read-only source folder can still receive its entries.
+    /// never open to more users than the source is, and a read-only source folder can still receive its entries. A move on Linux
+    /// creates it for its owner alone instead (see <see cref="PrepareMovedFolder"/>).
     /// </summary>
     private static void CreateFilledFolder(string folder, UnixFileMode? mode)
     {

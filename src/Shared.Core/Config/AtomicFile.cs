@@ -28,8 +28,15 @@ namespace Shared.Core;
 /// new file keeps what it inherits. When the ACL cannot be read or set, for a reason other than the file system having no ACLs, the
 /// destination is written in place instead. Other extended attributes (user, security and trusted) are copied as far as the system
 /// allows, except file capabilities, which a write drops too.</item>
-/// <item>A destination that has hard links is replaced like any other: the saved name becomes a file of its own, and the other names
-/// keep the old content.</item>
+/// <item>On Linux, a destination that has hard links is written in place, so that all its names show the new content. The content is
+/// first written completely to the temp file and flushed to disk, and then copied into the destination, so the writer runs once and a
+/// failure of it leaves the destination unchanged. When the copy fails, the temp file is kept, and the <see cref="IOException"/> says
+/// that the destination may be damaged and names the temp file. When the temp file cannot be created because the folder is not
+/// writable, the destination is written in place directly. A destination that cannot be opened for writing but may be replaced (a
+/// read-only file of this user in a writable folder) is replaced like any other, which ends the link: the other names keep the old
+/// content.</item>
+/// <item>On Windows and other systems, a destination that has hard links is replaced like any other: the saved name becomes a file of
+/// its own, and the other names keep the old content.</item>
 /// <item>The temp file is a hidden file with a short name of its own, so that a destination with the longest name can be saved.</item>
 /// <item>On Unix, when the temp file cannot be given the destination's owner or group (for example the user is not a member of the
 /// group), the destination is written in place instead.</item>
@@ -43,7 +50,8 @@ namespace Shared.Core;
 /// <item>An existing destination is overwritten in place instead (not atomic, but the file, its owner and its permissions stay as
 /// they are) when creating the temp file or replacing the destination is denied (a directory that is not writable, a sticky
 /// directory, a file system that refuses the chmod, or a Windows ACL that allows writing the file but not deleting it).</item>
-/// <item>The temp file is deleted on failure, if it can be. A failed delete does not hide the error that caused it.</item>
+/// <item>The temp file is deleted on failure, if it can be, except where it is kept as said above. A failed delete does not hide the
+/// error that caused it.</item>
 /// </list>
 /// </summary>
 public static class AtomicFile
@@ -79,7 +87,8 @@ public static class AtomicFile
     /// Every rule of <see cref="Write(string, ReadOnlySpan{byte})"/> applies.
     /// The stream is the temp file (or, in the in-place fallback, the destination itself), so <paramref name="write"/> must not read the destination:
     /// it would see a partly written file in the fallback. When <paramref name="write"/> throws, the temp file is deleted and the destination is
-    /// unchanged, except in the in-place fallback, which is not atomic (as documented for in-place writes).
+    /// unchanged, except in the in-place fallback, which is not atomic (as documented for in-place writes). A destination with hard
+    /// links is unchanged too, unless its folder is not writable.
     /// </summary>
     /// <exception cref="IOException">The path is a dangling symbolic link or a link loop, or the file cannot be written or replaced.</exception>
     /// <exception cref="UnauthorizedAccessException">The file cannot be written.</exception>
@@ -144,6 +153,11 @@ public static class AtomicFile
                 WriteInPlace(destination, write);
             }
 
+            return;
+        }
+
+        if (FileIdentity.TryReadLinkState(destination) is { Links: > 1 } && TryWriteLinked(destination, write))
+        {
             return;
         }
 
@@ -326,7 +340,15 @@ public static class AtomicFile
     private static void WriteInPlace(string destination, Action<Stream> write)
     {
         UnixFileMode? ownedMode = OperatingSystem.IsWindows() ? null : ModeIfOwned(destination);
-        using var stream = new FileStream(destination, FileMode.Open, FileAccess.Write, FileShare.Read);
+        using FileStream stream = OpenInPlace(destination);
+        WriteOpen(stream, write, ownedMode);
+    }
+
+    private static FileStream OpenInPlace(string destination) => new(destination, FileMode.Open, FileAccess.Write, FileShare.Read);
+
+    /// <summary>Writes the open destination for <see cref="WriteInPlace"/>.</summary>
+    private static void WriteOpen(FileStream stream, Action<Stream> write, UnixFileMode? ownedMode)
+    {
         WriteContent(stream, write);
         stream.SetLength(stream.Position);
 
@@ -345,6 +367,90 @@ public static class AtomicFile
         }
 
         stream.Flush(flushToDisk: true);
+    }
+
+    /// <summary>A test hook: called when the copy into a destination with hard links has written its first bytes.</summary>
+    internal static readonly AsyncLocal<Action?> LinkedCopyStarted = new();
+
+    private const int ETxtBusy = 26;
+
+    /// <summary>
+    /// Saves a destination that has hard links: in place, so that the names stay one file, but only from a complete copy of the new
+    /// content on the disk. Returns false, having done nothing, when the destination cannot be opened for writing, so that the caller
+    /// decides as for any file.
+    /// </summary>
+    [UnsupportedOSPlatform("windows")]
+    private static bool TryWriteLinked(string destination, Action<Stream> write)
+    {
+        try
+        {
+            VerifyWritable(destination);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException || ex is IOException { HResult: ETxtBusy })
+        {
+            return false;
+        }
+
+        string folder = Path.GetDirectoryName(destination)!;
+        FileStream content;
+        string tempPath;
+        try
+        {
+            content = CreateTempFile(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite, out tempPath, FileAccess.ReadWrite);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            WriteInPlace(destination, write); // the folder is not writable
+            return true;
+        }
+
+        bool keepTemp = false;
+        try
+        {
+            using (content)
+            {
+                UnixOwnership.GiveNewFileAway(content.SafeFileHandle, folder);
+                WriteContent(content, write);
+                content.Flush(flushToDisk: true);
+                FileJobRun.FlushFolder(folder); // the temp file's name too, before the destination changes
+                content.Position = 0;
+
+                UnixFileMode? ownedMode = ModeIfOwned(destination);
+                using FileStream stream = OpenInPlace(destination);
+                keepTemp = true;
+                try
+                {
+                    WriteOpen(stream, target => CopyInto(content, target), ownedMode);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    throw new IOException(
+                        $"The save to '{destination}' failed while it was being written, so the file may be damaged. The complete new content is kept in '{tempPath}'.",
+                        ex);
+                }
+
+                keepTemp = false;
+            }
+
+            return true;
+        }
+        finally
+        {
+            if (!keepTemp)
+            {
+                DeleteQuietly(tempPath);
+            }
+        }
+
+        static void CopyInto(Stream from, Stream to)
+        {
+            byte[] buffer = new byte[64 * 1024];
+            for (int read; (read = from.Read(buffer)) > 0;)
+            {
+                to.Write(buffer, 0, read);
+                LinkedCopyStarted.Value?.Invoke();
+            }
+        }
     }
 
     /// <summary>Writes the content to the stream with the caller's writer.</summary>
@@ -438,9 +544,9 @@ public static class AtomicFile
     /// Creates the temp file under a new name in <paramref name="folder"/>, trying another name when one is taken. On Unix, when a mode
     /// will be applied by the caller on the open handle, the file is created for its owner alone.
     /// </summary>
-    private static FileStream CreateTempFile(string folder, UnixFileMode? mode, out string tempPath)
+    private static FileStream CreateTempFile(string folder, UnixFileMode? mode, out string tempPath, FileAccess access = FileAccess.Write)
     {
-        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
+        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = access, Share = FileShare.None };
         if (!OperatingSystem.IsWindows() && mode is not null)
         {
             options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;

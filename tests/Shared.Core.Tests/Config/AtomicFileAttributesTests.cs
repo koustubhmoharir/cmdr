@@ -126,6 +126,143 @@ public class AtomicFileAttributesTests
     }
 
     [Fact]
+    public void Save_FileWithHardLinks_KeepsThem_AndWritesFromACompleteCopy()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+
+        using var dir = new TempDir();
+        string file = Linked(dir);
+        File.SetUnixFileMode(file, Rwx | UnixFileMode.SetUser | UnixFileMode.SetGroup);
+        string inode = FileIdentity.TryGet(file)!;
+        int runs = 0;
+
+        AtomicFile.WriteExact(file, stream =>
+        {
+            runs++;
+            Assert.Equal("old content", File.ReadAllText(file));
+            string temp = Directory.GetFiles(dir.Path, ".termex-*").Single();
+            Assert.Equal((int)Rw, Mode(temp));
+            stream.Write("new"u8);
+        });
+
+        Assert.Equal(1, runs);
+        Assert.Equal(inode, FileIdentity.TryGet(file));
+        Assert.Equal("new", File.ReadAllText(dir.File("second")));
+        Assert.Equal((int)(Rwx | UnixFileMode.SetUser | UnixFileMode.SetGroup), Mode(file));
+        Assert.Equal(["first", "second"], Names(dir));
+    }
+
+    [Fact]
+    public void Save_FileWithHardLinks_WhenTheWriterFails_LeavesItAsItWas()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+
+        using var dir = new TempDir();
+        string file = Linked(dir);
+
+        Assert.Throws<InvalidOperationException>(() => AtomicFile.WriteExact(file, stream =>
+        {
+            stream.Write("half"u8);
+            stream.Flush();
+            throw new InvalidOperationException();
+        }));
+
+        Assert.Equal("old content", File.ReadAllText(dir.File("second")));
+        Assert.Equal(["first", "second"], Names(dir));
+    }
+
+    [Fact]
+    public void Save_FileWithHardLinks_WhenTheCopyFails_KeepsTheNewContent()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+
+        using var dir = new TempDir();
+        string file = Linked(dir);
+
+        IOException error;
+        AtomicFile.LinkedCopyStarted.Value = () => throw new IOException("No space left.");
+        try
+        {
+            error = Assert.Throws<IOException>(() => AtomicFile.WriteExact(file, "new"u8));
+        }
+        finally
+        {
+            AtomicFile.LinkedCopyStarted.Value = null;
+        }
+
+        string temp = Directory.GetFiles(dir.Path, ".termex-*").Single();
+        Assert.Equal("new", File.ReadAllText(temp));
+        Assert.Contains($"'{temp}'", error.Message);
+        Assert.Contains("may be damaged", error.Message);
+    }
+
+    [Fact]
+    public void Save_FileWithHardLinks_WhenItCannotBeOpenedAfterAll_DeletesTheTempFile()
+    {
+        if (!OperatingSystem.IsLinux() || UnixOwnership.IsRoot) return;
+
+        using var dir = new TempDir();
+        string file = Linked(dir);
+
+        Assert.Throws<UnauthorizedAccessException>(() => AtomicFile.WriteExact(file, stream =>
+        {
+            File.SetUnixFileMode(file, UnixFileMode.UserRead);
+            stream.Write("new"u8);
+        }));
+
+        Assert.Equal("old content", File.ReadAllText(file));
+        Assert.Equal(["first", "second"], Names(dir));
+    }
+
+    [Fact]
+    public void Save_FileWithHardLinks_InAFolderThatCannotBeWritten_WritesInPlace()
+    {
+        if (!OperatingSystem.IsLinux() || UnixOwnership.IsRoot) return;
+
+        using var dir = new TempDir();
+        string file = Linked(dir);
+
+        File.SetUnixFileMode(dir.Path, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        try
+        {
+            AtomicFile.WriteExact(file, "new"u8);
+        }
+        finally
+        {
+            File.SetUnixFileMode(dir.Path, Rwx);
+        }
+
+        Assert.Equal("new", File.ReadAllText(dir.File("second")));
+    }
+
+    [Fact]
+    public void Save_ReadOnlyFileWithHardLinks_IsReplaced()
+    {
+        if (!OperatingSystem.IsLinux() || UnixOwnership.IsRoot) return;
+
+        using var dir = new TempDir();
+        string file = Linked(dir);
+        File.SetUnixFileMode(file, UnixFileMode.UserRead);
+
+        AtomicFile.WriteExact(file, "new"u8);
+
+        Assert.Equal("new", File.ReadAllText(file));
+        Assert.Equal("old content", File.ReadAllText(dir.File("second")));
+        Assert.Equal((int)UnixFileMode.UserRead, Mode(file));
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("linux")]
+    private static string Linked(TempDir dir)
+    {
+        File.WriteAllText(dir.File("first"), "old content");
+        Assert.Equal(0, LinuxNative.Link(dir.File("first"), dir.File("second")));
+        return dir.File("first");
+    }
+
+    private static string[] Names(TempDir dir) =>
+        Directory.GetFileSystemEntries(dir.Path).Select(p => Path.GetFileName(p)).Order(StringComparer.Ordinal).ToArray();
+
+    [Fact]
     public void Capabilities_AreNotCopied()
     {
         Assert.False(UnixAttributes.IsCopied("security.capability"));

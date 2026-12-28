@@ -398,7 +398,9 @@ A copy into the same folder gets a new name, such as `notes (2).txt`. A link is 
 modified time and, on Linux, the permissions, but not the owner or extended attributes. A move to another file
 system on Linux keeps the owner and group too, when the system allows it, and the ACLs and extended attributes.
 setuid, setgid and sticky stay only when owner and group did, except sticky on a folder. A folder copied into a
-setgid folder is setgid too, so new files in it still get the shared group. A cancelled or failed
+setgid folder is setgid too, so new files in it still get the shared group. In a move to another file system on Linux, a
+folder gets its group, permissions and ACLs before it is filled, and names of one file (hard links) that are moved
+together stay one file; a copy makes each a file of its own. A cancelled or failed
 move never loses a file: each is complete in the old place, the new place or both.
 
 Delete moves the marked entries, or the one under the cursor, to the Trash. A folder goes there as one item. The

@@ -233,24 +233,13 @@ internal sealed partial class FileJobRun
     {
         List<string> names = ListNames(source);
         (UnixFileMode? mode, DateTime modified) = ReadFolderAttributes(source);
-        string temp = Path.Join(Path.GetDirectoryName(target)!, ".termex-" + Guid.NewGuid().ToString("N") + ".tmp");
-        try
-        {
-            CreateFilledFolder(temp, mode);
-            RenameOutcome outcome = TryRename(temp, target, replace: false);
-            if (outcome == RenameOutcome.Taken) return TakenAgain;
-            if (outcome != RenameOutcome.Renamed) throw new IOException("The temporary folder could not be put in place.");
-            _newTrees.Add(source);
-            var frame = new Frame(source, target, names, Created: true, Moving: moving, mode, modified, _errors.Count, _skipEvents);
-            // Retain only the metadata needed at completion, not every filename in the tree.
-            _batchCreatedFolders.Add((_batchCurrent, frame with { Names = [] }, BatchIdentity(target)));
-            stack.Push(frame);
-            return new PlaceResult(target, false);
-        }
-        finally
-        {
-            if (Directory.Exists(temp)) Directory.Delete(temp, recursive: false);
-        }
+        if (!TryCreateFolder(source, target, ref mode, moving)) return TakenAgain;
+        _newTrees.Add(source);
+        var frame = new Frame(source, target, names, Created: true, Moving: moving, mode, modified, _errors.Count, _skipEvents);
+        // Retain only the metadata needed at completion, not every filename in the tree.
+        _batchCreatedFolders.Add((_batchCurrent, frame with { Names = [] }, BatchIdentity(target)));
+        stack.Push(frame);
+        return new PlaceResult(target, false);
     }
 
     private string? BatchPlace(string source, string target, Stack<Frame> stack, bool topLevel)

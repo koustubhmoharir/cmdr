@@ -154,7 +154,7 @@ check them before saving.
 **Saving**
 1. The new archive is written in the temporary folder. A tar.gz is compressed as it is written, so the progress is that of the compression.
 2. It is read back and compared with what the tab shows: names, kinds and sizes.
-3. It replaces the archive with `AtomicFile`, as the editors save: written beside it, then swapped, keeping owner, mode and links.
+3. It replaces the archive with `AtomicFile`, as the editors save: written beside it, then swapped, keeping owner, mode and links. An archive with hard links is written in place, from a complete copy beside it.
 
 - **zip:** the local header, data and data descriptor of an unchanged entry are copied as they are, and so is its record in the central directory,
   with the new offset. Names, comments, extra fields and compression methods stay as they were.

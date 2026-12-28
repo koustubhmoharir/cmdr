@@ -65,6 +65,56 @@ public static class FileIdentity
         }
     }
 
+    /// <summary>
+    /// A file as its hard links are judged: which file it is (the birth time is 0 where the file system reports none), its length and
+    /// modified time, and the number of names it has.
+    /// </summary>
+    internal readonly record struct LinkState(FileKey Key, ulong Length, long ModifiedSeconds, uint ModifiedNanoseconds, uint Links)
+    {
+        /// <summary>Whether both are one file with the same length and modified time, however many names it has.</summary>
+        public bool SameContent(LinkState other) =>
+            Key == other.Key && Length == other.Length && ModifiedSeconds == other.ModifiedSeconds && ModifiedNanoseconds == other.ModifiedNanoseconds;
+    }
+
+    /// <summary>The device, inode and birth time of a file.</summary>
+    internal readonly record struct FileKey(uint DeviceMajor, uint DeviceMinor, ulong Inode, long BornSeconds, uint BornNanoseconds);
+
+    /// <summary>
+    /// The <see cref="LinkState"/> of a regular file, not following a link. Null for anything else, where it cannot be read, and on
+    /// other systems than Linux.
+    /// </summary>
+    internal static LinkState? TryReadLinkState(string path)
+    {
+        const int atSymlinkNofollow = 0x100;
+        const uint typeLinksModifiedInodeSize = 0x1 | 0x4 | 0x40 | 0x100 | 0x200;
+        if (!OperatingSystem.IsLinux())
+        {
+            return null;
+        }
+
+        LinuxNative.StatxBuffer buffer;
+        try
+        {
+            if (LinuxNative.Statx(AtFdcwd, path, atSymlinkNofollow, typeLinksModifiedInodeSize | StatxBtime, out buffer) != 0)
+            {
+                return null;
+            }
+        }
+        catch (EntryPointNotFoundException)
+        {
+            return null;
+        }
+
+        if ((buffer.Mask & typeLinksModifiedInodeSize) != typeLinksModifiedInodeSize || (buffer.Mode & SIfmt) != SIfreg)
+        {
+            return null;
+        }
+
+        bool born = (buffer.Mask & StatxBtime) == StatxBtime;
+        var key = new FileKey(buffer.DevMajor, buffer.DevMinor, buffer.Ino, born ? buffer.BtimeSec : 0, born ? buffer.BtimeNsec : 0);
+        return new LinkState(key, buffer.Size, buffer.MtimeSec, buffer.MtimeNsec, buffer.Nlink);
+    }
+
     // Any failure of statx (including its absence from the C library) means no identity. The mask check matters: a file system that
     // does not provide inode numbers reports zero for them, and every file on it would then look like the same file.
     [UnsupportedOSPlatform("windows")]

@@ -80,6 +80,125 @@ public class FileJobMetadataTests
         Assert.Equal(primary, Gid(shm.At("dst/tree/f")));
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void MovedFolder_HasTheSourcesGroupAndMode_WhileFilled_AndAfterACancel(bool batch, bool cancel)
+    {
+        if (!OperatingSystem.IsLinux() || OtherGroup() is not uint group) return;
+        using var shm = OtherDevice.Create();
+        if (shm is null) return;
+
+        using var work = new Work();
+        Files.Write(work.At("tree/a"), "a");
+        Files.Write(work.At("tree/b"), "b");
+        SetGroup(work.At("tree"), group);
+        File.SetUnixFileMode(work.At("tree"), Rwx | UnixFileMode.GroupRead | UnixFileMode.GroupExecute);
+        Directory.CreateDirectory(shm.At("dst"));
+        using var stop = new CancellationTokenSource();
+        var seen = new List<(uint Group, int Mode)>();
+        var progress = new FileJobProgress
+        {
+            OnCurrent = path =>
+            {
+                if (path != work.At("tree/b")) return;
+                seen.Add((Gid(shm.At("dst/tree")), Mode(shm.At("dst/tree"))));
+                if (cancel) stop.Cancel();
+            },
+        };
+
+        FileJobResult result = Job.Move([work.At("tree")], shm.At("dst"), batch ? new BatchHost() : null, progress, stop.Token);
+
+        Assert.Empty(result.Errors);
+        Assert.Equal([(group, Octal("750"))], seen);
+        Assert.Equal(cancel, result.Cancelled);
+        Assert.Equal(group, Gid(shm.At("dst/tree")));
+        Assert.Equal(Octal("750"), Mode(shm.At("dst/tree")));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MovedFolder_ThatItsOwnerCannotWrite_IsFilled_AndEndsAsTheSource(bool batch)
+    {
+        if (!Files.CanTestPermissions) return;
+        using var shm = OtherDevice.Create();
+        if (shm is null) return;
+
+        using var work = new Work();
+        Files.Write(work.At("tree/f"), "f");
+        File.SetUnixFileMode(work.At("tree"), UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        Directory.CreateDirectory(shm.At("dst"));
+        var seen = new List<int>();
+        var progress = new FileJobProgress
+        {
+            OnCurrent = path =>
+            {
+                if (path == work.At("tree/f")) seen.Add(Mode(shm.At("dst/tree")));
+            },
+        };
+
+        Job.Move([work.At("tree")], shm.At("dst"), batch ? new BatchHost() : null, progress);
+
+        Assert.Equal([(int)Rwx], seen);
+        Assert.Equal("f", Files.Read(shm.At("dst/tree/f")));
+        Assert.Equal(Octal("500"), Mode(shm.At("dst/tree")));
+        File.SetUnixFileMode(shm.At("dst/tree"), Rwx);
+    }
+
+    // The folder has its group, setgid and default ACL before its children are created, which must not show on them.
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void MovedFolder_ChildrenGetNothingFromIt_ButKeepTheSetgidOfTheDestination(bool batch, bool sharedDestination)
+    {
+        if (!OperatingSystem.IsLinux() || OtherGroup() is not uint group) return;
+        using var shm = OtherDevice.Create();
+        if (shm is null) return;
+
+        using var work = new Work();
+        Files.Write(work.At("tree/plain/inner/f"), "f");
+        Files.Write(work.At("tree/f"), "f");
+        UnixFileMode open = Rwx | UnixFileMode.GroupRead | UnixFileMode.GroupExecute;
+        File.SetUnixFileMode(work.At("tree/plain"), open);
+        File.SetUnixFileMode(work.At("tree/plain/inner"), open);
+        uint primary = LinuxNative.GetEffectiveGroupId();
+        SetGroup(work.At("tree"), group);
+        File.SetUnixFileMode(work.At("tree"), open | UnixFileMode.SetGroup);
+        Set(work.At("tree"), UnixAttributes.DefaultAcl, Acl(7, group: 5, mask: 7, other: 0));
+        Directory.CreateDirectory(shm.At("dst"));
+        if (sharedDestination) File.SetUnixFileMode(shm.At("dst"), Rwx | UnixFileMode.SetGroup);
+        int shared = sharedDestination ? (int)UnixFileMode.SetGroup : 0;
+
+        FileJobResult result = Job.Move([work.At("tree")], shm.At("dst"), batch ? new BatchHost() : null);
+
+        Assert.Empty(result.Errors);
+        Assert.Equal((int)(open | UnixFileMode.SetGroup), Mode(shm.At("dst/tree")));
+        foreach (string folder in new[] { "dst/tree/plain", "dst/tree/plain/inner" })
+        {
+            Assert.Equal(primary, Gid(shm.At(folder)));
+            Assert.Equal((int)open | shared, Mode(shm.At(folder)));
+            Assert.Null(Get(shm.At(folder), UnixAttributes.AccessAcl));
+            Assert.Null(Get(shm.At(folder), UnixAttributes.DefaultAcl));
+        }
+
+        Assert.Equal(primary, Gid(shm.At("dst/tree/f")));
+        Assert.Null(Get(shm.At("dst/tree/f"), UnixAttributes.AccessAcl));
+        Assert.Null(Get(shm.At("dst/tree/plain/inner/f"), UnixAttributes.AccessAcl));
+    }
+
+    [Fact]
+    public void OwnerWaits_OnlyWhereRootMovesAnotherUsersFolder()
+    {
+        Assert.True(FileJobRun.OwnerWaits(euid: 0, sourceUid: 1000));
+        Assert.False(FileJobRun.OwnerWaits(euid: 0, sourceUid: 0));
+        Assert.False(FileJobRun.OwnerWaits(euid: 1000, sourceUid: 1001));
+    }
+
     [Fact]
     public void MovedMode_KeepsSpecialBitsOnlyForTheSameOwners_AndAFoldersSticky()
     {

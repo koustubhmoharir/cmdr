@@ -23,7 +23,8 @@ internal sealed partial class FileJobRun
     /// <summary>
     /// Writes a copy of <paramref name="source"/> to a new temp file in the target's folder, then renames it to <paramref name="target"/>.
     /// Returns true when the name was taken meanwhile, with nothing written to the target. The temp file is deleted on any failure or
-    /// cancellation, so the target never shows a partial file.
+    /// cancellation, so the target never shows a partial file. A move of a file whose other name it has already copied makes the temp
+    /// file a hard link to that copy instead (see <see cref="TryLinkMoved"/>).
     /// </summary>
     private bool CopyToTarget(string source, EntryKind kind, string target, bool replace)
     {
@@ -35,7 +36,14 @@ internal sealed partial class FileJobRun
         (long? Size, DateTime? Modified) originalDetails = DetailsOf(target, originalKind);
         try
         {
-            WriteTemp(source, kind, temp, folder);
+            FileIdentity.LinkState? moved = Moving && kind == EntryKind.File ? FileIdentity.TryReadLinkState(source) : null;
+            bool linked = moved is { } other && TryLinkMoved(other, temp);
+            if (!linked)
+            {
+                WriteTemp(source, kind, temp, folder);
+            }
+
+            FileIdentity.LinkState? written = moved is null ? null : FileIdentity.TryReadLinkState(temp);
             if (replace && _batchHost is not null &&
                 (FileEntry.Kind(target) != originalKind || BatchIdentity(target) != originalIdentity || DetailsOf(target, originalKind) != originalDetails || _host.Guard("overwrite", target) is not null))
                 return true;
@@ -51,10 +59,21 @@ internal sealed partial class FileJobRun
             }
 
             placed = true;
+            if (linked)
+            {
+                // A rename onto another name of the same file does nothing and leaves the temp name.
+                DeleteQuietly(temp);
+            }
+
             if (Moving)
             {
                 // Before the source is deleted: the new name must be on the disk, not only the content.
                 FlushFolder(folder);
+            }
+
+            if (moved is { } from && written is { } state)
+            {
+                _movedLinks.Record(from, new MovedLinks.Placed(target, state));
             }
 
             return false;
@@ -141,18 +160,19 @@ internal sealed partial class FileJobRun
 
     /// <summary>
     /// Gives the target of a move to another file system what a rename would have kept, as mv does: owner and group when the system
-    /// allows, then the ACLs and other extended attributes, as far as they can be copied.
+    /// allows, then the ACLs and other extended attributes, as far as they can be copied. With <paramref name="ownerLater"/> only the
+    /// group is given, and the owner stays.
     /// </summary>
     /// <returns>The mode to set on the target, or null when the owners cannot be read.</returns>
     [SupportedOSPlatform("linux")]
-    private static UnixFileMode? KeepForMove(UnixAttributes.Node source, UnixAttributes.Node target, bool folder)
+    private static UnixFileMode? KeepForMove(UnixAttributes.Node source, UnixAttributes.Node target, bool folder, bool ownerLater = false)
     {
         if (ReadOwnership(source) is not { } from)
         {
             return null;
         }
 
-        UnixOwnership.KeepOwner(target, from.Uid, from.Gid);
+        UnixOwnership.KeepOwner(target, ownerLater ? uint.MaxValue : from.Uid, from.Gid);
         UnixAttributes.CopyOthers(source, target);
         UnixAttributes.TryCopyAcl(source, target);
         if (folder)
@@ -212,7 +232,7 @@ internal sealed partial class FileJobRun
     internal static readonly AsyncLocal<Action<string>?> FolderFlushed = new();
 
     /// <summary>Writes a folder's entries to the disk, best effort: some file systems cannot flush a folder. Linux only.</summary>
-    private static void FlushFolder(string folder)
+    internal static void FlushFolder(string folder)
     {
         if (!OperatingSystem.IsLinux())
         {
