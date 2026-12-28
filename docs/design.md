@@ -459,8 +459,9 @@ acting, or captures a snapshot and acts only on that.
   text's style; the option toggle that is on keeps black on bright cyan, which is not a match colour. A move to a match that was off
   the screen shows its row in the middle of the rows (the grids through `GridPosition.RequestCentredRow`, the text areas through
   `TextArea.CenterCaretRow`), while a match already on the screen does not scroll.
-- **Current-line mark**: `CurrentLineMark` in Shared.Tui is the bright yellow `▌` in the blank column of a gutter, on the caret's row. `TextArea`
-  draws it in a view over the last column of its gutter (the padding's), and `LineNumberGutter` draws it in its gap when given the row. The
+- **Current-line mark**: `CurrentLineMark` in Shared.Tui is the bright yellow `▌` in the blank column of a gutter, on the caret's row: the one after the
+  line numbers when they show, else the fold gutter's. `TextArea` draws it in a view over that column of its gutter (the padding's), and
+  `LineNumberGutter` draws it in its gap when given the row; mdedit's rendered view draws it itself only while that gutter is hidden. The
   mark view passes the mouse to the gutter under it, so the clicks and the wheel reach the gutter as before.
 - **Search**: `SearchPattern` compiles the bar's query (literal text is escaped; whole word wraps the pattern in
   `(?<!\w)(?:…)(?!\w)` rather than `\b`, so punctuation at the ends works). Literal text has no match timeout (it cannot

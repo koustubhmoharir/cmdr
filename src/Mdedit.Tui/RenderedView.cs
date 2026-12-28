@@ -181,6 +181,26 @@ internal sealed partial class RenderedView : View
     /// </summary>
     public bool HasCursor => _cell >= 0;
 
+    /// <summary>
+    /// Whether the view draws the current-line mark in its fold gutter. The owner turns it off while a line-number gutter beside the view draws the
+    /// mark at <see cref="MarkedRow"/>.
+    /// </summary>
+    public bool MarksCursorRow
+    {
+        get;
+        set
+        {
+            if (field != value)
+            {
+                field = value;
+                SetNeedsDraw();
+            }
+        }
+    } = true;
+
+    /// <summary>The row of the view that gets the current-line mark, which may be outside the viewport, or null when there is no cursor.</summary>
+    public int? MarkedRow => HasCursor ? CursorRow : null;
+
     /// <summary>The absolute source offset of the cursor's cell, or 0 when there is no cursor.</summary>
     public int CursorOffset => _offset;
 
@@ -321,8 +341,9 @@ internal sealed partial class RenderedView : View
         int y = 0;
         for (; y < height; y++)
         {
-            // The row the cursor is on gets the current-line mark, in the blank column of its fold gutter (see DrawLine).
-            bool marked = HasCursor && y == CursorRow;
+            // The row the cursor is on gets the current-line mark, in the blank column of its fold gutter (see DrawLine), unless the line
+            // numbers beside the view have it.
+            bool marked = MarksCursorRow && y == MarkedRow;
             if (HasVirtualLine && y == VirtualRow)
             {
                 DrawVirtualLine(y, width, normal, marked);

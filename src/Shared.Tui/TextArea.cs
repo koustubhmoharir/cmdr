@@ -124,11 +124,11 @@ public class TextArea : Terminal.Gui.Editor.Editor
         WrapWordMove(Command.WordLeftExtend, forward: false);
         WrapWordMove(Command.WordRightExtend, forward: true);
 
-        // The mark sits in the last column of the padding, which is the gutter's blank column when the gutter shows. Its X follows the
+        // The mark sits in the blank column after the line numbers, or in the fold gutter's when there are no numbers. Its X follows the
         // padding's width, so it moves when the gutter widens; the editor adds the gutter only with its options, so the mark is hidden until then.
         _gutterMark = new GutterMark(() => CaretVisibleRow - Viewport.Y, ForwardToGutter)
         {
-            X = Pos.Func(_ => Padding.Thickness.Left - 1),
+            X = Pos.Func(_ => MarkColumn),
             Y = 0,
             Height = Dim.Fill(),
             Visible = false,
@@ -409,16 +409,26 @@ public class TextArea : Terminal.Gui.Editor.Editor
         return base.OnDrawingContent(context);
     }
 
+    // The columns of the editor's fold gutter, which is to the right of the line numbers: the glyph and a blank.
+    private const int FoldColumns = 2;
+
     /// <summary>
-    /// Passes a mouse event on the caret's row mark to the gutter's view in that column: the rightmost visible view of the gutter, which is the
-    /// fold gutter when there is one and the line numbers otherwise. Those views read the row of the event, so the position is passed as it is.
+    /// The column of the caret's row mark in the padding: the blank one that ends the line numbers, or the last one of the gutter when there are no
+    /// numbers.
+    /// </summary>
+    private int MarkColumn =>
+        Padding.Thickness.Left - 1 - (GutterOptions.HasFlag(GutterOptions.LineNumbers | GutterOptions.Folding) ? FoldColumns : 0);
+
+    /// <summary>
+    /// Passes a mouse event on the caret's row mark to the gutter's view in that column: the line numbers when they show, and the fold gutter
+    /// otherwise. Those views read the row of the event, so the position is passed as it is.
     /// </summary>
     /// <param name="mouse">The mouse event.</param>
     /// <returns>Whether the gutter's view handled the event; false when there is no gutter.</returns>
     private bool ForwardToGutter(Mouse mouse)
     {
         View? target = Padding.GetOrCreateView().SubViews.OfType<Gutter>().FirstOrDefault()?.SubViews
-            .Where(view => view.Visible)
+            .Where(view => view.Visible && view.Frame.X <= MarkColumn)
             .MaxBy(view => view.Frame.X);
         return target?.RaiseMouseEvent(mouse) ?? false;
     }

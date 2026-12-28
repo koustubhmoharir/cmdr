@@ -257,7 +257,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
         _outline = Outline.Of(document);
         // The line-number gutter is at the left of the view, and the view starts after it (zero columns while the gutter is hidden).
         // The numbers are drawn as the folds' glyphs are, which is the dim style of the view.
-        _gutter = new LineNumberGutter(SourceLineOfRow, normal => MdColors.For(new CellStyle(StyleRole.FoldGlyph), normal)) { X = 0, Y = 0, Height = Dim.Fill() };
+        _gutter = new LineNumberGutter(SourceLineOfRow, normal => MdColors.For(new CellStyle(StyleRole.FoldGlyph), normal), cursorRow: () => _view?.MarkedRow) { X = 0, Y = 0, Height = Dim.Fill() };
         _view = new RenderedView(document, new AnchorOffsetTracker(_editor.Buffer)) { IsAsciidoc = IsAsciidoc, X = Pos.Right(_gutter), Y = 0, Width = Dim.Fill(), Height = Dim.Fill() };
         // The document area is the rows above the search bar (or the message line), and has no border. It can hold the focus, as the frame did:
         // a view cannot be focused while its parent cannot, and the view and the editor are focused through it. It is a tab group, so Tab moves
@@ -998,6 +998,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
     private void ApplyLineNumbers()
     {
         _editor.ShowLineNumbers = _display.LineNumbers;
+        _view.MarksCursorRow = !_display.LineNumbers; // the gutter has the mark when it shows
         if (_display.LineNumbers)
         {
             _gutter.Show(_editor.Buffer.LineCount);

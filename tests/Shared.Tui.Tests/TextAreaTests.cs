@@ -1000,7 +1000,7 @@ public sealed class TextAreaTests
     }
 
     [Fact]
-    public void The_caret_row_is_marked_in_the_fold_gutter_with_line_numbers_and_folding_together()
+    public void The_caret_row_is_marked_after_the_number_with_line_numbers_and_folding_together()
     {
         using var f = new Fixture();
         List<TerminalScreen> screens = f.Run(() =>
@@ -1012,13 +1012,13 @@ public sealed class TextAreaTests
             f.Area.CaretOffset = f.Area.Text.Length;
         });
 
-        // Four columns of gutter: the number and its gap, then the fold's two columns. The mark is the fold's blank second column. The last
+        // Four columns of gutter: the number and its gap, then the fold's two columns. The mark is the number's gap. The last
         // line is inside the fold, so its fold column is the continuation bar.
         TerminalScreen screen = screens[^1];
         int row = screen.RowOf("end");
         Assert.Equal(4, f.Area.Padding.Thickness.Left);
-        Assert.Equal([(row, 3)], MarksOf(screen));
-        Assert.Equal("3 │▌end", screen.Text(row));
+        Assert.Equal([(row, 1)], MarksOf(screen));
+        Assert.Equal("3▌│ end", screen.Text(row));
     }
 
     [Fact]
@@ -1211,6 +1211,38 @@ public sealed class TextAreaTests
                 f.App.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonClicked, ScreenPosition = point });
             },
             () => Assert.Contains(manager!.AllFoldings, fold => fold.IsFolded));
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    [InlineData(2, true)]
+    [InlineData(3, true)]
+    public void With_numbers_and_folds_a_click_on_the_marked_column_selects_the_line_and_the_fold_columns_toggle_the_fold(int column, bool folds)
+    {
+        using var f = new Fixture();
+        FoldingManager? manager = null;
+        var point = new System.Drawing.Point(column, 0);
+        f.Run(
+            () =>
+            {
+                f.Area.SetFocus();
+                f.Area.Text = "head\nbody\nend";
+                manager = AddFold(f.Area, folded: false);
+                f.Area.GutterOptions = GutterOptions.LineNumbers | GutterOptions.Folding;
+                f.Area.CaretOffset = 0;
+            },
+            () =>
+            {
+                f.App.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonPressed, ScreenPosition = point });
+                f.App.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonReleased, ScreenPosition = point });
+                f.App.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonClicked, ScreenPosition = point });
+            },
+            () =>
+            {
+                Assert.Equal(folds, manager!.AllFoldings.Any(fold => fold.IsFolded));
+                Assert.Equal(!folds, f.Area.SelectedText.StartsWith("head", StringComparison.Ordinal));
+            });
     }
 
     /// <summary>The cells of the caret mark on a screen, as row and column: each cell that the glyph of <see cref="CurrentLineMark"/> is drawn in.</summary>

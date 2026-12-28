@@ -51,7 +51,7 @@ Alt+E Source  Alt+R Read  ^S Save  ^F Find  ^C Copy  Alt+Z Fold  ^O Browse  ^Q Q
   line numbers do. The tab shows ` *` while the text differs from the file as it was read.
 - **Line numbers** (on at the start): the source line of each row, in a dim column at the left. In view mode a row shows
   the number of the source line its text starts on, and only on the row where that line's display starts, so a wrapped
-  paragraph's later rows, blank rows between blocks and table borders have none. The row with the caret has a bright yellow bar (`▌`) in the blank column after the numbers. Alt+L hides or shows them in both modes,
+  paragraph's later rows, blank rows between blocks and table borders have none. The row with the caret has a bright yellow bar (`▌`) in the blank column after the numbers, or beside the fold marks when the numbers are hidden. Alt+L hides or shows them in both modes,
   for the rest of the session (the files opened later in other tabs included).
 - **Message line**: the path of the headings above the top line, on a darker band and starting with `§`. A message (such as
   `Copied text`) replaces it for a few seconds or until the next key.
@@ -325,7 +325,7 @@ own line ending (a CRLF file gets CRLF).
 - **One history.** Undo and redo in view mode (Ctrl+Z / Ctrl+Y) undo the same history, and the view is rendered again. The
   caret goes to where the change was: where the removed text was, or after the restored text.
 - **Mode and position.** ` [edit]` on the message line's right part, then the caret's `line:col` and the number of lines.
-- **Line numbers.** The editor's own line-number column, beside its fold column. The caret's row has the same yellow bar (`▌`) after the numbers.
+- **Line numbers.** The editor's own line-number column, beside its fold column. The caret's row has the same yellow bar (`▌`) after the numbers, before the fold column.
 - **Search.** The matches are the source text, markup included: `**b` finds the start of bold text. They follow the edits while
   the bar is open, and every match is drawn in cyan with the active one in bright yellow. A move to a match that is off the
   screen shows its line in the middle of the rows. The search text carries over when the mode changes, and the active match

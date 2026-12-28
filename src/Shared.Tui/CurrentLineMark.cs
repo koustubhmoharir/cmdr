@@ -4,8 +4,9 @@ using Attribute = Terminal.Gui.Drawing.Attribute;
 namespace Shared.Tui;
 
 /// <summary>
-/// The mark of the caret's row in a gutter: a bar in the blank column next to the text, so that the row the caret is on can be found
-/// without the text moving. Every gutter of the applications draws it with this glyph and colour.
+/// The mark of the caret's row in a gutter: a bar in the blank column after the line numbers, or in the fold gutter's when there are no
+/// numbers, so that the row the caret is on can be found without the text moving. Every gutter of the applications draws it with this glyph
+/// and colour.
 /// </summary>
 public static class CurrentLineMark
 {
