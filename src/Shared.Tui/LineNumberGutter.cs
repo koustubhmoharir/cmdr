@@ -21,8 +21,8 @@ namespace Shared.Tui;
 /// null. It never takes the focus. A mouse event goes to the owner's handler when it has one, and is otherwise taken with no effect.
 /// </para>
 /// <para>
-/// <b>The caret's row.</b> When the owner gives a function for the caret's row, that row gets the <see cref="CurrentLineMark"/> in the gap after the
-/// numbers, the last column, which is blank in every row. The function is read at each draw, so the owner redraws the gutter when the caret moves.
+/// <b>The caret's row.</b> When the owner gives a function for the caret's row, the columns of its number, without the gap, are drawn with
+/// <see cref="CurrentLineMark.Number"/>, also when the row shows no number. The function is read at each draw, so the owner redraws the gutter when the caret moves.
 /// </para>
 /// </remarks>
 public sealed class LineNumberGutter : View
@@ -54,7 +54,7 @@ public sealed class LineNumberGutter : View
     /// under the gutter is not clicked.
     /// </param>
     /// <param name="cursorRow">
-    /// The row of the view that holds the caret, which gets the <see cref="CurrentLineMark"/>, or null when no row is marked. Read at each draw.
+    /// The row of the view that holds the caret, which gets the background of <see cref="CurrentLineMark.Number"/>, or null when no row is marked. Read at each draw.
     /// A row outside the viewport marks nothing.
     /// </param>
     /// <exception cref="ArgumentNullException">An argument that is required is <c>null</c>.</exception>
@@ -125,26 +125,19 @@ public sealed class LineNumberGutter : View
             Move(0, y);
             SetAttribute(normal);
             AddStr(new string(' ', width));
-            if (NumberText(y) is { } text)
+            string? text = NumberText(y);
+            if (text is not null || y == cursor)
             {
                 Move(0, y);
-                SetAttribute(dim);
-                AddStr(text);
-            }
-
-            // The gap after the numbers is the last column, so the mark never covers a number.
-            if (y == cursor)
-            {
-                Move(width - 1, y);
-                SetAttribute(CurrentLineMark.Of(normal));
-                AddStr(CurrentLineMark.Glyph.ToString());
+                SetAttribute(y == cursor ? CurrentLineMark.Number : dim);
+                AddStr(text ?? new string(' ', _digits));
             }
         }
 
         return true;
     }
 
-    /// <summary>The text of a row's number, right-aligned in the digits and followed by the gap, or null when the row shows none.</summary>
+    /// <summary>The text of a row's number, right-aligned in the digits, or null when the row shows none.</summary>
     /// <param name="row">The row within the viewport.</param>
     private string? NumberText(int row)
     {
@@ -153,7 +146,7 @@ public sealed class LineNumberGutter : View
             return null;
         }
 
-        return line.ToString().PadLeft(_digits) + new string(' ', Gap);
+        return line.ToString().PadLeft(_digits);
     }
 
     /// <summary>

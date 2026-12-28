@@ -66,6 +66,9 @@ public class TextArea : Terminal.Gui.Editor.Editor
     // The mark of the caret's row in the gutter, a view in the padding that is kept above the gutter the editor adds (see SyncGutterMark).
     private readonly GutterMark _gutterMark;
 
+    // The editor's view of the line numbers whose caret row is coloured after it is drawn, or null before the first draw with numbers.
+    private View? _numbers;
+
     /// <summary>The viewport position requested for the next draw, or the current position.</summary>
     public (int Left, int Top) SavedViewport => _pendingViewport ?? (Viewport.X, Viewport.Y);
 
@@ -124,11 +127,11 @@ public class TextArea : Terminal.Gui.Editor.Editor
         WrapWordMove(Command.WordLeftExtend, forward: false);
         WrapWordMove(Command.WordRightExtend, forward: true);
 
-        // The mark sits in the blank column after the line numbers, or in the fold gutter's when there are no numbers. Its X follows the
+        // The mark sits in the last column of the padding, which is the gutter's blank column when the gutter shows. Its X follows the
         // padding's width, so it moves when the gutter widens; the editor adds the gutter only with its options, so the mark is hidden until then.
         _gutterMark = new GutterMark(() => CaretVisibleRow - Viewport.Y, ForwardToGutter)
         {
-            X = Pos.Func(_ => MarkColumn),
+            X = Pos.Func(_ => Padding.Thickness.Left - 1),
             Y = 0,
             Height = Dim.Fill(),
             Visible = false,
@@ -409,32 +412,23 @@ public class TextArea : Terminal.Gui.Editor.Editor
         return base.OnDrawingContent(context);
     }
 
-    // The columns of the editor's fold gutter, which is to the right of the line numbers: the glyph and a blank.
-    private const int FoldColumns = 2;
-
     /// <summary>
-    /// The column of the caret's row mark in the padding: the blank one that ends the line numbers, or the last one of the gutter when there are no
-    /// numbers.
-    /// </summary>
-    private int MarkColumn =>
-        Padding.Thickness.Left - 1 - (GutterOptions.HasFlag(GutterOptions.LineNumbers | GutterOptions.Folding) ? FoldColumns : 0);
-
-    /// <summary>
-    /// Passes a mouse event on the caret's row mark to the gutter's view in that column: the line numbers when they show, and the fold gutter
-    /// otherwise. Those views read the row of the event, so the position is passed as it is.
+    /// Passes a mouse event on the caret's row mark to the gutter's view in that column: the rightmost visible view of the gutter, which is the
+    /// fold gutter when there is one and the line numbers otherwise. Those views read the row of the event, so the position is passed as it is.
     /// </summary>
     /// <param name="mouse">The mouse event.</param>
     /// <returns>Whether the gutter's view handled the event; false when there is no gutter.</returns>
     private bool ForwardToGutter(Mouse mouse)
     {
         View? target = Padding.GetOrCreateView().SubViews.OfType<Gutter>().FirstOrDefault()?.SubViews
-            .Where(view => view.Visible && view.Frame.X <= MarkColumn)
+            .Where(view => view.Visible)
             .MaxBy(view => view.Frame.X);
         return target?.RaiseMouseEvent(mouse) ?? false;
     }
 
     /// <summary>
-    /// Keeps the caret's row mark right for this draw. The mark is shown while the editor has a gutter (a padding on the left), and it is kept
+    /// Keeps the caret's row mark right for this draw. The mark is shown while the editor has a gutter (a padding on the left)
+    /// without line numbers, whose own columns are coloured instead (see <see cref="MarkNumber"/>), and it is kept
     /// above the gutter, because the editor adds its gutter to the padding after the mark when the options change. The mark is redrawn at every
     /// draw of the box: the gutter redraws on each change of the text, and it would take the mark's cell with it. Changing the mark's visibility
     /// is guarded, so that only a change of the gutter makes one.
@@ -442,7 +436,13 @@ public class TextArea : Terminal.Gui.Editor.Editor
     private void SyncGutterMark()
     {
         GutterMark mark = _gutterMark;
-        bool shown = Padding.Thickness.Left > 0;
+        bool numbers = GutterOptions.HasFlag(GutterOptions.LineNumbers);
+        if (numbers)
+        {
+            SyncNumbers();
+        }
+
+        bool shown = Padding.Thickness.Left > 0 && !numbers;
         if (mark.Visible != shown)
         {
             mark.Visible = shown;
@@ -456,6 +456,61 @@ public class TextArea : Terminal.Gui.Editor.Editor
         }
 
         mark.SetNeedsDraw();
+    }
+
+    // Follows the editor's view of the line numbers, the leftmost of its gutter, and draws it again at every draw of the box, so that the row the
+    // caret has left loses its colour.
+    private void SyncNumbers()
+    {
+        View? numbers = Padding.GetOrCreateView().SubViews.OfType<Gutter>().FirstOrDefault()?.SubViews
+            .Where(view => view.Visible)
+            .MinBy(view => view.Frame.X);
+        if (!ReferenceEquals(numbers, _numbers))
+        {
+            if (_numbers is not null)
+            {
+                _numbers.DrawComplete -= MarkNumber;
+            }
+
+            _numbers = numbers;
+            if (numbers is not null)
+            {
+                numbers.DrawComplete += MarkNumber;
+            }
+        }
+
+        numbers?.SetNeedsDraw();
+    }
+
+    /// <summary>
+    /// Colours the number on the caret's row, right after the editor's own view has drawn it: the cells are drawn again as they are, with
+    /// <see cref="CurrentLineMark.Number"/>. The last column is the gap before the folds or the text, and keeps its background.
+    /// </summary>
+    private void MarkNumber(object? sender, DrawEventArgs e)
+    {
+        int row = CaretVisibleRow - Viewport.Y;
+        if (sender is not View numbers || !GutterOptions.HasFlag(GutterOptions.LineNumbers) || row < 0 || row >= numbers.Viewport.Height
+            || numbers.App?.Driver?.Contents is not { } cells)
+        {
+            return;
+        }
+
+        System.Drawing.Point start = numbers.ViewportToScreen(new System.Drawing.Point(0, row));
+        if (start.Y < 0 || start.Y >= cells.GetLength(0))
+        {
+            return;
+        }
+
+        numbers.SetAttribute(CurrentLineMark.Number);
+        for (int x = 0; x < numbers.Viewport.Width - 1; x++)
+        {
+            int column = start.X + x;
+            if (column >= 0 && column < cells.GetLength(1))
+            {
+                numbers.Move(x, row);
+                numbers.AddStr(cells[start.Y, column].Grapheme);
+            }
+        }
     }
 
     /// <summary>

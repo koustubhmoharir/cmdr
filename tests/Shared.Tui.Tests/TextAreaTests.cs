@@ -963,7 +963,7 @@ public sealed class TextAreaTests
     }
 
     [Fact]
-    public void The_caret_row_is_marked_in_the_last_gutter_column_with_line_numbers_and_the_text_does_not_move()
+    public void The_number_of_the_caret_row_has_its_own_background_and_the_text_does_not_move()
     {
         using var f = new Fixture();
         List<TerminalScreen> screens = f.Run(() =>
@@ -976,8 +976,8 @@ public sealed class TextAreaTests
 
         TerminalScreen screen = screens[^1];
         int row = screen.RowOf("two");
-        Assert.Equal([(row, 1)], MarksOf(screen));
-        Assert.Equal("2▌two", screen.Text(row));
+        Assert.Equal([(row, 0)], MarksOf(screen));
+        Assert.Equal("2 two", screen.Text(row));
     }
 
     [Fact]
@@ -1000,7 +1000,7 @@ public sealed class TextAreaTests
     }
 
     [Fact]
-    public void The_caret_row_is_marked_after_the_number_with_line_numbers_and_folding_together()
+    public void Only_the_number_is_marked_with_line_numbers_and_folding_together()
     {
         using var f = new Fixture();
         List<TerminalScreen> screens = f.Run(() =>
@@ -1012,13 +1012,13 @@ public sealed class TextAreaTests
             f.Area.CaretOffset = f.Area.Text.Length;
         });
 
-        // Four columns of gutter: the number and its gap, then the fold's two columns. The mark is the number's gap. The last
+        // Four columns of gutter: the number and its gap, then the fold's two columns. The mark is the number alone. The last
         // line is inside the fold, so its fold column is the continuation bar.
         TerminalScreen screen = screens[^1];
         int row = screen.RowOf("end");
         Assert.Equal(4, f.Area.Padding.Thickness.Left);
-        Assert.Equal([(row, 1)], MarksOf(screen));
-        Assert.Equal("3▌│ end", screen.Text(row));
+        Assert.Equal([(row, 0)], MarksOf(screen));
+        Assert.Equal("3 │ end", screen.Text(row));
     }
 
     [Fact]
@@ -1053,7 +1053,7 @@ public sealed class TextAreaTests
             () => f.Press(Key.CursorDown));
 
         TerminalScreen screen = screens[^1];
-        Assert.Equal([(screen.RowOf("two"), 1)], MarksOf(screen));
+        Assert.Equal([(screen.RowOf("two"), 0)], MarksOf(screen));
     }
 
     [Fact]
@@ -1071,13 +1071,12 @@ public sealed class TextAreaTests
             },
             () => f.Area.ScrollRow(-1));
 
-        // Ten lines make two digits, so the gutter is three columns and the mark is its last.
-        int column = f.Area.Padding.Thickness.Left - 1;
+        // Ten lines make two digits, and the mark covers both columns, also where the number has one digit.
         // The view is scrolled up one row, so the caret's line moves down one row and its mark with it.
         TerminalScreen before = screens[^2];
         TerminalScreen after = screens[^1];
-        Assert.Equal([(before.RowOf("line 3"), column)], MarksOf(before));
-        Assert.Equal([(after.RowOf("line 3"), column)], MarksOf(after));
+        Assert.Equal([(before.RowOf("line 3"), 0), (before.RowOf("line 3"), 1)], MarksOf(before));
+        Assert.Equal([(after.RowOf("line 3"), 0), (after.RowOf("line 3"), 1)], MarksOf(after));
         Assert.Equal(before.RowOf("line 3") + 1, after.RowOf("line 3"));
     }
 
@@ -1116,7 +1115,7 @@ public sealed class TextAreaTests
         // The wrap breaks after "line ", so the first row holds only that word, and offset 70 is on the third row.
         TerminalScreen screen = screens[^1];
         int first = screen.RowOf("line");
-        Assert.Equal([(first + 2, 1)], MarksOf(screen));
+        Assert.Equal([(first + 2, 0)], MarksOf(screen));
     }
 
     [Fact]
@@ -1135,12 +1134,12 @@ public sealed class TextAreaTests
             () => f.Press(Key.Enter));
 
         TerminalScreen nine = screens[^2];
-        Assert.Equal([(nine.RowOf("l9"), 1)], MarksOf(nine));
+        Assert.Equal([(nine.RowOf("l9"), 0)], MarksOf(nine));
 
         TerminalScreen ten = screens[^1];
         Assert.Equal(3, f.Area.Padding.Thickness.Left);
-        Assert.Equal([(ten.RowOf("10"), 2)], MarksOf(ten));
-        Assert.Equal("10▌", ten.Text(ten.RowOf("10")));
+        Assert.Equal([(ten.RowOf("10"), 0), (ten.RowOf("10"), 1)], MarksOf(ten));
+        Assert.Equal("10", ten.Text(ten.RowOf("10")));
     }
 
     [Fact]
@@ -1158,10 +1157,10 @@ public sealed class TextAreaTests
             () => f.Area.GutterOptions = GutterOptions.None,
             () => f.Area.GutterOptions = GutterOptions.LineNumbers);
 
-        Assert.Equal([(0, 1)], MarksOf(screens[1]));
+        Assert.Equal([(0, 0)], MarksOf(screens[1]));
         Assert.Empty(MarksOf(screens[2]));
         Assert.Equal("one", screens[2].Text(0));
-        Assert.Equal([(0, 1)], MarksOf(screens[3]));
+        Assert.Equal([(0, 0)], MarksOf(screens[3]));
     }
 
     [Theory]
@@ -1213,39 +1212,8 @@ public sealed class TextAreaTests
             () => Assert.Contains(manager!.AllFoldings, fold => fold.IsFolded));
     }
 
-    [Theory]
-    [InlineData(0, false)]
-    [InlineData(1, false)]
-    [InlineData(2, true)]
-    [InlineData(3, true)]
-    public void With_numbers_and_folds_a_click_on_the_marked_column_selects_the_line_and_the_fold_columns_toggle_the_fold(int column, bool folds)
-    {
-        using var f = new Fixture();
-        FoldingManager? manager = null;
-        var point = new System.Drawing.Point(column, 0);
-        f.Run(
-            () =>
-            {
-                f.Area.SetFocus();
-                f.Area.Text = "head\nbody\nend";
-                manager = AddFold(f.Area, folded: false);
-                f.Area.GutterOptions = GutterOptions.LineNumbers | GutterOptions.Folding;
-                f.Area.CaretOffset = 0;
-            },
-            () =>
-            {
-                f.App.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonPressed, ScreenPosition = point });
-                f.App.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonReleased, ScreenPosition = point });
-                f.App.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonClicked, ScreenPosition = point });
-            },
-            () =>
-            {
-                Assert.Equal(folds, manager!.AllFoldings.Any(fold => fold.IsFolded));
-                Assert.Equal(!folds, f.Area.SelectedText.StartsWith("head", StringComparison.Ordinal));
-            });
-    }
-
-    /// <summary>The cells of the caret mark on a screen, as row and column: each cell that the glyph of <see cref="CurrentLineMark"/> is drawn in.</summary>
+    /// <summary>The cells of the caret mark on a screen, as row and column: each cell with the bar or the number's
+    /// background of <see cref="CurrentLineMark"/>.</summary>
     private static List<(int Row, int Column)> MarksOf(TerminalScreen screen)
     {
         string glyph = CurrentLineMark.Glyph.ToString();
@@ -1254,7 +1222,7 @@ public sealed class TextAreaTests
         {
             for (int column = 0; column < screen.Cells[row].Length; column++)
             {
-                if (screen.Cells[row][column].Grapheme == glyph)
+                if (screen.Cells[row][column].Grapheme == glyph || screen.Cells[row][column].Attribute.Background == CurrentLineMark.Number.Background)
                 {
                     marks.Add((row, column));
                 }

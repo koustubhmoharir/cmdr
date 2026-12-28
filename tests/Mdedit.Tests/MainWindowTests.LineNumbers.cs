@@ -32,10 +32,10 @@ public sealed partial class MainWindowTests
         // The wrapped paragraph's continuation rows are blank. The fence header is the opening fence, line 8; the code lines are 9 and 10, and
         // the closing fence has no row. The table's borders have no source text, so they are blank; its header is line 13, its data row 15.
         Assert.Equal(
-            new[] { " 1▌", "   ", " 3 ", " 4 ", "   ", " 6 ", "   ", "   ", "   ", "   ", " 8 ", " 9 ", "10 ", "   ", "   ", "13 ", "   ", "15 ", "   " },
+            new[] { " 1 ", "   ", " 3 ", " 4 ", "   ", " 6 ", "   ", "   ", "   ", "   ", " 8 ", " 9 ", "10 ", "   ", "   ", "13 ", "   ", "15 ", "   " },
             GutterRows(screen, 3, 0, 18));
         // The body rows keep the view's own two-column fold gutter, so their text starts at column 3 + 2.
-        Assert.Equal(" 1▌▾ Guide", screen.Text(0));
+        Assert.Equal(" 1 ▾ Guide", screen.Text(0));
         Assert.Equal("  First line of the text second line", screen.Line(2).Substring(3).TrimEnd());
         Assert.Equal("of the text", screen.Line(3).Substring(5, 11));
     }
@@ -48,7 +48,7 @@ public sealed partial class MainWindowTests
 
         TerminalScreen screen = RunNumbered(file, 40, 12, new DisplayOptions()).Screens[0];
 
-        Assert.Equal("1▌▾ Install", screen.Text(0));
+        Assert.Equal("1 ▾ Install", screen.Text(0));
         Assert.Equal("3   Intro text.", screen.Text(2));
     }
 
@@ -67,7 +67,7 @@ public sealed partial class MainWindowTests
 
         TerminalScreen folded = screens[^1];
         // Linux is line 5 and stays numbered 5 when folded; the section's lines are hidden, so the next visible heading is Windows, line 10.
-        Assert.StartsWith(" 5▌", folded.Line(folded.RowOf("Linux")), StringComparison.Ordinal);
+        Assert.StartsWith(" 5 ", folded.Line(folded.RowOf("Linux")), StringComparison.Ordinal);
         Assert.StartsWith("10 ", folded.Line(folded.RowOf("Windows")), StringComparison.Ordinal);
         Assert.StartsWith(" 5 ", screens[0].Line(screens[0].RowOf("Linux")), StringComparison.Ordinal);
     }
@@ -85,12 +85,14 @@ public sealed partial class MainWindowTests
             (_, window) => window.View.NewKeyDownEvent(Key.CursorDown),
             (_, window) => window.View.NewKeyDownEvent(Key.CursorDown)).Screens;
 
-        // The heading, then both rows of the joined paragraph. The mark is in the numbers' gap, and the fold gutter has none.
+        // The heading, then both rows of the joined paragraph. The mark is the background of the number's two columns, and the
+        // fold gutter has none.
         int[] rows = [0, 2, 3];
         for (int i = 0; i < rows.Length; i++)
         {
-            Assert.Equal([rows[i]], Enumerable.Range(0, 30).Where(row => screens[i].Line(row).Contains('▌', StringComparison.Ordinal)));
-            Assert.Equal(2, screens[i].Line(rows[i]).IndexOf('▌', StringComparison.Ordinal));
+            Assert.Equal([(rows[i], 0), (rows[i], 1)], Enumerable.Range(0, 30).SelectMany(row => Enumerable.Range(0, 40).Select(column => (row, column)))
+                .Where(cell => screens[i].Cells[cell.row][cell.column].Attribute.Background == Shared.Tui.CurrentLineMark.Number.Background));
+            Assert.DoesNotContain(Enumerable.Range(0, 30), row => screens[i].Line(row).Contains('▌', StringComparison.Ordinal));
         }
     }
 
@@ -107,11 +109,11 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(MainWindow.LineNumbersKey),
             (_, window) => window.NewKeyDownEvent(MainWindow.LineNumbersKey)).Screens;
 
-        Assert.Equal(" 1▌▾ Guide", screens[0].Text(0));
+        Assert.Equal(" 1 ▾ Guide", screens[0].Text(0));
         // With the gutter hidden the view starts at column 0, so the heading and the paragraph are at the left edge.
         Assert.Equal("▾▌Guide", screens[1].Text(0));
         Assert.Equal("  First line of the text second line of", screens[1].Text(2));
-        Assert.Equal(" 1▌▾ Guide", screens[2].Text(0));
+        Assert.Equal(" 1 ▾ Guide", screens[2].Text(0));
     }
 
     [Fact]
@@ -139,11 +141,11 @@ public sealed partial class MainWindowTests
         Assert.Equal([GutterOptions.LineNumbers | GutterOptions.Folding, GutterOptions.Folding, GutterOptions.LineNumbers | GutterOptions.Folding], flags);
         // The editor's gutter shows the number of its line, then the fold glyph's column, and it is gone when Alt+L hides it. The
         // declined key typed nothing: the title has no star.
-        Assert.Equal(" 1▌▾ # Guide", screens[1].Text(0));
-        Assert.Equal(" 1▌▾ # Guide", screens[3].Text(0));
+        Assert.Equal(" 1 ▾ # Guide", screens[1].Text(0));
+        Assert.Equal(" 1 ▾ # Guide", screens[3].Text(0));
         Assert.Contains("[edit]", screens[4].Text(28), StringComparison.Ordinal);
         Assert.Equal("▾▌# Guide", screens[4].Text(0));
-        Assert.Equal(" 1▌▾ # Guide", screens[6].Text(0));
+        Assert.Equal(" 1 ▾ # Guide", screens[6].Text(0));
     }
 
     [Fact]
@@ -200,7 +202,7 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.Enter),
             (_, window) => window.NewKeyDownEvent(Key.E.WithAlt)).Screens;
 
-        Assert.Equal("1▌▾ Install", screens[0].Text(0));
+        Assert.Equal("1 ▾ Install", screens[0].Text(0));
         Assert.EndsWith("10 lines", screens[^1].Text(MessageRow), StringComparison.Ordinal);
         Assert.Equal(" 1 ▾ Install", screens[^1].Text(0));
     }
@@ -241,7 +243,7 @@ public sealed partial class MainWindowTests
 
         TerminalScreen screen = TerminalHarness.RunWindow(app, window, 40, 12, () => { })[^1];
 
-        Assert.Equal("1▌▾ Install", screen.Text(0));
+        Assert.Equal("1 ▾ Install", screen.Text(0));
     }
 
     // In edit mode the view keeps the document it last showed, and its gutter is still drawn when a reload has shortened the buffer.
@@ -263,7 +265,7 @@ public sealed partial class MainWindowTests
             },
             (_, window) => window.NewKeyDownEvent(Key.E.WithAlt)).Screens;
 
-        Assert.Equal("1▌▾ Short", screens[^1].Text(0));
+        Assert.Equal("1 ▾ Short", screens[^1].Text(0));
     }
 
     // The window of the line-number tests: the display choices the test gives, and the steps of the test.

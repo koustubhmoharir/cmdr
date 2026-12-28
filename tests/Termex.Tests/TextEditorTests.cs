@@ -539,14 +539,14 @@ public sealed class TextEditorTests
         OpenInWorkspace("one\ntwo\nthree", (app, session) =>
         {
             var view = Assert.IsType<TextEditorView>(session.View);
-            // The caret is on the first line, so its mark is in the gap after the number.
-            Assert.Matches(@"^\s*1▌one", RowText(app, view, 0));
+            // The caret is on the first line, whose number has the mark's background and no bar.
+            Assert.Matches(@"^\s*1 one", RowText(app, view, 0));
 
             app.Keyboard.RaiseKeyDownEvent(TextEditorView.LineNumbersKey);
             Assert.StartsWith("one", RowText(app, view, 0), StringComparison.Ordinal);
 
             app.Keyboard.RaiseKeyDownEvent(TextEditorView.LineNumbersKey);
-            Assert.Matches(@"^\s*1▌one", RowText(app, view, 0));
+            Assert.Matches(@"^\s*1 one", RowText(app, view, 0));
         });
     }
 
@@ -593,10 +593,10 @@ public sealed class TextEditorTests
                     Assert.StartsWith("gamma", RowText(app, secondView, 0), StringComparison.Ordinal);
 
                     app.Keyboard.RaiseKeyDownEvent(TextEditorView.LineNumbersKey);
-                    Assert.Matches(@"^\s*1▌gamma", RowText(app, secondView, 0));
+                    Assert.Matches(@"^\s*1 gamma", RowText(app, secondView, 0));
 
                     Assert.True(workspace.Open(first));
-                    Assert.Matches(@"^\s*1▌alpha", RowText(app, firstView, 0));
+                    Assert.Matches(@"^\s*1 alpha", RowText(app, firstView, 0));
                 }
                 catch (Exception ex) { error = ex; }
                 finally { app.RequestStop(workspace); }
