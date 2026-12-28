@@ -9,7 +9,7 @@ namespace Mdedit.Tui;
 /// <summary>
 /// The tables of the window, in view mode: F2 edits the cell at the caret in the <see cref="TableCellField"/>; Alt+Up and
 /// Alt+Down move the caret's row, Alt+Left and Alt+Right its column (outside a table Alt+Left is Back, see <see cref="HandleLinkKey"/>);
-/// Alt+T opens the table menu at the caret, and the right-click menu over a table has the same items. Edit mode has none of them.
+/// Ctrl+T opens the table menu at the caret, and the right-click menu over a table has the same items. Edit mode has none of them.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -27,7 +27,7 @@ namespace Mdedit.Tui;
 internal sealed partial class MainWindow
 {
     /// <summary>The key of the table menu.</summary>
-    internal static readonly Key TableMenuKey = Key.T.WithAlt;
+    internal static readonly Key TableMenuKey = Key.T.WithCtrl;
 
     /// <summary>The message of the table menu's key outside a table.</summary>
     internal const string NotInTable = "Not in a table";

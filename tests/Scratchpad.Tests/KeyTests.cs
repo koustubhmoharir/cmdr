@@ -482,6 +482,29 @@ public sealed class KeyTests
     }
 
     [Fact]
+    public void Ctrl_P_opens_the_palette_over_the_canvas_and_over_a_text_and_its_Copy_file_path_asks_the_host()
+    {
+        PadRig.Run(Three, Steps, width: 80);
+
+        static IEnumerable<bool> Steps(PadRig rig)
+        {
+            Key[] choose = [.. "Copy file path".Select(c => c == ' ' ? Key.Space : new Key(c)), Key.Enter];
+            rig.Menu(CommandPalette.OpenKey, choose);
+            Assert.Equal(1, rig.Host.FilePathCount);
+
+            // Inside a text block the palette opens too, and the removed keys do nothing.
+            rig.Press(Key.Enter);
+            rig.Menu(CommandPalette.OpenKey, choose);
+            Assert.Equal(2, rig.Host.FilePathCount);
+            string before = Text(rig);
+            rig.Press(Key.F1.WithShift, Key.F1.WithCtrl);
+            Assert.Equal(before, Text(rig));
+            Assert.Equal(2, rig.Host.FilePathCount);
+            yield break;
+        }
+    }
+
+    [Fact]
     public void Copy_cut_and_paste_go_through_the_clipboard_and_a_refused_paste_says_why()
     {
         PadRig.Run(Three, Steps, width: 80);

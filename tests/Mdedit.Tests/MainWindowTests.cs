@@ -154,9 +154,9 @@ public sealed partial class MainWindowTests : IDisposable
 
         TerminalScreen screen = Run(file, 40, 12).Screens[0];
 
-        // At 40 columns the palette's key and the quit key take 21 columns, and the gap two more, so the row is cut inside Read; the cut keeps its
+        // At 40 columns the palette's key and the quit key take 20 columns, and the gap two more, so the row is cut inside Read; the cut keeps its
         // first characters.
-        Assert.Equal(Status("Alt+E Source  Al…", "^F1 Commands  ^Q Quit"), screen.Text(11));
+        Assert.Equal(Status("Alt+E Source  Alt…", "^P Commands  ^Q Quit"), screen.Text(11));
     }
 
     [Theory]
@@ -284,8 +284,8 @@ public sealed partial class MainWindowTests : IDisposable
 
         TerminalScreen screen = Run(file, 80, 12).Screens[0];
 
-        // The palette's key and the quit key take 21 of the 80 columns, and the gap two, so the left part has 56: Fold is cut inside its name.
-        Assert.Equal("Alt+E Source  Alt+R Read  ^S Save  ^F Find  ^C Copy  Alt…  ^F1 Commands  ^Q Quit", screen.Text(11));
+        // The palette's key and the quit key take 20 of the 80 columns, and the gap two, so the left part has 58: Fold is cut inside its name.
+        Assert.Equal("Alt+E Source  Alt+R Read  ^S Save  ^F Find  ^C Copy  Alt+…  ^P Commands  ^Q Quit", screen.Text(11));
     }
 
     [Fact]

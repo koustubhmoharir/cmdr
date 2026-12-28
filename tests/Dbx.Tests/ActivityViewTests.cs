@@ -284,7 +284,7 @@ public sealed class ActivityViewTests : IDisposable
     // The step that opens the Sessions tab in the selected connection tab, from the Open list.
     private Action[] OpenActivityHere() =>
     [
-        () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ =>
+        () => PressAndPlay(Key.T.WithAlt, PlayerStep.On<QueryListDialog>(_ =>
         {
             Press(Key.CursorDown);
             Press(Key.Enter);

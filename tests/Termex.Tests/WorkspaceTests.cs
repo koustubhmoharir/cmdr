@@ -264,7 +264,7 @@ public sealed class WorkspaceTests
             int copy = items.FindIndex(item => item.Contains("Copy name"));
             int close = items.FindIndex(item => item.Contains("Close others"));
             Assert.InRange(copy, 0, close - 1);
-            Assert.DoesNotContain(items, item => item.Contains("File path"));
+            Assert.DoesNotContain(items, item => item.Contains("Copy file path"));
             Assert.Same(factory.Opened[1], workspace.Active);
             Assert.Single(written);
             Assert.StartsWith("Copied ", Row(app, 24).TrimStart());
@@ -275,7 +275,7 @@ public sealed class WorkspaceTests
     }
 
     [Fact]
-    public void Shift_F1_opens_only_the_copy_items_for_the_active_tab_and_a_close_progress_message_is_not_cleared_by_a_key()
+    public void Copy_file_path_of_the_menu_opens_only_the_copy_items_for_the_active_tab_and_a_close_progress_message_is_not_cleared_by_a_key()
     {
         using IApplication app = Application.Create();
         app.Init("ansi");
@@ -286,9 +286,18 @@ public sealed class WorkspaceTests
         workspace.WriteRaw = written.Add;
         var items = new List<string>();
         bool opened = false;
+        bool menu = false;
         app.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
         {
             if (opened || app.TopRunnableView is not CommandPaletteDialog) return true;
+            if (!menu)
+            {
+                // The workspace menu: its Copy file path… is chosen, which opens the file path menu.
+                menu = true;
+                foreach (char c in "Copy file") app.Keyboard.RaiseKeyDownEvent((Key)c);
+                app.Keyboard.RaiseKeyDownEvent(Key.Enter);
+                return true;
+            }
             opened = true;
             items.AddRange(Enumerable.Range(0, 25).Select(r => Row(app, r)));
             app.Keyboard.RaiseKeyDownEvent(Key.Enter);
@@ -299,6 +308,8 @@ public sealed class WorkspaceTests
             Assert.True(workspace.Open("first.test"));
             Assert.True(workspace.Open("second.test"));
             app.Keyboard.RaiseKeyDownEvent(Key.F1.WithShift);
+            Assert.False(menu);
+            app.Keyboard.RaiseKeyDownEvent(Key.T.WithAlt);
             Assert.True(opened);
             Assert.DoesNotContain(items, item => item.Contains("Close"));
             Assert.Contains(items, item => item.Contains("Copy name"));

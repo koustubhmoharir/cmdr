@@ -157,12 +157,12 @@ internal static class DbxHints
     /// <summary>The window's commands, in the order the hints row and the palette show them.</summary>
     public static IReadOnlyList<DbxCommand> Commands { get; } =
     [
-        new(DbxAction.ConnectionMenu, "Connection menu", Key.F10, "F10", null, _ => true),
-        new(DbxAction.Connections, "Connections", Key.O.WithCtrl, "^O", "^O Connections", _ => true),
+        new(DbxAction.ConnectionMenu, "Connection menu", Key.D.WithAlt, "Alt+D", null, _ => true),
+        new(DbxAction.Connections, "Connections", Key.O.WithCtrl, "^O", "^O Connect", _ => true),
         new(DbxAction.NewQuery, "New query", Key.N.WithCtrl, "^N", "^N New", state => state.Connection),
         new(DbxAction.CloseQuery, "Close tab", Key.F4.WithCtrl, "^F4", null, state => state.Tab),
         new(DbxAction.CloseConnection, "Close connection", Key.F4.WithCtrl.WithShift, "^Shift+F4", null, state => state.Connection),
-        new(DbxAction.OpenQuery, "Open…", Key.P.WithCtrl, "^P", "^P Open", state => state.Connection),
+        new(DbxAction.OpenQuery, "Open…", Key.T.WithAlt, "Alt+T", "Alt+T Open", state => state.Connection),
         new(DbxAction.Save, "Save query", Key.S.WithCtrl, "^S", "^S Save", state => state.Query && state.Savable),
         new(DbxAction.SaveAs, "Save as…", Key.S.WithAlt, "Alt+S", null, state => state.Query && state.HasText),
         new(DbxAction.PreviousQuery, "Previous tab", Key.PageUp.WithCtrl, "^PgUp", null, state => state.MoreTabs, Alternates: [PreviousQueryKey]),

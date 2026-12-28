@@ -124,7 +124,7 @@ Alt+E Source  Alt+R Read  ^S Save  ^F Find  ^C Copy  Alt+Z Fold  ^Q Quit
 | Tab / Shift+Tab | Next / previous link (in a table, the next / previous cell) |
 | Ctrl+Enter (or Ctrl+J), or Ctrl+click on a link | `#anchor`: scroll to the heading (the view does this). A relative path to a file: open it in mdedit, with the unsaved-changes flow; Alt+Left returns to the previous file and its scroll position. Anything else (http, mailto): copy the URL to the clipboard and say so; mdedit opens nothing outside itself. Enter is not a link key: it edits the text (M6b) |
 | Alt+O | Outline: a list of the headings, indented by level; Enter scrolls to the heading, typing filters. Alt+O in edit mode too |
-| Shift+F1 | File path menu (`Shared.Tui.FilePathMenu`, a context menu under the file name with the items `Copy name`, `Copy relative path` and `Copy full path` for the paths from `FilePaths.Describe` (the relative path is relative to the outermost git repository, or to the current directory when the file is inside it, and is left out when it is the name; the full path is absolute, with `/`)). Enter copies the chosen path (OSC 52 and the application clipboard) and says `Copied …`. Also a left click on the clickable part of the title (the name, its ` *` and the `▾` glyph; `TitleBar.SetTitle(clickable, rest)`). In edit mode too: the editor does not bind Shift+F1, so it reaches the window |
+| `Copy file path…` | File path menu (`Shared.Tui.FilePathMenu`, a context menu under the file name with the items `Copy name`, `Copy relative path` and `Copy full path` for the paths from `FilePaths.Describe` (the relative path is relative to the outermost git repository, or to the current directory when the file is inside it, and is left out when it is the name; the full path is absolute, with `/`)). Enter copies the chosen path (OSC 52 and the application clipboard) and says `Copied …`. Also `Copy file path…` in the palette and the context menu, and a left click on the clickable part of the title (the name, its ` *` and the `▾` glyph; `TitleBar.SetTitle(clickable, rest)`). |
 | Ctrl+F; F3/Shift+F3 | Find in the rendered text (SearchBar); the match is selected and scrolled into view, or shown in the middle of the rows when it was off the screen |
 | Ctrl+C / Alt+C | Copy the selection as plain text / as Markdown (see Copy); with no selection, the block under the cursor. The text also goes to the application clipboard when there is one |
 | Ctrl+X / Ctrl+V | Cut the selection (copied as Markdown, then deleted, one undo step) / paste the application clipboard's text as Markdown source (M6c) |
@@ -136,7 +136,7 @@ Alt+E Source  Alt+R Read  ^S Save  ^F Find  ^C Copy  Alt+Z Fold  ^Q Quit
 | Shift+wheel in a table | Scroll the table horizontally (moving the cursor keeps its cell visible) |
 | F2 in a table cell | Edit the cell in its field (M5). Enter in a table cell moves down a row, or adds one below the last row (M6c) |
 | Alt+Up/Down, Alt+Left/Right in a table | Move the row / column (M5) |
-| Alt+T in a table | Table menu: rows, columns, alignment (M5) |
+| Ctrl+T in a table | Table menu: rows, columns, alignment (M5) |
 | Ctrl+Z / Ctrl+Y | Undo / redo: the same history as edit mode (see Source buffer and undo) |
 | Alt+E | Edit mode, with the caret on the source character under the view's cursor |
 | Ctrl+S, Ctrl+O, Ctrl+Q | Save, open another file, quit (unsaved-changes flow) |
@@ -255,7 +255,7 @@ is reparsed and the table must hold exactly the intended cells, or the edit is r
   directly comes with rendered-view editing. A `|` typed is written `\|`; line breaks are refused (pipe-table cells are one
   line).
 - **Rows:** add after / before, delete, duplicate, move up / down. **Columns:** add left / right, delete, move left / right,
-  change alignment. Alt+arrows move rows and columns; the rest are in the table menu (Alt+T) and the right-click menu.
+  change alignment. Alt+arrows move rows and columns; the rest are in the table menu (Ctrl+T) and the right-click menu.
   No letter keys: the view becomes editable in M6, so its commands take modifiers (user, 2026-11-26).
 - **Source formatting:** a table whose rows are all aligned in the source (every `|` of a column at the same display
   column) is rewritten aligned after an edit, keeping its style (outer pipes or not, padding, the delimiter row's dashes);

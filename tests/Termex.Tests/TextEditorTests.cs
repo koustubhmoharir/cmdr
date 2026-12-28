@@ -257,7 +257,7 @@ public sealed class TextEditorTests
             Assert.Equal(height - 2, view.Area.Viewport.Height);
             Assert.EndsWith("UTF-8  LF  1:1  3 lines", MessageRow(app, view), StringComparison.Ordinal);
             Assert.StartsWith("^S Save  ^F Find  ^R Replace", HintsRow(app, view), StringComparison.Ordinal);
-            Assert.EndsWith("^F1 Commands  ^Q Quit", HintsRow(app, view), StringComparison.Ordinal);
+            Assert.EndsWith("^P Commands  ^Q Quit", HintsRow(app, view), StringComparison.Ordinal);
             Assert.DoesNotContain("^H", HintsRow(app, view), StringComparison.Ordinal);
 
             app.Keyboard.RaiseKeyDownEvent(Key.F.WithCtrl);
@@ -356,7 +356,7 @@ public sealed class TextEditorTests
     }
 
     [Fact]
-    public void Ctrl_F1_opens_the_command_palette_from_the_text_and_from_the_search_field()
+    public void Ctrl_P_opens_the_command_palette_from_the_text_and_from_the_search_field()
     {
         OpenInWorkspace("one", (app, session) =>
         {
@@ -371,7 +371,7 @@ public sealed class TextEditorTests
     }
 
     [Fact]
-    public void Shift_F10_opens_editor_context_menu()
+    public void F10_opens_editor_context_menu()
     {
         OpenInWorkspace("one\ntwo", (app, session) =>
         {
@@ -380,7 +380,7 @@ public sealed class TextEditorTests
             app.LayoutAndDraw();
             var caret = view.Area.Cursor.Position;
             Assert.NotNull(caret);
-            app.Keyboard.RaiseKeyDownEvent(Key.F10.WithShift);
+            app.Keyboard.RaiseKeyDownEvent(Key.F10);
             app.LayoutAndDraw();
             Assert.True(view.Area.ContextMenu!.Visible);
             Assert.Equal(caret, view.Area.ContextMenu.Root!.FrameToScreen().Location);
@@ -490,7 +490,7 @@ public sealed class TextEditorTests
         Hint hint = TextEditorHints.Edit;
         var labels = hint.Targets.Select(target => (Label: hint.Text.Substring(target.Start, target.Length), target.Key)).ToList();
         Assert.Equal(expected, labels);
-        var right = new (string Label, Key Key)[] { ("⇧F10 Context", Key.F10.WithShift), ("^F1 Commands", CommandPalette.OpenKey), ("^Q Quit", TextEditorView.QuitKey) };
+        var right = new (string Label, Key Key)[] { ("F10 Menu", Key.F10), ("^P Commands", CommandPalette.OpenKey), ("^Q Quit", TextEditorView.QuitKey) };
         Hint rightHint = TextEditorHints.Right;
         Assert.Equal(right, rightHint.Targets.Select(target => (Label: rightHint.Text.Substring(target.Start, target.Length), target.Key)));
     }
@@ -498,12 +498,12 @@ public sealed class TextEditorTests
     [Fact]
     public void The_palette_lists_the_keys_of_the_hints_then_file_path_and_quit()
     {
-        IReadOnlyList<PaletteCommand> commands = TextEditorHints.Commands;
+        IReadOnlyList<PaletteCommand> commands = TextEditorHints.Commands();
 
-        string[] names = ["Context menu", "Find", "Find next", "Find previous", "Replace", "Word wrap", "Go to line", "Line numbers", "Undo", "Redo", "Save", "File path", "Quit"];
+        string[] names = ["Context menu", "Find", "Find next", "Find previous", "Replace", "Word wrap", "Go to line", "Line numbers", "Undo", "Redo", "Save", "Copy file path…", "Quit"];
         Assert.Equal(names, commands.Select(command => command.Name));
         Assert.DoesNotContain(commands, command => command.Key == Key.H.WithCtrl);
-        Assert.Equal(TextEditorView.FilePathKey, commands[^2].Key);
+        Assert.NotNull(commands[^2].Execute);
     }
 
     [Fact]
@@ -525,7 +525,7 @@ public sealed class TextEditorTests
     [Fact]
     public void The_palette_lists_Line_numbers_as_Alt_L_after_Go_to_line()
     {
-        IReadOnlyList<PaletteCommand> commands = TextEditorHints.Commands;
+        IReadOnlyList<PaletteCommand> commands = TextEditorHints.Commands();
         int index = commands.ToList().FindIndex(command => command.Name == "Line numbers");
 
         Assert.Equal(TextEditorView.LineNumbersKey, commands[index].Key);

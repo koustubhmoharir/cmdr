@@ -123,7 +123,7 @@ public sealed partial class MainWindowTests
 
     [Theory]
     [InlineData("F2")]
-    [InlineData("Alt+T")]
+    [InlineData("Ctrl+T")]
     [InlineData("Alt+CursorUp")]
     public void ReadModeOnly_table_edits_are_refused(string key)
     {
@@ -276,7 +276,7 @@ public sealed partial class MainWindowTests
         List<string> labels = [];
         RunFake(
             Opened("notes.md", Copyable),
-            (app, window) => Context(app, () => window.NewKeyDownEvent(Key.F10.WithShift), dialog => labels.AddRange(dialog.Rows.Select(row => row.Label.Trim()))));
+            (app, window) => Context(app, () => window.NewKeyDownEvent(Key.F10), dialog => labels.AddRange(dialog.Rows.Select(row => row.Label.Trim()))));
 
         Assert.Contains("Copy Fake", labels);
         Assert.DoesNotContain("Copy Markdown", labels);

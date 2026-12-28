@@ -189,7 +189,7 @@ internal sealed partial class PadWindow
         Add("Outline", ShowOutline, "Alt+O");
         commands.Add(new PaletteCommand("Save", Key.S.WithCtrl, "^S"));
         commands.Add(new PaletteCommand("Browse files", Key.O.WithCtrl, "^O"));
-        commands.Add(new PaletteCommand("File path", Key.F1.WithShift, "⇧F1"));
+        commands.Add(IEditorHostFilePath.Command(() => (_host as IEditorHostFilePath)?.ShowFilePathMenu()));
         commands.Add(new PaletteCommand("Close", Key.F4.WithCtrl, "^F4"));
         commands.Add(new PaletteCommand("Quit", Key.Q.WithCtrl, "^Q"));
         return commands;

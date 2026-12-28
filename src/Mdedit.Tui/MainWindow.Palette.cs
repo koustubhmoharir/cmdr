@@ -3,7 +3,7 @@ using Shared.Tui;
 namespace Mdedit.Tui;
 
 /// <summary>
-/// The command palette of the window: Ctrl+F1 opens it in every mode (see <see cref="CommandPalette"/>). The commands it lists are those of the
+/// The command palette of the window: Ctrl+P opens it in every mode (see <see cref="CommandPalette"/>). The commands it lists are those of the
 /// current mode and state (see <see cref="MdeditHints.ViewCommands"/>, <see cref="MdeditHints.ReadCommands"/> and
 /// <see cref="MdeditHints.EditCommands"/>), and the one chosen runs as its key does, once the palette has closed.
 /// </summary>
@@ -64,20 +64,23 @@ internal sealed partial class MainWindow
     {
         if (_editing)
         {
-            return MdeditHints.EditCommands(_syntax);
+            return MdeditHints.EditCommands(_syntax, CopyFilePath);
         }
 
         bool onLink = _view.CaretLink is not null;
         bool inTable = _view.TableCellAtCaret() is not null;
         return _reading
-            ? MdeditHints.ReadCommands(onLink, inTable, _syntax)
-            : MdeditHints.ViewCommands(onLink, inTable, _syntax);
+            ? MdeditHints.ReadCommands(onLink, inTable, _syntax, CopyFilePath)
+            : MdeditHints.ViewCommands(onLink, inTable, _syntax, CopyFilePath);
     }
 
     /// <summary>
-    /// Ctrl+F1: shows the palette over the window, and runs the command chosen. While the search field has the focus, the focus first goes
+    /// Ctrl+P: shows the palette over the window, and runs the command chosen. While the search field has the focus, the focus first goes
     /// to the document, so the commands are the document's and the chosen key does not type into the field; cancelling gives the focus back
     /// to the field (see <see cref="CommandPalette.Show(Terminal.Gui.App.IApplication, SearchBar, Action, Func{IReadOnlyList{PaletteCommand}})"/>).
     /// </summary>
     private void ShowPalette() => CommandPalette.Show(Ui, _search.Bar, ((ISearchHost)this).FocusDocument, PaletteCommands);
+
+    // The palette's Copy file path…: the host shows its menu for the shown document.
+    private void CopyFilePath() => (_host as IEditorHostFilePath)?.ShowFilePathMenu();
 }

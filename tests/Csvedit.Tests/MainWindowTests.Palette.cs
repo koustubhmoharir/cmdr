@@ -7,7 +7,7 @@ using Terminal.Gui.Views;
 namespace Csvedit.Tests;
 
 /// <summary>
-/// The command palette of the window: Ctrl+F1 opens it over the grid, listing the grid's commands with their keys, and Esc closes it. The palette
+/// The command palette of the window: Ctrl+P opens it over the grid, listing the grid's commands with their keys, and Esc closes it. The palette
 /// dialog is found by its title (the palette's dialog type is internal to Shared.Tui), and its rows are read from the screen while it is open.
 /// </summary>
 public sealed partial class MainWindowTests
@@ -16,7 +16,7 @@ public sealed partial class MainWindowTests
     private const int PaletteHeight = 49;
 
     [Fact]
-    public void Ctrl_F1_opens_the_palette_listing_the_grid_commands_with_their_keys_and_Esc_closes_it()
+    public void Ctrl_P_opens_the_palette_listing_the_grid_commands_with_their_keys_and_Esc_closes_it()
     {
         OpenedCsv file = Opened("data.csv", Small);
         TerminalScreen? open = null;

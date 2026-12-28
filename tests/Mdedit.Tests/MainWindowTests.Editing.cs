@@ -236,8 +236,8 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => window.NewKeyDownEvent(Key.E.WithAlt));
 
-        Assert.Equal(Status("Alt+E View  Alt+…", "^F1 Commands  ^Q Quit"), session.Screens[1].Text(11));
-        Assert.Equal(Status("Alt+E Source  Al…", "^F1 Commands  ^Q Quit"), session.Screens[^1].Text(11));
+        Assert.Equal(Status("Alt+E View  Alt+R…", "^P Commands  ^Q Quit"), session.Screens[1].Text(11));
+        Assert.Equal(Status("Alt+E Source  Alt…", "^P Commands  ^Q Quit"), session.Screens[^1].Text(11));
     }
 
     [Fact]

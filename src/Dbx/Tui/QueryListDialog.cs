@@ -26,7 +26,7 @@ internal enum QueryListAction
 internal sealed record QueryListChoice(QueryListAction Action, int Entry);
 
 /// <summary>
-/// The Open list (Ctrl+P): a filter field over the connection's built-in tabs, saved queries and built-in queries (see
+/// The Open list (Alt+T): a filter field over the connection's built-in tabs, saved queries and built-in queries (see
 /// <see cref="QueryListRows"/>). Up, Down, PgUp, PgDn, Home and End move the selection while the filter has the focus. Enter returns
 /// <see cref="QueryListAction.Open"/> for the selected entry; F2 and Del return <see cref="QueryListAction.Rename"/> and
 /// <see cref="QueryListAction.Remove"/> for a saved query. On a built-in tab or a built-in query, F2 and Del say that it cannot be renamed or

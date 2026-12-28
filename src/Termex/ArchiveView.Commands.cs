@@ -67,7 +67,7 @@ internal sealed partial class ArchiveView
             }
         }
 
-        if (key == Key.F10.WithShift)
+        if (key == Key.F10)
         {
             ShowContextMenu(_list is { } list && list.CursorBounds is { } bounds ? new System.Drawing.Point(bounds.X, bounds.Y) : System.Drawing.Point.Empty);
             return true;
@@ -395,7 +395,7 @@ internal sealed partial class ArchiveView
     private void ShowCommandPalette()
     {
         IEnumerable<PaletteCommand> commands = CommandGroups().SelectMany(group => group);
-        CommandPalette.Show(_app, commands.Append(new PaletteCommand("Context menu", Key.F10.WithShift, "⇧F10")).ToArray());
+        CommandPalette.Show(_app, commands.Append(new PaletteCommand("Context menu", Key.F10, "F10")).ToArray());
     }
 
     // The commands of the tab, in groups: those of the entry under the cursor, the changes, the view, and the left-out entries when there are any. The

@@ -124,7 +124,7 @@ public sealed class BrowserSplitTests
         }
     }
 
-    // The palette's commands, as the user sees them from Ctrl+F1. The palette is replaced, so nothing opens.
+    // The palette's commands, as the user sees them from Ctrl+P. The palette is replaced, so nothing opens.
     private static List<string> PaletteNames(Harness h)
     {
         IReadOnlyList<PaletteCommand>? shown = null;
@@ -476,7 +476,7 @@ public sealed class BrowserSplitTests
             string hints = Row(h, 11);
             Assert.Contains("Alt+C Copy  Alt+M Move", hints);
             Assert.Equal(1, hints.Split("^F Find").Length - 1);
-            Assert.Contains("^F Find  F10 Menu", hints);
+            Assert.Contains("^F Find  Alt+T Tabs", hints);
             Assert.Equal(80, hints.Length);
 
             List<string> names = PaletteNames(h);
@@ -498,24 +498,24 @@ public sealed class BrowserSplitTests
         static IEnumerable<bool> Body(Harness h)
         {
             foreach (bool tick in Split(h)) yield return tick;
-            Assert.Contains("⇧F10 Context", Row(h, 11));
+            Assert.Contains("F10 Item", Row(h, 11));
 
-            h.Browser.Width = 41;
+            h.Browser.Width = 43;
             yield return true;
-            Assert.Equal("Alt+C Copy  Alt+M Move  ^F Find  F10 Menu", Row(h, 11).TrimEnd());
+            Assert.Equal("Alt+C Copy  Alt+M Move  ^F Find  Alt+T Tabs", Row(h, 11).TrimEnd());
             h.App.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonClicked, ScreenPosition = new(25, 11) });
             yield return true;
             Assert.True(h.Active.FindRow.Visible);
             Press(h, Key.Esc);
-            h.Browser.Width = 40;
+            h.Browser.Width = 41;
             yield return true;
-            // Rename is one column shorter than Move and still fits.
-            Assert.Equal("Alt+C Copy  ^R Rename  ^F Find  F10 Menu", Row(h, 11).TrimEnd());
+            // Move no longer fits, and the shorter hint of the item menu does.
+            Assert.Equal("Alt+C Copy  F10 Item  ^F Find  Alt+T Tabs", Row(h, 11).TrimEnd());
 
             h.Browser.Width = Dim.Fill();
             yield return true;
             Assert.Contains("Alt+C Copy  Alt+M Move", Row(h, 11));
-            Assert.Contains("⇧F10 Context", Row(h, 11));
+            Assert.Contains("F10 Item", Row(h, 11));
         }
     }
 

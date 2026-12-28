@@ -315,7 +315,7 @@ public sealed partial class BrowserViewTests
             yield return true;
             Assert.True(h.List.HasFocus);
             Assert.Contains("← → Tree  Space Mark  ^B Pin  ^X Unlist  Del Delete  Alt+0 Fold", Row(h, last));
-            Assert.EndsWith("F10 Menu", Row(h, last).TrimEnd());
+            Assert.EndsWith("Alt+T Tabs", Row(h, last).TrimEnd());
 
             Press(h, Key.CursorUp);
             yield return true;

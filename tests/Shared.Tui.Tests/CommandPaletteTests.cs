@@ -5,7 +5,7 @@ using Terminal.Gui.Input;
 namespace Shared.Tui.Tests;
 
 /// <summary>
-/// The command palette through its dialog: typing filters the commands, Enter, Down and Esc choose or cancel, Ctrl+F1 closes it, and a chosen
+/// The command palette through its dialog: typing filters the commands, Enter, Down and Esc choose or cancel, Ctrl+P closes it, and a chosen
 /// command's key is raised once the palette has closed. The palette runs under a watch that answers it while it is open, and closes it after a
 /// while when the steps leave it open, so that a failing test does not hang.
 /// </summary>
@@ -91,7 +91,7 @@ public sealed class CommandPaletteTests
     }
 
     [Fact]
-    public void Ctrl_F1_closes_the_palette_with_the_field_focused()
+    public void Ctrl_P_closes_the_palette_with_the_field_focused()
     {
         var keys = new List<Key>();
 
@@ -102,7 +102,7 @@ public sealed class CommandPaletteTests
     }
 
     [Fact]
-    public void Ctrl_F1_closes_the_palette_with_the_list_focused()
+    public void Ctrl_P_closes_the_palette_with_the_list_focused()
     {
         var keys = new List<Key>();
 
@@ -146,10 +146,10 @@ public sealed class CommandPaletteTests
     }
 
     [Fact]
-    public void The_palette_is_opened_with_Ctrl_F1_and_hinted_as_such()
+    public void The_palette_is_opened_with_Ctrl_P_and_hinted_as_such()
     {
-        Assert.Equal(Key.F1.WithCtrl, CommandPalette.OpenKey);
-        Assert.Equal("^F1 Commands", CommandPalette.Hint.Text);
+        Assert.Equal(Key.P.WithCtrl, CommandPalette.OpenKey);
+        Assert.Equal("^P Commands", CommandPalette.Hint.Text);
     }
 
     // Shows the palette over the commands. The steps run once it is open, against the dialog and the application. A palette that the steps leave

@@ -70,7 +70,8 @@ internal static class CsveditHints
     /// </summary>
     /// <param name="skippedLines">Whether the layout skips lines.</param>
     /// <param name="pinned">Whether the formula separator is currently pinned.</param>
-    public static IReadOnlyList<PaletteCommand> GridCommands(bool skippedLines = false, bool pinned = false)
+    /// <param name="copyFilePath">Shows the host's file path menu, for Copy file path….</param>
+    public static IReadOnlyList<PaletteCommand> GridCommands(bool skippedLines = false, bool pinned = false, Action? copyFilePath = null)
     {
         List<PaletteCommand> commands =
         [
@@ -112,7 +113,7 @@ internal static class CsveditHints
             commands.Add(new PaletteCommand("Edit skipped lines", MainWindow.EditSkippedKey, string.Empty));
         }
 
-        commands.Add(new PaletteCommand("File path", MainWindow.FilePathKey, "⇧F1"));
+        commands.Add(IEditorHostFilePath.Command(copyFilePath));
         commands.Add(new PaletteCommand("Quit", Key.Q.WithCtrl, "^Q"));
         return commands;
     }

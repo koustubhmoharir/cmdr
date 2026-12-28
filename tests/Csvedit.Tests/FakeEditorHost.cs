@@ -9,7 +9,7 @@ namespace Csvedit.Tests;
 /// its window), its Browse is counted, and the sessions it is asked to close are recorded. <see cref="Window"/> is set by the rig once the window is made, since the
 /// window is given the host in its constructor.
 /// </summary>
-internal sealed class FakeEditorHost(IApplication app) : IEditorHost
+internal sealed class FakeEditorHost(IApplication app) : IEditorHost, IEditorHostFilePath
 {
     public IApplication App { get; } = app;
 
@@ -19,6 +19,10 @@ internal sealed class FakeEditorHost(IApplication app) : IEditorHost
     public int QuitCount { get; private set; }
     public int BrowseCount { get; private set; }
     public List<IEditorSession> Closed { get; } = [];
+
+    public int FilePathCount { get; private set; }
+
+    public void ShowFilePathMenu() => FilePathCount++;
 
     public void Browse() => BrowseCount++;
 

@@ -346,7 +346,7 @@ A `View` over a `RenderDocument`, a `DocumentLayout` (rebuilt when the width or 
   mapped cell of the top line; its screen row is recorded; after the new layout, the top line is set so the anchor's line
   is on that row (clamped to the document).
 - **End positions**: the caret may also rest just after the last cell of a block's last display line (offset: the last
-  mapped cell's offset plus its source length), so a block's last character can be selected and Ctrl+T can put the source
+  mapped cell's offset plus its source length), so a block's last character can be selected and Alt+E can put the source
   caret at the end of a paragraph.
 - **Selection** (M2b part 2): an anchor offset and the cursor offset, exclusive (`[min, max)`), since the caret sits before a
   character; Shift+movement extends it; a drag extends it and
@@ -389,14 +389,14 @@ Patterned on cfgedit's text mode and its save and external-change flows (`src/Cf
   and gives the new `RenderDocument` to `RenderedView.SetDocument`, which keeps the caret, selection, folds and table
   scroll offsets by source offset (see Folds), recomputes the search matches, and keeps the top line's anchor on its row
   as a reflow does.
-- **Ctrl+T, view → edit**: the editor's caret goes to `RenderedView.CursorOffset`, and a selection becomes the editor's
+- **Alt+E, view → edit**: the editor's caret goes to `RenderedView.CursorOffset`, and a selection becomes the editor's
   selection over the same source range; the editor keeps the caret visible (it has no public way to read or set its
-  scroll row, so the screen row is not kept across the switch). **Edit → view** (Ctrl+T or Esc): re-render, then the view's caret goes to `PositionOf(caret offset)`
+  scroll row, so the screen row is not kept across the switch). **Edit → view** (Alt+E or Esc): re-render, then the view's caret goes to `PositionOf(caret offset)`
   (units hiding it are unfolded first) and the editor's selection becomes the view's selection; the view keeps the caret visible. The edit-mode message line shows the caret's `line:col`.
 - **Title**: the file name, ` *` when dirty, ` [edit]` in edit mode. **Hints** per mode: view (`^T Edit` added first),
   edit (`^T View`, `^S Save`, `^F Find`, `Alt+Z Wrap`, `Alt+F Fold`, `^Q Quit`).
 - **Dirty**: the buffer's text differs from `TextFile.Text.Text` (checked when the version moves, not on every draw).
-- **Large files**: a file over 2 MB (its length in bytes on disk) opens in edit mode with the message `Large file: opened as text`; Ctrl+T to view mode then asks "Render <n> MB?" (Render /
+- **Large files**: a file over 2 MB (its length in bytes on disk) opens in edit mode with the message `Large file: opened as text`; Alt+E to view mode then asks "Render <n> MB?" (Render /
   Cancel, Render the default).
 
 ### Folds across edits
@@ -409,7 +409,7 @@ the anchors, so the state is shared both ways.
 
 Decisions (2026-11-26): `MarkdownFoldingStrategy` makes the editor's foldings (a section from the end of its heading's
 first line to the end of its last block, a code unit from the end of its fence line); they are brought up to date 250 ms
-after a batch of changes that is not only letters, and always before Ctrl+T shows the view. A gutter click or Alt+F changes the editor's foldings, and the change flows back to
+after a batch of changes that is not only letters, and always before Alt+E shows the view. A gutter click or Alt+F changes the editor's foldings, and the change flows back to
 the view. The editor's own fold marker (`FoldingTransformer`) misses a folding that starts at the end of a line, so
 `FoldSummaryTransformer`, one of the editor's line transformers, draws ` … n lines` after a folded head line (on the last
 segment of a wrapped line), with the view's count (`FoldUnit.HiddenLines`, which the strategy records on each update; the
@@ -496,10 +496,10 @@ means "edit").
   pushed per followed file link. Alt+Left with an empty stack: "No previous file". Else the unsaved-changes flow, then the
   previous file is loaded again (from disk) and its window opens with the caret and top line at the saved offsets (clamped).
   A load error: the message line, and the entry is dropped. Ctrl+O and the picker clear the stack.
-- **Command palette** (Ctrl+F1 in both modes, not while the table cell field is open): `Shared.Tui.CommandPalette` over
+- **Command palette** (Ctrl+P in both modes, not while the table cell field is open): `Shared.Tui.CommandPalette` over
   `MdeditHints.ViewCommands(onLink, inTable, canGoBack)` or `MdeditHints.EditCommands()` (`MainWindow.Palette.cs`). The chosen
   command runs by raising its key once the palette has closed, so it goes through `OnKeyDown` as the key press would. The
-  hints' right part is `MdeditHints.Right`: `^F1 Commands  ^Q Quit`, never cut.
+  hints' right part is `MdeditHints.Right`: `^P Commands  ^Q Quit`, never cut.
 - **Outline dialog** (Alt+O in both modes): a `Shared.Tui.FilterListDialog` (shared with the palette) with a filter field over a list of `Outline.Of`
   entries, two spaces of indent per level below 1. Typing filters (case-insensitive substring of the text; the indent is
   kept); Up/Down/PgUp/PgDn move in the list while the field has the focus; Enter or a double-click goes to the selected
@@ -513,7 +513,7 @@ means "edit").
 
 The design's "Table editing (M5)" holds the rules. Keys follow the direction the user chose on 2026-11-26 for M6 (the
 view becomes editable, so commands take modifier keys and no letters): F2 edits the cell at the caret, and Enter does too
-when the caret is not on a link; Alt+Up/Down move the row, Alt+Left/Right move the column; Alt+T opens the table menu at
+when the caret is not on a link; Alt+Up/Down move the row, Alt+Left/Right move the column; Ctrl+T opens the table menu at
 the caret, and the right-click menu over a table has the same items. (Alt+Left in a table moves the column; outside a
 table it is Back, M4.)
 
@@ -567,7 +567,7 @@ in a backslash before a typed `|` (`a\|b`) is refused by the verification, since
   cell (the next row's first after the last column; after the last row it commits and closes), Shift+Tab the previous. A
   refusal shows on the message line and the field stays open with the text. While the field is open, the external-change
   check waits, as it does for dialogs.
-- **Table menu** (Alt+T, and the right-click menu over a table): Edit cell, Insert row above / below, Duplicate row,
+- **Table menu** (Ctrl+T, and the right-click menu over a table): Edit cell, Insert row above / below, Duplicate row,
   Delete row, Move row up / down, column operations (insert left / right, delete, move left / right) and alignment operations (left / centre / right / none). Type to filter the searchable menu. Items that would be refused
   are still shown and give their message.
 - **Empty cells are caret stops**: the layout maps one blank of an empty cell to the cell's position in the source (just
@@ -761,7 +761,7 @@ after it, or a refusal message. The window applies the replacement to the buffer
 - **Verification**: the edited text is reparsed. The blocks outside the edit must be unchanged (kind, containers, plain
   text), the edited block must have the same kind and containers, and its plain text must equal the expected one (the
   old plain text with the typed text inserted at the caret, or the removed characters gone). Otherwise the edit is
-  refused with "Can't edit this here; Ctrl+T edits the source", and nothing changes.
+  refused with "Can't edit this here; Alt+E edits the source", and nothing changes.
 - **Pending insertion**: text whose rendering would not show (a space at a block's end or start, two spaces, a new empty
   block after Enter at a block's end) is kept by the view as a *pending insertion*: a source offset, the source text
   waiting to be inserted, and the synthetic cells the view draws for it at the caret. The next typed character is
@@ -841,7 +841,7 @@ Decisions taken while building it:
   Delete do nothing in it, without a message.
 - Typing on a synthetic position (a fold summary, a code label, a table border) is refused by the engine. Typing on a folded
   unit's head is refused by the window, since the engine does not know folds, with the message "Unfold to edit here;
-  Ctrl+T edits the source". Typing in edit mode is the editor's.
+  Alt+E edits the source". Typing in edit mode is the editor's.
 
 ### Structure edits (M6b)
 
@@ -867,7 +867,7 @@ pure functions, one replacement, a reparse and a verification, a refusal otherwi
   paragraph before the list; in the first leaf of a quote with a block before it in the quote, it joins that block, else
   it leaves the quote; otherwise the block joins the previous text block (paragraph or heading) with the same containers,
   its text appended with nothing between, keeping the previous block's kind. A previous thematic break is removed. A
-  previous code block, table, HTML block or a different container nesting refuses ("Can't join these blocks; Ctrl+T
+  previous code block, table, HTML block or a different container nesting refuses ("Can't join these blocks; Alt+E
   edits the source"). At the document's start nothing happens.
 - **Delete at a block's end** is the mirror: the next text block's text is appended (its marker, prefix and kind go),
   a next thematic break is removed, anything else refuses. At the document's end nothing happens.

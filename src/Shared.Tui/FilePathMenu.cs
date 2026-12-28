@@ -1,4 +1,6 @@
 using Terminal.Gui.App;
+using Terminal.Gui.Input;
+using Terminal.Gui.Views;
 
 namespace Shared.Tui;
 
@@ -90,5 +92,23 @@ public static class FilePathMenu
         writeRaw(Osc52.Build(text));
         app.Clipboard?.TrySetClipboardData(text);
         report(Copied(text), false);
+    }
+
+    /// <summary>
+    /// Adds <c>Copy file path…</c> to the context menu of a hosted document's text area, for a host that offers the menu (see
+    /// <see cref="IEditorHostFilePath"/>). The host is asked once the text area's menu has closed.
+    /// </summary>
+    /// <param name="area">The document's text area.</param>
+    /// <param name="host">The editor's host.</param>
+    public static void AddContextItem(TextArea area, IEditorHost host)
+    {
+        ArgumentNullException.ThrowIfNull(area);
+        ArgumentNullException.ThrowIfNull(host);
+        if (host is not IEditorHostFilePath files) return;
+        area.ContextMenu?.Root?.Add(new MenuItem(IEditorHostFilePath.CommandName, Key.Empty, () => host.App.AddTimeout(TimeSpan.FromMilliseconds(1), () =>
+        {
+            files.ShowFilePathMenu();
+            return false;
+        })));
     }
 }

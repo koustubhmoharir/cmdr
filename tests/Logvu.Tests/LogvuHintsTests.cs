@@ -96,8 +96,8 @@ public sealed class LogvuHintsTests
     [Fact]
     public void The_right_part_is_the_palette_key_and_the_quit_key_and_both_are_clickable()
     {
-        Assert.Equal("^F1 Commands  ^Q Quit", LogvuHints.Right.Text);
-        Assert.Equal(CommandPalette.OpenKey, KeyAt(LogvuHints.Right, "^F1 Commands"));
+        Assert.Equal("^P Commands  ^Q Quit", LogvuHints.Right.Text);
+        Assert.Equal(CommandPalette.OpenKey, KeyAt(LogvuHints.Right, "^P Commands"));
         Assert.Equal(Key.Q.WithCtrl, KeyAt(LogvuHints.Right, "^Q Quit"));
     }
 

@@ -55,7 +55,7 @@ internal sealed class LanguageStartDialog : Dialog<ServerProfile?>, IScopedDialo
             }
             trust.Field = TrustFolder == null ? new("Trust", "Folder is trusted.") : new("Trust folder", TrustFolder, FieldKind.Folder);
             warning.Visible = explanation.Visible = needsTrust;
-            start.Text = needsTrust ? "_Trust and start" : "_Start";
+            start.Text = needsTrust ? "Trust and _start" : "_Start";
         }
         if (chooseSolution && profile.Solutions.Length > 0)
         {

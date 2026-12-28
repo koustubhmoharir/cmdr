@@ -133,10 +133,10 @@ with warnings after Last used. Narrow screens show a warning marker and details 
 | F5 | Check again. Only safe selections carry over |
 | F4 | The config, in the same tab. The check runs again when it was saved |
 | Esc | Stop the check or the deletion |
-| Ctrl+F1, right-click | All commands |
+| Ctrl+P, right-click | All commands |
 
 - Categories are ordered by size once the check has ended.
 - The two rows above the hints explain the row under the cursor: why it is safe and what it costs, or the path and the reason.
 - After a deletion its items leave the list, and the time of the check stays. What could not be deleted stays, with the reason.
-- The tab opens from a file whose `$schema` names the schema, or from **Clean up disk** in the F10 menu, which uses
+- The tab opens from a file whose `$schema` names the schema, or from **Clean up disk** in the Alt+T menu, which uses
   `cleanup.json` beside termex's settings. Without that file all parameters have their defaults, and F4 offers to make it.

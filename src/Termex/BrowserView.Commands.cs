@@ -123,7 +123,7 @@ internal sealed partial class BrowserView
     private void ShowCommandPalette()
     {
         IEnumerable<PaletteCommand> commands = CommandGroups().SelectMany(group => group);
-        if (!_active.IsPreviewing) commands = commands.Append(new PaletteCommand("Context menu", Key.F10.WithShift, "⇧F10"));
+        if (!_active.IsPreviewing) commands = commands.Append(new PaletteCommand("Context menu", Key.F10, "F10"));
         ShowPalette(commands.ToArray());
     }
 
@@ -149,20 +149,6 @@ internal sealed partial class BrowserView
         IReadOnlyList<PaletteCommand> copy = _host.CopyPathItems(_active.PreviewPath!);
         IReadOnlyList<PaletteCommand>[] groups = [view, copy];
         return groups.Where(group => group.Count > 0).ToArray();
-    }
-
-    // Shift+F1: the copy items of the cursor's entry, beside its row. While a preview shows, those of its file, beside the status.
-    private void ShowCopyItemsOfCursor()
-    {
-        if (_active.IsPreviewing)
-        {
-            ShowMenu(_active.StatusLabel.FrameToScreen(), [_host.CopyPathItems(_active.PreviewPath!)]);
-            return;
-        }
-
-        FileListView list = _active.List;
-        if (list.Current is not { } entry) return;
-        ShowMenu(CursorAnchor(list), [_host.CopyPathItems(entry.FullPath)]);
     }
 
     // The screen area where a menu for the cursor's entry opens: the cursor's row, or else a cell at the list's top when the row is not shown.

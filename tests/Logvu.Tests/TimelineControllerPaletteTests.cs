@@ -12,7 +12,7 @@ using Terminal.Gui.Views;
 namespace Logvu.Tests;
 
 /// <summary>
-/// The command palette through the controller and the application loop: Ctrl+F1 opens it over the timeline or the detail with the commands of
+/// The command palette through the controller and the application loop: Ctrl+P opens it over the timeline or the detail with the commands of
 /// that place, a chosen command runs as its key does, Esc changes nothing, and the hints row ends with the palette's key and the quit key. The
 /// palette is answered by <see cref="PaletteWatch"/>, which closes it, and fails the test when it does not open or does not close.
 /// </summary>
@@ -50,7 +50,7 @@ public sealed class TimelineControllerPaletteTests : IDisposable
     }
 
     [Fact]
-    public void Ctrl_F1_in_the_timeline_opens_the_palette_titled_Commands_with_the_timeline_commands()
+    public void Ctrl_P_in_the_timeline_opens_the_palette_titled_Commands_with_the_timeline_commands()
     {
         string? title = null;
         string drawn = string.Empty;
@@ -73,7 +73,7 @@ public sealed class TimelineControllerPaletteTests : IDisposable
     }
 
     [Fact]
-    public void Ctrl_F1_in_the_detail_opens_the_palette_with_the_detail_commands()
+    public void Ctrl_P_in_the_detail_opens_the_palette_with_the_detail_commands()
     {
         string drawn = string.Empty;
 
@@ -103,7 +103,7 @@ public sealed class TimelineControllerPaletteTests : IDisposable
     }
 
     [Fact]
-    public void Ctrl_F1_with_the_search_field_focused_moves_the_focus_to_the_timeline_and_lists_its_commands()
+    public void Ctrl_P_with_the_search_field_focused_moves_the_focus_to_the_timeline_and_lists_its_commands()
     {
         string drawn = string.Empty;
         bool timelineFocusWhileOpen = false;
@@ -194,7 +194,7 @@ public sealed class TimelineControllerPaletteTests : IDisposable
 
         string row = screens[0].Text(HintsRow);
         Assert.StartsWith("f Filter", row, StringComparison.Ordinal);
-        Assert.EndsWith("^F1 Commands  ^Q Quit", row, StringComparison.Ordinal);
+        Assert.EndsWith("^P Commands  ^Q Quit", row, StringComparison.Ordinal);
     }
 
     [Fact]

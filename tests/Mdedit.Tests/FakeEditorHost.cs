@@ -10,7 +10,7 @@ namespace Mdedit.Tests;
 /// heading, as the tab's session does. <see cref="Window"/> is set by the rig once the window is made, since the window is given the host in its
 /// constructor.
 /// </summary>
-internal sealed class FakeEditorHost(IApplication app) : IEditorHost
+internal sealed class FakeEditorHost(IApplication app) : IEditorHost, IEditorHostFilePath
 {
     public IApplication App { get; } = app;
 
@@ -28,6 +28,10 @@ internal sealed class FakeEditorHost(IApplication app) : IEditorHost
     public List<(string Path, string? Fragment)> Navigations { get; } = [];
     public List<bool> Histories { get; } = [];
     public List<IEditorSession> Closed { get; } = [];
+
+    public int FilePathCount { get; private set; }
+
+    public void ShowFilePathMenu() => FilePathCount++;
 
     public void Browse() => BrowseCount++;
 

@@ -1050,7 +1050,7 @@ The UI-independent state of an open file: the `DocumentFile`, an `EditHistory`, 
   - If it has no CR (`EditRules.CanEditMultiline`), F2 and Enter open the multi-line editor instead. The editor keeps
     any text exactly, but a terminal draws a CR as a line break, so a value with a CR is not shown there.
   - Otherwise (e.g. a value with a lone CR), the part is read-only in the tree, and the message says "this value can
-    only be edited in text mode (Ctrl+T)".
+    only be edited in text mode (Alt+E)".
 - **Keys in the field.**
   - Enter commits with `SetPart`. Esc cancels.
   - Tab commits and moves to the next editable part (this row, then later rows), opening the editor there. Shift+Tab
@@ -1167,7 +1167,7 @@ control as cmdr's `FieldDraft.Area`). Enter and paste add only LF, so the text i
   - Success: switch to the tree. The edit is one undo step (`EditHistory.RecordExternal`), or, when the file never
     parsed, the history starts from the new document.
   - Failure: the cursor moves to the error, and the message shows it.
-- **Ctrl+T** switches between tree and text at any time.
+- **Alt+E** switches between tree and text at any time.
   - Tree → text: the caret goes to the focused part's source offset (`DocPart.Start`).
   - Text → tree: reparse first, as F5 does. On success the tree focuses the deepest node whose span contains the
     cursor's offset.
@@ -1198,7 +1198,7 @@ control as cmdr's `FieldDraft.Area`). Enter and paste add only LF, so the text i
 - **TerminalHarness:**
   - opening a broken file: text mode, cursor at the error, the message
   - F5 failing, then succeeding: the tree and the undo step
-  - Ctrl+T both ways with cursor mapping (JSON and XML)
+  - Alt+E both ways with cursor mapping (JSON and XML)
   - Ctrl+S on unparseable text (both answers)
   - Ctrl+Q dirty in text mode
   - the mixed-endings file edited and saved with its other line breaks unchanged
@@ -1881,7 +1881,7 @@ hosted-cfgedit-design.md, section 4.
     adds F8 and F1 and `^K Schema` only when not hosted. The standalone variants are built from the same function and
     are unchanged. `CfgeditHints.Hosted(problems, help)` is the hosted tree hints; `HostedQuit(host)` is `^Q Back to <host>`,
     bound to Ctrl+Q, which leaves as Quit does (the unsaved-changes question included). With no field open the right part is
-    `HostedRight(host)`: `^F1 Commands` before it. The palette's lists (`TreeCommands`, `TableCommands`, `TextCommands`) take
+    `HostedRight(host)`: `^P Commands` before it. The palette's lists (`TreeCommands`, `TableCommands`, `TextCommands`) take
     the host name: hosted, they have no Schema or Open file, and their quit command is `Back to <host>`.
   - The title is the standalone title with ` — <host>` appended (`UpdateTitle`).
   - A file deleted and closed in the window stops it with `ReturnToPicker` set; nothing opens a picker, and `HostedEditor`

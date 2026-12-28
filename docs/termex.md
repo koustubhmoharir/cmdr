@@ -42,7 +42,7 @@ cfgedit. A file already open is focused instead of opened again. Close it first 
 
 Termex stores restorable workspaces in the SQLite database `workspaces.db` beside `settings.json` and `recent.json` (see
 [settings locations](#columns-and-formats)). Each workspace has its own lock, so different workspaces can be
-open together. The F10 menu shows the current workspace identity and reports save failures.
+open together. The Alt+T menu shows the current workspace identity and reports save failures.
 
 Each permanent browser pane keeps its folder, selected entry, scroll position, sort order and file type filter.
 File tabs reopen in order with their chosen editors. Termex remembers the cursor and scroll position where
@@ -64,11 +64,12 @@ undo history, running actions, or temporary tabs such as Services, journal and R
 | Middle-click a tab | Close that tab. The last browser tab stays open |
 | Esc in the browser | Close the innermost state, then dismiss a temporary browser. An idle permanent browser stays open |
 | Right-click a tab | Copy a path of its file, close it, close the other tabs, or close all |
-| Shift+F1 | Copy a path of the active file, from a menu under its tab |
+| `Copy file path…` (Alt+T menu, palette, a document's context menu) | Copy a path of the active file, from a menu under its tab |
 | Ctrl+F4 | Close the active tab. The last browser tab stays |
 | Ctrl+S | Save the active document |
-| Ctrl+P | Open the name find and recent files in the temporary browser, or in the current permanent browser (see [Find and recent files](#find-and-recent-files)) |
-| F10 or the `termex ▾` title on the tab row | Open the workspace menu and searchable tab list |
+| Ctrl+P | Open the command palette |
+| F10 | Open the context menu of the item, or of the text at the caret |
+| Alt+T or the `termex ▾` title on the tab row | Open the workspace menu and searchable tab list |
 | Ctrl+Q | Quit |
 
 The menu lists the browser and the open documents, then Open file, Find and recent files, [Clean up disk](cleanup.md), the tab commands (including Copy file path), the terminal actions and Quit. The copy items are `Copy name`, `Copy relative path` (to the repository, or the current directory) and `Copy full path`. A copy goes to the terminal and to the clipboard, and the last row says what was copied until the next key or click. Tab labels
@@ -80,20 +81,20 @@ A logvu config with an `envScript` asks before the script runs, unless its folde
 script and trusts the folder. Cancel does not open the config, and nothing is shown. The question and the trust are
 described in the [trust section of logvu](logvu.md#trust).
 
-On Windows and Linux, **F10 → [Services](services.md)** opens the local service list. Start with Enter, stop with Ctrl+C, restart with Ctrl+R, refresh with F5 and open logs with Ctrl+L. Windows uses the Service Control Manager and Linux uses systemd.
+On Windows and Linux, **Alt+T → [Services](services.md)** opens the local service list. Start with Enter, stop with Ctrl+C, restart with Ctrl+R, refresh with F5 and open logs with Ctrl+L. Windows uses the Service Control Manager and Linux uses systemd.
 
 ## Browser
 
 The first tab is the browser. It is labelled with its folder, such as `docs/`. It keeps its folder, cursor, marks and
 history while you work in documents. Closing the last document selects the last used permanent browser. Shift+F6 opens more browser tabs, and the last one cannot be closed.
 
-In a document, Ctrl+O toggles an independent temporary browser above the editor, starting at the current file. Ctrl+P opens it with the name find and recent files. F6 or a click moves focus between the browser and editor. Drag the divider to resize them. Its position is remembered for the current run. Opening a file or switching tabs dismisses the temporary browser. Esc closes the innermost state first, then dismisses it. Ctrl+T moves the same pane into a new leftmost permanent browser tab, keeping its history, search, preview and other state.
+In a document, Ctrl+O toggles an independent temporary browser above the editor, starting at the current file. Find and recent files in the Alt+T menu opens it with the name find and recent files. F6 or a click moves focus between the browser and editor. Drag the divider to resize them. Its position is remembered for the current run. Opening a file or switching tabs dismisses the temporary browser. Esc closes the innermost state first, then dismisses it. Ctrl+T moves the same pane into a new leftmost permanent browser tab, keeping its history, search, preview and other state.
 
 The temporary browser supports navigation, New file, New scratchpad and Open with. File management and browser splits are available in permanent browsers. The browser locator sits above the separator and shows the nearest Git branch or detached short commit ID, including for a submodule.
 
 | Key or gesture | Action |
 |---|---|
-| Lang Serv (N) or Shift+F12 | Open the language servers dialog. Ctrl+Shift+L also opens it from an editor. |
+| `^⇧L Servers (n)` (shown while servers run) or Ctrl+Shift+L | Open the language servers dialog. The key also works from an editor |
 | Enter or double-click | Open the file, or enter the folder |
 | Ctrl+Enter | Open with: choose the editor for the file under the cursor, from a menu beside its row |
 | Right / Left or Alt+Up | Enter the folder / go up; on a file, Right shows its preview |
@@ -109,7 +110,7 @@ The temporary browser supports navigation, New file, New scratchpad and Open wit
 | Alt+D or Ctrl+L | Select the location for typing |
 | Click a folder in the location row | Go directly to that folder |
 | Click before the first folder or after the last one | Select the full path for editing |
-| ↑ / ↓, PgUp / PgDn or wheel in the completion list | Highlight a matching name |
+| ↑ / ↓, PgUp / PgDn or wheel in the completion list | Highlight a matching name. A name matches when it has the typed letters in order: `stt` finds `Shared.Tui.Tests`. Either case matches, unless a capital is typed, which makes the match case-sensitive. The names that start with the text are first |
 | Tab with suggestions | Complete the highlighted name, or the first match if none is highlighted. Each new list starts with no selection |
 | Click a suggestion | Complete that name and keep editing |
 | ↓ with the completion list closed | Return to the file list only if the text matches the current folder, ignoring a final directory separator. Otherwise keep editing |
@@ -146,9 +147,9 @@ The temporary browser supports navigation, New file, New scratchpad and Open wit
 | Alt+S | Sort by: a menu of Name, Type, Size and Modified, with a dot at the column the list is sorted by. Choosing another column sorts by it, and choosing the current one reverses it. It does nothing during a search |
 | Right-click the Name header | The sort menu, as Alt+S. Not during a name find, whose rows are not sorted |
 | Right-click a Size, Modified or Mode header | The format of that column |
-| Right-click or Shift+F10 | Open the context menu for the selected item |
-| Ctrl+F1 | Open the browser command palette |
-| Shift+F1 | Copy a path of the entry under the cursor |
+| Right-click or F10 | Open the context menu for the selected item |
+| Ctrl+P | Open the browser command palette |
+| `Copy name`, `Copy relative path`, `Copy full path` (item menu, palette) | Copy a path of the entry under the cursor |
 | Esc | Close the innermost browser state, then dismiss a temporary browser. An idle permanent browser stays open |
 
 When entries are marked, commands act on the marked entries only. Marks end when you go to another folder or
@@ -188,7 +189,7 @@ a new one. Each tab has its own sides, folders, finds and history.
 
 Ctrl+F opens the find, with the focus in its `Find:` field. With nothing typed it lists the files opened lately. With a
 text it lists the recent files that match, and below them, under a `Found in` row, the other matches in the folder and
-below it. A file that is listed as recent is not listed again as found. Ctrl+P, or Find and recent files in the F10
+below it. A file that is listed as recent is not listed again as found. Find and recent files in the Alt+T
 menu, does the same from anywhere. From a document it opens the temporary browser with an empty find. In a permanent browser it opens the name find there.
 
 | Key | In the field | In the list |
@@ -337,7 +338,7 @@ shown in pieces of at most 4,000 characters, and the status counts the lines of 
 ### Columns and formats
 
 The Size, Modified and Mode columns each have a format. Right-click the column's header, or choose Size format…,
-Date format… or Mode format… from the menu (Ctrl+F1 lists them too). The current choice has a dot.
+Date format… or Mode format… from the menu (Ctrl+P lists them too). The current choice has a dot.
 
 - Size: Automatic, which picks the unit that keeps the number under 1,024, or a fixed unit: B, KB, MB or GB.
 - Modified: Automatic, one of the presets, or Custom…, which takes a .NET date format such as `dd.MM.yyyy HH:mm`.
@@ -369,7 +370,7 @@ You can use an absolute path, a path relative to the displayed folder, or `~` fo
 The browser shows the parent folder and selects the new entry. Press Enter to open it.
 If the parent folder changed, Alt+Left returns to the previous folder.
 
-New, Copy and Move suggest existing folders as you type. Tab or a click completes a folder. While suggestions
+New, Copy and Move suggest existing folders as you type, matched as in the location. Tab or a click completes a folder. While suggestions
 are open, Enter completes the highlighted folder or dismisses the list if nothing is highlighted. Press Enter
 with the list closed to submit.
 
@@ -392,7 +393,7 @@ the highlighted folder or dismisses the list if nothing is highlighted. Esc clos
 the path. With the list closed, Esc cancels the prompt.
 
 Copy, move and delete run in the background, one at a time, so you can go on editing. The right end of the tab row shows the
-progress on every tab. Click it, or use the F10 menu, to cancel. Quitting asks first, and then stops the work.
+progress on every tab. Click it, or use the Alt+T menu, to cancel. Quitting asks first, and then stops the work.
 
 A copy into the same folder gets a new name, such as `notes (2).txt`. A link is copied as a link. Copies keep the
 modified time and, on Linux, the permissions, but not the owner or extended attributes. A move to another file
@@ -529,7 +530,7 @@ Space or a click checks a row or a whole branch. With nothing checked, an action
 A scratchpad is a canvas of blocks (texts, bullet lists and grids) that you place where you like. It is kept in an
 ordinary AsciiDoc file whose header has the attribute `:termex-scratchpad: 1`, so other tools can show it.
 
-**New scratchpad…** in the palette of the browser (Ctrl+F1) asks for a name; a name without an extension gets `.adoc`.
+**New scratchpad…** in the palette of the browser (Ctrl+P) asks for a name; a name without an extension gets `.adoc`.
 `termex --as pad notes.adoc` does the same for one file. A scratchpad opens in its editor by itself. An AsciiDoc file that
 has the attribute but cannot be read as a scratchpad opens in the AsciiDoc editor, and the last row says which line
 stands in the way.
@@ -537,7 +538,7 @@ stands in the way.
 ### Keys by place
 
 The cursor is on the empty canvas, on an edge of a block, on a block, on a list item or grid cell, or inside a text.
-The last but one row shows the keys that matter where it is, and Ctrl+F1 lists every command there is at that place.
+The last but one row shows the keys that matter where it is, and Ctrl+P lists every command there is at that place.
 
 | Place | Keys |
 |---|---|
@@ -599,7 +600,7 @@ With wrapping off, use Shift+Left and Shift+Right to scroll a preview without it
 
 The text editor shows line numbers, with a blue background on the number of the caret's row, and supports selection, clipboard, undo and redo, and literal tabs. Ctrl+F opens search above the text,
 F3 / Shift+F3 find the next / previous match, Ctrl+R replaces and Ctrl+G goes to a line. Alt+L shows or hides the line numbers, in every text tab until
-termex closes. Ctrl+Z and Ctrl+Y undo and redo. Shift+F10 opens the context menu at the caret. Ctrl+F1 opens
+termex closes. Ctrl+Z and Ctrl+Y undo and redo. F10 opens the context menu at the caret. Ctrl+P opens
 the command palette, which lists these keys. The bottom rows show the key hints, and above them a message
 line with the encoding, the newline convention, the caret's line and column, and the line count. The search
 bar opens above the message line. Text files are limited to 16 MiB and must decode
@@ -617,7 +618,7 @@ For editor-specific controls and format limits, see the linked editor guides abo
 ### Language services for source code
 
 Open a C# (`.cs`), Go (`.go`) or TypeScript (`.ts`, `.tsx`, `.mts`, `.cts`) file
-in Text. Press **Ctrl+F1** and choose **Language server** to start a server, or run
+in Text. Press **Ctrl+P** and choose **Language server** to start a server, or run
 a code command directly. Opening a file alone never installs or launches a server.
 Project loading can execute code, including custom analyzers. Before the first launch,
 termex asks you to trust the repository or, outside a repository, the project directory.
@@ -625,7 +626,7 @@ termex asks you to trust the repository or, outside a repository, the project di
 Trust persists, covers subfolders and is [shared with logvu](logvu.md#trust).
 In a trusted folder the server starts automatically unless a solution choice is needed.
 
-Choose **Manage trusted folders** from the F10 menu or the language servers dialog
+Choose **Manage trusted folders** from the Alt+T menu or the language servers dialog
 to add or remove a directory. Removing an approval stops servers in this workspace
 that lose trust. A separate approval for a subfolder remains in effect.
 
@@ -649,7 +650,7 @@ Completion symbols indicate the kind of suggestion. The border arrows indicate m
 When the server provides a signature or documentation, it appears beside the list or below it in a
 narrow editor. If there is too little room, only the list appears. Tab indents when the list is closed.
 
-Press Shift+F10 for the context menu at the caret, or right-click a symbol for **Go to definition** or **Find all references**.
+Press F10 for the context menu at the caret, or right-click a symbol for **Go to definition** or **Find all references**.
 The command uses the clicked position even when the caret is elsewhere.
 If a terminal intercepts a shortcut, use the palette. Esc cancels a pending request.
 An accepted completion and its same-file import edits undo together. Items requiring
@@ -724,8 +725,8 @@ tab using a server, choose **Stop**, **Leave running** or **Cancel close**.
 Closing several tabs asks once per affected server. A server left running stays
 available when you reopen a file in the same project.
 
-Press **Ctrl+Shift+L** or choose **Language servers** from the F10 menu.
-In the directory browser you can also click **Lang Serv (N)** or press Shift+F12.
+Press **Ctrl+Shift+L** or choose **Language servers** from the Alt+T menu.
+In the directory browser you can also click **^⇧L Servers (n)**.
 Each row shows the language, project root and number of open tabs. Select a row
 and choose **Stop** or **Restart**. Restart reconnects open buffers
 with their unsaved text. Quitting termex stops every server without this prompt.

@@ -8,7 +8,7 @@ using Terminal.Gui.Views;
 namespace Cfgedit.Tests;
 
 /// <summary>
-/// The command palette of the window: Ctrl+F1 opens it in the tree, the table and text mode, listing the commands of the mode; the command chosen
+/// The command palette of the window: Ctrl+P opens it in the tree, the table and text mode, listing the commands of the mode; the command chosen
 /// runs as its key does; Esc changes nothing; with an inline field open the palette does not open and the field keeps its text; and the hints row
 /// shows the palette's key before the quit key. The palette is answered by <see cref="WatchPalette"/>, and <see cref="DialogWatch"/> fails a test
 /// whose palette does not open.
@@ -40,7 +40,7 @@ public sealed partial class EditingWindowTests
     }
 
     [Fact]
-    public void Ctrl_F1_in_the_tree_opens_the_palette_titled_Commands_with_the_tree_commands()
+    public void Ctrl_P_in_the_tree_opens_the_palette_titled_Commands_with_the_tree_commands()
     {
         OpenedFile file = Open("app.json", PathDocument);
         string? title = null;
@@ -69,7 +69,7 @@ public sealed partial class EditingWindowTests
     }
 
     [Fact]
-    public void Ctrl_F1_in_the_table_opens_the_palette_with_the_table_commands()
+    public void Ctrl_P_in_the_table_opens_the_palette_with_the_table_commands()
     {
         OpenedFile file = Open("list.json", PaletteTable);
         string? addRow = null;
@@ -96,7 +96,7 @@ public sealed partial class EditingWindowTests
     }
 
     [Fact]
-    public void Ctrl_F1_in_text_mode_opens_the_palette_with_the_text_commands()
+    public void Ctrl_P_in_text_mode_opens_the_palette_with_the_text_commands()
     {
         OpenedFile file = Open("app.json", PathDocument);
         string? parseRow = null;
@@ -179,7 +179,7 @@ public sealed partial class EditingWindowTests
     }
 
     [Fact]
-    public void Ctrl_F1_with_the_search_field_focused_moves_the_focus_to_the_tree_and_lists_the_tree_commands()
+    public void Ctrl_P_with_the_search_field_focused_moves_the_focus_to_the_tree_and_lists_the_tree_commands()
     {
         OpenedFile file = Open("app.json", PathDocument);
         string? addRow = null;
@@ -250,7 +250,7 @@ public sealed partial class EditingWindowTests
     }
 
     [Fact]
-    public void Ctrl_F1_with_an_inline_field_open_opens_no_palette_and_the_field_keeps_its_text()
+    public void Ctrl_P_with_an_inline_field_open_opens_no_palette_and_the_field_keeps_its_text()
     {
         OpenedFile file = Open("app.json", PathDocument);
         string? fieldText = null;
@@ -278,7 +278,7 @@ public sealed partial class EditingWindowTests
 
         Session session = Run(file, 100, 24, null);
 
-        Assert.EndsWith("^F1 Commands  ^Q Quit", session.Screens[0].Text(23), StringComparison.Ordinal);
+        Assert.EndsWith("^P Commands  ^Q Quit", session.Screens[0].Text(23), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -290,7 +290,7 @@ public sealed partial class EditingWindowTests
 
         string row = session.Screens[^1].Text(23);
         Assert.EndsWith("^Q Quit", row, StringComparison.Ordinal);
-        Assert.DoesNotContain("^F1", row, StringComparison.Ordinal);
+        Assert.DoesNotContain("^P Commands", row, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -300,11 +300,11 @@ public sealed partial class EditingWindowTests
 
         Session session = RunHosted(file, 100, 24, null);
 
-        Assert.EndsWith($"^F1 Commands  ^Q Back to {HostName}", session.Screens[0].Text(23), StringComparison.Ordinal);
+        Assert.EndsWith($"^P Commands  ^Q Back to {HostName}", session.Screens[0].Text(23), StringComparison.Ordinal);
     }
 
     [Fact]
-    public void Ctrl_F1_in_the_hosted_tree_lists_Back_to_the_host_and_no_Open_file()
+    public void Ctrl_P_in_the_hosted_tree_lists_Back_to_the_host_and_no_Open_file()
     {
         OpenedFile file = OpenHosted(HostedDoc);
         string? backRow = null;

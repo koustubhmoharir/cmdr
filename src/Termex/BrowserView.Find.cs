@@ -23,7 +23,7 @@ internal sealed partial class BrowserView
     private void ShowContentFind() => _active.ShowContentFind();
 
     /// <summary>
-    /// Ctrl+P: the name find of the active pane, with the recent files. From a document (<paramref name="context"/> is the folder of the document) the browser
+    /// Find and recent files: the name find of the active pane, with the recent files. From a document (<paramref name="context"/> is the folder of the document) the browser
     /// is shown first and the find starts empty, with the groups relative to that folder. In the browser (none given) it is Ctrl+F's find, which keeps its
     /// text. A shown preview closes first.
     /// </summary>

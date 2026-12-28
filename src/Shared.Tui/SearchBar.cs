@@ -65,7 +65,7 @@ public sealed class SearchBar : View
     public event Action? FieldStateChanged;
 
     /// <summary>
-    /// The keys, besides Ctrl+Q, Ctrl+S, Alt+E and Ctrl+F1, that the bar passes on to the main window while the field has the focus. The field
+    /// The keys, besides Ctrl+Q, Ctrl+S, Alt+E and Ctrl+P, that the bar passes on to the main window while the field has the focus. The field
     /// declines them before its own handling, and the bar remembers its text (see <see cref="RememberQuery"/>) before it passes them on, as F3 does.
     /// Empty by default, so a key is taken by the bar unless the window asks for it here.
     /// </summary>
@@ -297,7 +297,7 @@ public sealed class SearchBar : View
 
     /// <remarks>
     /// Runs after the focused field has declined the key, so every key the field does not use ends here. Ctrl+Q, Ctrl+S, Alt+E (the
-    /// mode switch) and Ctrl+F1 (the command palette, see <see cref="CommandPalette"/>), and the keys in <see cref="PassThroughKeys"/>, are
+    /// mode switch) and Ctrl+P (the command palette, see <see cref="CommandPalette"/>), and the keys in <see cref="PassThroughKeys"/>, are
     /// the only keys that pass on to the main window. A pass-through key remembers the text first, as F3 does.
     /// </remarks>
     protected override bool OnKeyDown(Key key)

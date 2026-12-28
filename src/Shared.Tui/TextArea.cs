@@ -5,6 +5,7 @@ using Terminal.Gui.Editor;
 using Terminal.Gui.Editor.Document;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
+using Terminal.Gui.Views;
 using Attribute = Terminal.Gui.Drawing.Attribute;
 
 namespace Shared.Tui;
@@ -101,7 +102,8 @@ public class TextArea : Terminal.Gui.Editor.Editor
         // A tab is drawn to the next multiple of the indentation size; 4 is the editor's default, set here so the applications keep it.
         IndentationSize = 4;
 
-        foreach (Command command in SearchCommands)
+        // The editor binds a context menu key of its own; only the shared one opens the menu (see OnKeyDown).
+        foreach (Command command in SearchCommands.Append(Command.Context))
         {
             foreach (Key key in KeyBindings.GetAllFromCommands(command))
             {
@@ -110,6 +112,9 @@ public class TextArea : Terminal.Gui.Editor.Editor
         }
 
         KeyBindings.Add(Key.W.WithCtrl, Command.KillWordLeft);
+
+        // The palette's key reaches the application (see AppLook.SetSharedKeys).
+        KeyBindings.Remove(CommandPalette.OpenKey);
 
         AddCommand(Command.NewLine, InsertLineBreak);
         AddCommand(Command.Paste, Paste);
@@ -123,6 +128,20 @@ public class TextArea : Terminal.Gui.Editor.Editor
         WrapWordMove(Command.WordRight, forward: true);
         WrapWordMove(Command.WordLeftExtend, forward: false);
         WrapWordMove(Command.WordRightExtend, forward: true);
+    }
+
+    /// <summary>The shared context menu key opens the menu at the caret.</summary>
+    protected override bool OnKeyDown(Key key)
+    {
+        if (key == PopoverMenu.DefaultKey && ContextMenu is not null)
+        {
+            var point = Cursor.Position ?? ViewportToScreen(System.Drawing.Point.Empty);
+            InvokeCommand(Command.Context);
+            ContextMenu?.SetPosition(point);
+            return true;
+        }
+
+        return base.OnKeyDown(key);
     }
 
     /// <summary>

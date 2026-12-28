@@ -501,7 +501,7 @@ internal sealed partial class ArchiveView : View
         KeyHints.Bound(Key.Enter, "Enter Open"));
 
     private static readonly Hint ListRight = KeyHints.Join(
-        KeyHints.Bound(Key.F10.WithShift, "⇧F10 Context"),
+        KeyHints.Bound(Key.F10, "F10 Item"),
         CommandPalette.Hint);
 
     /// <summary>The tab's own row: a run of segments, each in its colour, on the plain band of the rows.</summary>

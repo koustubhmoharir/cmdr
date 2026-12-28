@@ -21,7 +21,7 @@ internal static class TrustDialog
         ArgumentNullException.ThrowIfNull(question);
         ArgumentNullException.ThrowIfNull(answered);
 
-        Confirm.Choose(app, from, "Trust folder", Fields(question), ["_Trust and run", "_Cancel"], choice => answered(choice == 0));
+        Confirm.Choose(app, from, "Trust folder", Fields(question), ["Trust and _run", "_Cancel"], choice => answered(choice == 0));
     }
 
     /// <summary>The fields of the dialog, including the scope of the approval.</summary>

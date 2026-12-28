@@ -13,7 +13,7 @@ using Terminal.Gui.Views;
 namespace Cmdr.Tests;
 
 /// <summary>
-/// The command palette in the main window, through the application loop: Ctrl+F1 opens it, with no title, with the commands of the focused
+/// The command palette in the main window, through the application loop: Ctrl+P opens it, with no title, with the commands of the focused
 /// pane and row, a chosen command runs as its key does, Esc changes nothing, and the hints row ends with the palette's key and the quit key.
 /// The palette is answered by <see cref="PaletteWatch"/>, which closes it and fails the test when it does not open or is left open.
 /// </summary>
@@ -25,7 +25,7 @@ public sealed class MainPaletteTests
     private const int Height = 30;
 
     [Fact]
-    public void Ctrl_F1_opens_the_palette_titled_Commands_with_the_run_commands_of_a_command_row()
+    public void Ctrl_P_opens_the_palette_titled_Commands_with_the_run_commands_of_a_command_row()
     {
         using TempSession temp = TempSession.Sample();
         using IApplication app = Application.Create();
@@ -54,7 +54,7 @@ public sealed class MainPaletteTests
     }
 
     [Fact]
-    public void Ctrl_F1_in_edit_mode_on_a_command_row_lists_New_command()
+    public void Ctrl_P_in_edit_mode_on_a_command_row_lists_New_command()
     {
         using TempSession temp = TempSession.Sample(SessionMode.Edit);
         using IApplication app = Application.Create();
@@ -76,7 +76,7 @@ public sealed class MainPaletteTests
     }
 
     [Fact]
-    public void Ctrl_F1_from_the_info_pane_lists_the_shown_command_keys()
+    public void Ctrl_P_from_the_info_pane_lists_the_shown_command_keys()
     {
         using TempSession temp = TempSession.Sample();
         using IApplication app = Application.Create();
@@ -98,7 +98,7 @@ public sealed class MainPaletteTests
     }
 
     [Fact]
-    public void Ctrl_F1_with_the_search_field_focused_moves_the_focus_to_the_pane_and_lists_its_commands()
+    public void Ctrl_P_with_the_search_field_focused_moves_the_focus_to_the_pane_and_lists_its_commands()
     {
         using TempSession temp = TempSession.Sample();
         using IApplication app = Application.Create();
@@ -271,7 +271,7 @@ public sealed class MainPaletteTests
         Focus(controller, temp.Session.AllEntries.First());
         Field<CommandListView>(controller, "_list").SetFocus();
 
-        Assert.EndsWith("F4 Edit config  ^F1 Commands  ^Q Quit", Bar(controller), StringComparison.Ordinal);
+        Assert.EndsWith("F4 Edit config  ^P Commands  ^Q Quit", Bar(controller), StringComparison.Ordinal);
     }
 
     /// <summary>Runs the controller's window in the application's loop, with the steps run in order on its thread, each followed by a draw.</summary>

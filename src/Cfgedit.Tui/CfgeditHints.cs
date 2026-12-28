@@ -47,11 +47,8 @@ internal static class CfgeditHints
     // Ctrl+K opens the schema picker. It is the last hint of every tree variant, so it is the first one cut on a narrow row.
     private static Hint Schema { get; } = KeyHints.Bound(Key.K.WithCtrl, "^K Schema");
 
-    // Shift+F1 shows the file's path (the file path menu). It is the rarest key of the row, so it is declared with the schema hint and is the last
-    // hint of every tree variant: a narrow row cuts it first, before Ctrl+K and the problem and help hints.
-    private static Hint FilePath { get; } = KeyHints.Bound(MainWindow.FilePathKey, "⇧F1 Path");
 
-    // One tree variant: the core, then the problem and help hints that apply, then Ctrl+K when the schema can be picked, then Shift+F1 last. A
+    // One tree variant: the core, then the problem and help hints that apply, then Ctrl+K when the schema can be picked. A
     // nested or embedded editor has the host's schema, so it has no picker and no Ctrl+K.
     private static Hint TreeWith(bool hosted, bool picker, bool problems, bool help, bool table)
     {
@@ -71,7 +68,6 @@ internal static class CfgeditHints
             hints.Add(Schema);
         }
 
-        hints.Add(FilePath);
         return KeyHints.Join([.. hints]);
     }
 
@@ -184,7 +180,7 @@ internal static class CfgeditHints
     /// <param name="help">The schema can say what it knows about the place.</param>
     /// <param name="table">The cursor's node can be shown as a table.</param>
     /// <param name="xml">The document is XML.</param>
-    public static IReadOnlyList<PaletteCommand> TreeCommands(string? host, string? backTo, bool problems, bool help, bool table, bool xml)
+    public static IReadOnlyList<PaletteCommand> TreeCommands(string? host, string? backTo, bool problems, bool help, bool table, bool xml, Action? copyFilePath = null)
     {
         var commands = new List<PaletteCommand>
         {
@@ -255,7 +251,7 @@ internal static class CfgeditHints
             commands.Add(new PaletteCommand("Browse files", Key.O.WithCtrl, "^O"));
         }
 
-        commands.Add(new PaletteCommand("File path", MainWindow.FilePathKey, "⇧F1"));
+        commands.Add(IEditorHostFilePath.Command(copyFilePath));
         AddBack(commands, backTo);
         commands.Add(QuitCommand(host));
         return commands;
@@ -268,7 +264,7 @@ internal static class CfgeditHints
     /// <param name="help">The schema can say what it knows about the place (see the tree's Help).</param>
     /// <param name="host">The host's name when the editor is nested in a host, else null.</param>
     /// <param name="backTo">The place F4 goes back to when the editor is embedded in a tab, else null.</param>
-    public static IReadOnlyList<PaletteCommand> TableCommands(bool help, string? host, string? backTo)
+    public static IReadOnlyList<PaletteCommand> TableCommands(bool help, string? host, string? backTo, Action? copyFilePath = null)
     {
         var commands = new List<PaletteCommand>
         {
@@ -298,7 +294,7 @@ internal static class CfgeditHints
             commands.Add(new PaletteCommand("Browse files", Key.O.WithCtrl, "^O"));
         }
 
-        commands.Add(new PaletteCommand("File path", MainWindow.FilePathKey, "⇧F1"));
+        commands.Add(IEditorHostFilePath.Command(copyFilePath));
         AddBack(commands, backTo);
         commands.Add(QuitCommand(host));
         return commands;
@@ -307,7 +303,7 @@ internal static class CfgeditHints
     /// <summary>The commands of the palette in text mode, in the order they are listed. A text view that is not nested has Browse files.</summary>
     /// <param name="host">The host's name when the editor is nested in a host, else null.</param>
     /// <param name="backTo">The place F4 goes back to when the editor is embedded in a tab, else null.</param>
-    public static IReadOnlyList<PaletteCommand> TextCommands(string? host, string? backTo)
+    public static IReadOnlyList<PaletteCommand> TextCommands(string? host, string? backTo, Action? copyFilePath = null)
     {
         var commands = new List<PaletteCommand>
         {
@@ -323,7 +319,7 @@ internal static class CfgeditHints
             commands.Add(new PaletteCommand("Browse files", Key.O.WithCtrl, "^O"));
         }
 
-        commands.Add(new PaletteCommand("File path", MainWindow.FilePathKey, "⇧F1"));
+        commands.Add(IEditorHostFilePath.Command(copyFilePath));
         AddBack(commands, backTo);
         commands.Add(QuitCommand(host));
         return commands;

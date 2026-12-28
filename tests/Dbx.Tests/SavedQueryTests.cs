@@ -13,7 +13,7 @@ using Terminal.Gui.Views;
 namespace Dbx.Tests;
 
 /// <summary>
-/// The saved and built-in queries in the main window with a temporary configuration file and a fake runner: the Open query list (Ctrl+P) with its
+/// The saved and built-in queries in the main window with a temporary configuration file and a fake runner: the Open query list (Alt+T) with its
 /// rows and filter, Enter, the rename (F2) and the removal (Del) of a saved query with the file's text, the built-in refusal, Save (Ctrl+S) with
 /// its conflict, Save as (Ctrl+S on an ad hoc tab, Alt+S) with the replacement confirmation, and the parameters dialog before a run.
 /// </summary>
@@ -88,7 +88,7 @@ public sealed class SavedQueryTests : IDisposable
         string[] rows = [];
         Run(
             () => Open("alpha"),
-            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(dialog =>
+            () => PressAndPlay(Key.T.WithAlt, PlayerStep.On<QueryListDialog>(dialog =>
             {
                 rows = dialog.RowLabels.ToArray();
                 Press(Key.Esc);
@@ -108,7 +108,7 @@ public sealed class SavedQueryTests : IDisposable
         string[] rows = [];
         Run(
             () => Open("alpha"),
-            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(dialog =>
+            () => PressAndPlay(Key.T.WithAlt, PlayerStep.On<QueryListDialog>(dialog =>
             {
                 dialog.FilterBox.Text = "COUNT";
                 rows = dialog.RowLabels.ToArray();
@@ -125,13 +125,13 @@ public sealed class SavedQueryTests : IDisposable
     {
         Run(
             () => Open("alpha"),
-            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ =>
+            () => PressAndPlay(Key.T.WithAlt, PlayerStep.On<QueryListDialog>(_ =>
             {
                 Press(Key.CursorDown);
                 Press(Key.Enter);
             })),
             () => Assert.Equal(2, Tabs().Count),
-            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ =>
+            () => PressAndPlay(Key.T.WithAlt, PlayerStep.On<QueryListDialog>(_ =>
             {
                 Press(Key.CursorDown);
                 Press(Key.Enter);
@@ -151,7 +151,7 @@ public sealed class SavedQueryTests : IDisposable
     {
         Run(
             () => Open("alpha"),
-            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ =>
+            () => PressAndPlay(Key.T.WithAlt, PlayerStep.On<QueryListDialog>(_ =>
             {
                 Press(Key.End);
                 Press(Key.Enter);
@@ -173,7 +173,7 @@ public sealed class SavedQueryTests : IDisposable
         Run(
             () => Open("alpha"),
             () => PressAndPlay(
-                Key.P.WithCtrl,
+                Key.T.WithAlt,
                 PlayerStep.On<QueryListDialog>(_ =>
                 {
                     Press(Key.CursorDown);
@@ -205,7 +205,7 @@ public sealed class SavedQueryTests : IDisposable
         Run(
             () => Open("alpha"),
             () => PressAndPlay(
-                Key.P.WithCtrl,
+                Key.T.WithAlt,
                 PlayerStep.On<QueryListDialog>(_ =>
                 {
                     Press(Key.End);
@@ -227,14 +227,14 @@ public sealed class SavedQueryTests : IDisposable
     {
         Run(
             () => Open("alpha"),
-            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ =>
+            () => PressAndPlay(Key.T.WithAlt, PlayerStep.On<QueryListDialog>(_ =>
             {
                 Press(Key.CursorDown);
                 Press(Key.CursorDown);
                 Press(Key.Enter);
             })),
             () => PressAndPlay(
-                Key.P.WithCtrl,
+                Key.T.WithAlt,
                 PlayerStep.On<QueryListDialog>(_ =>
                 {
                     Press(Key.CursorDown);
@@ -264,7 +264,7 @@ public sealed class SavedQueryTests : IDisposable
     {
         Run(
             () => Open("alpha"),
-            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ =>
+            () => PressAndPlay(Key.T.WithAlt, PlayerStep.On<QueryListDialog>(_ =>
             {
                 Press(Key.CursorDown);
                 Press(Key.Enter);
@@ -285,7 +285,7 @@ public sealed class SavedQueryTests : IDisposable
         string message = string.Empty;
         Run(
             () => Open("alpha"),
-            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ =>
+            () => PressAndPlay(Key.T.WithAlt, PlayerStep.On<QueryListDialog>(_ =>
             {
                 Press(Key.CursorDown);
                 Press(Key.Enter);
@@ -365,7 +365,7 @@ public sealed class SavedQueryTests : IDisposable
         string prefilled = string.Empty;
         Run(
             () => Open("alpha"),
-            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ =>
+            () => PressAndPlay(Key.T.WithAlt, PlayerStep.On<QueryListDialog>(_ =>
             {
                 Press(Key.End);
                 Press(Key.Enter);
@@ -392,7 +392,7 @@ public sealed class SavedQueryTests : IDisposable
         string prefilled = string.Empty;
         Run(
             () => Open("alpha"),
-            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ =>
+            () => PressAndPlay(Key.T.WithAlt, PlayerStep.On<QueryListDialog>(_ =>
             {
                 Press(Key.End);
                 Press(Key.Enter);
@@ -463,7 +463,7 @@ public sealed class SavedQueryTests : IDisposable
     {
         Run(
             () => Open("alpha"),
-            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ =>
+            () => PressAndPlay(Key.T.WithAlt, PlayerStep.On<QueryListDialog>(_ =>
             {
                 Press(Key.CursorDown);
                 Press(Key.CursorDown);
@@ -490,7 +490,7 @@ public sealed class SavedQueryTests : IDisposable
     {
         Run(
             () => Open("alpha"),
-            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ =>
+            () => PressAndPlay(Key.T.WithAlt, PlayerStep.On<QueryListDialog>(_ =>
             {
                 Press(Key.CursorDown);
                 Press(Key.CursorDown);
@@ -521,7 +521,7 @@ public sealed class SavedQueryTests : IDisposable
         string message = string.Empty;
         Run(
             () => Open("alpha"),
-            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ =>
+            () => PressAndPlay(Key.T.WithAlt, PlayerStep.On<QueryListDialog>(_ =>
             {
                 Press(Key.CursorDown);
                 Press(Key.CursorDown);
@@ -550,7 +550,7 @@ public sealed class SavedQueryTests : IDisposable
         bool disabledWhileNull = false;
         Run(
             () => Open("alpha"),
-            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ =>
+            () => PressAndPlay(Key.T.WithAlt, PlayerStep.On<QueryListDialog>(_ =>
             {
                 Press(Key.CursorDown);
                 Press(Key.CursorDown);
@@ -578,7 +578,7 @@ public sealed class SavedQueryTests : IDisposable
     {
         Run(
             () => Open("alpha"),
-            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ =>
+            () => PressAndPlay(Key.T.WithAlt, PlayerStep.On<QueryListDialog>(_ =>
             {
                 Press(Key.CursorDown);
                 Press(Key.CursorDown);
@@ -605,7 +605,7 @@ public sealed class SavedQueryTests : IDisposable
     {
         Run(
             () => Open("alpha"),
-            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ =>
+            () => PressAndPlay(Key.T.WithAlt, PlayerStep.On<QueryListDialog>(_ =>
             {
                 Press(Key.CursorDown);
                 Press(Key.CursorDown);
@@ -621,7 +621,7 @@ public sealed class SavedQueryTests : IDisposable
     {
         Run(
             () => Open("alpha"),
-            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ =>
+            () => PressAndPlay(Key.T.WithAlt, PlayerStep.On<QueryListDialog>(_ =>
             {
                 Press(Key.CursorDown);
                 Press(Key.Enter);
@@ -638,7 +638,7 @@ public sealed class SavedQueryTests : IDisposable
     {
         Run(
             () => Open("alpha"),
-            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(dialog =>
+            () => PressAndPlay(Key.T.WithAlt, PlayerStep.On<QueryListDialog>(dialog =>
             {
                 dialog.FilterBox.Text = "Columns of a table";
                 Press(Key.Enter);
@@ -649,7 +649,7 @@ public sealed class SavedQueryTests : IDisposable
                 Choose(prompt, "OK");
             })),
             () => Press(Key.F4.WithCtrl),
-            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(dialog =>
+            () => PressAndPlay(Key.T.WithAlt, PlayerStep.On<QueryListDialog>(dialog =>
             {
                 dialog.FilterBox.Text = "Column list";
                 Press(Key.Enter);
@@ -671,11 +671,11 @@ public sealed class SavedQueryTests : IDisposable
     {
         Run(
             () => Open("alpha"),
-            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))),
+            () => PressAndPlay(Key.T.WithAlt, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))),
             () => Assert.Equal("Tables and views", _window.Workspace.SelectedTab!.Title),
             () => Assert.IsType<BuiltInTab>(_window.Workspace.SelectedTab),
             () => Assert.Null(_window.Workspace.SelectedQueryTab),
-            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))));
+            () => PressAndPlay(Key.T.WithAlt, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))));
 
         Assert.Equal(2, _window.Workspace.SelectedConnectionTab!.Tabs.Count);
         Assert.Equal(1, _window.Workspace.SelectedConnectionTab.SelectedIndex);
@@ -689,7 +689,7 @@ public sealed class SavedQueryTests : IDisposable
         Run(
             () => Open("alpha"),
             () => PressAndPlay(
-                Key.P.WithCtrl,
+                Key.T.WithAlt,
                 PlayerStep.On<QueryListDialog>(_ => Press(Key.F2)),
                 PlayerStep.Titled("Built-in tab", dialog =>
                 {
@@ -698,7 +698,7 @@ public sealed class SavedQueryTests : IDisposable
                 }),
                 PlayerStep.On<QueryListDialog>(_ => Press(Key.Esc))),
             () => PressAndPlay(
-                Key.P.WithCtrl,
+                Key.T.WithAlt,
                 PlayerStep.On<QueryListDialog>(_ => Press(Key.Delete)),
                 PlayerStep.Titled("Built-in tab", dialog =>
                 {
@@ -717,7 +717,7 @@ public sealed class SavedQueryTests : IDisposable
         string[] rows = [];
         Run(
             () => Open("alpha"),
-            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(dialog =>
+            () => PressAndPlay(Key.T.WithAlt, PlayerStep.On<QueryListDialog>(dialog =>
             {
                 dialog.FilterBox.Text = "and views";
                 rows = dialog.RowLabels.ToArray();

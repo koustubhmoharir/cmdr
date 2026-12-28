@@ -139,7 +139,7 @@ public sealed partial class BrowserViewTests
         }
     }
 
-    // Runs a command of the palette by its name, as the user does from Ctrl+F1 (the palette is replaced, so nothing opens).
+    // Runs a command of the palette by its name, as the user does from Ctrl+P (the palette is replaced, so nothing opens).
     private static void RunCommand(Harness h, string name)
     {
         IReadOnlyList<PaletteCommand> commands = PaletteOf(h);
@@ -159,7 +159,7 @@ public sealed partial class BrowserViewTests
     {
         var shown = new List<string>();
         h.Browser.ShowMenu = (_, groups) => shown.AddRange(groups.SelectMany(group => group).Select(command => command.Name));
-        Press(h, Key.F10.WithShift);
+        Press(h, Key.F10);
         return shown;
     }
 
@@ -180,8 +180,8 @@ public sealed partial class BrowserViewTests
             Assert.DoesNotContain("Enter Open", Row(h, last));
             Assert.DoesNotContain("← Up", Row(h, last));
             Assert.Contains("^F Find", Row(h, last));
-            Assert.Contains("⇧F10 Context", Row(h, last));
-            Assert.Contains("F10 Menu", Row(h, last));
+            Assert.Contains("F10 Item", Row(h, last));
+            Assert.Contains("Alt+T Tabs", Row(h, last));
             Assert.DoesNotContain("^Q Quit", Row(h, last));
             yield return true;
         }
@@ -196,8 +196,8 @@ public sealed partial class BrowserViewTests
         {
             int last = h.App.Screen.Height - 1;
             Assert.Contains("Space Mark  ^R Rename  Del Delete", Row(h, last));
-            Assert.EndsWith("⇧F10 Context  ^F Find  F10 Menu", Row(h, last).TrimEnd());
-            Assert.Contains(PaletteOf(h), command => command.Name == "Context menu" && command.Key == Key.F10.WithShift);
+            Assert.EndsWith("F10 Item  ^F Find  Alt+T Tabs", Row(h, last).TrimEnd());
+            Assert.Contains(PaletteOf(h), command => command.Name == "Context menu" && command.Key == Key.F10);
             yield return true;
         }
     }
@@ -355,7 +355,7 @@ public sealed partial class BrowserViewTests
 
         static IEnumerable<bool> Body(Harness h)
         {
-            Assert.Matches(@"\^F Find  F10 Menu$", Row(h, h.App.Screen.Height - 1).TrimEnd());
+            Assert.Matches(@"\^F Find  Alt\+T Tabs$", Row(h, h.App.Screen.Height - 1).TrimEnd());
             yield return true;
         }
     }
@@ -699,7 +699,7 @@ public sealed partial class BrowserViewTests
     }
 
     [Fact]
-    public void Completion_suggests_prefix_matches_shortest_first_with_a_separator_for_folders()
+    public void Completion_suggests_names_that_start_with_the_text_shortest_first_with_a_separator_for_folders()
     {
         Scenario(root =>
         {
@@ -741,17 +741,56 @@ public sealed partial class BrowserViewTests
     }
 
     [Fact]
-    public void Completion_matches_case_only_where_the_file_system_ignores_it()
+    public void Completion_ignores_case_unless_a_capital_is_typed()
     {
-        Scenario(root => Directory.CreateDirectory(System.IO.Path.Combine(root, "docs")), Body);
+        string[] Of(string typed, params string[] names) => Suggested(typed, names.Select(name => new FolderName(name, false)));
 
-        IEnumerable<bool> Body(Harness h)
+        Assert.Empty(Of("DO", "docs", "Documents"));
+        Assert.Equal(["Documents", "MyDocs"], Of("D", "docs", "MyDocs", "Documents"));
+        Assert.Equal(["Shared.Tui"], Of("ST", "Shared.Tui", "assets"));
+        Assert.Equal(["docs", "Documents"], Of("d", "docs", "Documents"));
+
+        // Only the file typed in full, in its own case, has nothing to add.
+        Assert.Equal(["README"], Of("readme", "README", "readme"));
+    }
+
+    [Fact]
+    public void Completion_matches_inside_the_name_after_the_names_that_start_with_the_text()
+    {
+        string[] Of(string typed, params string[] names) => Suggested(typed, names.Select(name => new FolderName(name, true)));
+
+        // The start of the name is first, then the start of a word, then letters apart. A name without them all in order is left out.
+        Assert.Equal(["core-tests/", "Shared.Core/", "c-o-r-e/"], Of("core", "c-o-r-e", "Shared.Core", "core-tests", "erroc"));
+        Assert.Equal(["Shared.Tui.Tests/"], Of("stt", "Shared.Tui.Tests", "Shared.Core"));
+
+        // A space is a part of the name, and the words are not matched in another order.
+        Assert.Equal(["My Documents/"], Of("y doc", "My Documents", "doc y"));
+    }
+
+    [Theory]
+    [InlineData(".", ".git/")]
+    [InlineData("..", "")]
+    [InlineData("~", "")]
+    public void Completion_does_not_match_a_dot_or_a_tilde_inside_the_name(string typed, string expected)
+    {
+        string[] suggested = Suggested(typed, new[] { ".git", "a.b.c", "old~" }.Select(name => new FolderName(name, true)));
+        Assert.Equal(expected.Length == 0 ? [] : [expected], suggested);
+    }
+
+    private static string[] Suggested(string typed, IEnumerable<FolderName> names)
+    {
+        FolderName[] all = names.ToArray();
+        var generator = new PathCompletion(() => System.IO.Path.GetTempPath(), new FolderNameCache(_ => all));
+        IEnumerable<Suggestion> suggestions = Suggest(generator, typed);
+
+        // A busy machine can answer after the wait of the cache; the next request has the names.
+        for (int i = 0; generator.Pending is { } pending && i < 100; i++)
         {
-            var generator = new PathCompletion(() => h.Root, new FolderNameCache());
-            bool insensitive = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS();
-            Assert.Equal(insensitive ? 1 : 0, Suggest(generator, "DO").Count());
-            yield return true;
+            pending.Wait(TimeSpan.FromSeconds(5));
+            suggestions = Suggest(generator, typed);
         }
+
+        return suggestions.Select(suggestion => suggestion.Replacement).ToArray();
     }
 
     private static IEnumerable<Suggestion> Suggest(ISuggestionGenerator generator, string typed) =>
@@ -1785,7 +1824,7 @@ public sealed partial class BrowserViewTests
     }
 
     [Fact]
-    public void Ctrl_F1_lists_the_same_commands_as_the_context_menu()
+    public void Ctrl_P_lists_the_same_commands_as_the_context_menu()
     {
         Scenario(root => Touch(System.IO.Path.Combine(root, "b.txt")), Body);
 
@@ -1799,7 +1838,7 @@ public sealed partial class BrowserViewTests
     }
 
     [Fact]
-    public void Shift_F1_shows_the_copy_items_of_the_cursor_entry()
+    public void The_item_menu_has_the_copy_items_of_the_cursor_entry_and_Shift_F1_does_nothing()
     {
         Scenario(root => Touch(System.IO.Path.Combine(root, "b.txt")), Body);
 
@@ -1808,8 +1847,10 @@ public sealed partial class BrowserViewTests
             var copied = new List<string>();
             h.Browser.ShowMenu = (_, groups) => copied.AddRange(groups.SelectMany(group => group).Select(command => command.Name));
             Press(h, Key.F1.WithShift);
+            Assert.Empty(copied);
+            Press(h, Key.F10);
             yield return true;
-            Assert.Equal(["Copy b.txt"], copied);
+            Assert.Contains("Copy b.txt", copied);
         }
     }
 

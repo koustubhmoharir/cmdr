@@ -68,7 +68,7 @@ editable view is what the other sections call view mode; this section and the mo
 to read mode from either of the others.
 
 In read mode the letters, digits, punctuation and Space are commands, the bare keys below, and so are a few Ctrl letters.
-They are the same commands as the modifier keys in the other tables, and the palette (Ctrl+F1) lists them with their keys.
+They are the same commands as the modifier keys in the other tables, and the palette (Ctrl+P) lists them with their keys.
 
 | Key | Command (its modifier key) |
 |---|---|
@@ -92,7 +92,7 @@ They are the same commands as the modifier keys in the other tables, and the pal
 | e | Leave read mode for the editable view |
 
 The Ctrl and Alt keys of the rendered view keep working in read mode, as listed in the Keys table: Ctrl+F, Ctrl+G, Ctrl+S,
-Ctrl+Q, Ctrl+O, Ctrl+C, Alt+C, Alt+E, Alt+R, Ctrl+F1, Shift+F1, Alt+Z, Alt+0 to Alt+6, Alt+O, Alt+L, Alt+Left, Alt+Right,
+Ctrl+Q, Ctrl+O, Ctrl+C, Alt+C, Alt+E, Alt+R, Ctrl+P, Alt+Z, Alt+0 to Alt+6, Alt+O, Alt+L, Alt+Left, Alt+Right,
 Tab and Shift+Tab (between links, or cells in a table), and the movement keys (Ctrl+Enter scrolls, see Ctrl+J above). Copying a selection works.
 
 These are refused with `Read-only: e to edit`: a typed character, Enter, Delete, Ctrl+V, a terminal paste,
@@ -120,8 +120,8 @@ The keys of the rendered view. Read mode adds the bare keys and refuses the edit
 | Ctrl+B, Ctrl+I | Bold, italic (see Bold and italic) |
 | Ctrl+' | Write inline code (see Inline code) |
 | Alt+L | Hide or show the line numbers, in both modes |
-| Ctrl+F1 | Open the command palette, in both modes (see Command palette) |
-| Shift+F1 | Not taken by the editor, so termex opens the tab's file path menu, in both modes: `Copy name`, `Copy relative path` (relative to the outermost git repository holding the file, or to the current directory when the file is inside it; left out when that is the name) and `Copy full path` (absolute, with `/`). Typing filters the items by their labels. Enter copies the chosen path (to the terminal and the clipboard) and says `Copied …`; Esc closes. The palette's `File path` entry sends the same key |
+| Ctrl+P | Open the command palette, in both modes (see Command palette) |
+| `Copy file path…` (palette, context menu) | termex opens the tab's file path menu, in every mode: `Copy name`, `Copy relative path` (relative to the outermost git repository holding the file, or to the current directory when the file is inside it; left out when that is the name) and `Copy full path` (absolute, with `/`). Typing filters the items by their labels. Enter copies the chosen path (to the terminal and the clipboard) and says `Copied …`; Esc closes. |
 | Shift with a movement key | Extend the selection. The selection is the text from where the movement started up to the caret, not including the character the caret is before: Shift+Right three times selects three characters |
 | Ctrl+F | Find in the rendered text. Enter goes to the first match after the cursor; Esc closes the bar |
 | F3 / Shift+F3 | Next / previous match, wrapping at the ends with a message |
@@ -139,8 +139,8 @@ The keys of the rendered view. Read mode adds the bare keys and refuses the edit
 | Backspace / Delete | Delete the character before / after the caret, or the selection; at a block's start / end they join or unwrap blocks (see Editing in the view) |
 | Ctrl+Backspace or Ctrl+W / Ctrl+Delete | Delete the word before / after the caret, or the selection. Each word is one undo step |
 | Ctrl+Enter | Follow the link under the caret (see Links). Ctrl+J does the same |
-| Shift+F10 | Open the menu at the cursor |
-| Alt+E | Edit mode, with the caret on the source character under the view's caret (see Edit mode). From read mode too. Ctrl+T does nothing |
+| F10 | Open the menu at the cursor |
+| Alt+E | Edit mode, with the caret on the source character under the view's caret (see Edit mode). From read mode too. |
 | Ctrl+R | Switch to source and replace the next match or all matches of the current search |
 | Alt+R | Read mode: the rendered view, read-only (see Read mode) |
 | Ctrl+S | Save the file (see Saving) |
@@ -203,7 +203,7 @@ last cell, Tab writes the cell and closes the field. A write is one undo step (C
   as one undo step. Typing, Backspace and Delete change a cell's text directly, without a field (see Editing in the view).
 - Alt+Up and Alt+Down move the caret's row up and down; Alt+Left and Alt+Right move its column left and right. The caret
   moves with the row or column. Outside a table Alt+Left is still Back (see Links).
-- Alt+T opens the table menu at the caret, and the right-click menu over a table has the same items: Edit cell, Insert row
+- Ctrl+T opens the table menu at the caret, and the right-click menu over a table has the same items: Edit cell, Insert row
   above and below, Duplicate row, Delete row, Move row up and down, Insert column left and right, Delete column, Move column left and right, and Align column left, centre, right or none. An item that cannot be
   done is still shown; choosing it shows why.
 - An aligned table (every line's pipes at the same columns) is written aligned again after an edit. Any other table has
@@ -216,7 +216,7 @@ Edit mode has none of these keys: its source is edited directly.
 
 ## Reading width and wrapping
 
-Use **Reading width** in the command palette (Ctrl+F1) to choose 80, 100, 120 or
+Use **Reading width** in the command palette (Ctrl+P) to choose 80, 100, 120 or
 Unlimited. The default is 100 columns. The setting lasts for this session and
 applies to all Markdown tabs. Paragraphs, lists, quotes and headings wrap at this
 width or the available space, whichever is smaller. Tables use the full width.
@@ -272,7 +272,7 @@ copying, folding, links and the outline. The differences:
 - **Description lists.** Enter inside the text of `term:: text` adds a paragraph to the entry. At its end it starts a paragraph
   after the entry.
 - **Table editing** takes one line of text in a cell, also from a paste. It supports typing, F2 for cell source, Tab to navigate and Enter to move down or append a row.
-  Alt+T offers table commands. Complex tables open their local source for editing.
+  Ctrl+T offers table commands. Complex tables open their local source for editing.
 - **What is shown** follows the rules of [Asciidoctor](https://asciidoctor.org): sections, paragraphs, nested, ordered,
   callout and description lists, listing, literal, example, sidebar, quote and open blocks, admonitions, tables, images (as
   their text), inline formatting, attributes and cross references. The text is shown as it is written, so quotes, dashes
@@ -314,8 +314,8 @@ own line ending (a CRLF file gets CRLF).
 | Alt+Z | Fold or unfold the section or code block at the caret |
 | Alt+0 | Fold every section and code block, or unfold them all when one is folded (as in view mode) |
 | Alt+O | Open the outline of the headings, to go to one (see Outline) |
-| Ctrl+F1 | Open the command palette (see Command palette) |
-| Shift+F1 | Open the file path menu (see the Keys table in view mode) |
+| Ctrl+P | Open the command palette (see Command palette) |
+| F10 | Open the menu at the cursor, with `Copy file path…` |
 | `/` | Types a slash (in view mode it opens the search) |
 | Ctrl+Z / Ctrl+Y | Undo / redo the editor's history |
 | Ctrl+F | Find in the source (the search bar, as in view mode). F3 / Shift+F3 go to the next / previous match, with the same wrap and no-match messages as view mode. Enter goes to the first match after the caret; the match is selected, with the caret at its start. Esc closes the bar, and the focus goes back to the editor |
@@ -330,7 +330,7 @@ own line ending (a CRLF file gets CRLF).
   the bar is open, and every match is drawn in cyan with the active one in bright yellow. A move to a match that is off the
   screen shows its line in the middle of the rows. The search text carries over when the mode changes, and the active match
   does not: the bar closes when the mode changes, and Ctrl+F, F3 or Shift+F3 in the other mode searches again with the same text.
-- **Hints.** View mode shows `Alt+E Source`, `Alt+R Read` and `^S Save` first. Edit mode shows `Alt+E View`, `Alt+R Read`, `^S Save`, `^F Find`, `Alt+W Wrap`, `Alt+Z Fold`, `Alt+O Outline`, `^G Go to line` and `Alt+L Lines`, as many as fit. `^F1 Commands` and `^Q Quit` stay at the right edge in both modes.
+- **Hints.** View mode shows `Alt+E Source`, `Alt+R Read` and `^S Save` first. Edit mode shows `Alt+E View`, `Alt+R Read`, `^S Save`, `^F Find`, `Alt+W Wrap`, `Alt+Z Fold`, `Alt+O Outline`, `^G Go to line` and `Alt+L Lines`, as many as fit. `^P Commands` and `^Q Quit` stay at the right edge in both modes.
 - **Folds and tables** keep their state through edits: a folded section stays folded where it moved when text is inserted
   above it, and a table keeps its scroll.
 - **The caret's screen row** is not kept across Alt+E: the editor's scroll position cannot be set from outside, so the caret
@@ -551,8 +551,8 @@ the forward list, since it starts a new path. A place whose tab has been closed 
 
 ## Command palette
 
-Ctrl+F1, in either mode, opens the command palette: every command of the mode, with its key at the right, under a filter
-field. A click on `^F1 Commands` at the right of the hints row opens it too. In view mode the list follows the caret: Follow
+Ctrl+P, in either mode, opens the command palette: every command of the mode, with its key at the right, under a filter
+field. A click on `^P Commands` at the right of the hints row opens it too. In view mode the list follows the caret: Follow
 link on a link; in a table cell the cell and table commands, which take the place of Next / Previous link and Back.
 
 | Key | |
@@ -560,9 +560,9 @@ link on a link; in a table cell the cell and table commands, which take the plac
 | Typing | Filters the list: a command stays when every word typed occurs in its name or its key, ignoring case |
 | Up / Down, PgUp / PgDn, Home / End | Move the selection in the list |
 | Enter, or a double-click | Run the selected command, as its key would |
-| Esc, Ctrl+F1 or click X beside the filter | Close the palette |
+| Esc, Ctrl+P or click X beside the filter | Close the palette |
 
-Some terminals take Ctrl+F1 for themselves (macOS uses it for keyboard access unless that shortcut is turned off); the hint
+Some terminals take Ctrl+P for themselves (macOS uses it for keyboard access unless that shortcut is turned off); the hint
 can always be clicked. Opened from the search field, it lists the commands of the content the search acts on, and runs the chosen one there; Esc gives the focus back to the field.
 
 ## Outline

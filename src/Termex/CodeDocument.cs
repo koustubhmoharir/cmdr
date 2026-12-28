@@ -198,7 +198,7 @@ internal sealed class CodeDocument : IDisposable
         new("Back", () => Host.History(false), "Alt+Left"),
         new("Forward", () => Host.History(true), "Alt+Right"),
         new("Language server", () => _owner.Manage(this)),
-        .. TextEditorHints.Commands
+        .. TextEditorHints.Commands(Editor.Editor.CopyFilePath)
     ];
 
     internal bool HandleKey(Key key)

@@ -3,6 +3,19 @@ using Terminal.Gui.ViewBase;
 
 namespace Shared.Tui;
 
+/// <summary>Optional: a host that offers the file path menu of the shown document, for a hosted editor's palette and context menu.</summary>
+public interface IEditorHostFilePath
+{
+    /// <summary>The name of the command in an editor's palette and context menu.</summary>
+    public const string CommandName = "Copy file path…";
+
+    /// <summary>The palette's command, which runs the editor's way to the menu (nothing when it has none).</summary>
+    public static PaletteCommand Command(Action? show) => new(CommandName, show ?? (() => { }));
+
+    /// <summary>Shows the menu that copies a path of the shown document's file.</summary>
+    void ShowFilePathMenu();
+}
+
 /// <summary>A document and its owned view. The host removes the view before disposing the session.</summary>
 /// <remarks>All members and callbacks run on the UI thread. Changed reports document, dirty, busy and loss-warning changes;
 /// Revision changes whenever the document changes, including undo and reload.</remarks>

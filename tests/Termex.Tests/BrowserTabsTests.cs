@@ -168,7 +168,7 @@ public sealed class BrowserTabsTests
         return shown!.Select(command => command.Name).ToList();
     }
 
-    // Chooses the menu item that the filter leaves first, from the F10 menu, which is opened by the key.
+    // Chooses the menu item that the filter leaves first, from the Alt+T menu, which is opened by the key.
     private static void ChooseInMenu(Context c, string filter)
     {
         c.App.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
@@ -178,7 +178,7 @@ public sealed class BrowserTabsTests
             Press(c, Key.Enter);
             return false;
         });
-        Press(c, Key.F10);
+        Press(c, Key.T.WithAlt);
     }
 
     private static IEnumerable<bool> Find(Context c, string text)
@@ -315,7 +315,7 @@ public sealed class BrowserTabsTests
             Press(c, Key.O.WithCtrl);
             Assert.Null(c.Workspace.TemporaryBrowser);
             Assert.True(document.View.HasFocus);
-            Press(c, Key.P.WithCtrl);
+            ChooseInMenu(c, "Find and recent");
             temporary = Assert.IsType<BrowserView>(c.Workspace.TemporaryBrowser);
             foreach (bool tick in UiScenario.Until(() => temporary.Active.IsNameFind, "The recent files")) yield return tick;
             Assert.True(temporary.Active.FindField.HasFocus);
@@ -336,7 +336,7 @@ public sealed class BrowserTabsTests
             BrowserView permanent = c.Shown;
             foreach (bool tick in Loaded(c, permanent)) yield return tick;
             Assert.True(c.Workspace.Open(System.IO.Path.Combine(c.Root, "a.txt")));
-            Press(c, Key.P.WithCtrl);
+            ChooseInMenu(c, "Find and recent");
             BrowserView temporary = Assert.IsType<BrowserView>(c.Workspace.TemporaryBrowser);
             foreach (bool tick in UiScenario.Until(() => temporary.Active.IsNameFind, "The recent find")) yield return tick;
             Type(c, "a");
@@ -769,7 +769,7 @@ public sealed class BrowserTabsTests
         {
             // The document is opened before the browser is ever shown, so the browser has no folder yet when the find is asked for.
             Assert.True(c.Workspace.Open(System.IO.Path.Combine(c.Root, "a.txt")));
-            Press(c, Key.P.WithCtrl);
+            ChooseInMenu(c, "Find and recent");
             BrowserView browser = Assert.IsType<BrowserView>(c.Workspace.TemporaryBrowser);
             foreach (bool tick in UiScenario.Until(() => browser.Active.IsNameFind && !browser.List.IsLoading, "The find of the first folder")) yield return tick;
             Assert.True(browser.Active.FindField.HasFocus);

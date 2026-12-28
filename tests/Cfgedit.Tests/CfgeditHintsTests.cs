@@ -5,29 +5,29 @@ using Terminal.Gui.Input;
 namespace Cfgedit.Tests;
 
 /// <summary>
-/// The key hint texts of the tree: Shift+F1 (the file path) is the last hint of every tree variant, after the schema hint, so that a narrow row
+/// The key hint texts of the tree: the schema hint is the last hint of every tree variant, so that a narrow row
 /// cuts it first and the hints before it keep their places.
 /// </summary>
 public sealed class CfgeditHintsTests
 {
     [Fact]
-    public void The_standalone_tree_row_ends_with_Ctrl_K_Schema_and_then_Shift_F1_Path()
+    public void The_standalone_tree_row_ends_with_Ctrl_K_Schema()
     {
-        Assert.EndsWith("Enter Edit  ^K Schema  ⇧F1 Path", CfgeditHints.Tree(problems: false, help: false, table: false).Text, StringComparison.Ordinal);
+        Assert.EndsWith("Enter Edit  ^K Schema", CfgeditHints.Tree(problems: false, help: false, table: false).Text, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void With_problems_and_help_the_path_hint_is_still_last()
+    public void With_problems_and_help_the_schema_hint_is_still_last()
     {
         string text = CfgeditHints.Tree(problems: true, help: true, table: true).Text;
 
-        Assert.EndsWith("F8 Problem  F1 Help  ^K Schema  ⇧F1 Path", text, StringComparison.Ordinal);
+        Assert.EndsWith("F8 Problem  F1 Help  ^K Schema", text, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void The_hosted_tree_row_has_no_schema_hint_and_ends_with_Shift_F1_Path()
+    public void The_hosted_tree_row_has_no_schema_hint()
     {
-        Assert.EndsWith("Enter Edit  ⇧F1 Path", CfgeditHints.Hosted(problems: false, help: false, table: false).Text, StringComparison.Ordinal);
+        Assert.EndsWith("Enter Edit", CfgeditHints.Hosted(problems: false, help: false, table: false).Text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -35,7 +35,7 @@ public sealed class CfgeditHintsTests
     {
         Hint right = CfgeditHints.Right;
 
-        Assert.Equal("^F1 Commands  ^Q Quit", right.Text);
+        Assert.Equal("^P Commands  ^Q Quit", right.Text);
         Assert.Equal(new[] { CommandPalette.OpenKey, Key.Q.WithCtrl }, right.Targets.Select(target => target.Key));
     }
 
@@ -44,7 +44,7 @@ public sealed class CfgeditHintsTests
     {
         Hint right = CfgeditHints.HostedRight("Host");
 
-        Assert.Equal("^F1 Commands  ^Q Back to Host", right.Text);
+        Assert.Equal("^P Commands  ^Q Back to Host", right.Text);
         Assert.Equal(new[] { CommandPalette.OpenKey, Key.Q.WithCtrl }, right.Targets.Select(target => target.Key));
     }
 
@@ -118,7 +118,7 @@ public sealed class CfgeditHintsTests
 
         Assert.Contains("^O Browse", text, StringComparison.Ordinal);
         Assert.DoesNotContain("^K", text, StringComparison.Ordinal);
-        Assert.EndsWith("Enter Edit  ⇧F1 Path", text, StringComparison.Ordinal);
+        Assert.EndsWith("Enter Edit", text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -126,7 +126,7 @@ public sealed class CfgeditHintsTests
     {
         Hint right = CfgeditHints.EmbeddedRight("commands");
 
-        Assert.Equal("F4 Back to commands  ^F1 Commands  ^Q Quit", right.Text);
+        Assert.Equal("F4 Back to commands  ^P Commands  ^Q Quit", right.Text);
         Assert.Equal(new[] { Key.F4, CommandPalette.OpenKey, Key.Q.WithCtrl }, right.Targets.Select(target => target.Key));
     }
 

@@ -20,7 +20,7 @@ public sealed partial class FileListView
             return false;
         }
 
-        if (key == PopoverMenu.DefaultKey || key == Key.F10.WithShift)
+        if (key == PopoverMenu.DefaultKey)
         {
             return RaiseContextAtCursor();
         }

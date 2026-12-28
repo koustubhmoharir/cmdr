@@ -9,7 +9,7 @@ namespace Cmdr.Tests;
 
 /// <summary>
 /// The F4 hint on the main window's bar, drawn on an 80-column screen in both modes. The bar is drawn as the terminal shows it: the right part
-/// "^F1 Commands  ^Q Quit" stays at the right edge, 23 columns. The states are the opened file's row, which leaves room for the bar's left part
+/// "^P Commands  ^Q Quit" stays at the right edge, 23 columns. The states are the opened file's row, which leaves room for the bar's left part
 /// up to F4 in run mode; in edit mode, and on a group row, the left part is cut at the right part's edge, as the bar always cuts it.
 /// </summary>
 [Collection("Terminal GUI")]
@@ -29,7 +29,7 @@ public sealed class EditFileHintTests
             string row = ScreenRow(app, Height - 1, Width);
 
             Assert.Equal("+ Max  Alt+E Edit  F4 Edit config", row.Substring(0, "+ Max  Alt+E Edit  F4 Edit config".Length));
-            Assert.Equal("^F1 Commands  ^Q Quit", row.Substring(Width - "^F1 Commands  ^Q Quit".Length));
+            Assert.Equal("^P Commands  ^Q Quit", row.Substring(Width - "^P Commands  ^Q Quit".Length));
         });
     }
 
@@ -43,7 +43,7 @@ public sealed class EditFileHintTests
             string row = ScreenRow(app, Height - 1, Width);
 
             Assert.StartsWith("Enter Edit  ^N Command  ^G Group  ^S Save  Alt+E Run", row, StringComparison.Ordinal);
-            Assert.Equal("^F1 Commands  ^Q Quit", row.Substring(Width - "^F1 Commands  ^Q Quit".Length));
+            Assert.Equal("^P Commands  ^Q Quit", row.Substring(Width - "^P Commands  ^Q Quit".Length));
         });
     }
 
@@ -57,7 +57,7 @@ public sealed class EditFileHintTests
             string row = ScreenRow(app, Height - 1, Width);
 
             Assert.StartsWith("Enter Start  ^C Stop  ^R Restart  ^A All  Del Clear", row, StringComparison.Ordinal);
-            Assert.Equal("^F1 Commands  ^Q Quit", row.Substring(Width - "^F1 Commands  ^Q Quit".Length));
+            Assert.Equal("^P Commands  ^Q Quit", row.Substring(Width - "^P Commands  ^Q Quit".Length));
         }, focus: temp.Session.Groups.First());
     }
 
@@ -71,7 +71,7 @@ public sealed class EditFileHintTests
             string row = ScreenRow(app, Height - 1, Width);
 
             Assert.StartsWith("Enter Edit  ^N Command  ^G Group  Del Delete  Alt+↑↓ Mov", row, StringComparison.Ordinal);
-            Assert.Equal("^F1 Commands  ^Q Quit", row.Substring(Width - "^F1 Commands  ^Q Quit".Length));
+            Assert.Equal("^P Commands  ^Q Quit", row.Substring(Width - "^P Commands  ^Q Quit".Length));
         }, focus: temp.Session.Groups.First());
     }
 

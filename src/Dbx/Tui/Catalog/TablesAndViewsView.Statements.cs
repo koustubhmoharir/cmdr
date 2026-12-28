@@ -8,11 +8,11 @@ using Point = System.Drawing.Point;
 namespace Dbx.Tui;
 
 /// <summary>
-/// Alt+S previews SQL in a new query tab. Tables offer CRUD and supported DDL scripts, with Select first.
+/// F10 previews SQL in a new query tab. Tables offer CRUD and supported DDL scripts, with Select first.
 /// Views open their select directly. Requests for unloaded details expand the object and wait for the catalog.
 /// </summary>
 /// <remarks>
-/// The pending request is one: a newer Alt+S replaces it. It is dropped when its object is collapsed, when the listing is refreshed, or when the
+/// The pending request is one: a newer F10 replaces it. It is dropped when its object is collapsed, when the listing is refreshed, or when the
 /// tab is shut. A request whose details fail, or whose object the database no longer has, shows the reason and is dropped.
 /// </remarks>
 internal sealed partial class TablesAndViewsView
@@ -42,19 +42,19 @@ internal sealed partial class TablesAndViewsView
     // The statement request waiting for its object's details, or null when none waits.
     private PendingStatement? _pending;
 
-    // The keys of the statements: Alt+S writes the statement of the cursor's object. Returns true for the key.
+    // The key of the statements: F10 writes the statement of the cursor's object. Returns true for the key.
     private bool OnStatementKey(Key key)
     {
-        if (key != Key.S.WithAlt && (key != Key.F10.WithShift || _definitionsOnly))
+        if (key != Key.F10)
         {
             return false;
         }
 
-        Statement(_cursor, tablesOnly: key == Key.F10.WithShift);
+        Statement(_cursor, tablesOnly: false);
         return true;
     }
 
-    // Alt+S: on an object's line, a table opens the menu of its statements (Select is the first entry), and a view writes its select. A line
+    // F10 and a right click: on an object's line, a table opens the menu of its statements (Select is the first entry), and a view writes its select. A line
     // with no object does nothing.
     private void Statement(int row, bool tablesOnly)
     {

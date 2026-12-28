@@ -55,7 +55,7 @@ public sealed partial class MainWindowTests
     {
         List<string> labels = [];
         Run(Opened("notes.md", Copyable), 40, 12, (app, window) =>
-            Context(app, () => window.NewKeyDownEvent(Key.F10.WithShift), dialog => labels.AddRange(dialog.Rows.Select(row => row.Label.Trim()))));
+            Context(app, () => window.NewKeyDownEvent(Key.F10), dialog => labels.AddRange(dialog.Rows.Select(row => row.Label.Trim()))));
         Assert.Contains("Copy text", labels);
         Assert.Contains("Copy Markdown", labels);
     }

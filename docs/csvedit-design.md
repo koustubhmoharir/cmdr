@@ -126,7 +126,7 @@ in a filtered view edits the source row. Built in Shared.Tui and enabled in both
 
 **Filter (M7): accepted by the user, 2026-12-08.**
 
-- **Turning it on.** In the search bar, Alt+T toggles **Filter** (a fourth toggle, shown only by the hosts that enable it:
+- **Turning it on.** In the search bar, Alt+T (now the menu of termex; choose a free key from keybindings.md when this is built) toggles **Filter** (a fourth toggle, shown only by the hosts that enable it:
   csvedit and dbx). While it is on, the grid shows only the rows with a match of the bar's pattern in the search scope
   (the selected columns, or all). The palette has "Filter rows" and "Show all rows". The filter stays on when the bar
   closes; the title says `filtered: 1,204 of 48,311 rows` (`filtering… 310 so far` while it is built). Alt+T again, or
@@ -325,7 +325,7 @@ F2 Edit  Alt+; Row  ^D Dup  Alt+Del Delete  ^F Find  ^C Copy  Alt+L Layout  ^S S
 ```
 
 - **No pane border**, as mdedit: the grid takes every column between the title bar and the message line.
-- **Title bar:** the file name, ` *` while dirty. A click on the name opens the file path dialog (Shift+F1), as mdedit.
+- **Title bar:** the file name, ` *` while dirty. A click on the name opens the file path dialog (`Copy file path…` in the palette), as mdedit.
 - **Header row:** the column names, kept at the top. A click selects the column (dbx), which scopes Find and Replace.
 - **Gutter:** the data row number, 1-based, after the header and the skipped lines (**Assumption**: data rows rather than
   physical lines; Ctrl+G accepts both, `1204` and `L1210`). `⚠` marks a malformed record, `+` an inserted row.
@@ -375,8 +375,8 @@ an edit (see Cell editing).
 | Alt+L | Layout dialog |
 | Alt+Left/Right | Narrow / widen the cursor's column by one, remembered for the file (**Assumption**: dbx has no width keys) |
 | Ctrl+Z / Ctrl+Y | Undo / redo. The cursor goes back to where it was when the change was made; a redo puts it back to where it was before the undo |
-| Shift+F1 | File path menu (mdedit) |
-| Ctrl+F1 | Command palette (every command, as in the other apps) |
+| `Copy file path…` | File path menu (mdedit) |
+| Ctrl+P | Command palette (every command, as in the other apps) |
 | Ctrl+S, Ctrl+O, Ctrl+Q | Save, open another file, quit (unsaved-changes flow) |
 
 Bindings are checked in a real terminal with the pty driver before they are fixed, as for dbx.

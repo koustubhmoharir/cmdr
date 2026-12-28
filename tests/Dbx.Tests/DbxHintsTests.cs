@@ -18,7 +18,7 @@ public sealed class DbxHintsTests
     [Fact]
     public void With_no_connection_the_hints_are_connections_only()
     {
-        Assert.Equal("^O Connections", DbxHints.Left(None).Text);
+        Assert.Equal("^O Connect", DbxHints.Left(None).Text);
     }
 
     [Fact]
@@ -26,14 +26,14 @@ public sealed class DbxHintsTests
     {
         string left = DbxHints.Left(WithQuery).Text;
 
-        Assert.Equal("^O Connections  ^N New  ^P Open  F5 Run  ^F Find", left);
+        Assert.Equal("^O Connect  ^N New  Alt+T Open  F5 Run  ^F Find", left);
         Assert.True(left.Length + 2 + DbxHints.Right.Text.Length <= 80);
     }
 
     [Fact]
     public void With_a_connection_and_no_query_the_new_and_open_hints_are_the_only_tab_hints()
     {
-        Assert.Equal("^O Connections  ^N New  ^P Open", DbxHints.Left(ConnectionOnly).Text);
+        Assert.Equal("^O Connect  ^N New  Alt+T Open", DbxHints.Left(ConnectionOnly).Text);
     }
 
     [Fact]
@@ -43,7 +43,7 @@ public sealed class DbxHintsTests
 
         string left = DbxHints.Left(modified).Text;
 
-        Assert.Equal("^O Connections  ^N New  ^P Open  ^S Save  F5 Run  ^F Find", left);
+        Assert.Equal("^O Connect  ^N New  Alt+T Open  ^S Save  F5 Run  ^F Find", left);
         Assert.True(left.Length + 2 + DbxHints.Right.Text.Length <= 80);
     }
 
@@ -79,7 +79,7 @@ public sealed class DbxHintsTests
     [Fact]
     public void The_right_part_is_the_palette_key_then_the_quit_key()
     {
-        Assert.Equal("^F1 Commands  ^Q Quit", DbxHints.Right.Text);
+        Assert.Equal("^P Commands  ^Q Quit", DbxHints.Right.Text);
     }
 
     [Fact]
@@ -88,7 +88,7 @@ public sealed class DbxHintsTests
         Hint left = DbxHints.Left(WithQuery);
 
         // The separators are plain text, so the targets are the keys in order.
-        Assert.Equal([Key.O.WithCtrl, Key.N.WithCtrl, Key.P.WithCtrl, Key.F5, Key.F.WithCtrl], left.Targets.Select(target => target.Key));
+        Assert.Equal([Key.O.WithCtrl, Key.N.WithCtrl, Key.T.WithAlt, Key.F5, Key.F.WithCtrl], left.Targets.Select(target => target.Key));
     }
 
     [Fact]
@@ -136,7 +136,7 @@ public sealed class DbxHintsTests
         Assert.Contains(new PaletteCommand("Tab 2", Key.D2.WithAlt, "Alt+2"), palette);
         Assert.Contains("Tab 1", Names(palette));
         Assert.DoesNotContain("Tab 3", Names(palette));
-        Assert.DoesNotContain("Alt+", DbxHints.Left(two).Text, StringComparison.Ordinal);
+        Assert.DoesNotMatch(@"Alt\+[0-9]", DbxHints.Left(two).Text);
         Assert.Null(DbxHints.Commands.Single(command => command.Action == DbxAction.GoToTab1).Hint);
         Assert.DoesNotContain("Tab 1", Names(DbxHints.PaletteCommands(None)));
     }
@@ -203,7 +203,7 @@ public sealed class DbxHintsTests
     {
         var state = new CommandState(Connection: true, Query: true, Tab: true, BuiltIn: false, MoreConnections: false, MoreTabs: false, Results: true);
 
-        Assert.StartsWith("Enter Value  ^C Copy  ^O Connections", DbxHints.Left(state).Text, StringComparison.Ordinal);
+        Assert.StartsWith("Enter Value  ^C Copy  ^O Connect", DbxHints.Left(state).Text, StringComparison.Ordinal);
         Assert.Contains("Value", Names(DbxHints.PaletteCommands(state)));
         Assert.Contains("Copy", Names(DbxHints.PaletteCommands(state)));
         Assert.Contains("Previous result", Names(DbxHints.PaletteCommands(state)));
@@ -237,7 +237,10 @@ public sealed class DbxHintsTests
     public void A_key_finds_its_command_and_an_unknown_key_finds_none()
     {
         Assert.Equal(DbxAction.CloseConnection, DbxHints.Find(Key.F4.WithCtrl.WithShift)?.Action);
-        Assert.Equal(DbxAction.OpenQuery, DbxHints.Find(Key.P.WithCtrl)?.Action);
+        Assert.Equal(DbxAction.OpenQuery, DbxHints.Find(Key.T.WithAlt)?.Action);
+        Assert.Equal(DbxAction.ConnectionMenu, DbxHints.Find(Key.D.WithAlt)?.Action);
+        Assert.Null(DbxHints.Find(Key.F10));
+        Assert.Null(DbxHints.Find(Key.P.WithCtrl));
         Assert.Equal(DbxAction.Save, DbxHints.Find(Key.S.WithCtrl)?.Action);
         Assert.Equal(DbxAction.SaveAs, DbxHints.Find(Key.S.WithAlt)?.Action);
         Assert.Null(DbxHints.Find(Key.Z.WithCtrl));
@@ -456,7 +459,7 @@ public sealed class DbxHintsTests
     [Fact]
     public void Open_is_available_with_a_connection_and_no_tab_and_its_hint_is_Open()
     {
-        Assert.Contains("^P Open", DbxHints.Left(ConnectionOnly).Text, StringComparison.Ordinal);
+        Assert.Contains("Alt+T Open", DbxHints.Left(ConnectionOnly).Text, StringComparison.Ordinal);
         Assert.Contains("Open…", Names(DbxHints.PaletteCommands(ConnectionOnly)));
         Assert.DoesNotContain("Open…", Names(DbxHints.PaletteCommands(None)));
     }

@@ -67,7 +67,7 @@ public sealed class TablesAndViewsTests : IDisposable
     private Action[] OpenTab() =>
     [
         () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
-        () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))),
+        () => PressAndPlay(Key.T.WithAlt, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))),
     ];
 
     [Fact]
@@ -1273,7 +1273,7 @@ public sealed class TablesAndViewsTests : IDisposable
     }
 
     [Fact]
-    public void Alt_S_on_a_table_opens_the_statement_menu_and_Insert_opens_it_after_the_selected_tab()
+    public void F10_on_a_table_opens_the_statement_menu_and_Insert_opens_it_after_the_selected_tab()
     {
         var customers = Ref("sales", "customers");
         var details = Details(customers, Column(1, "id", "bigint", false), Column(2, "customer_id", "bigint", true));
@@ -1283,7 +1283,7 @@ public sealed class TablesAndViewsTests : IDisposable
             () => Press(Key.CursorDown),
             () => Press(Key.CursorRight),
             () => _loader.Details[0].Complete(details),
-            () => PressAndPlay(Key.S.WithAlt, PaletteKeys(Key.CursorDown, Key.Enter)),
+            () => PressAndPlay(Key.F10, PaletteKeys(Key.CursorDown, Key.Enter)),
         ]);
 
         QueryTab query = SelectedQuery()!;
@@ -1391,7 +1391,7 @@ public sealed class TablesAndViewsTests : IDisposable
             () => Press(Key.CursorDown),
             () => Press(Key.CursorRight),
             () => _loader.Details[0].Complete(details),
-            () => PressAndPlay(Key.S.WithAlt, PaletteKeys(Key.Enter)),
+            () => PressAndPlay(Key.F10, PaletteKeys(Key.Enter)),
         ]);
 
         QueryTab query = SelectedQuery()!;
@@ -1400,7 +1400,7 @@ public sealed class TablesAndViewsTests : IDisposable
     }
 
     [Fact]
-    public void Alt_S_on_a_table_shows_the_four_statements_in_order_on_the_row_below_the_cursor_line_at_the_name()
+    public void F10_on_a_table_shows_the_four_statements_in_order_on_the_row_below_the_cursor_line_at_the_name()
     {
         var customers = Ref("sales", "customers");
         TerminalScreen? drawn = null;
@@ -1410,7 +1410,7 @@ public sealed class TablesAndViewsTests : IDisposable
             () => Press(Key.CursorDown),
             () => Press(Key.CursorRight),
             () => _loader.Details[0].Complete(Details(customers, Column(1, "id", "bigint", false))),
-            () => PressAndPlay(Key.S.WithAlt, PlayerStep.Palette(_ => { drawn = ScreenReader.Read(_app, Width, Height); Press(Key.Esc); })),
+            () => PressAndPlay(Key.F10, PlayerStep.Palette(_ => { drawn = ScreenReader.Read(_app, Width, Height); Press(Key.Esc); })),
         ]);
 
         TerminalScreen screen = drawn!;
@@ -1437,7 +1437,7 @@ public sealed class TablesAndViewsTests : IDisposable
             () => Press(Key.CursorDown),
             () => Press(Key.CursorRight),
             () => _loader.Details[0].Complete(Details(customers, Column(1, "id", "bigint", false))),
-            () => PressAndPlay(Key.S.WithAlt, PaletteKeys(Key.Esc)),
+            () => PressAndPlay(Key.F10, PaletteKeys(Key.Esc)),
         ]);
 
         Assert.DoesNotContain("Insert", AllText(screens[^1]), StringComparison.Ordinal);
@@ -1459,7 +1459,7 @@ public sealed class TablesAndViewsTests : IDisposable
             () => Press(Key.CursorDown),
             () => Press(Key.CursorRight),
             () => _loader.Details[0].Complete(details),
-            () => PressAndPlay(Key.S.WithAlt, PlayerStep.Palette(_ => { Type(command); Press(Key.Enter); })),
+            () => PressAndPlay(Key.F10, PlayerStep.Palette(_ => { Type(command); Press(Key.Enter); })),
         ]);
 
         QueryTab query = SelectedQuery()!;
@@ -1486,7 +1486,7 @@ public sealed class TablesAndViewsTests : IDisposable
             .. OpenTab(),
             () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
             () => Press(Key.CursorDown),
-            () => PressAndPlay(Key.S.WithAlt, PlayerStep.Palette(_ => { Type(command); Press(Key.Enter); })),
+            () => PressAndPlay(Key.F10, PlayerStep.Palette(_ => { Type(command); Press(Key.Enter); })),
             () => _loader.Details[0].Complete(Details(customers, Column(1, "id", "bigint", false))),
         ]);
 
@@ -1510,7 +1510,7 @@ public sealed class TablesAndViewsTests : IDisposable
             .. OpenTab(),
             () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
             () => Press(Key.CursorDown),
-            () => PressAndPlay(Key.S.WithAlt, PlayerStep.Palette(_ => { Type("Drop and recreate index"); Press(Key.Enter); })),
+            () => PressAndPlay(Key.F10, PlayerStep.Palette(_ => { Type("Drop and recreate index"); Press(Key.Enter); })),
             () => player.Start(),
             () => _loader.Details[0].Complete(details),
         ]);
@@ -1533,7 +1533,7 @@ public sealed class TablesAndViewsTests : IDisposable
         [new CatalogKey("pk_customers", CatalogKeyKind.PrimaryKey, ["id"], null, [], null, null, null, false)], null);
 
     [Fact]
-    public void Alt_S_on_a_view_opens_its_select_at_once_without_a_menu()
+    public void F10_on_a_view_opens_its_select_at_once_without_a_menu()
     {
         var orders = Ref("sales", "v_open_orders");
         var details = Details(orders, Column(1, "order_id", "bigint", false));
@@ -1541,7 +1541,7 @@ public sealed class TablesAndViewsTests : IDisposable
             .. OpenTab(),
             () => _loader.Listings[0].Complete(Listing(View("sales", "v_open_orders"))),
             () => Press(Key.CursorDown),
-            () => Press(Key.S.WithAlt),
+            () => Press(Key.F10),
             () => Assert.Single(_loader.Details),
             () => _loader.Details[0].Complete(details),
         ]);
@@ -1551,7 +1551,32 @@ public sealed class TablesAndViewsTests : IDisposable
     }
 
     [Fact]
-    public void Alt_S_on_a_column_row_of_an_expanded_table_works_on_that_table()
+    public void Alt_D_and_Ctrl_P_work_from_the_catalog_filter_and_outline_F10_writes_from_the_filter_and_Alt_S_does_nothing()
+    {
+        var orders = Ref("sales", "v_open_orders");
+        var details = Details(orders, Column(1, "order_id", "bigint", false));
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(View("sales", "v_open_orders"))),
+            () => Assert.True(View.FilterBox.HasFocus),
+            () => PressAndPlay(Key.D.WithAlt, PlayerStep.Palette(_ => Press(Key.Esc))),
+            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.Palette(_ => Press(Key.Esc))),
+            () => Press(Key.CursorDown),
+            () => Assert.False(View.FilterBox.HasFocus),
+            () => PressAndPlay(Key.D.WithAlt, PlayerStep.Palette(_ => Press(Key.Esc))),
+            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.Palette(_ => Press(Key.Esc))),
+            () => Press(Key.S.WithAlt),
+            () => Assert.Empty(_loader.Details),
+            () => Press(Key.Tab),
+            () => Press(Key.F10),
+            () => _loader.Details[0].Complete(details),
+        ]);
+
+        Assert.Equal("select v_open_orders", SelectedQuery()!.Title);
+    }
+
+    [Fact]
+    public void F10_on_a_column_row_of_an_expanded_table_works_on_that_table()
     {
         var customers = Ref("sales", "customers");
         var details = Details(customers, Column(1, "id", "bigint", false));
@@ -1564,7 +1589,7 @@ public sealed class TablesAndViewsTests : IDisposable
             () => Press(Key.CursorDown),
             () => Press(Key.CursorDown),
             () => Press(Key.CursorDown),
-            () => PressAndPlay(Key.S.WithAlt, PaletteKeys(Key.CursorDown, Key.CursorDown, Key.Enter)),
+            () => PressAndPlay(Key.F10, PaletteKeys(Key.CursorDown, Key.CursorDown, Key.Enter)),
         ]);
 
         Assert.Equal("update customers", SelectedQuery()!.Title);
@@ -1572,7 +1597,7 @@ public sealed class TablesAndViewsTests : IDisposable
     }
 
     [Fact]
-    public void Alt_S_on_a_table_whose_details_are_not_loaded_asks_for_them_and_opens_the_statement_when_they_arrive()
+    public void F10_on_a_table_whose_details_are_not_loaded_asks_for_them_and_opens_the_statement_when_they_arrive()
     {
         var customers = Ref("sales", "customers");
         var details = Details(customers, Column(1, "id", "bigint", false));
@@ -1580,7 +1605,7 @@ public sealed class TablesAndViewsTests : IDisposable
             .. OpenTab(),
             () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
             () => Press(Key.CursorDown),
-            () => PressAndPlay(Key.S.WithAlt, PaletteKeys(Key.CursorDown, Key.Enter)),
+            () => PressAndPlay(Key.F10, PaletteKeys(Key.CursorDown, Key.Enter)),
             () =>
             {
                 Assert.Single(_loader.Details);
@@ -1602,7 +1627,7 @@ public sealed class TablesAndViewsTests : IDisposable
             .. OpenTab(),
             () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
             () => Press(Key.CursorDown),
-            () => PressAndPlay(Key.S.WithAlt, PaletteKeys(Key.Enter)),
+            () => PressAndPlay(Key.F10, PaletteKeys(Key.Enter)),
             () => _loader.Details[0].Fail("connection 'alpha': could not read the catalog: boom"),
         ]);
 
@@ -1622,7 +1647,7 @@ public sealed class TablesAndViewsTests : IDisposable
             () => Press(Key.CursorRight),
             () => _loader.Details[0].Complete(new CatalogDetails(customers, [], null, null, null, null)),
             // No menu: the message is shown at once, and the key opens nothing.
-            () => Press(Key.S.WithAlt),
+            () => Press(Key.F10),
         ]);
 
         Assert.Equal("The provider does not list this table's columns.", _window.Message);
@@ -1630,11 +1655,11 @@ public sealed class TablesAndViewsTests : IDisposable
     }
 
     [Fact]
-    public void Alt_S_on_a_status_line_does_nothing()
+    public void F10_on_a_status_line_does_nothing()
     {
         Run([
             .. OpenTab(),
-            () => Press(Key.S.WithAlt),
+            () => Press(Key.F10),
         ]);
 
         Assert.Single(_window.Workspace.SelectedConnectionTab!.Tabs);
@@ -1642,7 +1667,7 @@ public sealed class TablesAndViewsTests : IDisposable
     }
 
     [Fact]
-    public void A_newer_Alt_S_replaces_the_pending_statement()
+    public void A_newer_F10_replaces_the_pending_statement()
     {
         var customers = Ref("sales", "customers");
         var details = Details(customers, Column(1, "id", "bigint", false));
@@ -1650,8 +1675,8 @@ public sealed class TablesAndViewsTests : IDisposable
             .. OpenTab(),
             () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
             () => Press(Key.CursorDown),
-            () => PressAndPlay(Key.S.WithAlt, PaletteKeys(Key.CursorDown, Key.Enter)),
-            () => PressAndPlay(Key.S.WithAlt, PaletteKeys(Key.CursorDown, Key.CursorDown, Key.Enter)),
+            () => PressAndPlay(Key.F10, PaletteKeys(Key.CursorDown, Key.Enter)),
+            () => PressAndPlay(Key.F10, PaletteKeys(Key.CursorDown, Key.CursorDown, Key.Enter)),
             () => _loader.Details[0].Complete(details),
         ]);
 
@@ -1669,7 +1694,7 @@ public sealed class TablesAndViewsTests : IDisposable
             .. OpenTab(),
             () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
             () => Press(Key.CursorDown),
-            () => PressAndPlay(Key.S.WithAlt, PaletteKeys(Key.CursorDown, Key.Enter)),
+            () => PressAndPlay(Key.F10, PaletteKeys(Key.CursorDown, Key.Enter)),
             () => Press(Key.CursorLeft),
             () => _loader.Details[0].Complete(details),
         ]);
@@ -1679,12 +1704,12 @@ public sealed class TablesAndViewsTests : IDisposable
     }
 
     [Fact]
-    public void The_palette_offers_the_statement_key_on_Alt_S()
+    public void The_palette_offers_the_statement_key_on_F10()
     {
         Run([
             .. OpenTab(),
             () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
-            () => Assert.Equal(Key.S.WithAlt, View.PaletteCommands.Single(command => command.Name == "Statement…").Key),
+            () => Assert.Equal(Key.F10, View.PaletteCommands.Single(command => command.Name == "Statement…").Key),
         ]);
     }
 

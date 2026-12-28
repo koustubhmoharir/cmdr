@@ -48,7 +48,7 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
         new PaletteCommand("Expand all", Key.CursorRight.WithShift, "⇧→"),
         new PaletteCommand("Copy line", Key.C.WithCtrl, "^C"),
         new PaletteCommand("Refresh", Key.R.WithAlt, "Alt+R"),
-        new PaletteCommand("Statement…", Key.S.WithAlt, "Alt+S"),
+        new PaletteCommand("Statement…", Key.F10, "F10"),
         new PaletteCommand("Filter", Key.Tab, "Tab"),
         new PaletteCommand("Scroll left", Key.CursorLeft.WithCtrl, "^←"),
         new PaletteCommand("Scroll right", Key.CursorRight.WithCtrl, "^→"),
@@ -148,7 +148,7 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
         KeyHints.Bound(Key.CursorRight, "←→ Fold"),
         KeyHints.Bound(Key.C.WithCtrl, "^C Copy"),
         KeyHints.Bound(Key.R.WithAlt, "Alt+R Refresh"),
-        KeyHints.Bound(Key.S.WithAlt, "Alt+S Statement"));
+        KeyHints.Bound(Key.F10, "F10 Statement"));
 
     /// <inheritdoc/>
     public override IReadOnlyList<PaletteCommand> PaletteCommands =>

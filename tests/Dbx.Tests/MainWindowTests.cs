@@ -140,11 +140,11 @@ public sealed class MainWindowTests : IDisposable
         TerminalScreen screen = Run()[0];
 
         string hints = screen.Text(HintsRow);
-        Assert.Equal("^O Connections", hints.Substring(0, "^O Connections".Length));
+        Assert.Equal("^O Connect", hints.Substring(0, "^O Connect".Length));
         Assert.Equal(HintColors.Dark.Key, screen.Cells[HintsRow][0].Attribute.Foreground);
         Assert.Equal(HintColors.Dark.Text, screen.Cells[HintsRow][3].Attribute.Foreground);
         Assert.DoesNotContain("F4 Config", hints, StringComparison.Ordinal);
-        Assert.EndsWith("^F1 Commands  ^Q Quit", hints, StringComparison.Ordinal);
+        Assert.EndsWith("^P Commands  ^Q Quit", hints, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -156,8 +156,8 @@ public sealed class MainWindowTests : IDisposable
         Assert.Equal(" alpha ▾ ┃ Query 1 │", screen.Text(0));
         Assert.Equal(" Results " + new string('─', Width - " Results ".Length), screen.Text(DividerRow));
         Assert.Equal("No results yet.", screen.Text(ResultsRow));
-        Assert.StartsWith("^O Connections  ^N New  ^P Open  F5 Run", screen.Text(HintsRow), StringComparison.Ordinal);
-        Assert.EndsWith("^F1 Commands  ^Q Quit", screen.Text(HintsRow), StringComparison.Ordinal);
+        Assert.StartsWith("^O Connect  ^N New  Alt+T Open  F5 Run", screen.Text(HintsRow), StringComparison.Ordinal);
+        Assert.EndsWith("^P Commands  ^Q Quit", screen.Text(HintsRow), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -181,7 +181,7 @@ public sealed class MainWindowTests : IDisposable
         Assert.Equal(" alpha ▾ ┃", screen.Text(0));
         int row = screen.RowOf("No query open. Ctrl+N opens one.");
         Assert.InRange(row, 2, DividerRow - 1);
-        Assert.StartsWith("^O Connections  ^N New", screen.Text(HintsRow), StringComparison.Ordinal);
+        Assert.StartsWith("^O Connect  ^N New", screen.Text(HintsRow), StringComparison.Ordinal);
         Assert.DoesNotContain("Queries", screen.Text(HintsRow), StringComparison.Ordinal);
     }
 
@@ -835,16 +835,14 @@ public sealed class MainWindowTests : IDisposable
         Assert.True(_window.QuitRequested);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Ctrl_F1_or_Shift_F10_opens_the_palette_with_the_commands_of_the_state_and_no_others(bool shifted)
+    [Fact]
+    public void Ctrl_P_opens_the_palette_with_the_commands_of_the_state_and_no_others()
     {
         string drawn = string.Empty;
         Run(() =>
         {
             using var watch = new PaletteWatch(_app, (_, text) => drawn = text());
-            Press(shifted ? Key.F10.WithShift : CommandPalette.OpenKey);
+            Press(CommandPalette.OpenKey);
             watch.Finish();
         });
 
@@ -962,7 +960,7 @@ public sealed class MainWindowTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Clicking_selector_or_F10_opens_the_connections_menu_and_a_choice_selects_that_connection(bool keyboard)
+    public void Clicking_selector_or_Alt_D_opens_the_connections_menu_and_a_choice_selects_that_connection(bool keyboard)
     {
         using var player = new DialogPlayer(_app, null,
         [
@@ -981,7 +979,7 @@ public sealed class MainWindowTests : IDisposable
         List<TerminalScreen> screens = Run(
             () => _window.OpenConnection(WorkspaceTests.Spec("alpha_one")),
             () => _window.OpenConnection(WorkspaceTests.Spec("beta")),
-            () => { if (keyboard) Press(Key.F10); else Click(1, 0); });
+            () => { if (keyboard) Press(Key.D.WithAlt); else Click(1, 0); });
         player.Finish();
         Assert.Equal("alpha_one", _window.Workspace.SelectedConnectionTab!.Title);
         Assert.Equal(" alpha_one ▾ ┃ Query 1 │", screens[^1].Text(0));
@@ -1303,17 +1301,17 @@ public sealed class MainWindowTests : IDisposable
     {
         _editResult = new HostedEditResult(true);
         DbxConfig original = _window.Config;
-        _reloadResult = (null, "Configuration file 'dbx.json': broken (and 1 more problem)");
+        _reloadResult = (null, "Configuration file 'dbx.json': broken (and 10 more problems)");
 
         List<TerminalScreen> screens = Run(
             () => Press(Key.F4),
             () => Press(Key.F6));
 
-        // The message is 58 columns, and the left text has 57 beside the right part and its gap, so the message is cut at its last word.
-        Assert.StartsWith("Configuration file 'dbx.json': broken (and 1 more proble…", screens[1].Text(HintsRow), StringComparison.Ordinal);
-        Assert.EndsWith("^F1 Commands  ^Q Quit", screens[1].Text(HintsRow), StringComparison.Ordinal);
+        // The message is 60 columns, and the left text has 58 beside the right part and its gap, so the message is cut at its last word.
+        Assert.StartsWith("Configuration file 'dbx.json': broken (and 10 more proble…", screens[1].Text(HintsRow), StringComparison.Ordinal);
+        Assert.EndsWith("^P Commands  ^Q Quit", screens[1].Text(HintsRow), StringComparison.Ordinal);
         Assert.Same(original, _window.Config);
-        Assert.StartsWith("^O Connections", screens[2].Text(HintsRow), StringComparison.Ordinal);
+        Assert.StartsWith("^O Connect", screens[2].Text(HintsRow), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1410,7 +1408,7 @@ public sealed class MainWindowTests : IDisposable
         List<TerminalScreen> screens = Run(
             () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
             () => _offersTestTab = true,
-            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))));
+            () => PressAndPlay(Key.T.WithAlt, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))));
 
         TerminalScreen screen = screens[^1];
         Assert.Single(_views);
@@ -1428,9 +1426,9 @@ public sealed class MainWindowTests : IDisposable
         Run(
             () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
             () => _offersTestTab = true,
-            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))),
+            () => PressAndPlay(Key.T.WithAlt, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))),
             () => Press(Key.N.WithCtrl),
-            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))));
+            () => PressAndPlay(Key.T.WithAlt, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))));
 
         Assert.Equal(3, _window.Workspace.SelectedConnectionTab!.Tabs.Count);
         Assert.Equal(1, _window.Workspace.SelectedConnectionTab.SelectedIndex);
@@ -1443,7 +1441,7 @@ public sealed class MainWindowTests : IDisposable
         Run(
             () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
             () => _offersTestTab = true,
-            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))),
+            () => PressAndPlay(Key.T.WithAlt, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))),
             () => Press(Key.F4.WithCtrl));
 
         Assert.Single(_window.Workspace.SelectedConnectionTab!.Tabs);
@@ -1458,7 +1456,7 @@ public sealed class MainWindowTests : IDisposable
         Run(
             () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
             () => _offersTestTab = true,
-            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))),
+            () => PressAndPlay(Key.T.WithAlt, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))),
             () => Press(Key.F5));
 
         Assert.Null(_window.Workspace.SelectedQueryTab);
@@ -1473,7 +1471,7 @@ public sealed class MainWindowTests : IDisposable
         List<TerminalScreen> screens = Run(
             () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
             () => _offersTestTab = true,
-            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))),
+            () => PressAndPlay(Key.T.WithAlt, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))),
             () =>
             {
                 using var watch = new PaletteWatch(_app, (_, text) => drawn = text());
@@ -1481,7 +1479,7 @@ public sealed class MainWindowTests : IDisposable
                 watch.Finish();
             });
 
-        Assert.StartsWith("F7 Test  ^O Connections  ^N New  ^P Open", screens[^1].Text(HintsRow), StringComparison.Ordinal);
+        Assert.StartsWith("F7 Test  ^O Connect  ^N New  Alt+T Open", screens[^1].Text(HintsRow), StringComparison.Ordinal);
         Assert.Contains("Test command", drawn, StringComparison.Ordinal);
         Assert.True(drawn.IndexOf("Test command", StringComparison.Ordinal) < drawn.IndexOf("Connections", StringComparison.Ordinal));
 
@@ -1496,7 +1494,7 @@ public sealed class MainWindowTests : IDisposable
         Run(
             () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
             () => _offersTestTab = true,
-            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))),
+            () => PressAndPlay(Key.T.WithAlt, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))),
             () => Press(Key.R.WithAlt));
 
         Assert.Equal(1, _views[0].Refreshes);
@@ -1508,7 +1506,7 @@ public sealed class MainWindowTests : IDisposable
         Run(
             () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
             () => _offersTestTab = true,
-            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))),
+            () => PressAndPlay(Key.T.WithAlt, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))),
             () => Press(Key.F4.WithCtrl.WithShift));
 
         Assert.Empty(_window.Workspace.ConnectionTabs);
@@ -1521,7 +1519,7 @@ public sealed class MainWindowTests : IDisposable
         _offersTestTab = true;
         Run(
             () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
-            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))),
+            () => PressAndPlay(Key.T.WithAlt, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))),
             () => _views[0].OpenQuery("select customers", "select 1"));
 
         ConnectionTab connection = _window.Workspace.SelectedConnectionTab!;
@@ -1711,6 +1709,33 @@ public sealed class MainWindowTests : IDisposable
         {
             Press(new Key(c));
         }
+    }
+
+    [Fact]
+    public void Alt_D_and_Ctrl_P_open_their_menus_from_the_query_editor_and_its_search_field_and_F10_opens_the_editors_menu()
+    {
+        bool contextMenu = false;
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => PressAndPlay(Key.D.WithAlt, PlayerStep.Palette(_ => Press(Key.Esc))),
+            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.Palette(_ => Press(Key.P.WithCtrl))),
+            () => Press(Key.F.WithCtrl),
+            () => PressAndPlay(Key.D.WithAlt, PlayerStep.Palette(_ => Press(Key.Esc))),
+            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.Palette(_ => Press(Key.Esc))),
+            () => Press(Key.Esc),
+            () => Press(Key.Esc),
+            () =>
+            {
+                QueryEditor editor = _window.EditorFor(_window.Workspace.SelectedQueryTab!)!;
+                editor.SetFocus();
+                Press(Key.F10);
+                contextMenu = editor.ContextMenu!.Visible;
+                Assert.Equal(string.Empty, editor.Text);
+                Press(Key.Esc);
+            });
+
+        Assert.True(contextMenu);
     }
 
     private List<TerminalScreen> Run(params Action[] steps) => TerminalHarness.RunWindow(_app, _window, Width, Height, steps);

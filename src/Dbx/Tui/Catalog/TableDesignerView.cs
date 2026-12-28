@@ -71,7 +71,7 @@ internal sealed partial class TableDesignerView : BuiltInTabView
         new("Redo", Key.Y.WithCtrl, "^Y"),
         new("Type suggestions", Key.Space.WithCtrl, "^Space"),
         new("Fill missing types…", FillTypes),
-        new("Column menu", Key.F10.WithShift, "Shift+F10"),
+        new("Column menu", Key.F10, "F10"),
     ];
     private void FocusName() => _name.SetFocus();
     private void Copy(string text) => _context.Copy(text);
@@ -126,7 +126,7 @@ internal sealed partial class TableDesignerView : BuiltInTabView
         var problems = Draft.Problems(_context.Connection.Spec.ProviderInfo);
         _status.Text = $"{Draft.Columns.Count} columns    {problems.Count} problems";
         _problem.Text = Draft.Columns.Count == 0
-            ? "Enter column names or paste a block. Ctrl+F1 for Paste sample."
+            ? "Enter column names or paste a block. Ctrl+P for Paste sample."
             : problems.Count == 0 ? "Ready" : problems[Math.Clamp(_problemIndex, 0, problems.Count - 1)].Message;
     }
     private void NextProblem(int direction)
@@ -152,7 +152,7 @@ internal sealed partial class TableDesignerView : BuiltInTabView
     {
         if (Busy)
             return true;
-        if (key == Key.F10.WithShift)
+        if (key == Key.F10)
         {
             ShowCellMenu(Position.Row, Position.Column);
             return true;

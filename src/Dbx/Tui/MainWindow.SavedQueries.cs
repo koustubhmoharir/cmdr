@@ -6,7 +6,7 @@ using Shared.Tui;
 namespace Dbx.Tui;
 
 /// <summary>
-/// The saved and built-in queries of the window: the Open list (Ctrl+P), the rename and removal of a saved query from it, Save (Ctrl+S)
+/// The saved and built-in queries of the window: the Open list (Alt+T), the rename and removal of a saved query from it, Save (Ctrl+S)
 /// and Save as (Alt+S). Every change goes through <see cref="DbxConfigEditor"/>; the window keeps the configuration the editor returns, and the
 /// open query tabs of the connection follow the change (their source, title and saved text).
 /// </summary>
@@ -17,7 +17,7 @@ internal sealed partial class MainWindow
     private const string SaveAsTitle = "Save as";
     private const string RemoveTitle = "Remove query";
 
-    // Ctrl+P: the Open list of the selected connection. A rename or a removal shows the list again, at the same entry, so that the list stays as
+    // Alt+T: the Open list of the selected connection. A rename or a removal shows the list again, at the same entry, so that the list stays as
     // the user left it; Enter opens the entry (or selects its tab when it is already open) and Esc closes the list.
     private void ShowOpenQuery()
     {

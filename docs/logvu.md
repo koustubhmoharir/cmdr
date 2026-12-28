@@ -116,7 +116,7 @@ first: the trust goes to the folder the config really is in.
 The trusted folders are kept in `trusted.json` in the logvu folder: `%LOCALAPPDATA%\logvu\trusted.json` on Windows, and
 `$XDG_DATA_HOME/logvu/trusted.json` (or `~/.local/share/logvu/trusted.json`) on Linux. The file holds
 `{ "folders": [ ... ] }` with full paths. Trust is shared with termex language servers.
-To revoke an approval, use **Manage trusted folders** in the termex F10 menu or language servers dialog.
+To revoke an approval, use **Manage trusted folders** in the termex Alt+T menu or language servers dialog.
 You can also remove the folder from the file. The next open asks again unless an ancestor is still trusted. logvu reads the file for each question, so a change takes effect at once. If an answer
 cannot be saved, the script still runs for that time, logvu says so, and the next open asks again.
 
@@ -130,10 +130,10 @@ The message line sits above the last row. Its left part is the status: Follow or
 filter, search progress and read problems. Its right part is the live file's name and the day of the page, each only when known. A notice,
 such as a copy or a filter key, is shown in place of the status for a few seconds, then the status comes back; a notice that reports a failure
 is in red. The last row lists the keys that work where the cursor is, with the keys of an active search first; each key's label is drawn as a
-button, and a click on it performs the key (a click elsewhere on that row does nothing). `^F1 Commands` and `^Q Quit` stay at its right edge.
+button, and a click on it performs the key (a click elsewhere on that row does nothing). `^P Commands` and `^Q Quit` stay at its right edge.
 While the search bar is open it sits on the row above the message line.
 
-Ctrl+F1 (or a click on `^F1 Commands`) opens the command palette: the commands of the timeline, or of the detail while it is open, each with its key at the right, under a filter field. Typing filters it (every word typed must occur in a command's name or key, ignoring case), Enter or a double-click runs the selected command as its key would, and Esc, Ctrl+F1 or a click on X beside the filter closes it. Opened from the search field, it lists the commands of the content the search acts on, and runs the chosen one there; Esc gives the focus back to the field.
+Ctrl+P (or a click on `^P Commands`) opens the command palette: the commands of the timeline, or of the detail while it is open, each with its key at the right, under a filter field. Typing filters it (every word typed must occur in a command's name or key, ignoring case), Enter or a double-click runs the selected command as its key would, and Esc, Ctrl+P or a click on X beside the filter closes it. Opened from the search field, it lists the commands of the content the search acts on, and runs the chosen one there; Esc gives the focus back to the field.
 
 | Timeline | |
 |---|---|
@@ -152,7 +152,7 @@ Ctrl+F1 (or a click on `^F1 Commands`) opens the command palette: the commands o
 | Ctrl+O | Toggle the temporary browser above the editor, to open another file (see [termex](termex.md#browser)) |
 | F4 | Edit the config in cfgedit; after a save, reopen the set with the active filter (see Editing the config) |
 | Esc | Clears a selection; without one, cancels a running scan |
-| Ctrl+F1 | Open the command palette |
+| Ctrl+P | Open the command palette |
 | Ctrl+Q | Quit |
 
 The `>` in the left column marks the selected event. A text selection stays in the row it was made in, and is cleared when that
@@ -185,7 +185,7 @@ Text events use the same colours as JSON: field names as keys, values as strings
 | F4 | Edit the config in cfgedit, as in the timeline (see Editing the config) |
 | Esc | Clears the selection; without one, back to the timeline, at the same position |
 | ← or `h` | Back to the timeline, at the same position |
-| Ctrl+F1 | Open the command palette (the detail's commands) |
+| Ctrl+P | Open the command palette (the detail's commands) |
 
 **Search** matches the full text of events (all lines, JSON names and values, stack frames, and Serilog's rendered message),
 case-insensitively by default; the bar's toggles switch on case sensitivity, whole words and regular expressions. Only events

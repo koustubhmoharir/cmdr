@@ -75,8 +75,10 @@ internal sealed class FolderNameCache
 }
 
 /// <summary>
-/// Completes the last name of the typed path from the folder it is in. The suggestions are the entries whose names start with the typed part,
-/// folders with a trailing separator, the shortest first. The dropdown can also list children after a separator.
+/// Completes the last name of the typed path from the folder it is in. The suggestions are the entries whose names match the typed part
+/// as the find does (see <see cref="FuzzyMatch"/>), in either case unless a capital is typed, folders with a trailing separator.
+/// The names that start with the typed part are first, those in the same case before the others and the shortest first, so that Tab completes what
+/// was typed. The other matches follow, the best first. The dropdown can also list children after a separator.
 /// </summary>
 internal sealed class PathCompletion(Func<string> folder, FolderNameCache folderNames, bool foldersOnly = false) : ISuggestionGenerator
 {
@@ -100,13 +102,19 @@ internal sealed class PathCompletion(Func<string> folder, FolderNameCache folder
         Pending = pending;
         if (names is null) return [];
 
+        FuzzyQuery query = FuzzyQuery.ForName(namePart);
         return names
-            .Where(name => (!foldersOnly || name.IsFolder) && StartsWith(name.Name, namePart))
+            .Where(name => !foldersOnly || name.IsFolder)
 
             // A name typed in full, for a file, has nothing left to add.
-            .Where(name => name.IsFolder || name.Name.Length > namePart.Length)
-            .OrderBy(name => name.Name.Length)
-            .ThenBy(name => name.Name, StringComparer.Ordinal)
+            .Where(name => name.IsFolder || !string.Equals(name.Name, namePart, StringComparison.Ordinal))
+            .Select(name => (Name: name, Rank: Rank(name.Name, namePart, query)))
+            .Where(match => match.Rank is not null)
+            .OrderBy(match => match.Rank!.Value.Tier)
+            .ThenByDescending(match => match.Rank!.Value.Score)
+            .ThenBy(match => match.Name.Name.Length)
+            .ThenBy(match => match.Name.Name, StringComparer.Ordinal)
+            .Select(match => match.Name)
             .Select(name => new Suggestion(namePart.Length, name.IsFolder ? name.Name + Path.DirectorySeparatorChar : name.Name))
             .ToArray();
     }
@@ -114,6 +122,16 @@ internal sealed class PathCompletion(Func<string> folder, FolderNameCache folder
     /// <inheritdoc/>
     public bool IsWordChar(string text) => text.Length > 0 && text.IndexOfAny(Separators) < 0;
 
-    private static bool StartsWith(string name, string prefix) =>
-        name.Length >= prefix.Length && PathComparison.Comparer.Equals(name[..prefix.Length], prefix);
+    // The place of a name among the suggestions, or null when it does not match: 0 starts with the typed part, 1 starts with it in another case, and 2
+    // matches elsewhere, with its score. A typed capital matches only capitals, so tier 1 is of a text without one.
+    // The names of tiers 0 and 1 have one score, so that they are in the order of their length.
+    private static (int Tier, int Score)? Rank(string name, string typed, FuzzyQuery query)
+    {
+        if (name.StartsWith(typed, StringComparison.Ordinal)) return (0, 0);
+        if (!typed.Any(char.IsUpper) && name.StartsWith(typed, StringComparison.OrdinalIgnoreCase)) return (1, 0);
+
+        // These parts have a meaning of their own in a path, so they do not find the names that have a dot or a tilde somewhere.
+        if (typed is "." or ".." or "~") return null;
+        return FuzzyMatch.TryMatch(query, name, nameStart: 0, out FuzzyResult? result) ? (2, result.Score) : null;
+    }
 }

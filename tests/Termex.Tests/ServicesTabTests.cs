@@ -77,7 +77,7 @@ public class ServicesTabTests
                 app.Keyboard.RaiseKeyDownEvent(Key.Enter);
                 return false;
             });
-            app.Keyboard.RaiseKeyDownEvent(Key.F10);
+            app.Keyboard.RaiseKeyDownEvent(Key.T.WithAlt);
             var initial = Assert.IsType<ServicesSession>(workspace.Active);
             var list = Assert.IsType<ServicesView>(initial.View);
             foreach (var tick in UiScenario.Until(() => list.Selected != null, "service discovery")) yield return tick;

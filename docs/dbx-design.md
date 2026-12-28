@@ -169,7 +169,7 @@ session. Values are converted to the declared type and sent as parameters, never
 │ [Result 1] [Result 2] [Messages]   1 000 rows    │
 │ id │ name │ created     (result grid)            │
 └──────────────────────────────────────────────────┘
- F5 Run  ⇧F5 Cancel  … hints …              ^F1 Commands  ^Q Quit
+ F5 Run  ⇧F5 Cancel  … hints …              ^P Commands  ^Q Quit
 ```
 
 - **Connections dialog.** Opened by a key and at startup when no connection is open. Lists name, provider and the
@@ -198,7 +198,7 @@ session. Values are converted to the declared type and sent as parameters, never
   gutter, the frozen columns, ` ┃ `, then the scrolling columns from `FirstColumn` (kept ≥ the frozen count). A click
   on a separator (any line) freezes every column to its left, hidden ones included; a click on ` ┃ ` unfreezes; Alt+F
   freezes through the cursor's column and toggles off on the same column.
-- **Command palette.** Ctrl+F1 lists the commands of the focused part, as in the other apps.
+- **Command palette.** Ctrl+P lists the commands of the focused part, as in the other apps.
 - **Key bindings** are chosen when the TUI milestones are planned and checked in a real terminal with the pty driver.
 
 ## Highlighting and completion
@@ -440,9 +440,9 @@ and preserves the draft on failure. No operation alters the source table.
 
 - `BuiltInTabs.For(ProviderInfo)` (Dbx) gives the kinds a provider offers: name, description and a factory of the tab's view.
   Tables and views is offered for every provider, through the provider's catalog (below).
-- The Ctrl+P list (titled "Open") lists the built-in tabs first, then the saved queries, then the built-in queries. A tab's row
+- The Alt+T list (titled "Open") lists the built-in tabs first, then the saved queries, then the built-in queries. A tab's row
   has the marker `tab` at the right, as a built-in query's has `built-in`; F2 and Del on it are refused as on a built-in
-  query. Ctrl+P works whenever a connection is selected (also with a built-in tab or no tab selected). A custom Open UI may
+  query. Alt+T works whenever a connection is selected (also with a built-in tab or no tab selected). A custom Open UI may
   come later.
 
 ### Hosting
@@ -452,7 +452,7 @@ and preserves the draft on failure. No operation alters the source table.
   views as the tabs open and close, as it does for the editors.
 - A built-in view derives from `BuiltInTabView : View` (focusable). It handles its own keys in its `OnKeyDown`; a key it
   declines goes on to the window, as from the editor. It gives its `Hints` and `PaletteCommands` (first on the hints row and
-  in the Ctrl+F1 list), `RefreshData` (Alt+R while its tab is selected, instead of the schema refresh) and `Shutdown` (once,
+  in the Ctrl+P list), `RefreshData` (Alt+R while its tab is selected, instead of the schema refresh) and `Shutdown` (once,
   when the tab or the window closes; cancels its loads). `BuiltInTabDefinition` pairs a kind with the factory of its view
   (`BuiltInTabContext`: the application and the connection tab); the window takes the definitions as a constructor
   argument, so tests register their own. The window's search bar closes while a built-in tab is selected; a tab has its own.
@@ -565,7 +565,7 @@ Metadata is shown as stored, under its own keys; no key is treated specially.
   filter; a printable key in the outline is typed into the filter; Tab switches between the two. In the outline: Up, Down,
   PgUp, PgDn, Home, End move the cursor line; Right or Enter expands, Left collapses or moves to the parent; Shift+Right expands
   an object with all its sections; Enter on a line with cut values shows them in full in the value viewer; Ctrl+C copies the
-  line's cells, separated by tabs; Ctrl+Left / Ctrl+Right and Shift+wheel scroll wide lines sideways; Alt+S writes a
+  line's cells, separated by tabs; Ctrl+Left / Ctrl+Right and Shift+wheel scroll wide lines sideways; F10 writes a
   statement into a new query tab without executing it. `StatementScripts` supplies CRUD and `DdlScripts` supplies
   paired drop and recreate scripts for a table, its primary key or one standalone index. PostgreSQL supplies native
   index and constraint definitions. SQL Server scripts use catalog metadata for clustering, sort direction, included

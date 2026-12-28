@@ -1,6 +1,6 @@
 # Services
 
-Choose **Services** from the F10 workspace menu to manage local Windows or Linux services.
+Choose **Services** from the Alt+T workspace menu to manage local Windows or Linux services.
 The tab has no file to save. Closing it leaves services running and does not undo accepted requests.
 Press **3** to include stopped services and **/** to filter by name. The list refreshes every two seconds
 while visible. A failed refresh leaves the previous list on screen with a stale warning.
@@ -76,8 +76,8 @@ service can have no main PID, for example a completed oneshot unit that remains 
 | Ctrl+R | Restart after confirmation |
 | Ctrl+L or double-click | Open or return to the service's logs in Logvu |
 | F5 | Refresh immediately |
-| Shift+F10 or right-click | Open the service menu |
-| Ctrl+F1 | Search the available commands |
+| F10 or right-click | Open the service menu |
+| Ctrl+P | Search the available commands |
 
 The bottom key labels are clickable. Service actions target a single unit. While a request is pending,
 you can browse the list and open logs. A successful privileged request means systemd accepted the job.

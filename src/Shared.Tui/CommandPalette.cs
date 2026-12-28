@@ -30,8 +30,8 @@ public sealed record PaletteCommand(string Name, Key Key, string KeyText)
 }
 
 /// <summary>
-/// The command palette: Ctrl+F1 opens a <see cref="FilterListDialog"/> over the commands of the application. Typing filters them (see
-/// <see cref="CommandPaletteRows"/>), Enter runs the selected command, and Esc or Ctrl+F1 closes it without running one.
+/// The command palette: Ctrl+P opens a <see cref="FilterListDialog"/> over the commands of the application. Typing filters them (see
+/// <see cref="CommandPaletteRows"/>), Enter runs the selected command, and Esc or Ctrl+P closes it without running one.
 /// </summary>
 /// <remarks>
 /// After the palette closes, it invokes the command's action or raises its key in the window that opened the palette.
@@ -39,10 +39,10 @@ public sealed record PaletteCommand(string Name, Key Key, string KeyText)
 public static class CommandPalette
 {
     /// <summary>The key that opens the palette, and closes it while it is open.</summary>
-    public static readonly Key OpenKey = Key.F1.WithCtrl;
+    public static readonly Key OpenKey = Key.P.WithCtrl;
 
     /// <summary>The key hint of the palette, for the hints line: its text and the click that opens it.</summary>
-    public static Hint Hint { get; } = KeyHints.Bound(OpenKey, "^F1 Commands");
+    public static Hint Hint { get; } = KeyHints.Bound(OpenKey, "^P Commands");
 
     /// <summary>The width limit of the palette: the dialog is no wider than this, and no wider than the screen.</summary>
     internal const int MaxWidth = 60;
@@ -148,7 +148,7 @@ public static class CommandPalette
 }
 
 /// <summary>
-/// The palette's dialog (it has no title): the commands as rows, labelled with their key text on the right (see <see cref="CommandPaletteRows"/>). Ctrl+F1 cancels it
+/// The palette's dialog (it has no title): the commands as rows, labelled with their key text on the right (see <see cref="CommandPaletteRows"/>). Ctrl+P cancels it
 /// as well as Esc.
 /// </summary>
 public sealed class CommandPaletteDialog : FilterListDialog

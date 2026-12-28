@@ -15,7 +15,7 @@ How to read the tables:
   sees them, so they are taken for every editor too. A termex cell names the place when the key does not work
   everywhere: browser, temporary browser, archive tab, preview, document (the text editor), code (a document with a
   language server), references, conflict review.
-- A key that an editor lists in its hints or palette but leaves to termex (such as Shift+F1 in mdedit) is in that
+- A key that an editor lists in its hints or palette but leaves to termex is in that
   editor's column too.
 
 ## Ctrl+letter
@@ -37,11 +37,11 @@ How to read the tables:
 | Ctrl+M | | | | | | | | | | | |
 | Ctrl+N | New command (edit mode) | browser: new file or folder | | | | | | New query; connections: add | | | |
 | Ctrl+O | Browse files | anywhere: show or hide the temporary browser | Browse files | Browse files | Browse files | Browse files | Browse files | Connections | | | |
-| Ctrl+P | | anywhere: recent files and name find | | | | | | Open saved query | | | |
+| Ctrl+P | | | | | | | | | | | command palette, in every app |
 | Ctrl+Q | Quit | anywhere: quit | Quit | Quit | Quit | Quit (nested: back) | Quit | Quit | | Quit | search bar: passes to the window |
 | Ctrl+R | Restart (run mode) | browser: rename; document: replace | Replace | | Replace | | | query list, connections: rename or edit | Restart | | |
 | Ctrl+S | Save | anywhere outside the temporary browser: save | Save | Save | Save | Save | | Save query; designer: export CSV | | | search bar: passes to the window |
-| Ctrl+T | | temporary browser, references: move to tab | | | | | | connections: test | | | |
+| Ctrl+T | | temporary browser, references: move to tab | Table menu | | | | | connections: test | | | |
 | Ctrl+U | | | | | | | | | | | |
 | Ctrl+V | | preview: ignored | Paste | Paste | Paste | | | table designer: paste | | | |
 | Ctrl+W | | | Delete word before | Delete word before | | | | | | | text boxes: delete word before |
@@ -87,7 +87,7 @@ How to read the tables:
 | Alt+A | | | | | | | | | | | |
 | Alt+B | | | AsciiDoc: text color | Text color | | | | | | | |
 | Alt+C | | browser: copy; archive: copy out; find in files: match case | Copy source | | Copy as CSV | | | catalog: column search | | | search bar: match case |
-| Alt+D | | browser: go to path | | | | | | | | | |
+| Alt+D | | browser: go to path | | | | | | Connection menu | | | |
 | Alt+E | Run or edit mode | | Edit source or view | Show source of the text | | Text or tree mode | | | | | search bar: passes to the window |
 | Alt+F | | browser: find in files | | | Formula area | | | Freeze columns (results) | | | |
 | Alt+G | | | | | | | | | | | |
@@ -102,8 +102,8 @@ How to read the tables:
 | Alt+P | | | | | | | | activity: pause refresh | | | |
 | Alt+Q | | | | | | | | | | | |
 | Alt+R | | find in files: regex | Read mode | | Replace dialog: regex | | | Refresh schema, catalog, lists | | | search bar: regex |
-| Alt+S | | browser, archive: sort menu | | | | | | Save as; catalog: statement | | | |
-| Alt+T | | | Table menu | | | | | | | | |
+| Alt+S | | browser, archive: sort menu | | | | | | Save as | | | |
+| Alt+T | | anywhere: workspace menu | | | | | | Open saved query | | | |
 | Alt+U | | | | | | | | | | | |
 | Alt+V | | | | | | | | | | | |
 | Alt+W | | document, preview: word wrap; find in files: whole word | Word wrap | | Replace dialog: whole word | | | | | | search bar: whole word |
@@ -150,7 +150,7 @@ Of Ctrl+digit only the one that is taken is listed.
 | F7 | | | | | | | | | | | |
 | F8 | | | | | | Next problem | | table designer: next problem | | | |
 | F9 | | | | | Recalculate formulas | | | | | | |
-| F10 | | anywhere: workspace menu | | | | | | Connection menu | | | |
+| F10 | | browser, archive, document: context menu | Context menu | | | | | Context menu; catalog: table statements; designer: column menu | Context menu | | context menu in text boxes and file lists |
 | F11 | | | | | | | | | | | |
 | F12 | | code: go to definition | | | | | | Show definition | | | |
 
@@ -158,7 +158,7 @@ Of Ctrl+digit only the one that is taken is listed.
 
 | Key | cmdr | termex | mdedit | scratchpad | csvedit | cfgedit | logvu | dbx | services | cleanup | shared |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Shift+F1 | | anywhere: file path menu | File path menu | File path menu | File path menu | File path | | | | | |
+| Shift+F1 | | | | | | | | | | | |
 | Shift+F2 | | | | | Multi-line editor | | | | | | grid cell field: multi-line |
 | Shift+F3 | Find previous | document, preview: find previous | Find previous | | Find previous | Find previous | Find next newer | Find previous | | | search bar: previous match |
 | Shift+F4 | | | | | | | | | | | |
@@ -167,15 +167,15 @@ Of Ctrl+digit only the one that is taken is listed.
 | Shift+F7 | | | | | | | | | | | |
 | Shift+F8 | | | | | | Previous problem | | table designer: previous problem | | | |
 | Shift+F9 | | | | | | | | | | | |
-| Shift+F10 | | browser, archive, document: context menu | Context menu | | | | | Command palette; catalog: table statements; designer: column menu | Context menu | | file list: context menu |
+| Shift+F10 | | | | | | | | | | | |
 | Shift+F11 | | | | | | | | | | | |
-| Shift+F12 | | browser: language servers; code: find references | | | | | | | | | |
+| Shift+F12 | | code: find references | | | | | | | | | |
 
 ## Ctrl+function keys
 
 | Key | cmdr | termex | mdedit | scratchpad | csvedit | cfgedit | logvu | dbx | services | cleanup | shared |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Ctrl+F1 | | | | | | | | | | | command palette, in every app |
+| Ctrl+F1 | | | | | | | | | | | |
 | Ctrl+F2 | | | | | Rename column | | | | | | |
 | Ctrl+F3 | | | | | | | | | | | |
 | Ctrl+F4 | | anywhere: close tab | | Close | | | | Close query tab | | | |
@@ -357,8 +357,8 @@ arrives while the control has the focus:
 | Control | Keys it binds |
 |---|---|
 | Text field | Ctrl+B, Ctrl+F left, right; Ctrl+E, Ctrl+End end; Ctrl+Home start; Ctrl+Shift+A, Ctrl+Shift+Home select to start; Ctrl+Shift+E, Ctrl+Shift+End select to end; Shift+Up, Shift+Down select; Ctrl+arrows by word, with Shift selecting; Ctrl+K, Ctrl+Shift+K cut to end, to start; Ctrl+W, Ctrl+Backspace delete word before; Ctrl+Del delete word after; Ctrl+Shift+Del delete all; Insert |
-| List view | Ctrl+P, Ctrl+N up, down (with Shift extending); Ctrl+V page down; Ctrl+A select all; Ctrl+U select none; Shift+Space; Shift+Home, Shift+End |
-| Text view | Ctrl+N, Ctrl+P down, up; Ctrl+F, Ctrl+B right, left; Ctrl+E end; Ctrl+Space selection mode; Ctrl+K cut to end; Ctrl+Shift+Backspace cut to start; Ctrl+Shift+Del delete all; Ctrl+W cut; Ctrl+Left, Ctrl+Right by word, with Shift selecting; Ctrl+Del, Ctrl+Backspace delete word; Ctrl+L open; Insert; Tab, Shift+Tab |
+| List view | Ctrl+N down (with Shift extending; the applications unbind Ctrl+P, the palette); Ctrl+V page down; Ctrl+A select all; Ctrl+U select none; Shift+Space; Shift+Home, Shift+End |
+| Text view | Ctrl+N down (the applications unbind Ctrl+P, the palette); Ctrl+F, Ctrl+B right, left; Ctrl+E end; Ctrl+Space selection mode; Ctrl+K cut to end; Ctrl+Shift+Backspace cut to start; Ctrl+Shift+Del delete all; Ctrl+W cut; Ctrl+Left, Ctrl+Right by word, with Shift selecting; Ctrl+Del, Ctrl+Backspace delete word; Ctrl+L open; Insert; Tab, Shift+Tab |
 | Any of them | Ctrl+C copy, Ctrl+X cut, Ctrl+V paste, Ctrl+Z and Ctrl+/ undo, Ctrl+Y and Ctrl+Shift+Z redo, Ctrl+A select all, Ctrl+D delete |
 
 The multi-line text boxes of the applications (`Shared.Tui.TextArea`) come from the `Terminal.Gui.Editor` package and

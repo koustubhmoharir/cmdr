@@ -126,8 +126,8 @@ public sealed partial class EditingWindowTests
 
         // The root is the array of objects, a table; its first item is one of the table's rows, so T shows the table too. Its name is a value
         // inside the row, which is not a table.
-        Assert.StartsWith("a/i Add  d Dup  t Type  T Table  / Find  c Copy  Alt+E T…", session.Screens[0].Text(23), StringComparison.Ordinal);
-        Assert.Equal("a/i Add  d Dup  t Type  T Table  / Find  c Copy  Alt+E T…  ^F1 Commands  ^Q Quit", session.Screens[1].Text(23));
+        Assert.StartsWith("a/i Add  d Dup  t Type  T Table  / Find  c Copy  Alt+E Te…", session.Screens[0].Text(23), StringComparison.Ordinal);
+        Assert.Equal("a/i Add  d Dup  t Type  T Table  / Find  c Copy  Alt+E Te…  ^P Commands  ^Q Quit", session.Screens[1].Text(23));
         Assert.DoesNotContain("T Table", session.Screens[2].Text(23), StringComparison.Ordinal);
     }
 
@@ -180,7 +180,7 @@ public sealed partial class EditingWindowTests
         // At 12 rows the detail line is row 10 and the hints row 11. The hints are cut in their middle to the width, the gap of two columns comes
         // before the palette's key, and the quit key stays.
         Assert.StartsWith("$[0].name  string  w", screen.Text(10), StringComparison.Ordinal);
-        Assert.Equal("a/i Row  d Dup  …  ^F1 Commands  ^Q Quit", screen.Text(11));
+        Assert.Equal("a/i Row  d Dup  D…  ^P Commands  ^Q Quit", screen.Text(11));
     }
 
     [Fact]

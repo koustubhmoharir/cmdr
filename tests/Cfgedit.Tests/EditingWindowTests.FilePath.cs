@@ -6,8 +6,9 @@ using Terminal.Gui.Input;
 namespace Cfgedit.Tests;
 
 /// <summary>
-/// The file path menu of the window: Shift+F1 and a left click on the clickable title (the file name and the ▾ glyph) open it, Enter copies the first item
-/// (the file's name) with OSC 52 and says so, Esc copies nothing, Shift+F1 does nothing in an open field, Shift+F1 is not the F1 help, and a click on the
+/// The file path menu of the window: the palette's Copy file path… and a left click on the clickable title (the file name and the ▾ glyph) open it, Enter
+/// copies the first item (the file's name) with OSC 52 and says so, Esc copies nothing, neither the palette nor the removed Shift+F1 opens it in an open
+/// field, Shift+F1 opens nothing (it is not the F1 help), and a click on the
 /// title bar outside the clickable title does nothing.
 /// </summary>
 public sealed partial class EditingWindowTests
@@ -19,15 +20,14 @@ public sealed partial class EditingWindowTests
     private static string FirstPathRow(string path) => Path.GetFileName(path);
 
     [Fact]
-    public void Shift_F1_opens_the_file_path_menu_and_Enter_copies_the_first_item_and_says_so()
+    public void Copy_file_path_of_the_palette_opens_the_menu_and_Enter_copies_the_first_item_and_says_so()
     {
         OpenedFile file = Open("app.json", PathDocument);
         var written = new List<string>();
         Session session = RunNested(file, 100, 24, null, (app, w) =>
         {
             w.WriteRaw = written.Add;
-            using var dialog = new DialogWatch(app, "the file path menu", view => view is CommandPaletteDialog, view => app.Keyboard.RaiseKeyDownEvent(Key.Enter), null);
-            w.NewKeyDownEvent(MainWindow.FilePathKey);
+            using var dialog = OpenFilePathMenu(app, w, Key.Enter);
             dialog.Finish();
         });
 
@@ -45,8 +45,7 @@ public sealed partial class EditingWindowTests
         RunNested(file, 100, 24, null, (app, w) =>
         {
             w.WriteRaw = written.Add;
-            using var dialog = new DialogWatch(app, "the file path menu", view => view is CommandPaletteDialog, view => app.Keyboard.RaiseKeyDownEvent(Key.Esc), null);
-            w.NewKeyDownEvent(MainWindow.FilePathKey);
+            using var dialog = OpenFilePathMenu(app, w, Key.Esc);
             dialog.Finish();
         });
 
@@ -88,7 +87,7 @@ public sealed partial class EditingWindowTests
     }
 
     [Fact]
-    public void Shift_F1_does_nothing_while_an_inline_field_is_open()
+    public void Neither_the_palette_key_nor_Shift_F1_opens_anything_while_an_inline_field_is_open()
     {
         OpenedFile file = Open("app.json", PathDocument);
         var written = new List<string>();
@@ -100,7 +99,8 @@ public sealed partial class EditingWindowTests
             // Down to the value of "a", then Enter opens its field.
             Keys(w, Key.CursorDown, Key.Enter);
             using var dialog = new DialogWatch(app, "the file path menu", view => view is CommandPaletteDialog, view => app.Keyboard.RaiseKeyDownEvent(Key.Esc), null);
-            w.NewKeyDownEvent(MainWindow.FilePathKey);
+            w.NewKeyDownEvent(Key.F1.WithShift);
+            w.NewKeyDownEvent(CommandPalette.OpenKey);
             Assert.False(dialog.Opened);
         });
 
@@ -108,7 +108,7 @@ public sealed partial class EditingWindowTests
     }
 
     [Fact]
-    public void Shift_F1_is_not_the_F1_help()
+    public void Shift_F1_opens_neither_the_file_path_menu_nor_the_help()
     {
         OpenedFile file = Open("app.json", PathDocument);
 
@@ -116,8 +116,8 @@ public sealed partial class EditingWindowTests
         {
             using var help = new DialogWatch(app, "the help", view => view is HelpDialog, view => app.Keyboard.RaiseKeyDownEvent(Key.Esc), null);
             using var dialog = new DialogWatch(app, "the file path menu", view => view is CommandPaletteDialog, view => app.Keyboard.RaiseKeyDownEvent(Key.Esc), null);
-            w.NewKeyDownEvent(MainWindow.FilePathKey);
-            dialog.Finish();
+            w.NewKeyDownEvent(Key.F1.WithShift);
+            Assert.False(dialog.Opened);
             Assert.False(help.Opened);
         });
     }
@@ -164,6 +164,21 @@ public sealed partial class EditingWindowTests
             app.LayoutAndDraw();
             Assert.False(dialog.Opened);
         });
+    }
+
+    // Opens the palette and chooses Copy file path…, and answers the file path menu that opens with a key. The returned watch is of that menu.
+    private static DialogWatch OpenFilePathMenu(IApplication app, MainWindow w, Key answer)
+    {
+        DialogWatch? menu = null;
+        using var palette = new DialogWatch(app, "the palette", view => view is CommandPaletteDialog, view =>
+        {
+            menu = new DialogWatch(app, "the file path menu", other => other is CommandPaletteDialog && other != view, _ => app.Keyboard.RaiseKeyDownEvent(answer), null);
+            foreach (char c in "Copy file") app.Keyboard.RaiseKeyDownEvent((Key)c);
+            app.Keyboard.RaiseKeyDownEvent(Key.Enter);
+        }, null);
+        w.NewKeyDownEvent(CommandPalette.OpenKey);
+        palette.Finish();
+        return menu!;
     }
 
     // A left click at a screen position, through the application's mouse routing, then a layout and draw.

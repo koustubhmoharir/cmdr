@@ -256,7 +256,7 @@ internal sealed class ConflictReviewDialog : Dialog<ConflictResolution?>, IScope
             var current = model.Current?.Item;
             Line(height - 3, current is null ? model.Current?.Path ?? "" : Detail("Source: ", current.Source, current.SourceSize, current.SourceModified, width));
             Line(height - 2, Message.Length > 0 ? Message : current is null ? "" : Detail("Target: ", current.Target, current.TargetSize, current.TargetModified, width));
-            Line(height - 1, "Ctrl+Enter Apply   Esc Back   Ctrl+F1 Commands   Space Check   Enter Resolve");
+            Line(height - 1, "Ctrl+Enter Apply   Esc Back   Ctrl+P Commands   Space Check   Enter Resolve");
             return true;
         }
         private string Detail(string label, string path, long? size, DateTime? date, int width)

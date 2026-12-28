@@ -523,7 +523,7 @@ public sealed class WorkspaceJobTests
             Assert.True(((IBrowserHost)c.Workspace).StartFileJob(c.Browser, CopyOf("/src/a.txt", c.Root)));
             foreach (bool tick in UiScenario.Until(() => c.Workspace.Jobs.NeedsAnswer, "The question")) yield return tick;
 
-            ChooseInPalette(c.App, "Cancel copy", () => Press(c, Key.F10));
+            ChooseInPalette(c.App, "Cancel copy", () => Press(c, Key.T.WithAlt));
             foreach (bool tick in UiScenario.Until(() => !c.Workspace.Jobs.IsRunning, "The job")) yield return tick;
             Assert.True(cancelled);
             Assert.Contains("Copy cancelled. Nothing was copied.", LastRow(c));

@@ -56,7 +56,7 @@ orders.csv ▾                                          row 1,204 / 48,311  col 
 1204      10443 │ Brightside & Co   │ 2026-11-02 ┃    99.50 │ pending │ call↵first
 1205      10444 │ Café Nord         │ 2026-11-03 ┃  1450.00 │ shipped │ ·
 customer: Brightside & Co
-↑↓←→ Move  Alt+F Formulas  Alt+Z Freeze  ^O Browse               ^F1 Commands  ^Q Quit
+↑↓←→ Move  Alt+F Formulas  Alt+Z Freeze  ^O Browse               ^P Commands  ^Q Quit
 ```
 
 - **Column headers** show green spreadsheet letters on the left and muted blue-gray column types on the right.
@@ -74,7 +74,7 @@ customer: Brightside & Co
 - **Message line:** the cursor cell's column name and value, or a message in its place. At its right are the cursor's row
   and the row count, and its column (after `[read-only]` when the file cannot be written). While the file is still being
   read, the count is followed by `… reading`. The tab shows the file name, with a `*` while there are unsaved changes.
-- The last line lists the main keys; Ctrl+F1 lists every command.
+- The last line lists the main keys; Ctrl+P lists every command.
 
 ## Column types
 
@@ -124,8 +124,8 @@ inference. These choices affect the current view only and leave the CSV values u
 | Alt+Shift+F | Pin or release the formula divider |
 | Alt+Shift+Left / Right | Move the divider one column width and pin it |
 | Alt+L | Layout dialog |
-| Shift+F1 | File path menu of the tab, which termex shows: copies the path (relative to the repository, absolute, or the name) |
-| Ctrl+F1 | Open the command palette near the current cell. Click X or press Esc to close it. |
+| `Copy file path…` (palette) | File path menu of the tab, which termex shows: copies the path (relative to the repository, absolute, or the name) |
+| Ctrl+P | Open the command palette near the current cell. Click X or press Esc to close it. |
 | Ctrl+O | Browse for another file, with termex's file browser |
 | Ctrl+Q | Quit |
 
@@ -186,7 +186,7 @@ one undo step. The cursor moves to the first new column, and no header is select
 changes rewrite the CSV data.
 
 If your terminal does not send Ctrl+; or Ctrl+Shift+; (it needs the kitty keyboard protocol), use **Insert column right** or
-**Insert column left** in the command palette (Ctrl+F1) or the header's right-click menu. Both menus
+**Insert column left** in the command palette (Ctrl+P) or the header's right-click menu. Both menus
 also offer **Delete columns** if your terminal intercepts **Ctrl+Delete**. This shortcut works in both
 areas and deletes the selected columns in one undo step.
 
@@ -230,7 +230,7 @@ columns. Reloading the same file or changing its layout keeps the formulas and c
 - Press **Ctrl+Enter** on a formula cell to **Fill Down** through the last data row. To stop earlier, select a
   single-column rectangle starting with the source formula. Fill Down overwrites the cells below the source in
   one undo step. For example, filling `=A2*B$1` down from row 2 puts `=A3*B$1` in row 3. If your terminal sends
-  Ctrl+Enter as Enter, use **Fill Down** in the command palette (Ctrl+F1).
+  Ctrl+Enter as Enter, use **Fill Down** in the command palette (Ctrl+P).
 - Inserting rows leaves new formula cells blank. Moving, duplicating or deleting rows carries their formulas
   with them. Relative references keep their offsets and fixed rows keep their numbers. Ctrl+Z and Ctrl+Y undo
   and redo the row and formula changes together.

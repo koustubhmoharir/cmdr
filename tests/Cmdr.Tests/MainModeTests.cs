@@ -197,11 +197,11 @@ public sealed class MainModeTests
 
         Assert.True(controller.OnGlobalKey(Key.E.WithAlt));
         Tick(controller);
-        Assert.EndsWith("^S Save  + Max  Alt+E Edit  F4 Edit config  ^F1 Commands  ^Q Quit", Bar(controller), StringComparison.Ordinal);
+        Assert.EndsWith("^S Save  + Max  Alt+E Edit  F4 Edit config  ^P Commands  ^Q Quit", Bar(controller), StringComparison.Ordinal);
 
         temp.Session.Save();
         Tick(controller);
-        Assert.EndsWith("+ Max  Alt+E Edit  F4 Edit config  ^F1 Commands  ^Q Quit", Bar(controller), StringComparison.Ordinal);
+        Assert.EndsWith("+ Max  Alt+E Edit  F4 Edit config  ^P Commands  ^Q Quit", Bar(controller), StringComparison.Ordinal);
         Assert.DoesNotContain("^S Save", Bar(controller), StringComparison.Ordinal);
     }
 

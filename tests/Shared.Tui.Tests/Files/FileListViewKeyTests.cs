@@ -284,10 +284,11 @@ public sealed class FileListViewKeyTests
             () => view.Open(temp.Root),
             () => Host.Key(view, Key.CursorDown),
             () => Assert.True(Host.Key(view, PopoverMenu.DefaultKey)),
-            () => Assert.True(Host.Key(view, Key.F10.WithShift)));
+            () => Assert.False(Host.Key(view, Key.F10.WithShift)));
 
+        Assert.Equal(Key.F10, PopoverMenu.DefaultKey);
         // The rows start on the second screen row, and the cursor is on the second row: the screen row 2.
-        Assert.Equal([new Point(2, 2), new Point(2, 2)], points);
+        Assert.Equal([new Point(2, 2)], points);
     }
 
     [Fact]

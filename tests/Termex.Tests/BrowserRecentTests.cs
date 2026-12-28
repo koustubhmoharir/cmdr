@@ -798,10 +798,10 @@ public sealed partial class BrowserViewTests
             var menus = new List<string[]>();
             h.Browser.ShowMenu = (_, groups) => menus.Add(groups.SelectMany(group => group).Select(command => command.Name).ToArray());
             ToList(h);
-            Press(h, Key.F10.WithShift);
+            Press(h, Key.F10);
             RecentCursorTo(h, Path.GetFileName(DocsOf(h)));
             ToList(h);
-            Press(h, Key.F10.WithShift);
+            Press(h, Key.F10);
             yield return true;
 
             string[] file = menus[0];
@@ -830,7 +830,7 @@ public sealed partial class BrowserViewTests
             Press(h, Key.CursorUp);
             Assert.True(h.List.CurrentIsHeader);
             ToList(h);
-            Press(h, Key.F10.WithShift);
+            Press(h, Key.F10);
             yield return true;
 
             string[] header = menus[0];
@@ -1230,7 +1230,7 @@ public sealed partial class BrowserViewTests
 
             int last = f.H.App.Screen.Height - 1;
             Assert.Contains("↓ List  ^B Pin  Alt+0 Fold", Row(f.H, last));
-            Assert.EndsWith("F10 Menu", Row(f.H, last).TrimEnd());
+            Assert.EndsWith("Alt+T Tabs", Row(f.H, last).TrimEnd());
             Assert.DoesNotContain("^F Find", Row(f.H, last));
         }
     }
@@ -1245,7 +1245,7 @@ public sealed partial class BrowserViewTests
             yield return true;
 
             int last = f.H.App.Screen.Height - 1;
-            Assert.Matches("^↓ List  \\^B Pin  Alt\\+0 Fold +⇧F10 Context  F10 Menu$", Row(f.H, last).TrimEnd());
+            Assert.Matches("^↓ List  \\^B Pin  Alt\\+0 Fold +F10 Item  Alt\\+T Tabs$", Row(f.H, last).TrimEnd());
         }
     }
 
@@ -1454,7 +1454,7 @@ public sealed partial class BrowserViewTests
 
         // Alt+C and Shift+F1 have nothing to copy on the header, so they do nothing, and F10 opens the context menu of the cursor's row, which is the header's.
         // The menus are recorded by their command names instead of shown, as a shown menu is a dialog that waits for the user.
-        foreach (Key key in new[] { Key.C.WithAlt, Key.F1.WithShift, Key.F10.WithShift })
+        foreach (Key key in new[] { Key.C.WithAlt, Key.F1.WithShift, Key.F10 })
         {
             Press(h, key);
             yield return true;

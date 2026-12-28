@@ -109,7 +109,7 @@ while True:
                 Assert.Equal(2, prompts);
                 Assert.True(server.Running);
                 yield return true;
-                Assert.Contains("⇧F12 Lang Serv (1)", UiScenario.Row(app, 24));
+                Assert.Contains("^⇧L Servers (1)", UiScenario.Row(app, 24));
                 app.AddTimeout(TimeSpan.FromMilliseconds(40), () =>
                 {
                     Assert.IsType<LanguageServersDialog>(app.TopRunnableView);
@@ -121,12 +121,12 @@ while True:
                 if (usePopup)
                 {
                     ClickServerAction(restart: true);
-                    foreach (bool tick in UiScenario.Until(() => !server.Running && UiScenario.Row(app, 24).Contains("Lang Serv (1)"),
+                    foreach (bool tick in UiScenario.Until(() => !server.Running && UiScenario.Row(app, 24).Contains("Servers (1)"),
                         "Restart without a tab")) yield return tick;
                     Assert.Equal(2, File.ReadAllLines(starts).Length);
                     ClickServerAction(restart: false);
                     yield return true;
-                    Assert.Contains("⇧F12 Lang Serv (0)", UiScenario.Row(app, 24));
+                    Assert.DoesNotContain("Servers", UiScenario.Row(app, 24));
                     Assert.Equal(2, prompts);
                     yield break;
                 }
@@ -149,12 +149,12 @@ while True:
                 Assert.Equal(3, prompts);
                 foreach (bool tick in UiScenario.Until(() => !server.Running, "Server stop")) yield return tick;
                 yield return true;
-                Assert.Contains("⇧F12 Lang Serv (0)", UiScenario.Row(app, 24));
+                Assert.DoesNotContain("Servers", UiScenario.Row(app, 24));
             }
 
             void ClickServerAction(bool restart)
             {
-                int column = UiScenario.Row(app, 24).IndexOf("Lang Serv", StringComparison.Ordinal);
+                int column = UiScenario.Row(app, 24).IndexOf("Servers", StringComparison.Ordinal);
                 Assert.True(column >= 0);
                 bool shown = false;
                 app.AddTimeout(TimeSpan.FromMilliseconds(40), () =>

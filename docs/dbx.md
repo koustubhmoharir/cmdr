@@ -147,10 +147,11 @@ any tabs. Click outside the menu, click **X** or press **Esc** to dismiss it wit
 
 | Key | Action |
 |---|---|
-| F10 | Open the connection selector menu. |
+| Alt+D | Open the connection selector menu. |
+| F10 | Open the context menu (query editor); in the catalog the table statement menu, in the table designer the column menu |
 | Ctrl+O | Connections: open, add, edit, remove, test |
 | Ctrl+N | New query tab |
-| Ctrl+P | Open a built-in tab, a saved query or a built-in query of the connection |
+| Alt+T | Open a built-in tab, a saved query or a built-in query of the connection |
 | F5 | Run the selection, or the whole text |
 | F12 | Show the definition of the table or view at the cursor |
 | Shift+F5 | Cancel the running query |
@@ -160,20 +161,20 @@ any tabs. Click outside the menu, click **X** or press **Esc** to dismiss it wit
 | Alt+S | Save as… |
 | Ctrl+F4 | Close the tab |
 | Ctrl+Shift+F4 | Close the connection |
-| Ctrl+PgUp / Ctrl+PgDn | Previous / next tab (Ctrl+[ / Ctrl+] also work) |
+| Alt+TgUp / Alt+TgDn | Previous / next tab (Ctrl+[ / Ctrl+] also work) |
 | Alt+1 … Alt+9 | Select tab 1 … 9 of the connection (the number the Sessions tab shows) |
 | Alt+PgUp / Alt+PgDn | Previous / next connection (Ctrl+Shift+PgUp / Ctrl+Shift+PgDn and Ctrl+Shift+[ / Ctrl+Shift+] also work) |
 | Tab / Shift+Tab | Move between the editor, results, Messages and Definitions |
 | F6 | Switch between the editor and the results |
 | F4 | Edit the config file in cfgedit |
-| Ctrl+F1 | Open the command palette near the current selection. Click outside, click X or press Esc to close it. |
+| Ctrl+P | Open the command palette near the current selection. Click outside, click X or press Esc to close it. |
 | Ctrl+Q | Quit (asks when queries are modified or running) |
 
 The tab keys need a terminal that sends them distinctly: Ctrl+[ and Ctrl+Shift+[ need a terminal with the kitty keyboard
 protocol, or Windows. A legacy terminal sends Ctrl+[ as the Escape key, which never switches tabs, and sends Ctrl+] and
 Ctrl+Shift+] as the same key, so there Ctrl+] moves to the next query tab and Ctrl+Shift+[ is not available.
 [Kitty’s default bindings](https://sw.kovidgoyal.net/kitty/conf/) intercept Ctrl+Shift+[ / Ctrl+Shift+] and Ctrl+Shift+PgUp / Ctrl+Shift+PgDn.
-Use Alt+PgUp / Alt+PgDn or F10 to switch connections.
+Use Alt+PgUp / Alt+PgDn or Alt+D to switch connections.
 
 **Definitions.** Press F12 on a table or view name in the SQL editor, or right-click the name and choose
 **Show definition**. Its columns open in the Definitions tab below. The menu uses the name you clicked
@@ -250,7 +251,7 @@ and the result of the attempt in its status row. Cancelling the dialog leaves db
 
 ### Queries
 
-Ctrl+P lists the connection's built-in tabs first (marked `tab`, see [Tables and views](#tables-and-views), [Accounts](#accounts) and [Sessions](#sessions)), then its saved
+Alt+T lists the connection's built-in tabs first (marked `tab`, see [Tables and views](#tables-and-views), [Accounts](#accounts) and [Sessions](#sessions)), then its saved
 queries and the provider's built-in ones (tables, views, columns and indexes of a table, routines, sizes or row counts).
 Type to filter; Enter opens the entry in a new tab, or selects its tab when it is open; F2 or Ctrl+R renames and Del
 removes a saved query. A query with `{{@p}}` parameters asks for their values before each run, prefilled with the last
@@ -258,7 +259,7 @@ value used in the tab or the declared default.
 
 ### Tables and views
 
-The **Tables and views** tab (Ctrl+P, first entry) lists the tables and views of the connection's database and shows each
+The **Tables and views** tab (Alt+T, first entry) lists the tables and views of the connection's database and shows each
 one's details in place. It works on every provider; SQL Server and PostgreSQL show the most. A connection
 opens on this tab, alone and selected, when its provider offers it; otherwise it opens with `Query 1`. Ctrl+N adds a query tab.
 
@@ -269,8 +270,8 @@ Alt+; inserts a row, Alt+Shift+; inserts above, Alt+Del removes rows, and Alt+Up
 toggles nullability or primary key membership. Key positions such as `PK 1` order a composite key; key columns are
 not null, and setting a column nullable removes it from the key. Ctrl+Space offers type suggestions, including matches
 from loaded tables (including on Oracle), other draft columns and provider types. F8 / Shift+F8 visit problems.
-Right-click or press Shift+F10 for the column menu. After pasting a list of names, choose **Fill missing types…**
-from Ctrl+F1 to review matching definitions in loaded tables and repeated suffixes in the draft. This leaves
+Right-click or press F10 for the column menu. After pasting a list of names, choose **Fill missing types…**
+from Ctrl+P to review matching definitions in loaded tables and repeated suffixes in the draft. This leaves
 explicit types and ambiguous matches alone.
 
 F6 previews SQL, Ctrl+Enter opens it in a query tab for editing and execution, and F5 reviews the SQL and connection
@@ -278,7 +279,7 @@ before creating the table directly. A successful direct creation refreshes the c
 Closing a modified draft asks before discarding it.
 
 Select cells to copy or cut with Ctrl+C / Ctrl+X; Ctrl+V pastes tabular data at the top left of the selected cells and leaves the block selected, and Delete clears
-selected cells. Choose **Paste sample** from Ctrl+F1 (Ctrl+Shift+V if the terminal passes it through) to infer columns. Choose whether the first row contains
+selected cells. Choose **Paste sample** from Ctrl+P (Ctrl+Shift+V if the terminal passes it through) to infer columns. Choose whether the first row contains
 headings, review the inferred types and evidence, and confirm before replacing existing definitions. Samples cannot
 establish all database constraints or guarantee types for unseen values; review the result. Ctrl+S exports the draft
 as UTF-8 CSV with headers `Schema,Table,Name,Type,Nulls,Key,Default`, one row per column. Existing files require
@@ -320,15 +321,15 @@ terminal with the kitty keyboard protocol; use the command palette in others.
 - **Search.** Ctrl+F opens a search bar at the bottom of the tab (case, whole word and regex options); F3 and Shift+F3 go to
   the next and previous match. It searches what is loaded: the names, and the details of the objects that were expanded,
   folded parts included. Esc clears the search, then closes the bar.
-- **Statements.** Right-click a table or any of its expanded lines to open the same searchable menu as Alt+S.
-  Select comes first, followed by Insert, Update and Delete. On a view, Alt+S opens its select directly and
+- **Statements.** Right-click a table or any of its expanded lines to open the same searchable menu as F10.
+  Select comes first, followed by Insert, Update and Delete. On a view, F10 opens its select directly and
   right-click does nothing. Each choice opens SQL in a new query tab after the selected tab. You decide when
   to run it. The select is aliased, every column, with a
   commented `where` and `order by` on the primary key. The insert leaves out the generated columns. The update and the
   delete filter on the primary key. Each value is a `null` placeholder, so an unedited update or delete changes no row; a
   table without a primary key gets `1 = 0` in its place. If the object's details are not loaded yet, the selected command loads them
   first and the statement opens when they arrive.
-- **Drop and recreate.** For ordinary PostgreSQL and SQL Server tables, Alt+S also offers a paired script for the
+- **Drop and recreate.** For ordinary PostgreSQL and SQL Server tables, F10 also offers a paired script for the
   table, its primary key if present, and each standalone index. If details are still unloaded, choose **Drop and
   recreate index…** to load them and search the index names. Constraint-owned indexes are recreated with their
   constraints. The table script includes columns, constraints and indexes. **Running it deletes all rows.** It
@@ -338,7 +339,6 @@ terminal with the kitty keyboard protocol; use the command palette in others.
 | Key | Action |
 |---|---|
 | Ctrl+; | Open the table designer. |
-| Shift+F10 | Open the selected table’s context menu. |
 | Down / Tab | From the filter to the list (Up on the first line, or Tab, goes back; typing in the list goes to the filter) |
 | Right / Left | Expand / collapse; Left on a line inside goes to its object or section |
 | Shift+Right | Expand the object with all its sections |
@@ -348,12 +348,12 @@ terminal with the kitty keyboard protocol; use the command palette in others.
 | Ctrl+F, F3, Shift+F3 | Search, next, previous |
 | Alt+C | Column search on / off |
 | Alt+R | Load the list again (expanded objects load their details again) |
-| Alt+S | Open the table statement menu (CRUD and supported DDL) or generate a select for a view |
+| F10 | Open the table statement menu (CRUD and supported DDL) or generate a select for a view |
 | Esc | In the filter: clear it |
 
 ### Accounts
 
-Open **Ctrl+P** and type `users` to find the account tab for the selected connection. **Ctrl+F** filters the
+Open **Alt+T** and type `users` to find the account tab for the selected connection. **Ctrl+F** filters the
 list. Move through the rows to see details, press **Enter** for actions on the selected row, **Ctrl+;** to
 create an account or **Alt+R** to reload. The database determines which accounts you can see and change.
 
@@ -386,7 +386,7 @@ you want Oracle to store. With limited dictionary access the tab shows your own 
 
 ### Sessions
 
-The **Sessions** tab (Ctrl+P, after Tables and views) lists the sessions on the connection's server: what each one runs,
+The **Sessions** tab (Alt+T, after Tables and views) lists the sessions on the connection's server: what each one runs,
 how long, what it waits for and which session blocks it. It is offered for PostgreSQL and SQL Server connections. It
 reloads every 5 seconds while it is shown, and it is read-only except for stopping a session.
 

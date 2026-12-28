@@ -277,7 +277,7 @@ internal sealed class TextEditorSession : IEditorSession, ILineNavigation, IEdit
 /// <summary>
 /// The view of a text file: the text area, the search bar above the text, the message line with the file's encoding, line break, caret
 /// place and line count, and the key hints on the last row (see <see cref="TextEditorHints"/>). The keys are the editor's: the search, Replace,
-/// Go to line, undo and redo, and the command palette. The workspace takes Ctrl+S, Ctrl+Q and Shift+F1 when the editor does not.
+/// Go to line, undo and redo, and the command palette. The workspace takes Ctrl+S and Ctrl+Q when the editor does not.
 /// </summary>
 internal sealed class TextEditorView : View
 {
@@ -310,9 +310,6 @@ internal sealed class TextEditorView : View
 
     /// <summary>Ctrl+Q: quits. The workspace takes it.</summary>
     internal static readonly Key QuitKey = Key.Q.WithCtrl;
-
-    /// <summary>Shift+F1: the file path menu. The workspace takes it, as a hosted editor does not show one.</summary>
-    internal static readonly Key FilePathKey = Key.F1.WithShift;
 
     /// <summary>The rows below the text when the search bar is closed: the message line and the key hints.</summary>
     private const int ClosedRows = 2;
@@ -370,6 +367,7 @@ internal sealed class TextEditorView : View
         Area.Document!.TextChanged += (_, _) => UpdatePosition();
         Area.CaretChanged += (_, _) => UpdatePosition();
         if (readOnly) MakeReadOnly();
+        else FilePathMenu.AddContextItem(Area, host);
     }
 
     /// <summary>The words the read-only view shows on its message line, in the warning colour.</summary>
@@ -431,13 +429,6 @@ internal sealed class TextEditorView : View
         protected override bool OnKeyDown(Key key)
         {
             input();
-            if (key == Key.F10.WithShift)
-            {
-                var point = Cursor.Position ?? ViewportToScreen(System.Drawing.Point.Empty);
-                InvokeCommand(Command.Context);
-                ContextMenu?.SetPosition(point);
-                return true;
-            }
             if (key == Key.CursorUp.WithCtrl || key == Key.CursorDown.WithCtrl)
             {
                 ScrollRow(key == Key.CursorDown.WithCtrl ? 1 : -1);
@@ -459,6 +450,9 @@ internal sealed class TextEditorView : View
         }
     }
     internal MessageLine Status => _message;
+
+    // The palette's Copy file path…: the host shows its menu for the shown document.
+    internal void CopyFilePath() => (_host as IEditorHostFilePath)?.ShowFilePathMenu();
 
     /// <summary>Loads the text of a file that was opened. The caret goes to the start, and the undo history is cleared.</summary>
     /// <param name="text">The text of the file.</param>
@@ -644,10 +638,10 @@ internal sealed class TextEditorView : View
     }
 
     /// <summary>
-    /// Ctrl+F1: shows the command palette over the editor. While the search field has the focus, the focus first goes to the text, so that the
+    /// Ctrl+P: shows the command palette over the editor. While the search field has the focus, the focus first goes to the text, so that the
     /// chosen key does not type into the field, and cancelling gives the focus back to the field (see <see cref="CommandPalette"/>).
     /// </summary>
-    private void ShowPalette() => CommandPalette.Show(_host.App, _find.Bar, () => Area.SetFocus(), () => Code?.Commands ?? (_readOnly ? TextEditorHints.ReadOnlyCommands : TextEditorHints.Commands));
+    private void ShowPalette() => CommandPalette.Show(_host.App, _find.Bar, () => Area.SetFocus(), () => Code?.Commands ?? (_readOnly ? TextEditorHints.ReadOnlyCommands(CopyFilePath) : TextEditorHints.Commands(CopyFilePath)));
 
     /// <summary>
     /// Replaces the matches of the search: the next one, or all of them, after the search, the choice and the replacement text are given. The

@@ -494,7 +494,7 @@ public sealed class WorkspaceBrowserTests
         Run(root => Touch(System.IO.Path.Combine(root, "a.txt")), c =>
         {
             c.Workspace.Browse();
-            List<string> rows = CapturePalette(c.App, () => c.App.Keyboard.RaiseKeyDownEvent(Key.F10));
+            List<string> rows = CapturePalette(c.App, () => c.App.Keyboard.RaiseKeyDownEvent(Key.T.WithAlt));
             string text = string.Join("\n", rows);
             Assert.Contains("● ", text);
             Assert.Contains("docs", text);
@@ -513,7 +513,7 @@ public sealed class WorkspaceBrowserTests
         Run(root => Touch(System.IO.Path.Combine(root, "a.txt")), c =>
         {
             c.Workspace.Open(System.IO.Path.Combine(c.Root, "a.txt"));
-            List<string> rows = CapturePalette(c.App, () => c.App.Keyboard.RaiseKeyDownEvent(Key.F10));
+            List<string> rows = CapturePalette(c.App, () => c.App.Keyboard.RaiseKeyDownEvent(Key.T.WithAlt));
             string text = string.Join("\n", rows);
             Assert.Contains("docs", text);
             Assert.Contains("Save", text);
@@ -527,23 +527,24 @@ public sealed class WorkspaceBrowserTests
     }
 
     [Fact]
-    public void The_menu_shows_the_recent_files_key()
+    public void The_menu_lists_the_recent_files_with_no_key()
     {
         Run(root => Touch(System.IO.Path.Combine(root, "a.txt")), c =>
         {
             c.Workspace.Browse();
-            List<string> rows = CapturePalette(c.App, () => c.App.Keyboard.RaiseKeyDownEvent(Key.F10));
-            Assert.Contains(rows, row => row.Contains("Find and recent files", StringComparison.Ordinal) && row.Contains("^P", StringComparison.Ordinal));
+            List<string> rows = CapturePalette(c.App, () => c.App.Keyboard.RaiseKeyDownEvent(Key.T.WithAlt));
+            string recent = Assert.Single(rows, row => row.Contains("Find and recent files", StringComparison.Ordinal));
+            Assert.DoesNotContain("^P", recent);
         });
     }
 
     [Fact]
-    public void Ctrl_P_shows_the_recent_files_in_the_browser_when_the_browser_is_shown()
+    public void Find_and_recent_files_shows_them_in_the_browser_when_the_browser_is_shown()
     {
         Run(root => Touch(System.IO.Path.Combine(root, "a.txt")), c =>
         {
             c.Workspace.Browse();
-            c.App.Keyboard.RaiseKeyDownEvent(Key.P.WithCtrl);
+            ShowRecent(c.App);
 
             Assert.True(c.Browser.Active.IsNameFind);
 
@@ -655,7 +656,7 @@ public sealed class WorkspaceBrowserTests
                 // The three files are in sub, which is a folder row of its own. The cursor starts on the most recent file, and Up goes to the folder.
                 foreach (string name in new[] { "x.txt", "y.txt", "z.txt" }) Assert.True(c.Workspace.Open(System.IO.Path.Combine(c.Root, "sub", name)));
                 c.Workspace.Browse();
-                c.App.Keyboard.RaiseKeyDownEvent(Key.P.WithCtrl);
+                ShowRecent(c.App);
                 c.App.Keyboard.RaiseKeyDownEvent(Key.CursorUp);
                 c.App.Keyboard.RaiseKeyDownEvent(Key.Enter);
 
@@ -685,16 +686,16 @@ public sealed class WorkspaceBrowserTests
                 // starts on it, in the folder's row. The browser is shown, so the groups are relative to the root.
                 foreach (string name in new[] { "x.txt", "y.txt", "z.txt" }) Assert.True(c.Workspace.Open(System.IO.Path.Combine(c.Root, "sub", name)));
                 c.Workspace.Browse();
-                c.App.Keyboard.RaiseKeyDownEvent(Key.P.WithCtrl);
+                ShowRecent(c.App);
                 int expanded = c.Browser.List.Entries.Count;
 
-                // The field has the focus after Ctrl+P, so Tab gives the list the arrow keys that collapse the folder.
+                // The field has the focus after the command, so Tab gives the list the arrow keys that collapse the folder.
                 c.App.Keyboard.RaiseKeyDownEvent(Key.Tab);
                 c.App.Keyboard.RaiseKeyDownEvent(Key.CursorLeft);
                 c.App.Keyboard.RaiseKeyDownEvent(Key.CursorLeft);
                 int collapsed = c.Browser.List.Entries.Count;
                 c.App.Keyboard.RaiseKeyDownEvent(Key.Esc);
-                c.App.Keyboard.RaiseKeyDownEvent(Key.P.WithCtrl);
+                ShowRecent(c.App);
 
                 Assert.True(collapsed < expanded);
                 Assert.Equal(collapsed, c.Browser.List.Entries.Count);
@@ -707,18 +708,18 @@ public sealed class WorkspaceBrowserTests
     }
 
     [Fact]
-    public void Ctrl_P_while_the_find_is_open_gives_its_field_the_focus_and_keeps_the_text()
+    public void Find_and_recent_files_while_the_find_is_open_gives_its_field_the_focus_and_keeps_the_text()
     {
         Run(root => Touch(System.IO.Path.Combine(root, "a.txt")), c =>
         {
             c.Workspace.Browse();
-            c.App.Keyboard.RaiseKeyDownEvent(Key.P.WithCtrl);
+            ShowRecent(c.App);
             c.App.Keyboard.RaiseKeyDownEvent((Key)'a');
             Assert.True(c.Browser.Active.FindField.HasFocus);
 
-            c.App.Keyboard.RaiseKeyDownEvent(Key.P.WithCtrl);
+            ShowRecent(c.App);
 
-            // Ctrl+P in the browser does what Ctrl+F does: the open find keeps its text, and its field takes the focus.
+            // The command in the browser does what Ctrl+F does: the open find keeps its text, and its field takes the focus.
             Assert.True(c.Browser.Active.FindField.HasFocus);
             Assert.Equal("a", c.Browser.Active.FindField.Text);
         });
@@ -740,7 +741,7 @@ public sealed class WorkspaceBrowserTests
             c.App.LayoutAndDraw();
 
             // The workspace menu, with the browser shown: the shell starts in the browser's folder, not the document's.
-            ChooseInPalette(c.App, "Open shell", () => c.App.Keyboard.RaiseKeyDownEvent(Key.F10));
+            ChooseInPalette(c.App, "Open shell", () => c.App.Keyboard.RaiseKeyDownEvent(Key.T.WithAlt));
             Assert.Equal(new[] { (TerminalAction.OpenShell, System.IO.Path.Combine(c.Root, "sub")) }, started);
         });
     }
@@ -765,6 +766,9 @@ public sealed class WorkspaceBrowserTests
         }
         finally { Directory.Delete(parent, true); }
     }
+
+    private static void ShowRecent(IApplication app) =>
+        ChooseInPalette(app, "Find and recent", () => app.Keyboard.RaiseKeyDownEvent(Key.T.WithAlt));
 
     // Types a filter into the palette that opens while open runs, and chooses the command the filter leaves first.
     private static void ChooseInPalette(IApplication app, string filter, Action open)
@@ -808,7 +812,7 @@ public sealed class WorkspaceBrowserTests
             Assert.Contains("─", Row(c.App, 2));
             Assert.Contains("a.txt", Row(c.App, 4));
             Assert.Contains("Space Mark", Row(c.App, 14));
-            Assert.EndsWith("F10 Menu", Row(c.App, 14).TrimEnd());
+            Assert.EndsWith("Alt+T Tabs", Row(c.App, 14).TrimEnd());
         }, width: 80, height: 15);
     }
 

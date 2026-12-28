@@ -6,7 +6,7 @@ namespace Csvedit.Tests;
 
 /// <summary>
 /// The keys that the workspace shows in a tab: Ctrl+O asks the host to browse for a file (named <c>^O Browse</c> in the hints and
-/// <c>Browse files</c> in the palette), and Shift+F1 is not the window's, so the window passes it on to the workspace.
+/// <c>Browse files</c> in the palette), and the palette's Copy file path… asks the workspace for its menu.
 /// </summary>
 public sealed partial class MainWindowTests
 {
@@ -78,13 +78,26 @@ public sealed partial class MainWindowTests
     }
 
     [Fact]
-    public void Shift_F1_is_not_taken_by_the_window_so_the_workspace_shows_the_file_path()
+    public void Copy_file_path_of_the_palette_asks_the_host_for_the_menu_and_Shift_F1_and_Ctrl_F1_do_nothing()
     {
         OpenedCsv file = Opened("data.csv", Small);
-        bool handled = true;
+        var handled = new List<bool>();
 
-        Run(file, Width, Height, (_, window) => handled = window.NewKeyDownEvent(MainWindow.FilePathKey));
+        Session session = Run(file, Width, Height, (app, window) =>
+        {
+            handled.Add(window.NewKeyDownEvent(Key.F1.WithShift));
+            handled.Add(window.NewKeyDownEvent(Key.F1.WithCtrl));
+            using var palette = new DialogWatch(app, "the command palette", view => view is CommandPaletteDialog, _ =>
+            {
+                foreach (char letter in "Copy file path") app.Keyboard.RaiseKeyDownEvent(new Key(letter));
+                app.Keyboard.RaiseKeyDownEvent(Key.Enter);
+            });
+            window.NewKeyDownEvent(CommandPalette.OpenKey);
+            palette.Finish();
+        });
 
-        Assert.False(handled);
+        Assert.Equal([false, false], handled);
+        Assert.Equal(1, session.Host.FilePathCount);
+        Assert.False(session.Editor.IsDirty);
     }
 }

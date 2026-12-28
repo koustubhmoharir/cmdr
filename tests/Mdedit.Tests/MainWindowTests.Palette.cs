@@ -7,7 +7,7 @@ using Terminal.Gui.ViewBase;
 namespace Mdedit.Tests;
 
 /// <summary>
-/// The command palette of the window: Ctrl+F1 opens it in both modes, listing the commands of the mode; the command chosen runs as its key does;
+/// The command palette of the window: Ctrl+P opens it in both modes, listing the commands of the mode; the command chosen runs as its key does;
 /// Esc changes nothing; the hints row shows the palette's key before the quit key; and a click on that hint opens the palette. The palette is
 /// answered by <see cref="WatchPalette"/>, and <see cref="DialogWatch"/> fails a test whose palette does not open.
 /// </summary>
@@ -18,7 +18,7 @@ public sealed partial class MainWindowTests
 
     // The hints row of the 80-column window, and the right part the window shows at its right edge.
     private const int PaletteHintsRow = 11;
-    private const string PaletteRight = "^F1 Commands  ^Q Quit";
+    private const string PaletteRight = "^P Commands  ^Q Quit";
 
     [Fact]
     public void Reading_width_starts_at_100_and_Unlimited_reflows_the_rendered_paragraph()
@@ -48,7 +48,7 @@ public sealed partial class MainWindowTests
     }
 
     [Fact]
-    public void Ctrl_F1_in_view_mode_opens_the_palette_titled_Commands_listing_the_view_commands()
+    public void Ctrl_P_in_view_mode_opens_the_palette_titled_Commands_listing_the_view_commands()
     {
         OpenedFile file = Opened("notes.md", PaletteNotes);
         string? title = null;
@@ -78,7 +78,7 @@ public sealed partial class MainWindowTests
     }
 
     [Fact]
-    public void Ctrl_F1_in_edit_mode_opens_the_palette_listing_the_edit_commands()
+    public void Ctrl_P_in_edit_mode_opens_the_palette_listing_the_edit_commands()
     {
         OpenedFile file = Opened("notes.md", PaletteNotes);
         List<string> labels = [];
@@ -100,7 +100,7 @@ public sealed partial class MainWindowTests
     }
 
     [Fact]
-    public void Ctrl_F1_with_the_search_field_focused_moves_the_focus_to_the_view_and_lists_its_commands()
+    public void Ctrl_P_with_the_search_field_focused_moves_the_focus_to_the_view_and_lists_its_commands()
     {
         OpenedFile file = Opened("notes.md", PaletteNotes);
         bool viewFocusWhileOpen = false;

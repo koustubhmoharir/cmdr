@@ -68,8 +68,6 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// <summary>The message of a copy whose text is over <see cref="Osc52.MaxBytes"/>, which is not copied.</summary>
     internal const string TooLargeToCopy = "Too large to copy";
 
-    /// <summary>Shift+F1: shows the file path menu for the file (see <see cref="ShowFilePath"/>).</summary>
-    internal static readonly Key FilePathKey = Key.F1.WithShift;
 
     /// <summary>The message of F8 and <c>!</c> when the document has no schema problems.</summary>
     internal const string NoProblems = "no problems";
@@ -382,18 +380,10 @@ internal sealed partial class MainWindow : Window, ISearchHost
     protected override bool OnKeyDown(Key key)
     {
         ClearMessage();
-        if (key == FilePathKey && !FieldOpen && EditorHost is null)
-        {
-            // Shift+F1 shows the file's path. It is not F1 (the help), which tests the key without the shift. An open field keeps the key as it
-            // keeps the other window keys (the key falls through, as ? does).
-            ShowFilePath();
-            return true;
-        }
-
         if (key == CommandPalette.OpenKey && !FieldOpen)
         {
-            // Ctrl+F1 opens the command palette in every mode, before the mode's keys see the key. An open field keeps the key, as it keeps
-            // Shift+F1: the palette is not offered while a field is open.
+            // Ctrl+P opens the command palette in every mode, before the mode's keys see the key. An open field keeps the key: the palette is
+            // not offered while a field is open.
             ShowPalette();
             return true;
         }
@@ -619,13 +609,20 @@ internal sealed partial class MainWindow : Window, ISearchHost
     private bool FieldOpen => InTable ? _tableView.IsEditing : _tree.IsEditing;
 
     /// <summary>
-    /// Shift+F1 and a click on the clickable title (the name, its star and the glyph): the file path menu, under the name (see
+    /// Copy file path… without a host, and a click on the clickable title (the name, its star and the glyph): the file path menu, under the name (see
     /// <see cref="FilePathMenu"/>). The item the user chooses is copied (OSC 52, and the application clipboard) and the message says what was
-    /// copied. Esc copies nothing. A path over <see cref="Osc52.MaxBytes"/> is not copied. A window hosted by a workspace has no title bar: the
-    /// workspace shows the menu for Shift+F1, so the key is not handled here.
+    /// copied. Esc copies nothing. A path over <see cref="Osc52.MaxBytes"/> is not copied. A window hosted by a workspace has no title bar (see
+    /// <see cref="CopyFilePath"/>).
     /// </summary>
     private void ShowFilePath() =>
         FilePathMenu.Show(Ui, _titleBar.ClickableBounds, _opened.Path, sequence => WriteRaw(sequence), (text, error) => ShowMessage(text, error));
+
+    // The palette's Copy file path…: in a host's tab the host shows its menu for the shown document, else the window shows its own.
+    private void CopyFilePath()
+    {
+        if (EditorHost is null) ShowFilePath();
+        else (EditorHost as IEditorHostFilePath)?.ShowFilePathMenu();
+    }
 
     // The title's clickable start: the file name, its unsaved star and the down-arrow glyph that says the name is a menu, as the title shows them
     // (cmdr.json* ▾). The [format], the mode and the schema after it are not clickable.
@@ -5157,20 +5154,20 @@ internal sealed partial class MainWindow : Window, ISearchHost
     {
         if (_controller.Mode == EditMode.Text)
         {
-            return CfgeditHints.TextCommands(_hostName, _backTo);
+            return CfgeditHints.TextCommands(_hostName, _backTo, CopyFilePath);
         }
 
         if (InTable)
         {
-            return CfgeditHints.TableCommands(HelpAvailable(), _hostName, _backTo);
+            return CfgeditHints.TableCommands(HelpAvailable(), _hostName, _backTo, CopyFilePath);
         }
 
         (bool problems, bool help, bool table) = TreeFlags();
-        return CfgeditHints.TreeCommands(_hostName, _backTo, problems, help, table, xml: _controller.Document.Format is XmlFormat);
+        return CfgeditHints.TreeCommands(_hostName, _backTo, problems, help, table, xml: _controller.Document.Format is XmlFormat, copyFilePath: CopyFilePath);
     }
 
     /// <summary>
-    /// Ctrl+F1: shows the command palette over the window, and runs the command chosen. While the search field has the focus, the focus first
+    /// Ctrl+P: shows the command palette over the window, and runs the command chosen. While the search field has the focus, the focus first
     /// goes to the content of its search (the tree, or the text in text mode), so the commands are that content's and the chosen key does not type
     /// into the field; cancelling gives the focus back to the field.
     /// </summary>

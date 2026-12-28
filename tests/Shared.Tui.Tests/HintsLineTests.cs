@@ -213,17 +213,17 @@ public sealed class HintsLineTests
     public void The_left_text_keeps_a_gap_of_two_columns_before_a_right_part_that_it_is_cut_for()
     {
         var line = new HintsLine();
-        line.Show(KeyHints.Bound(Key.Delete, "Delete rows"), KeyHints.Bound(CommandPalette.OpenKey, "^F1 Commands"));
+        line.Show(KeyHints.Bound(Key.Delete, "Delete rows"), KeyHints.Bound(CommandPalette.OpenKey, "^P Commands"));
 
-        // Twenty columns: the right part takes 12, so the left text has 6 columns, "Delet…", and two gap columns (6 and 7) before the right part.
-        TerminalScreen screen = TerminalHarness.Run(line, 20, 1)[0];
+        // Nineteen columns: the right part takes 11, so the left text has 6 columns, "Delet…", and two gap columns (6 and 7) before the right part.
+        TerminalScreen screen = TerminalHarness.Run(line, 19, 1)[0];
 
-        Assert.Equal("Delet…  ^F1 Commands", screen.Text(0));
-        Assert.Equal((Key)Key.Delete, line.KeyAt(0, 20));
-        Assert.Equal((Key)Key.Delete, line.KeyAt(5, 20));
-        Assert.Null(line.KeyAt(6, 20));
-        Assert.Null(line.KeyAt(7, 20));
-        Assert.Equal((Key)CommandPalette.OpenKey, line.KeyAt(8, 20));
+        Assert.Equal("Delet…  ^P Commands", screen.Text(0));
+        Assert.Equal((Key)Key.Delete, line.KeyAt(0, 19));
+        Assert.Equal((Key)Key.Delete, line.KeyAt(5, 19));
+        Assert.Null(line.KeyAt(6, 19));
+        Assert.Null(line.KeyAt(7, 19));
+        Assert.Equal((Key)CommandPalette.OpenKey, line.KeyAt(8, 19));
         AssertBar(screen, 6, "the first gap column");
         AssertBar(screen, 7, "the second gap column");
         AssertKey(screen, 5, "the ellipsis of the cut key");
@@ -233,42 +233,42 @@ public sealed class HintsLineTests
     public void Clicking_the_gap_before_the_right_part_performs_nothing()
     {
         var line = new HintsLine();
-        line.Show(DeleteRows, KeyHints.Bound(CommandPalette.OpenKey, "^F1 Commands"));
+        line.Show(DeleteRows, KeyHints.Bound(CommandPalette.OpenKey, "^P Commands"));
 
         Assert.True(line.HandleMouse(At(6, MouseFlags.LeftButtonClicked)));
         Assert.True(line.HandleMouse(At(7, MouseFlags.LeftButtonClicked)));
-        Assert.Null(line.KeyAt(6, 20));
-        Assert.Null(line.KeyAt(7, 20));
+        Assert.Null(line.KeyAt(6, 19));
+        Assert.Null(line.KeyAt(7, 19));
     }
 
     [Fact]
     public void Left_text_that_just_fits_beside_the_gap_is_not_cut()
     {
         var line = new HintsLine();
-        line.Show(KeyHints.Bound(Key.Delete, "Delete rows"), KeyHints.Bound(CommandPalette.OpenKey, "^F1 Commands"));
+        line.Show(KeyHints.Bound(Key.Delete, "Delete rows"), KeyHints.Bound(CommandPalette.OpenKey, "^P Commands"));
 
-        // Twenty-five columns: the right part starts at 13, and "Delete rows" (11 columns) fills the columns before the gap.
-        TerminalScreen screen = TerminalHarness.Run(line, 25, 1)[0];
+        // Twenty-four columns: the right part starts at 13, and "Delete rows" (11 columns) fills the columns before the gap.
+        TerminalScreen screen = TerminalHarness.Run(line, 24, 1)[0];
 
-        Assert.Equal("Delete rows  ^F1 Commands", screen.Text(0));
-        Assert.Equal((Key)Key.Delete, line.KeyAt(10, 25));
-        Assert.Null(line.KeyAt(11, 25));
-        Assert.Null(line.KeyAt(12, 25));
-        Assert.Equal((Key)CommandPalette.OpenKey, line.KeyAt(13, 25));
+        Assert.Equal("Delete rows  ^P Commands", screen.Text(0));
+        Assert.Equal((Key)Key.Delete, line.KeyAt(10, 24));
+        Assert.Null(line.KeyAt(11, 24));
+        Assert.Null(line.KeyAt(12, 24));
+        Assert.Equal((Key)CommandPalette.OpenKey, line.KeyAt(13, 24));
     }
 
     [Fact]
     public void A_line_so_narrow_that_no_left_text_fits_beside_the_gap_cuts_the_left_text_as_before()
     {
         var line = new HintsLine();
-        line.Show(KeyHints.Bound(Key.Delete, "Delete rows"), KeyHints.Bound(CommandPalette.OpenKey, "^F1 Commands"));
+        line.Show(KeyHints.Bound(Key.Delete, "Delete rows"), KeyHints.Bound(CommandPalette.OpenKey, "^P Commands"));
 
-        // Thirteen columns: the right part starts at column 1, so no left text fits with its gap. The left text is cut to that column, with no gap.
-        TerminalScreen screen = TerminalHarness.Run(line, 13, 1)[0];
+        // Twelve columns: the right part starts at column 1, so no left text fits with its gap. The left text is cut to that column, with no gap.
+        TerminalScreen screen = TerminalHarness.Run(line, 12, 1)[0];
 
-        Assert.Equal(13, screen.Text(0).Length);
-        Assert.EndsWith("^F1 Commands", screen.Text(0), StringComparison.Ordinal);
-        Assert.Equal((Key)CommandPalette.OpenKey, line.KeyAt(1, 13));
+        Assert.Equal(12, screen.Text(0).Length);
+        Assert.EndsWith("^P Commands", screen.Text(0), StringComparison.Ordinal);
+        Assert.Equal((Key)CommandPalette.OpenKey, line.KeyAt(1, 12));
     }
 
     [Fact]

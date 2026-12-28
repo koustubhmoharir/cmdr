@@ -255,7 +255,7 @@ public sealed partial class FileListView : View
     public event Action<FolderEntry, ContentLine>? LineActivated;
 
     /// <summary>
-    /// Raised when the context key (<see cref="PopoverMenu.DefaultKey"/> or Shift+F10) is pressed, and on a right click. The point is on the screen:
+    /// Raised when the context key (<see cref="PopoverMenu.DefaultKey"/>, F10) is pressed, and on a right click. The point is on the screen:
     /// the cursor row's name for a key, the clicked row, or the click itself on blank space.
     /// </summary>
     public event Action<Point>? ContextRequested;

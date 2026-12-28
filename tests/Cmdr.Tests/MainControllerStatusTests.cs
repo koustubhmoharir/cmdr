@@ -28,7 +28,7 @@ public sealed class MainControllerStatusTests
         tick.Invoke(controller, null);
         Assert.Equal((hintText, hintRight), ReadHints(controller));
         Assert.Null(Field<string?>(controller, "_message"));
-        Assert.Equal("^F1 Commands  ^Q Quit", hintRight);
+        Assert.Equal("^P Commands  ^Q Quit", hintRight);
 
         MethodInfo showMessage = type.GetMethod("ShowMessage", BindingFlags.Instance | BindingFlags.NonPublic)!;
         showMessage.Invoke(controller, new object[] { "Temporary status", false });

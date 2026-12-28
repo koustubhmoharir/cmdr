@@ -36,16 +36,16 @@ internal static class TextEditorHints
 
     /// <summary>The context menu, command palette and quit hints stay at the right edge.</summary>
     public static Hint Right { get; } = KeyHints.Join(
-        KeyHints.Bound(Key.F10.WithShift, "⇧F10 Context"),
+        KeyHints.Bound(Key.F10, "F10 Menu"),
         CommandPalette.Hint,
         KeyHints.Bound(TextEditorView.QuitKey, "^Q Quit"));
 
     /// <summary>
-    /// The commands of the palette: the keys of the hints, then File path (Shift+F1, which the workspace shows for a hosted editor), then Quit.
+    /// The commands of the palette: the keys of the hints, then Copy file path… (the workspace's menu), then Quit.
     /// </summary>
-    public static IReadOnlyList<PaletteCommand> Commands { get; } =
+    public static IReadOnlyList<PaletteCommand> Commands(Action? copyPath = null) =>
     [
-        new("Context menu", Key.F10.WithShift, "⇧F10"),
+        new("Context menu", Key.F10, "F10"),
         new("Find", TextEditorView.FindKey, "^F"),
         new("Find next", TextEditorView.FindNextKey, "F3"),
         new("Find previous", TextEditorView.FindPreviousKey, "⇧F3"),
@@ -56,21 +56,21 @@ internal static class TextEditorHints
         new("Undo", TextEditorView.UndoKey, "^Z"),
         new("Redo", TextEditorView.RedoKey, "^Y"),
         new("Save", TextEditorView.SaveKey, "^S"),
-        new("File path", TextEditorView.FilePathKey, "⇧F1"),
+        IEditorHostFilePath.Command(copyPath),
         new("Quit", TextEditorView.QuitKey, "^Q"),
     ];
 
     /// <summary>The commands of the palette of a read-only view: the commands of <see cref="Commands"/> that do not change the text.</summary>
-    public static IReadOnlyList<PaletteCommand> ReadOnlyCommands { get; } =
+    public static IReadOnlyList<PaletteCommand> ReadOnlyCommands(Action? copyPath = null) =>
     [
-        new("Context menu", Key.F10.WithShift, "⇧F10"),
+        new("Context menu", Key.F10, "F10"),
         new("Find", TextEditorView.FindKey, "^F"),
         new("Find next", TextEditorView.FindNextKey, "F3"),
         new("Find previous", TextEditorView.FindPreviousKey, "⇧F3"),
         new("Word wrap", Key.W.WithAlt, "Alt+W"),
         new("Go to line", TextEditorView.GoToLineKey, "^G"),
         new("Line numbers", TextEditorView.LineNumbersKey, "Alt+L"),
-        new("File path", TextEditorView.FilePathKey, "⇧F1"),
+        IEditorHostFilePath.Command(copyPath),
         new("Quit", TextEditorView.QuitKey, "^Q"),
     ];
 }

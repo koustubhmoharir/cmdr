@@ -349,7 +349,7 @@ public sealed partial class MainWindowTests
         {
             app.Driver!.Clipboard = clipboard;
             window.View.SelectRange(new SourceRange(beta, beta + 4));
-            Context(app, () => window.NewKeyDownEvent(Key.F10.WithShift), dialog => labels.AddRange(dialog.Rows.Select(row => row.Label.Trim())));
+            Context(app, () => window.NewKeyDownEvent(Key.F10), dialog => labels.AddRange(dialog.Rows.Select(row => row.Label.Trim())));
         });
         Assert.Contains("Cut", labels);
         Assert.Contains("Paste", labels);
@@ -365,7 +365,7 @@ public sealed partial class MainWindowTests
         {
             app.Driver!.Clipboard = clipboard;
             window.View.PlaceCaret(Index(Sentence, "beta"), null);
-            Context(app, () => window.NewKeyDownEvent(Key.F10.WithShift), dialog => labels.AddRange(dialog.Rows.Select(row => row.Label.Trim())));
+            Context(app, () => window.NewKeyDownEvent(Key.F10), dialog => labels.AddRange(dialog.Rows.Select(row => row.Label.Trim())));
         });
         Assert.Contains("Copy text", labels);
         Assert.DoesNotContain("Cut", labels);

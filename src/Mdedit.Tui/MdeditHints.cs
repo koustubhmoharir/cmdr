@@ -25,23 +25,21 @@ internal static class MdeditHints
         KeyHints.Bound(MainWindow.OutlineKey, "Alt+O Outline"),
         KeyHints.Bound(Key.O.WithCtrl, "^O Browse"),
         KeyHints.Bound(MainWindow.GoToLineKey, "^G Go to line"),
-        KeyHints.Bound(MainWindow.LineNumbersKey, "Alt+L Lines"),
-        KeyHints.Bound(MainWindow.FilePathKey, "⇧F1 Path"));
+        KeyHints.Bound(MainWindow.LineNumbersKey, "Alt+L Lines"));
 
     /// <summary>
-    /// The key hints of read mode: the bare keys that have a hint (see <see cref="ReadKey.Hint"/>), most important first, then the line numbers and
-    /// the file path. The keys are bound to the bare keys, so a click on a label runs the key as a typed key does.
+    /// The key hints of read mode: the bare keys that have a hint (see <see cref="ReadKey.Hint"/>), most important first, then the line numbers.
+    /// The keys are bound to the bare keys, so a click on a label runs the key as a typed key does.
     /// </summary>
     public static Hint Read { get; } = KeyHints.Join(
         [
             .. ReadKeys.All.Where(entry => entry.Hint is not null).Select(entry => KeyHints.Bound(entry.Bare, $"{entry.KeyText} {entry.Hint}")),
             KeyHints.Bound(MainWindow.LineNumbersKey, "Alt+L Lines"),
-            KeyHints.Bound(MainWindow.FilePathKey, "⇧F1 Path"),
         ]);
 
     /// <summary>
     /// The key hints of edit mode for a syntax that can edit its view: the view, read mode, the save, the find, the word wrap, the fold, the
-    /// outline, go to line and the line numbers, then the file path (the rarest, so it is cut first), then the quit key at the right.
+    /// outline, go to line and the line numbers, then the quit key at the right.
     /// </summary>
     public static Hint Edit { get; } = EditRow(readMode: true);
 
@@ -72,7 +70,6 @@ internal static class MdeditHints
             KeyHints.Bound(MainWindow.OutlineKey, "Alt+O Outline"),
             KeyHints.Bound(MainWindow.GoToLineKey, "^G Go to line"),
             KeyHints.Bound(MainWindow.LineNumbersKey, "Alt+L Lines"),
-            KeyHints.Bound(MainWindow.FilePathKey, "⇧F1 Path"),
         ]);
         return KeyHints.Join([.. parts]);
     }
@@ -91,7 +88,7 @@ internal static class MdeditHints
     /// <param name="onLink">Whether the caret is on a link.</param>
     /// <param name="inTable">Whether the caret is in a table cell.</param>
     /// <param name="syntax">The syntax of the document. Null is Markdown.</param>
-    public static IReadOnlyList<PaletteCommand> ViewCommands(bool onLink, bool inTable, IDocumentSyntax? syntax = null)
+    public static IReadOnlyList<PaletteCommand> ViewCommands(bool onLink, bool inTable, IDocumentSyntax? syntax = null, Action? copyFilePath = null)
     {
         var commands = new List<PaletteCommand>
         {
@@ -145,7 +142,7 @@ internal static class MdeditHints
 
         if (inTable)
         {
-            commands.Add(new PaletteCommand("Table menu", MainWindow.TableMenuKey, "Alt+T"));
+            commands.Add(new PaletteCommand("Table menu", MainWindow.TableMenuKey, "^T"));
             commands.Add(new PaletteCommand("Move row up", Key.CursorUp.WithAlt, "Alt+↑"));
             commands.Add(new PaletteCommand("Move row down", Key.CursorDown.WithAlt, "Alt+↓"));
             commands.Add(new PaletteCommand("Move column left", Key.CursorLeft.WithAlt, "Alt+←"));
@@ -157,9 +154,9 @@ internal static class MdeditHints
             commands.Add(new PaletteCommand("Forward", Key.CursorRight.WithAlt, "Alt+→"));
         }
 
-        commands.Add(new PaletteCommand("Context menu", Key.F10.WithShift, "⇧F10"));
+        commands.Add(new PaletteCommand("Context menu", Key.F10, "F10"));
         commands.Add(new PaletteCommand("Browse files", Key.O.WithCtrl, "^O"));
-        commands.Add(new PaletteCommand("File path", MainWindow.FilePathKey, "⇧F1"));
+        commands.Add(IEditorHostFilePath.Command(copyFilePath));
         commands.Add(new PaletteCommand("Quit", Key.Q.WithCtrl, "^Q"));
         return commands;
     }
@@ -171,7 +168,7 @@ internal static class MdeditHints
     /// <param name="onLink">Whether the caret is on a link.</param>
     /// <param name="inTable">Whether the caret is in a table cell.</param>
     /// <param name="syntax">The syntax of the document. Null is Markdown.</param>
-    public static IReadOnlyList<PaletteCommand> ReadCommands(bool onLink, bool inTable, IDocumentSyntax? syntax = null)
+    public static IReadOnlyList<PaletteCommand> ReadCommands(bool onLink, bool inTable, IDocumentSyntax? syntax = null, Action? copyFilePath = null)
     {
         syntax ??= MarkdownSyntax.Instance;
         var commands = new List<PaletteCommand>();
@@ -189,7 +186,7 @@ internal static class MdeditHints
         commands.Add(new PaletteCommand("Replace", Key.R.WithCtrl, "^R"));
         commands.Add(new PaletteCommand("Save", Key.S.WithCtrl, "^S"));
         commands.Add(new PaletteCommand("Line numbers", MainWindow.LineNumbersKey, "Alt+L"));
-        commands.Add(new PaletteCommand("Context menu", Key.F10.WithShift, "⇧F10"));
+        commands.Add(new PaletteCommand("Context menu", Key.F10, "F10"));
         if (inTable)
         {
             commands.Add(new PaletteCommand("Next cell", Key.Tab, "Tab"));
@@ -202,7 +199,7 @@ internal static class MdeditHints
         }
 
         commands.Add(new PaletteCommand("Browse files", Key.O.WithCtrl, "^O"));
-        commands.Add(new PaletteCommand("File path", MainWindow.FilePathKey, "⇧F1"));
+        commands.Add(IEditorHostFilePath.Command(copyFilePath));
         commands.Add(new PaletteCommand("Quit", Key.Q.WithCtrl, "^Q"));
         return commands;
     }
@@ -221,7 +218,7 @@ internal static class MdeditHints
     /// read mode, so only View is listed.
     /// </summary>
     /// <param name="syntax">The syntax of the document. Null is Markdown.</param>
-    public static IReadOnlyList<PaletteCommand> EditCommands(IDocumentSyntax? syntax = null) =>
+    public static IReadOnlyList<PaletteCommand> EditCommands(IDocumentSyntax? syntax = null, Action? copyFilePath = null) =>
     [
         new("View", MainWindow.ModeKey, "Alt+E"),
         .. (syntax ?? MarkdownSyntax.Instance).CanEditView ? [new PaletteCommand("Read mode", MainWindow.ReadKey, "Alt+R")] : Array.Empty<PaletteCommand>(),
@@ -242,7 +239,7 @@ internal static class MdeditHints
         new("Go to line", MainWindow.GoToLineKey, "^G"),
         new("Line numbers", MainWindow.LineNumbersKey, "Alt+L"),
         new("Browse files", Key.O.WithCtrl, "^O"),
-        new("File path", MainWindow.FilePathKey, "⇧F1"),
+        IEditorHostFilePath.Command(copyFilePath),
         new("Quit", Key.Q.WithCtrl, "^Q"),
     ];
 }

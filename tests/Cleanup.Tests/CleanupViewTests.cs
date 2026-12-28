@@ -104,7 +104,7 @@ public sealed class CleanupViewTests
         Assert.Contains("It is slower the next time.", screen.Text(12));
         Assert.Contains("Del Delete", screen.Text(13));
         Assert.Contains("F5 Check", screen.Text(13));
-        Assert.Contains("^F1 Commands", screen.Text(13));
+        Assert.Contains("^P Commands", screen.Text(13));
     }
 
     [Fact]
@@ -287,7 +287,7 @@ public sealed class CleanupViewTests
     }
 
     [Fact]
-    public void Ctrl_F1_opens_the_palette_with_every_command_and_each_names_its_key()
+    public void Ctrl_P_opens_the_palette_with_every_command_and_each_names_its_key()
     {
         var fixture = new Fixture();
 

@@ -1067,7 +1067,7 @@ public sealed class ColumnCommandTests : IDisposable
         palette.Finish();
     }
 
-    // Opens the palette with Ctrl+F1 and chooses a command by its name, typed into the filter, then Enter.
+    // Opens the palette with Ctrl+P and chooses a command by its name, typed into the filter, then Enter.
     private static void ChooseCommand(IApplication app, string name) =>
         Choose(app, () => app.Keyboard.RaiseKeyDownEvent(CommandPalette.OpenKey), name);
 

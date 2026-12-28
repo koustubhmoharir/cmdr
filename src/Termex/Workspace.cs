@@ -12,7 +12,7 @@ using Terminal.Gui.Views;
 namespace Termex;
 
 /// <summary>Owns the browser tab and the document sessions, and routes workspace actions on the UI thread.</summary>
-public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, IEditorHostReopen, IBrowserHost
+public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, IEditorHostFilePath, IEditorHostReopen, IBrowserHost
 {
     /// <summary>The title of the workspace with no document open, and of the directory browser, which has no frame to show it in: the terminal title is then the application's name.</summary>
     private const string AppTitle = "termex";
@@ -221,14 +221,14 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
         if (App.TopRunnableView != this || App.Popovers?.GetActivePopover() is { Visible: true } || key.Handled) return;
         ClearInfo();
         if (_closing) { if (key == Key.Esc) _cancelClose?.Invoke(); key.Handled = true; return; }
-        if ((key == Key.L.WithCtrl.WithShift || ((_browserShown || _temporaryBrowser?.HasFocus == true) && key == BrowserView.ServersKey))
+        if (key == BrowserView.ServersKey
             && DialogScope.Of(_temporaryBrowser?.HasFocus == true ? _temporaryBrowser : _browserShown ? _browser : Active?.View)?.HasOpenDialog != true)
         {
             key.Handled = true;
             _languages.ShowServers();
             return;
         }
-        if ((key == Key.F6 || key == Key.O.WithCtrl || key == Key.P.WithCtrl) && HasVisibleDialog()) return;
+        if ((key == Key.F6 || key == Key.O.WithCtrl) && HasVisibleDialog()) return;
         if (HandleReferencePreviewKey(key)) { key.Handled = true; return; }
         if (key == Key.F6 && _temporaryBrowser is { } temporary && _active != null)
         {
@@ -255,16 +255,13 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
             key.Handled = true;
             return;
         }
-        // Ctrl+P is free in every editor termex hosts (it is dbx's Open, but dbx is not hosted). It takes over the lists' emacs-style Ctrl+P (Up),
-        // which the arrow keys cover.
         if (key == Key.O.WithCtrl) ToggleBrowser();
-        else if (key == Key.P.WithCtrl) ShowRecent();
         else if (key == Key.Q.WithCtrl) Quit();
         else if (key == Key.F4.WithCtrl) CloseCurrent();
         else if (key == Key.PageUp.WithCtrl) Shift(-1);
         else if (key == Key.PageDown.WithCtrl) Shift(1);
         else if (key == Key.S.WithCtrl && _temporaryBrowser?.HasFocus != true && _active?.Factory != null) Save(_active);
-        else if (key == Key.F10) Menu();
+        else if (key == Key.T.WithAlt) Menu();
         else return;
         key.Handled = true;
     }
@@ -1158,7 +1155,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
         var files = new List<PaletteCommand>();
         if (_workspaceIdentity != null) files.Add(new PaletteCommand($"Workspace: {_workspaceIdentity}" + (_sessionWriter?.Error == null ? "" : " (save failed)"), () => ShowInfo(_workspaceIdentity)));
         files.Add(new PaletteCommand("Open file…", ToggleBrowser, "^O"));
-        files.Add(new PaletteCommand("Find and recent files", () => ShowRecent(), "^P"));
+        files.Add(new PaletteCommand("Find and recent files", () => ShowRecent()));
         files.Add(new PaletteCommand("Language servers", _languages.ShowServers, "^⇧L"));
         files.Add(new PaletteCommand("Manage trusted folders", _languages.ManageTrust));
         if (ServicesAvailable && !_tabs.Any(t => t.Session is ServicesSession)) files.Add(new PaletteCommand("Services", OpenServices));
@@ -1181,7 +1178,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
             if (_browsers.Count > 1 || _tabs.Count > 0) tabCommands.Add(new PaletteCommand("Close others", () => CloseOthersOfBrowser(_browser)));
         }
         if (_tabs.Count > 0 || _browsers.Count > 1) tabCommands.Add(new PaletteCommand("Close all", () => CloseSet(_tabs.ToArray(), ExceptFirstBrowser(), false)));
-        if (active?.Factory != null) tabCommands.Add(new PaletteCommand("Copy file path…", ShowFilePathMenu, FilePathKeyText));
+        if (active?.Factory != null) tabCommands.Add(new PaletteCommand(IEditorHostFilePath.CommandName, ShowFilePathMenu));
         var terminal = new List<PaletteCommand>
         {
             new("Open shell here", () => RunTerminalAction(TerminalAction.OpenShell, HereDirectory())),
@@ -1230,9 +1227,6 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
     private System.Drawing.Rectangle TabAnchor(TabBarRange range) =>
         new(_bar.ViewportToScreen(new System.Drawing.Point(range.Start, 0)), new System.Drawing.Size(range.End - range.Start, 1));
 
-    private static readonly Key FilePathKey = Key.F1.WithShift;
-    private const string FilePathKeyText = "⇧F1";
-
     /// <summary>Writes a raw sequence to the terminal: the application's driver. A test replaces it to capture the OSC 52 sequence.</summary>
     internal Action<string> WriteRaw { get; set; }
 
@@ -1240,9 +1234,8 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
     private IReadOnlyList<PaletteCommand> CopyPathItems(Tab tab) =>
         tab.Factory == null ? [] : FilePathMenu.Commands(App, tab.Session.Path, sequence => WriteRaw(sequence), (text, _) => ShowInfo(text));
 
-    // Shift+F1 and the dropdown's Copy file path…: the file path items alone, under the active tab's header. The editors do not handle the key
-    // while they are hosted, so it reaches the workspace.
-    private void ShowFilePathMenu()
+    // The dropdown's and the hosted editors' Copy file path…: the file path items alone, under the active tab's header.
+    public void ShowFilePathMenu()
     {
         if (_closing || _active?.Factory == null) return;
         int index = _browsers.Count + _tabs.IndexOf(_active);
@@ -1280,8 +1273,6 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
 
     protected override bool OnKeyDown(Key key)
     {
-        // Shift+F1 reaches the workspace only when the editor did not handle it; the active tab's file path is shown.
-        if (key == FilePathKey && _active != null) { ShowFilePathMenu(); return true; }
         // Esc belongs to the editor or the browser; an unhandled Esc must not trigger the framework quit binding.
         return key == Key.Esc || base.OnKeyDown(key);
     }

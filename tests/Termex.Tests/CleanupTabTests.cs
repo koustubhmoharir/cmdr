@@ -10,7 +10,7 @@ using Terminal.Gui.Input;
 namespace Termex.Tests;
 
 /// <summary>
-/// The cleanup tab in termex: the F10 menu entry, the settings folder's <c>cleanup.json</c>, the second use that selects the tab, the schema that
+/// The cleanup tab in termex: the Alt+T menu entry, the settings folder's <c>cleanup.json</c>, the second use that selects the tab, the schema that
 /// opens the tab, and a close while a deletion runs. The checks run on a temporary system, whose home, temporary and process folders are made by the
 /// test, so only the test's own folder is ever deleted.
 /// </summary>
@@ -18,7 +18,7 @@ namespace Termex.Tests;
 public sealed class CleanupTabTests
 {
     [Fact]
-    public void Clean_up_disk_is_in_the_F10_menu_after_find_and_recent_files_when_there_is_a_settings_folder()
+    public void Clean_up_disk_is_in_the_Alt_T_menu_after_find_and_recent_files_when_there_is_a_settings_folder()
     {
         using Context c = Run(Steps);
 
@@ -210,7 +210,7 @@ public sealed class CleanupTabTests
     // The cleanup tab of the workspace: the one open tab that is a cleanup tab.
     private static CleanupSession Tab(Context c) => c.Workspace.Sessions.OfType<CleanupSession>().Single();
 
-    // The rows of the command palette that the menu (F10) shows, captured while it is open.
+    // The rows of the command palette that the menu (Alt+T) shows, captured while it is open.
     private static List<string> PaletteRows(IApplication app)
     {
         var rows = new List<string>();
@@ -225,7 +225,7 @@ public sealed class CleanupTabTests
             app.Keyboard.RaiseKeyDownEvent(Key.Esc);
             return false;
         });
-        app.Keyboard.RaiseKeyDownEvent(Key.F10);
+        app.Keyboard.RaiseKeyDownEvent(Key.T.WithAlt);
         return rows;
     }
 }

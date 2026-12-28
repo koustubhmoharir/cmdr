@@ -211,6 +211,10 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         _textSearch.Bar.Visible = false;
         Add(_textSearch.Bar);
 
+        // The connection menu opens from the search fields too: the bars pass its key on to the window.
+        _search.Bar.PassThroughKeys.Add(Key.D.WithAlt);
+        _textSearch.Bar.PassThroughKeys.Add(Key.D.WithAlt);
+
         _hints.X = 0;
         _hints.Y = Pos.AnchorEnd(1);
         _hints.Width = Dim.Fill();
@@ -400,7 +404,7 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
             return true;
         }
 
-        if (key == CommandPalette.OpenKey || key == Key.F10.WithShift)
+        if (key == CommandPalette.OpenKey)
         {
             // From a search bar the palette's commands are those of the content it searches, and the chosen key goes to that content (the field would
             // type it): the results pane for the grid's bar, the query editor for the text's.

@@ -4,7 +4,7 @@ A tab of termex that shows what can be deleted to free disk space, and how much 
 tick. It works on Linux and Windows as a non-elevated user. The design is in
 [cleanup-design.md](cleanup-design.md).
 
-Open it with **Clean up disk** in the F10 menu, or by opening a [config](#config). Opening it only checks; nothing is deleted
+Open it with **Clean up disk** in the Alt+T menu, or by opening a [config](#config). Opening it only checks; nothing is deleted
 until you press Del and answer the question.
 
 ## Use
@@ -30,7 +30,7 @@ the hints show the full path and warning for an item, or explain what deleting a
 | F5 | Check again. Safe selections stay and unsafe selections reset |
 | F4 | Edit the config, in the same tab. Saving it checks again |
 | Esc | Stop the check or the deletion |
-| Ctrl+F1, or right-click | All commands |
+| Ctrl+P, or right-click | All commands |
 
 - **Last used** colors dates like the directory browser, with separate colors for the last day, week, 30 days,
   365 days and older entries. The time of day keeps its own color.

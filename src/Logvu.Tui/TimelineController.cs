@@ -550,7 +550,7 @@ internal sealed class TimelineController : IDisposable, ISearchHost
     }
 
     /// <summary>
-    /// The keys the window routes when no focused view took them. Ctrl+F1 opens the command palette of the timeline or of the detail. In the
+    /// The keys the window routes when no focused view took them. Ctrl+P opens the command palette of the timeline or of the detail. In the
     /// timeline <c>f</c> opens the filter editor, <c>F</c> clears the filter, <c>=</c> or <c>+</c> raises the minimum level one step and
     /// <c>-</c> or <c>_</c> lowers it; the search's keys come after them. The detail handles its own <c>f</c>, so only the search's keys reach
     /// here while it is open.
@@ -977,7 +977,7 @@ internal sealed class TimelineController : IDisposable, ISearchHost
     }
 
     /// <summary>
-    /// Ctrl+F1: shows the palette, and runs the command chosen. While the search field has the focus, the focus first goes to the content (the
+    /// Ctrl+P: shows the palette, and runs the command chosen. While the search field has the focus, the focus first goes to the content (the
     /// open detail, or else the timeline), so the commands are the content's and the chosen key does not type into the field; cancelling gives
     /// the focus back to the field.
     /// </summary>

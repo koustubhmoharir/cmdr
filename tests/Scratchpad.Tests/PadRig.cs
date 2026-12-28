@@ -13,11 +13,15 @@ using Terminal.Gui.Views;
 namespace Scratchpad.Tests;
 
 /// <summary>The host of a tab under test: what it is asked to do is recorded.</summary>
-internal sealed class FakeHost(IApplication app) : IEditorHost, IEditorHostReopen
+internal sealed class FakeHost(IApplication app) : IEditorHost, IEditorHostReopen, IEditorHostFilePath
 {
     public IApplication App { get; } = app;
     public List<IEditorSession> Closed { get; } = [];
     public List<string> Reopened { get; } = [];
+    public int FilePathCount { get; private set; }
+
+    public void ShowFilePathMenu() => FilePathCount++;
+
     public void Browse() { }
     public void Quit() { }
     public void Close(IEditorSession session) => Closed.Add(session);

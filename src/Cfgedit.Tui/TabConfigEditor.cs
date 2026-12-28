@@ -192,7 +192,7 @@ public sealed class TabConfigEditor : IDisposable
     private void OnSessionChanged() => Changed?.Invoke();
 
     // The host the window is given: everything goes to the tab's host, except the close of the embedded session, which closes the editor.
-    private sealed class EmbeddedHost(TabConfigEditor owner, IEditorHost host) : IEditorHost
+    private sealed class EmbeddedHost(TabConfigEditor owner, IEditorHost host) : IEditorHost, IEditorHostFilePath
     {
         public IApplication App => host.App;
 
@@ -215,5 +215,7 @@ public sealed class TabConfigEditor : IDisposable
         public void Navigate(string path, string? fragment) => host.Navigate(path, fragment);
 
         public void History(bool forward) => host.History(forward);
+
+        public void ShowFilePathMenu() => (host as IEditorHostFilePath)?.ShowFilePathMenu();
     }
 }

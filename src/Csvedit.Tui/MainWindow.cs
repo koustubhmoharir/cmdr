@@ -24,8 +24,8 @@ namespace Csvedit.Tui;
 /// <para>
 /// <b>Keys.</b> The grid takes the cursor keys, Home, End, Page Up and Page Down (see <see cref="DataGrid.HandleKey"/>); Tab and Shift+Tab move to
 /// the next and the previous cell, wrapping to the next row. Alt+F freezes the columns through the cursor's column, Ctrl+Space selects the
-/// cursor's column, Alt+L opens the Layout dialog, Ctrl+O asks the host to browse for a file, Ctrl+F1 shows the command palette, and Ctrl+Q asks
-/// the host to quit. Shift+F1 is not the window's: it goes on to the workspace, which shows the file path menu.
+/// cursor's column, Alt+L opens the Layout dialog, Ctrl+O asks the host to browse for a file, Ctrl+P shows the command palette, and Ctrl+Q asks
+/// the host to quit.
 /// </para>
 /// <para>
 /// <b>Remembered.</b> The frozen columns are saved in the layout memory when they change, and a remembered count is restored on opening (and
@@ -40,9 +40,6 @@ internal sealed partial class MainWindow : Window
 {
     /// <summary>How long a message stays on the message line.</summary>
     internal static readonly TimeSpan MessageDuration = TimeSpan.FromSeconds(4);
-
-    /// <summary>Shift+F1: the file path menu, which the workspace shows. The window does not take the key, so the palette's File path runs it there.</summary>
-    internal static readonly Key FilePathKey = Key.F1.WithShift;
 
     /// <summary>Alt+Z: freezes the columns through the cursor's column, or unfreezes them.</summary>
     internal static readonly Key FreezeKey = Key.Z.WithAlt;
@@ -297,7 +294,7 @@ internal sealed partial class MainWindow : Window
     }
 
     /// <summary>
-    /// The window's keys that the grid does not take: Ctrl+Q quits, Ctrl+O browses, Ctrl+F1 the palette, Alt+L the Layout dialog, Tab and Shift+Tab
+    /// The window's keys that the grid does not take: Ctrl+Q quits, Ctrl+O browses, Ctrl+P the palette, Alt+L the Layout dialog, Tab and Shift+Tab
     /// move between cells, Alt+F freezes and Ctrl+Space selects the cursor's column. Any key clears a message first.
     /// </summary>
     /// <inheritdoc/>
@@ -510,7 +507,8 @@ internal sealed partial class MainWindow : Window
         RefreshBars();
     }
 
-    private void ShowPalette() => CommandPalette.Show(Ui, CsveditHints.GridCommands(_document.Layout.SkipLines > 0, _model.Position.PinnedSeparatorX.HasValue));
+    private void ShowPalette() => CommandPalette.Show(Ui, CsveditHints.GridCommands(_document.Layout.SkipLines > 0, _model.Position.PinnedSeparatorX.HasValue,
+        () => (_host as IEditorHostFilePath)?.ShowFilePathMenu()));
 
     /// <summary>
     /// Alt+L: the Layout dialog over the current layout (without a reason). OK with a different layout reopens the document with it in this

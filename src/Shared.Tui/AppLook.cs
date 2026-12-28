@@ -2,7 +2,9 @@ using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using Terminal.Gui.Configuration;
 using Terminal.Gui.Drawing;
+using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
+using Terminal.Gui.Views;
 using Attribute = Terminal.Gui.Drawing.Attribute;
 
 namespace Shared.Tui;
@@ -72,5 +74,22 @@ public static class AppLook
     {
         DialogSettings.Current = DialogSettings.Current with { DefaultShadow = ShadowStyles.None };
         ButtonSettings.Current = ButtonSettings.Current with { DefaultShadow = ShadowStyles.None };
+    }
+
+    /// <summary>
+    /// Sets the keys that every application shares, when the assembly loads, so that each view is made with them. F10 opens the context menu, of
+    /// the text boxes and lists of Terminal.Gui too (and the terminal's Menu key follows it). The lists, tables and text views of Terminal.Gui do not
+    /// bind Ctrl+P (their emacs-style Up): it opens the command palette (see <see cref="CommandPalette"/>) wherever the focus is.
+    /// </summary>
+    [ModuleInitializer]
+    [SuppressMessage("Usage", "CA2255:The 'ModuleInitializer' attribute should not be used in libraries", Justification = "The keys are bound when a view is made, so they must be set before the first one.")]
+    internal static void SetSharedKeys()
+    {
+        PopoverMenu.DefaultKey = Key.F10;
+        ListView.DefaultKeyBindings?.Remove(Command.Up);
+        TableView.DefaultKeyBindings?.Remove(Command.Up);
+#pragma warning disable CS0618 // TextView is obsolete, and still bound by a view that uses it.
+        TextView.DefaultKeyBindings?.Remove(Command.Up);
+#pragma warning restore CS0618
     }
 }

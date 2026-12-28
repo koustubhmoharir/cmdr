@@ -357,7 +357,7 @@ public sealed class FilePreviewBrowserTests
             Assert.True(ScreenHas(h, "preview  Top  61 lines"));
             string hints = Row(h, h.App.Screen.Height - 1);
             Assert.Contains("↑↓ Scroll  Space Cursor  ^F Find", hints);
-            Assert.EndsWith("F10 Menu", hints.TrimEnd());
+            Assert.EndsWith("Alt+T Tabs", hints.TrimEnd());
             Assert.Equal(1, hints.Split("^F Find").Length - 1);
         }
     }

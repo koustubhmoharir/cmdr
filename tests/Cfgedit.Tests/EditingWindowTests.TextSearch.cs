@@ -174,7 +174,7 @@ public sealed partial class EditingWindowTests
     }
 
     [Fact]
-    public void Ctrl_F1_from_the_text_search_field_lists_the_text_commands_and_gives_the_focus_to_the_text()
+    public void Ctrl_P_from_the_text_search_field_lists_the_text_commands_and_gives_the_focus_to_the_text()
     {
         OpenedFile file = Open("settings.json", SearchJson);
         bool textFocused = false;

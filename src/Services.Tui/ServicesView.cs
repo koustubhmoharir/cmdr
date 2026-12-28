@@ -173,7 +173,7 @@ public sealed partial class ServicesView : View
         }
         if (!_windows && (key == Key.D0 || key == Key.S)) { ChooseScope(); return true; }
         if (key == Key.O) { ChooseSort(); return true; }
-        if (key == Key.F10.WithShift)
+        if (key == Key.F10)
         {
             EnsureVisible();
             SetNeedsDraw();

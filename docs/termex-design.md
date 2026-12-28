@@ -97,9 +97,9 @@ neither is known. Keep divider colours independent of the hint buttons.
 | Activate tab | Left-click its header or choose it in the tab list |
 | Close tab | Ctrl+F4 |
 | Copy a path, Close, Close others, Close all | Right-click a header, targeting it without selecting it |
-| Copy a path of the active file | Shift+F1, in a menu under its header |
+| Copy a path of the active file | `Copy file path…`, in a menu under its header |
 | Save active document | Ctrl+S |
-| Workspace menu including tab list, browser, recent files and terminal actions | Click the `termex ▾` title on the tab row or press F10 |
+| Workspace menu including tab list, browser, recent files and terminal actions | Click the `termex ▾` title on the tab row or press Alt+T |
 | Quit workspace | Ctrl+Q |
 
 Offer all tab commands in the workspace menu for terminals with limited key reporting. Keep Alt+digits
@@ -170,7 +170,7 @@ Only launches with `--restore` persist a workspace. Without a directory it selec
 independent of the current directory. With `.` or an existing directory it selects the independent workspace
 keyed by that normalized physical starting folder. Files and `--as` cannot be combined with `--restore`.
 A per-workspace lock prevents concurrent ownership, with an error on standard error and a nonzero exit.
-The F10 menu identifies the workspace.
+The Alt+T menu identifies the workspace.
 
 Store workspaces in SQLite `workspaces.db` beside settings and recent files. Queue a background save as soon as
 the set of tabs changes. Update only changed rows and coalesce position changes for up to five seconds.
@@ -205,7 +205,7 @@ while the user browses or searches elsewhere. The new tab copies the folder, cur
 | Action | Result |
 | --- | --- |
 | Ctrl+O | Toggle an independent temporary browser above the document at the current file. In a permanent browser, focus its list. |
-| Ctrl+P | Open the temporary browser with recent files and name find, or open name find in the current permanent browser. |
+| Ctrl+P | Open the command palette. Find and recent files is in the workspace menu. |
 | Ctrl+T | Move the temporary pane to a new leftmost permanent browser tab, preserving its history, search, preview and other state. |
 | F6 or click | Move focus between the temporary browser and editor. Drag the divider to resize them, with its position remembered for the run. |
 | Shift+F6 | Open a new browser tab before the others, and go there. |
@@ -214,11 +214,12 @@ while the user browses or searches elsewhere. The new tab copies the folder, cur
 | Esc | Cancel the innermost state first, then dismiss the temporary browser. An idle permanent browser does nothing. |
 | Ctrl+F4, Close others, Close all | Never close the last browser tab. Closing the last document selects a browser tab. |
 | Ctrl+Q | The regular quit path. Esc no longer exits termex. |
-| F10 | The workspace menu, as on every tab. |
+| Alt+T | The workspace menu, as on every tab. |
+| F10 | The context menu of the item. |
 | Right-click or the context menu key | Commands for the selected entries: Open with, rename, delete and so on. |
 | Space, Insert, Shift+movement, Ctrl+A, Ctrl+click, Shift+click | Mark entries. Commands act on the marked entries, or on the cursor's entry when none is marked. Marks survive sort and refresh, and end with the folder. |
 | Right-click on the browser tab | Copy the folder's path, Refresh, Close, Close others, Close all. |
-| Shift+F1 | Copy a path of the selected entry. |
+| Item menu, palette | Copy a path of the selected entry. |
 
 After closing a document, select a neighbouring document while any remain. Closing the last document selects the last used permanent browser. Opening a file or switching tabs dismisses the temporary browser. It supports navigation, New file, New scratchpad and Open with. File management and browser splits belong to permanent browsers. Open shell here and Run command use the browser folder when the browser is selected, otherwise the document parent.
 
@@ -375,7 +376,7 @@ Modified, Mode and Owner cells, and the rows take the full width and the header'
 
 Decided 2026-12-18: the recent files are part of the name find, not a mode or a popup of their own. Ctrl+F with an empty
 field lists the recent files. With words it lists the recent files that match, then a `Found in <folder>` header and the
-results of the search. Ctrl+P opens the same find in the current permanent browser or in a temporary browser above a document, with an empty field when it comes from a document.
+results of the search. Find and recent files in the workspace menu opens the same find in the current permanent browser or in a temporary browser above a document, with an empty field when it comes from a document.
 
 **One meaning per key.** A key does the same on every row, whichever part the row is in: Space marks, Del moves to the
 Trash, Ctrl+R renames. Pinning has its own key, Ctrl+B (Alt+P is a Zellij key), and so has removing a file from the
@@ -410,7 +411,7 @@ collapsed rows are kept per part. The cursor starts on the first match. The coll
 owner's set, kept for the process; a find with words starts with every folder expanded.
 
 **Folders.** Enter on a folder shows it when the field is empty, and narrows the find to it when there are words, also
-when it is outside the browser's folder. The groups are relative to the document's folder (Ctrl+P) or the browser's, and
+when it is outside the browser's folder. The groups are relative to the document's folder (Find and recent files) or the browser's, and
 the search always runs below the browser's folder; the headers name both.
 
 **The list follows the files.** A rename or move in the browser keeps the entry's place and pin, and a delete removes it.

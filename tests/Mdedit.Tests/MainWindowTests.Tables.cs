@@ -9,7 +9,7 @@ namespace Mdedit.Tests;
 
 /// <summary>
 /// The table keys and the inline field of the window in view mode: F2 edits a cell in its field, Enter moves between rows (and adds one on the last row), Enter, Esc, Tab and Shift+Tab in the field, the
-/// edit as one undo step with the caret on its cell, the refusals, the row and column moves, the table menu (Alt+T and the right-click), the
+/// edit as one undo step with the caret on its cell, the refusals, the row and column moves, the table menu (Ctrl+T and the right-click), the
 /// keys that edit mode leaves alone, the external-change check that waits for the field, and an aligned table that stays aligned.
 /// </summary>
 public sealed partial class MainWindowTests
@@ -331,7 +331,7 @@ public sealed partial class MainWindowTests
     }
 
     [Fact]
-    public void Alt_T_shows_row_column_and_alignment_commands()
+    public void Ctrl_T_shows_row_column_and_alignment_commands()
     {
         List<string> labels = [];
         RunTable(Opened("notes.md", Plain), (app, window) =>

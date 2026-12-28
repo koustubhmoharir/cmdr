@@ -94,12 +94,6 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// <summary>The message of a copy whose text is over <see cref="Osc52.MaxBytes"/>, which is not copied.</summary>
     internal const string TooLargeToCopy = "Too large to copy";
 
-    /// <summary>
-    /// Shift+F1, in both modes. The window does not take it: the workspace shows the file path menu of the tab, and the palette's File path runs
-    /// the same key there.
-    /// </summary>
-    internal static readonly Key FilePathKey = Key.F1.WithShift;
-
     /// <summary>The size, in bytes on disk, above which a file opens in edit mode, and a view render asks first.</summary>
     internal const long LargeFileBytes = 2 * 1024 * 1024;
 
@@ -249,6 +243,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
         _editor = new SourceEditor(language.Highlighting) { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill(), Visible = false, LineBreak = file.File.Text.Newline };
         _editor.Text = file.File.Text.Text;
         _editor.Buffer.UndoStack.ClearAll();
+        FilePathMenu.AddContextItem(_editor, host);
         _fragments = SourceFragments.FromSaved(_editor.Buffer.Text);
         ((IDocument)_editor.Buffer).TextChanged += TrackSource;
         bool large = IsLarge;
@@ -390,7 +385,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// <summary>
     /// The window's keys that the view and the editor do not take. Ctrl+Q asks the host to quit and Ctrl+O asks it to browse, and Alt+E switches
     /// the mode, in both modes, Alt+O opens the outline (see <see cref="HandleOutlineKey"/>), Ctrl+G goes to a line (see <see cref="HandleGoToLineKey"/>),
-    /// and Alt+L shows or hides the line numbers (see <see cref="ToggleLineNumbers"/>). Shift+F1 is not taken: it reaches the workspace.
+    /// and Alt+L shows or hides the line numbers (see <see cref="ToggleLineNumbers"/>).
     /// In edit mode Esc closes an open search, and Ctrl+F, F3 and Shift+F3 search (see <see cref="HandleEditKey"/>). In view mode typed characters, Backspace and
     /// Delete, and Enter, edit the text (see <c>MainWindow.ViewEditing.cs</c>), Ctrl+V and Ctrl+X paste and cut (see <c>MainWindow.ViewPaste.cs</c>),
     /// Esc is swallowed (or closes an open search), Ctrl+Z and Ctrl+Y undo and redo, and the view's search and copy keys apply. Alt+R shows read
@@ -445,7 +440,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
 
         if (key == CommandPalette.OpenKey)
         {
-            // Ctrl+F1 in both modes: the view and the editor do not take it, so it reaches here (see MainWindow.Palette.cs).
+            // Ctrl+P in both modes: the view and the editor do not take it, so it reaches here (see MainWindow.Palette.cs).
             ShowPalette();
             return true;
         }
@@ -605,7 +600,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
             return true;
         }
 
-        if (key == Key.F10.WithShift)
+        if (key == Key.F10)
         {
             ShowContextMenu(_view.CursorScreenPosition);
             return true;
@@ -1127,15 +1122,17 @@ internal sealed partial class MainWindow : Window, ISearchHost
             items.Add(new PaletteCommand("Fold section", () => _view.FoldSection(section)));
         }
 
+        // Copy file path… is the last group, when the host has a file path menu.
+        PaletteCommand[] file = _host is IEditorHostFilePath ? [IEditorHostFilePath.Command(CopyFilePath)] : [];
         if (!_reading && _view.TableCellAtCaret() is { } cell)
         {
             var anchor = new System.Drawing.Rectangle(screen.X, screen.Y, 1, 1);
-            if (IsAsciidoc) CommandPalette.ShowContext(Ui, anchor, items, AsciidocTableItems(cell));
-            else CommandPalette.ShowContext(Ui, anchor, items, TableItems(cell), ColumnItems(cell), AlignmentItems(cell));
+            if (IsAsciidoc) CommandPalette.ShowContext(Ui, anchor, items, AsciidocTableItems(cell), file);
+            else CommandPalette.ShowContext(Ui, anchor, items, TableItems(cell), ColumnItems(cell), AlignmentItems(cell), file);
             return;
         }
 
-        CommandPalette.ShowContext(Ui, new System.Drawing.Rectangle(screen.X, screen.Y, 1, 1), items);
+        CommandPalette.ShowContext(Ui, new System.Drawing.Rectangle(screen.X, screen.Y, 1, 1), items, file);
     }
 
     /// <inheritdoc/>

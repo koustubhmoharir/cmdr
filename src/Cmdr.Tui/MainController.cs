@@ -3254,7 +3254,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
     };
 
     /// <summary>
-    /// Ctrl+F1: the command palette, with the commands that the focus and the row allow (see <see cref="PaletteCommands"/>). While the
+    /// Ctrl+P: the command palette, with the commands that the focus and the row allow (see <see cref="PaletteCommands"/>). While the
     /// search field has the focus, the focus first moves to the pane the search acts on, so the commands are those of that pane and a
     /// chosen key reaches it rather than typing into the field. Cancelling the palette gives the focus back to the field.
     /// </summary>

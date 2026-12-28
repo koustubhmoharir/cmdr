@@ -28,7 +28,7 @@ internal sealed partial class BrowserView : View
     private readonly List<BrowserPane> _panes = [];
     private readonly View _divider;
     private readonly HintsLine _hints;
-    internal static readonly Key ServersKey = Key.F12.WithShift;
+    internal static readonly Key ServersKey = Key.L.WithCtrl.WithShift;
     private Hint? _serversHint;
     private bool _isTemporary;
 
@@ -57,7 +57,7 @@ internal sealed partial class BrowserView : View
 
     internal void ShowServerCount(int count)
     {
-        _serversHint = KeyHints.Bound(ServersKey, $"⇧F12 Lang Serv ({count})");
+        _serversHint = count > 0 ? KeyHints.Bound(ServersKey, $"^⇧L Servers ({count})") : null;
         ShowHints();
     }
     private BrowserPane _active;
@@ -244,7 +244,7 @@ internal sealed partial class BrowserView : View
     /// <inheritdoc/>
     protected override bool OnKeyDown(Key key)
     {
-        if (key == Key.F10.WithShift && !_active.List.HasFocus && !_active.IsPreviewing)
+        if (key == Key.F10 && !_active.List.HasFocus && !_active.IsPreviewing)
         {
             _active.List.SetFocus();
             _active.List.NewKeyDownEvent(key);
@@ -266,12 +266,6 @@ internal sealed partial class BrowserView : View
         if (key == Key.F.WithAlt)
         {
             _active.ShowContentFind();
-            return true;
-        }
-
-        if (key == Key.F1.WithShift)
-        {
-            ShowCopyItemsOfCursor();
             return true;
         }
 
@@ -670,7 +664,7 @@ internal sealed partial class BrowserView : View
             Offer(KeyHints.Bound(Key.F6, "F6 Editor"));
             Offer(KeyHints.Bound(Key.T.WithCtrl, "Ctrl+T Move to tab"));
         }
-        Offer(KeyHints.Bound(Key.F10, "F10 Menu"), onRight: true);
+        Offer(KeyHints.Bound(Key.T.WithAlt, "Alt+T Tabs"), onRight: true);
         if (!_active.IsPreviewing && !_active.IsNameFind) Offer(KeyHints.Bound(Key.F.WithCtrl, "^F Find"), onRight: true);
 
         bool listing = !_active.IsPreviewing && !_active.IsNameFind && !_active.ContentFind.HasFieldFocus;
@@ -688,7 +682,7 @@ internal sealed partial class BrowserView : View
 
         if (listing && _serversHint != null) Offer(_serversHint, onRight: true);
         if (!_active.IsPreviewing && !_active.ContentFind.HasFieldFocus)
-            Offer(KeyHints.Bound(Key.F10.WithShift, "⇧F10 Context"), onRight: true);
+            Offer(KeyHints.Bound(Key.F10, "F10 Item"), onRight: true);
 
         Hint[] actions = _active.IsPreviewing ? FilePreview.HintItems(_active.Preview.ShowsCursor)
             : _active.IsNameFind ? (_active.FindField.HasFocus ? NameFieldHints : NameListHintsFor(IsTemporary))

@@ -50,7 +50,7 @@ web.config ▾ [xml]
       <compilation debug="false" targetFramework="4.8"
                    batch="true"/>
 /configuration/appSettings/add[1]/@value  attribute  Production
-a/i Add  d Dup  t Type  T Table  / Find  c Copy  Alt+E Text  Tab Next …^F1 Commands  ^Q Quit
+a/i Add  d Dup  t Type  T Table  / Find  c Copy  Alt+E Text  Tab Next …^P Commands  ^Q Quit
 ```
 
 Each row has one or more parts: a JSON key and its value, an XML element name and each attribute's name and value, a
@@ -61,7 +61,7 @@ the tree, and `c` copies it. The description is the value's own when the value i
 that has a description (the `enumDescriptions` or the XSD documentation of that value), and otherwise the description
 of the key or element. In a table, the line shows the focused cell's value as well. The line is cut at the width with
 an ellipsis. Messages such as "Saved" or an error appear there too, and a problem with the row replaces the
-description. The last line lists the main keys; `^F1 Commands` and `^Q Quit` stay at its right edge (only `^Q Quit` while a field is open).
+description. The last line lists the main keys; `^P Commands` and `^Q Quit` stay at its right edge (only `^Q Quit` while a field is open).
 
 Values are shown as they are, without quotes or escapes: a line break shows as `⏎`, a tab as `→`, other control
 characters as `·`. An empty JSON string shows as a dim `""`. XML attributes that do not fit on the line wrap under the
@@ -86,8 +86,8 @@ first attribute. The title bar on the first row shows the file name, then `[form
 | Alt+Up/Down, K/J | Move the node among its siblings, with its comments |
 | Alt+Shift+Up/Down | Move the node into the object, array or element just above it (as its last child) / just below it (as its first child). When the node is first / last in its parent, it moves out, before / after the parent. Next to a value that holds nothing, it moves one step, like Alt+Up/Down. An array item going into an object asks for its key; a member going into an array loses its key; a key already taken there gets the next number (`port2`) |
 | Alt+Left/Right | Move the attribute |
-| Ctrl+F1 | Open the command palette (see Command palette). Not while a field is open |
-| Shift+F1 | Open the file path menu under the file name: `Copy name`, `Copy relative path` (the path relative to the outermost git repository that holds the file, or else to the current directory when the file is inside it; left out when that is the name) and `Copy full path` (absolute, with `/`). Typing filters the items by their labels. Enter copies the chosen item (OSC 52 and the clipboard) and says `Copied …`; Esc closes. A click on the clickable part of the title bar (the file name, its unsaved `*` and the `▾` glyph after them) does the same; the `[format]`, the schema and the position are not clickable. Hosted in termex, the workspace shows the menu under the tab instead |
+| Ctrl+P | Open the command palette (see Command palette). Not while a field is open |
+| `Copy file path…` (palette) | Open the file path menu under the file name: `Copy name`, `Copy relative path` (the path relative to the outermost git repository that holds the file, or else to the current directory when the file is inside it; left out when that is the name) and `Copy full path` (absolute, with `/`). Typing filters the items by their labels. Enter copies the chosen item (OSC 52 and the clipboard) and says `Copied …`; Esc closes. A click on the clickable part of the title bar (the file name, its unsaved `*` and the `▾` glyph after them) does the same; the `[format]`, the schema and the position are not clickable. Hosted in termex, the workspace shows the menu under the tab instead |
 | `t` | Change a JSON value's type. Changing to array wraps the value: `"a": 1` becomes `"a": [1]` (a null becomes `[]`). A one-element array changed to its element's type unwraps: `"a": [1]` becomes `"a": 1` |
 | `d` | Duplicate the node. The copy goes right after it, with its attached comments, and the cursor moves to the copy. A copied key gets a number: `port` gives `port2`, `server1` gives `server2`, then the next free number |
 | `T` | Open the table editor |
@@ -190,8 +190,8 @@ its own, so opening it in cfgedit gives completion and help.
 
 ## Command palette
 
-Ctrl+F1 opens the command palette over the tree, the table editor or the text: the commands of that mode, each with its
-key at the right, under a filter field. A click on `^F1 Commands` at the right of the hints row opens it too. The tree's
+Ctrl+P opens the command palette over the tree, the table editor or the text: the commands of that mode, each with its
+key at the right, under a filter field. A click on `^P Commands` at the right of the hints row opens it too. The tree's
 list follows the place and the document: Show as table where `T` applies, the problem commands while there are
 problems, Help where F1 has something to say, and the attribute commands in XML. A nested editor lists no Schema or Browse
 files, and its last command goes back to the host. An embedded one lists no Schema, and Back to the tab (F4) before its quit command. The palette is not offered while a field is open. Opened from the search field, it lists the commands of the content the search acts on, and runs the chosen one there; Esc gives the focus back to the field.
@@ -201,7 +201,7 @@ files, and its last command goes back to the host. An embedded one lists no Sche
 | Typing | Filters the list: a command stays when every word typed occurs in its name or its key, ignoring case |
 | Up / Down, PgUp / PgDn, Home / End | Move the selection in the list |
 | Enter, or a double-click | Run the selected command, as its key would |
-| Esc, Ctrl+F1 or click X beside the filter | Close the palette |
+| Esc, Ctrl+P or click X beside the filter | Close the palette |
 
 ## Table editor
 
@@ -238,7 +238,7 @@ four columns wide.
 Ctrl+F opens a search of the text in the row where the tree's search bar opens. F3 goes to the next match and Shift+F3
 to the previous one, and Esc closes the bar, giving the row back to the text. Every match is drawn in cyan, the active one
 in bright yellow. Switching between the text and the tree
-closes the text search. Ctrl+F1 from the search field lists the text commands, Find among them.
+closes the text search. Ctrl+P from the search field lists the text commands, Find among them.
 
 ## `.env` files
 

@@ -17,7 +17,7 @@ public sealed partial class EditingWindowTests
     private const string EmbeddedText = "{\n  \"a\": \"x\"\n}";
 
     // The embedded hints at 120 columns: the left part keeps Browse files, and the right part is the back key, the palette's and the quit key.
-    private const string EmbeddedRightHint = "F4 Back to commands  ^F1 Commands  ^Q Quit";
+    private const string EmbeddedRightHint = "F4 Back to commands  ^P Commands  ^Q Quit";
 
     /// <summary>
     /// Opens the document in a tab of a host window, in the first step, and runs the steps after it. The tab's editor is the one the steps see as

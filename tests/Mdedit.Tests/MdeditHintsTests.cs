@@ -18,8 +18,8 @@ public sealed class MdeditHintsTests
     [Fact]
     public void The_view_and_edit_rows_end_with_Shift_F1_for_the_file_path_the_rarest_key()
     {
-        Assert.EndsWith("Alt+L Lines  ⇧F1 Path", MdeditHints.View.Text, StringComparison.Ordinal);
-        Assert.EndsWith("Alt+L Lines  ⇧F1 Path", MdeditHints.Edit.Text, StringComparison.Ordinal);
+        Assert.EndsWith("Alt+L Lines", MdeditHints.View.Text, StringComparison.Ordinal);
+        Assert.EndsWith("Alt+L Lines", MdeditHints.Edit.Text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -31,9 +31,9 @@ public sealed class MdeditHintsTests
     [Fact]
     public void The_right_part_of_the_hints_is_the_palette_key_and_then_the_quit_key_in_both_modes()
     {
-        Assert.Equal("^F1 Commands  ^Q Quit", MdeditHints.Right.Text);
-        Assert.Contains(MdeditHints.Right.Targets, target => target.Key == Key.F1.WithCtrl && target.Start == 0 && target.Length == "^F1 Commands".Length);
-        Assert.Contains(MdeditHints.Right.Targets, target => target.Key == Key.Q.WithCtrl && target.Start == "^F1 Commands  ".Length);
+        Assert.Equal("^P Commands  ^Q Quit", MdeditHints.Right.Text);
+        Assert.Contains(MdeditHints.Right.Targets, target => target.Key == Key.P.WithCtrl && target.Start == 0 && target.Length == "^P Commands".Length);
+        Assert.Contains(MdeditHints.Right.Targets, target => target.Key == Key.Q.WithCtrl && target.Start == "^P Commands  ".Length);
     }
 
     [Fact]
@@ -97,7 +97,7 @@ public sealed class MdeditHintsTests
     [Fact]
     public void The_read_row_names_the_bare_keys_most_important_first_then_Alt_L_and_Shift_F1()
     {
-        Assert.Equal("e Edit  / Find  c Copy  z Fold  o Outline  : Line  ^H Back  Alt+L Lines  ⇧F1 Path", MdeditHints.Read.Text);
+        Assert.Equal("e Edit  / Find  c Copy  z Fold  o Outline  : Line  ^H Back  Alt+L Lines", MdeditHints.Read.Text);
     }
 
     [Fact]
