@@ -172,6 +172,10 @@ public static class UnixOwnership
         return (uid, newGid);
     }
 
+    /// <summary>The id of the user who ran sudo, or null when sudo has not recorded one.</summary>
+    internal static uint? SudoUser() =>
+        uint.TryParse(Environment.GetEnvironmentVariable(SudoUidVariable), NumberStyles.None, CultureInfo.InvariantCulture, out uint uid) ? uid : null;
+
     /// <summary><see cref="OwnerForNewItem"/> with the SUDO_UID and SUDO_GID environment variables. Null when the owner cannot be read.</summary>
     [UnsupportedOSPlatform("windows")]
     private static (uint Uid, uint Gid)? OwnerForNewItemFromEnvironment(string existingParent)

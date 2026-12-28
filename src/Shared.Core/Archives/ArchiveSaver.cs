@@ -301,9 +301,28 @@ internal static class ArchiveSaver
             kept = written;
         }
 
+        GiveKept(Path.GetDirectoryName(kept)!);
         return new ArchiveException(
             $"'{store.FileName}' could not be written, and the archive on disk is damaged: {cause.Message} The new archive is complete, and is kept at '{kept}'.",
             cause);
+    }
+
+    // Run by sudo, the kept folder would be readable for root only.
+    private static void GiveKept(string folder)
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+
+        try
+        {
+            FolderUser.BySudo()?.GiveFolder(folder);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // It is still kept, for root.
+        }
     }
 
     /// <summary>

@@ -73,6 +73,69 @@ while True:
         finally { Directory.Delete(directory, true); }
     }
 
+    [Fact]
+    public async Task ServerOfRootRunsAsTheUser()
+    {
+        // Runs only as root by sudo, so an ordinary test run returns here.
+        if (!OperatingSystem.IsLinux() || !Environment.IsPrivilegedProcess || Environment.GetEnvironmentVariable("SUDO_UID") is not { } uid) return;
+        string directory = Path.Combine(Path.GetTempPath(), "termex-user-" + Guid.NewGuid());
+        Directory.CreateDirectory(directory);
+        File.SetUnixFileMode(directory, (UnixFileMode)0x1FF);
+        string script = Path.Combine(directory, "server.py");
+        await File.WriteAllTextAsync(script, """
+import sys, json, os
+out, inp = sys.stdout.buffer, sys.stdin.buffer
+while True:
+    size = 0
+    while True:
+        line = inp.readline()
+        if not line: sys.exit()
+        if line == b'\r\n': break
+        if line.lower().startswith(b'content-length'): size = int(line.split(b':')[1])
+    m = json.loads(inp.read(size))
+    if m.get('method') == 'initialize':
+        seen = {'uid': os.getuid(), 'gid': os.getgid(), 'home': os.environ['HOME'], 'user': os.environ['USER'], 'named': 'processId' in m['params'], 'process': m['params'].get('processId')}
+        json.dump(seen, open('seen', 'w'))
+    if 'id' in m:
+        data = json.dumps({'jsonrpc':'2.0','id':m['id'],'result':{'capabilities':{}}}).encode()
+        out.write(b'Content-Length: %d\r\n\r\n' % len(data) + data); out.flush()
+    if m.get('method') == 'exit': break
+""");
+        try
+        {
+            var user = LanguageController.UserFor(directory);
+            Assert.NotNull(user);
+            await using (var server = new LanguageServer("python3", [script], directory, default, user))
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                await server.StartAsync(timeout.Token);
+            }
+
+            var seen = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(directory, "seen"))).RootElement;
+            Assert.Equal(uid, seen.GetProperty("uid").GetInt32().ToString());
+            Assert.NotEqual(0, seen.GetProperty("gid").GetInt32());
+            Assert.Equal(user.Home, seen.GetProperty("home").GetString());
+            Assert.Equal(user.Name, seen.GetProperty("user").GetString());
+            // The server could not signal this process and would take it for ended.
+            Assert.True(seen.GetProperty("named").GetBoolean());
+            Assert.Equal(JsonValueKind.Null, seen.GetProperty("process").ValueKind);
+        }
+        finally { Directory.Delete(directory, true); }
+    }
+
+    [Fact]
+    public void ToolsFolderIsInTheUsersReach()
+    {
+        string home = Path.GetTempPath();
+        string own = Path.Combine(home, ".local", "share", "termex", "tools");
+        string elsewhere = Path.Combine(Path.GetPathRoot(home)!, "root", "termex", "settings.json");
+        Assert.Equal(own, LanguageController.ToolsFolder(elsewhere, home));
+        Assert.Null(LanguageController.ToolsFolder(Path.Combine(home, "data", "termex", "settings.json"), home));
+        Assert.Null(LanguageController.ToolsFolder(elsewhere, null));
+        Assert.Null(LanguageController.ToolsFolder(null, home));
+        Assert.Null(LanguageController.ToolsFolder(elsewhere, Path.Combine(home, "missing-" + Guid.NewGuid())));
+    }
+
     [Theory]
     [InlineData("ready")]
     [InlineData("disconnect")]

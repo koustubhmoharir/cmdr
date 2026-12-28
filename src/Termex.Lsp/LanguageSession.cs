@@ -15,9 +15,11 @@ public enum Feature { Definition, References, Outline, Completion, Resolve, Fold
 /// One project. The UI thread enqueues immutable edits and requests in document order.
 /// Only writing a request is ordered against later edits. A slow reply never blocks typing.
 /// </summary>
-public sealed class LanguageSession(ServerProfile profile) : IAsyncDisposable
+/// <param name="profile">The server and its project.</param>
+/// <param name="user">The user to run the server as, or null for the user of this process.</param>
+public sealed class LanguageSession(ServerProfile profile, ServerUser? user = null) : IAsyncDisposable
 {
-    private readonly LanguageServer _server = new(profile.Executable, profile.Arguments, profile.Root, profile.Settings);
+    private readonly LanguageServer _server = new(profile.Executable, profile.Arguments, profile.Root, profile.Settings, user);
     private Task _written = Task.CompletedTask;
     private readonly CancellationTokenSource _lifetime = new();
     public ServerProfile Profile => profile;

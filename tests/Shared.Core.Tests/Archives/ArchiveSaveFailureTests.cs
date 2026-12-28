@@ -58,6 +58,12 @@ public class ArchiveSaveFailureTests
         Assert.Contains("No space left on device", error.Message);
         Assert.Contains(kept, error.Message);
         AssertNewArchive(kept);
+        if (OperatingSystem.IsLinux() && UnixOwnership.IsRoot && UnixOwnership.SudoUser() is { } user)
+        {
+            Assert.Equal(user, UnixOwnership.TryReadOwnership(folder)!.Value.Uid);
+            Assert.Equal(user, UnixOwnership.TryReadOwnership(kept)!.Value.Uid);
+        }
+
         if (OperatingSystem.IsLinux())
         {
             Assert.Equal(OwnerOnly, File.GetUnixFileMode(folder));

@@ -24,7 +24,7 @@ public sealed partial record ServerProfile(string LanguageId, string Root, strin
         _ => null
     };
 
-    public static ServerProfile? Resolve(string path, string? settingsPath, string? rootOverride = null, IEnumerable<ServerProfile>? activeProfiles = null)
+    public static ServerProfile? Resolve(string path, string? settingsPath, string? rootOverride = null, IEnumerable<ServerProfile>? activeProfiles = null, string? toolsFolder = null)
     {
         var language = Language(path);
         if (language is null) return null;
@@ -90,7 +90,7 @@ public sealed partial record ServerProfile(string LanguageId, string Root, strin
         // Explicit commands always take precedence. Never offer to replace a missing custom command.
         if (Pick("executable").ValueKind == JsonValueKind.Undefined && Pick("arguments").ValueKind == JsonValueKind.Undefined)
         {
-            var tools = settingsPath == null ? null : Path.Combine(Path.GetDirectoryName(Path.GetFullPath(settingsPath))!, "tools");
+            var tools = toolsFolder ?? (settingsPath == null ? null : Path.Combine(Path.GetDirectoryName(Path.GetFullPath(settingsPath))!, "tools"));
             if (key == "typescript")
                 (exe, args) = TypeScript(directory, tools, Pick("packageManager"));
             else exe = CompiledServer(key, exe, tools);

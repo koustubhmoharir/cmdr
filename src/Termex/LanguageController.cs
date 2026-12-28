@@ -9,7 +9,7 @@ internal sealed partial class LanguageController(Workspace workspace, string? se
 {
     private sealed class Project(ServerProfile profile)
     {
-        public readonly LanguageSession Server = new(profile);
+        public readonly LanguageSession Server = new(profile, UserFor(profile.Root));
         public readonly List<Action> Ready = [];
         public bool Starting = true;
         public bool KeepOnStart;
@@ -20,8 +20,21 @@ internal sealed partial class LanguageController(Workspace workspace, string? se
     // The solution choice lasts for this workspace. Folder trust is shared with Logvu across launches.
     private readonly Dictionary<string, string> _solutions = new(PathComparison.Comparer);
     private readonly List<Task> _stopping = [];
+    private readonly string? _toolsFolder = ToolsFolder(settingsPath, FolderUser.BySudo()?.Home);
     private volatile bool _disposed;
     internal Workspace Workspace => workspace;
+
+    // Run by sudo, a server still runs as the user, so that its caches and build output are not left to root. Null when termex is not root, or
+    // everything here is root's own.
+    internal static ServerUser? UserFor(string root) =>
+        FolderUser.ForWorkIn(root) is { } user ? new ServerUser(user.Name, user.Home) : null;
+
+    // Where sudo makes root's home folder the home, the installed servers beside the settings would be out of the user's reach, so the user's own
+    // ones are used. Null for the folder beside the settings.
+    internal static string? ToolsFolder(string? settingsPath, string? home) =>
+        settingsPath == null || home == null || !Directory.Exists(home) || RecentTree.IsUnder(settingsPath, home)
+            ? null
+            : Path.Combine(home, ".local", "share", "termex", "tools");
     internal long Epoch { get; private set; }
     internal void Edited() => Epoch++;
 
@@ -64,7 +77,7 @@ internal sealed partial class LanguageController(Workspace workspace, string? se
         try
         {
             var profile = ServerProfile.Resolve(doc.Editor.Path, settingsPath, doc.RootOverride,
-                _projects.Where(p => p.Starting || p.Server.Running).Select(p => p.Server.Profile));
+                _projects.Where(p => p.Starting || p.Server.Running).Select(p => p.Server.Profile), _toolsFolder);
             if (profile is null && report) { doc.Cancel(); doc.Message("Language server disabled in settings.", true); }
             if (profile is { Solutions.Length: > 1 } && _solutions.TryGetValue(ProjectKey(doc, profile), out var selected)
                 && profile.Solutions.Contains(selected, PathComparison.Comparer)) return profile.SelectSolution(selected);

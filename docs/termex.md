@@ -675,9 +675,8 @@ and **Install**. Check the displayed command and destination. Install runs the
 package manager as your account in a versioned directory under `tools` beside
 termex's [settings.json](#columns-and-formats). Esc in the initiating tab cancels
 the install. No sudo, administrator prompt, global package install or changes to
-the project's dependencies are needed. When termex itself runs by sudo on Linux,
-the package manager runs as the user whose folder the destination is in, not as
-root. Project trust is a separate decision.
+the project's dependencies are needed. When termex itself [runs by sudo](#running-with-sudo),
+the package manager still runs as you. Project trust is a separate decision.
 Install the prerequisite SDK or package manager yourself if it is missing.
 An explicit executable or argument list disables automatic installation.
 
@@ -752,6 +751,27 @@ the paths below.
   }
 }
 ```
+
+## Running with sudo
+
+termex does not need sudo, and is best run without it. To read protected journals
+it asks for sudo itself. If it is started with sudo on Linux anyway, it says so,
+and leaves nothing of root's in your folders:
+
+- Files and folders it creates belong to you, and saved files keep their owner.
+  This includes settings, recent files, workspaces, Trash, command logs and
+  extracted archives.
+- Language servers and their package managers run as you, with your home folder.
+  A server that is only on your own PATH may not be found, because sudo
+  usually replaces PATH. No server starts for a project folder that you cannot
+  enter without sudo.
+- The native libraries that .NET unpacks into `~/.net` are given to you.
+
+**Shells and commands that you start in termex run as root**, including those of a
+cmdr config. What they create belongs to root.
+
+An earlier version run with sudo could leave termex unable to start as you, with
+the message "Failure processing application bundle". Give the folder back with `sudo chown -R "$USER": ~/.net`.
 
 ## Run a program
 

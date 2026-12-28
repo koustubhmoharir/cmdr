@@ -22,7 +22,11 @@ internal static class Program
     // The editors --as accepts, by the id of their factory.
     private static readonly string[] EditorIds = ["text", "md", "pad", "adoc", "cfg", "csv", "cmdr", "logvu", "cleanup"];
 
-    private static int Main(string[] args) => Run(args);
+    private static int Main(string[] args)
+    {
+        UnpackedLibraries.GiveToUser();
+        return Run(args);
+    }
 
     /// <summary>Whether <paramref name="id"/> names an editor that <c>--as</c> accepts.</summary>
     internal static bool IsEditorId(string id) => EditorIds.Contains(id, StringComparer.OrdinalIgnoreCase);
@@ -125,6 +129,7 @@ internal static class Program
                 if (writer != null)
                 {
                     workspace.EnableSession(writer, saved, paths.Count == 0 ? "default" : directory);
+                    WarnAboutSudo(workspace);
                     return false;
                 }
                 if (!(paths.Count == 1 && Directory.Exists(paths[0])))
@@ -136,6 +141,7 @@ internal static class Program
                     }
                 }
                 if (workspace.Sessions.Count == 0) workspace.Browse();
+                WarnAboutSudo(workspace);
                 return false;
             });
             app.Run(workspace);
@@ -143,6 +149,12 @@ internal static class Program
         if (writer?.Error is not { } error) return 0;
         stderr.WriteLine("termex: workspace save failed: " + error);
         return 1;
+    }
+
+    // What termex itself writes goes to the user, but a program the user starts from it is as much root as termex is.
+    private static void WarnAboutSudo(Workspace workspace)
+    {
+        if (FolderUser.BySudo() != null) workspace.ShowInfo("Running as root by sudo. Shells and commands started here also run as root.");
     }
 
     // The version set in Directory.Build.props.

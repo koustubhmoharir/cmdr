@@ -39,6 +39,17 @@ public sealed record FolderUser(uint Uid, uint Gid, string Name, string Home)
     }
 
     /// <summary>
+    /// The user a program that works on <paramref name="folder"/> is run as while this process is root: the user who ran sudo, else the owner
+    /// that <see cref="Of"/> finds. Null when this process is not root on Linux, or when the folder is root's own and there is no sudo user.
+    /// </summary>
+    /// <param name="folder">The full path of the folder.</param>
+    public static FolderUser? ForWorkIn(string folder) => BySudo() ?? Of(folder);
+
+    /// <summary>The user who ran sudo to start this process as root. Null when this process is not root on Linux, or not by sudo of another user.</summary>
+    public static FolderUser? BySudo() =>
+        OperatingSystem.IsLinux() && UnixOwnership.IsRoot && UnixOwnership.SudoUser() is { } uid and not 0 ? Find(uid) : null;
+
+    /// <summary>
     /// Makes the folder for the user alone, with the missing folders above it, and gives them to the user. The folder is given away last, by
     /// <see cref="GiveFolder"/>, so that nobody can change it while files are put into it.
     /// </summary>

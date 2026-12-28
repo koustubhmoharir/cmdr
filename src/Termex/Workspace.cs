@@ -1258,7 +1258,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
         ShowOverlay();
     }
 
-    private void ShowInfo(string text)
+    internal void ShowInfo(string text)
     {
         _infoText = text;
         ShowOverlay();

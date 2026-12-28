@@ -1,12 +1,17 @@
 using System.Reflection;
 using Dbx.Core.Config;
 using Dbx.Tui;
+using Shared.Core;
 
 namespace Dbx;
 
 internal static class Program
 {
-    private static int Main(string[] args) => Run(args, Console.Out, Console.Error);
+    private static int Main(string[] args)
+    {
+        UnpackedLibraries.GiveToUser();
+        return Run(args, Console.Out, Console.Error);
+    }
 
     /// <summary>Runs the command line and the user interface. Returns the process exit code.</summary>
     internal static int Run(string[] args, TextWriter stdout, TextWriter stderr) => Run(args, stdout, stderr, DbxHost.Run);

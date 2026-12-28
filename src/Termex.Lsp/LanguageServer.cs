@@ -10,6 +10,7 @@ public sealed class LanguageServer : IAsyncDisposable
     private readonly string executable, root;
     private readonly string[] arguments;
     private readonly JsonElement settings;
+    private readonly ServerUser? user;
     private readonly SemaphoreSlim writer = new(1, 1);
     private readonly object gate = new();
     private readonly ConcurrentDictionary<long, TaskCompletionSource<JsonElement>> pending = new();
@@ -26,8 +27,14 @@ public sealed class LanguageServer : IAsyncDisposable
     public bool IsRunning => initialized && process is { HasExited: false };
     public JsonElement Capabilities { get; private set; }
 
-    public LanguageServer(string executable, string[] arguments, string root, JsonElement settings)
+    /// <param name="executable">The full path of the server.</param>
+    /// <param name="arguments">Its arguments.</param>
+    /// <param name="root">The project folder.</param>
+    /// <param name="settings">The settings the server is given.</param>
+    /// <param name="user">The user to run it as, or null for the user of this process.</param>
+    public LanguageServer(string executable, string[] arguments, string root, JsonElement settings, ServerUser? user = null)
     {
+        this.user = user;
         this.executable = executable;
         this.arguments = arguments;
         this.root = Path.GetFullPath(root);
@@ -52,13 +59,16 @@ public sealed class LanguageServer : IAsyncDisposable
                 CreateNoWindow = true
             };
             foreach (var arg in arguments) info.ArgumentList.Add(arg);
+            user?.Apply(info);
             process = Process.Start(info) ?? throw new InvalidOperationException("Could not start language server.");
             _ = DrainErrorAsync(process);
             reader = ReadAsync(new BufferedStream(process.StandardOutput.BaseStream));
             var uri = RootUri;
             var result = await RequestAsync("initialize", new
             {
-                processId = Environment.ProcessId,
+                // Servers watch this process and exit when they cannot signal it. Another user may not signal it, so it is not named then. Such a
+                // server ends when its input closes.
+                processId = user == null ? Environment.ProcessId : (int?)null,
                 rootUri = uri,
                 workspaceFolders = new[] { new { uri, name = Path.GetFileName(root) } },
                 capabilities = new

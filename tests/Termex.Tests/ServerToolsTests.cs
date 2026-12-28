@@ -132,6 +132,17 @@ public class ServerToolsTests
         Assert.True(File.Exists(Path.Combine(directory, "package.json")));
     }
     [Fact]
+    public void ToolsFolderOfTheUserReplacesTheOneBesideTheSettings()
+    {
+        using var s = new Scope();
+        s.Command("node");
+        string beside = s.Put("tools/typescript/7.1.2/node_modules/typescript/bin/tsc");
+        string own = s.Put("own/typescript/7.1.2/node_modules/typescript/bin/tsc");
+        Assert.Equal(beside, s.Resolve()!.Arguments[0]);
+        Assert.Equal(own, ServerProfile.Resolve(s.Source, s.Settings, toolsFolder: Path.Combine(s.Root, "own"))!.Arguments[0]);
+    }
+
+    [Fact]
     public async Task InstallByRootRunsAsTheUserOfTheFolder()
     {
         // Runs only as root with a folder of somebody else, so an ordinary test run returns here.
@@ -191,6 +202,8 @@ public class ServerToolsTests
     public void InstallationRequiresApprovalAndSeparateTrust()
     {
         if (OperatingSystem.IsWindows()) return;
+        // Root installs as the user, who cannot run or write what this test makes. InstallByRootRunsAsTheUserOfTheFolder covers that.
+        if (Environment.IsPrivilegedProcess) return;
         using var s = new Scope();
         string marker = Path.Combine(s.Root, "installed");
         s.Command("go", "#!/bin/sh\n/bin/touch '" + marker + "'\n/bin/touch \"$GOBIN/gopls\"\n/bin/chmod +x \"$GOBIN/gopls\"\n");
