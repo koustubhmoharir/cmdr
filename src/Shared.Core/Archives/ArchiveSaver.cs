@@ -67,6 +67,9 @@ public sealed class ArchiveSave : IDisposable
     private readonly int _generation;
     private bool _disposed;
 
+    /// <summary>Puts the new archive in the place of the old one. A test replaces it to fail part way.</summary>
+    internal Action<string, Action<Stream>> ReplaceArchive { get; set; } = (path, write) => AtomicFile.WriteExact(path, write);
+
     internal ArchiveSave(ArchiveDocument owner, ArchiveStore store, ArchiveListing baseListing, ArchiveEdits edits, int generation)
     {
         _owner = owner;
@@ -86,13 +89,16 @@ public sealed class ArchiveSave : IDisposable
     /// </param>
     /// <param name="cancellation">Stops the save. A cancel before the replacement changes nothing.</param>
     /// <exception cref="ArchiveChangedException">The archive changed on disk since it was opened, so it must be refreshed first.</exception>
-    /// <exception cref="ArchiveException">The new archive does not hold what was expected, or a file that is added cannot be read.</exception>
+    /// <exception cref="ArchiveException">
+    /// The new archive does not hold what was expected, or a file that is added cannot be read. Or the replacement failed and left the
+    /// archive damaged; the message then names the copy of the new archive that is kept.
+    /// </exception>
     /// <exception cref="OperationCanceledException">The save was cancelled.</exception>
     /// <exception cref="IOException">The archive or the temporary folder cannot be written.</exception>
     public ArchiveSaveResult Run(Action<ArchiveSaveProgress>? progress, CancellationToken cancellation)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        return ArchiveSaver.Save(_owner, _store, _baseListing, _edits, _generation, progress, cancellation);
+        return ArchiveSaver.Save(_owner, _store, _baseListing, _edits, _generation, ReplaceArchive, progress, cancellation);
     }
 
     /// <summary>Gives back the snapshot's reference to the archive. It is idempotent.</summary>
@@ -116,7 +122,7 @@ public sealed class ArchiveSaveResult : IDisposable
 {
     private readonly ArchiveDocument _owner;
     private readonly int _generation;
-    private readonly ArchiveSpillFolder _folder;
+    private readonly PrivateTempFolder _folder;
     private readonly string _path;
     private readonly ArchiveStamp _stamp;
     private ArchiveStore? _store;
@@ -126,7 +132,7 @@ public sealed class ArchiveSaveResult : IDisposable
         int generation,
         ArchiveStore store,
         ArchiveListing listing,
-        ArchiveSpillFolder folder,
+        PrivateTempFolder folder,
         string path,
         ArchiveStamp stamp)
     {
@@ -209,6 +215,7 @@ internal static class ArchiveSaver
         ArchiveListing baseListing,
         ArchiveEdits edits,
         int generation,
+        Action<string, Action<Stream>> replace,
         Action<ArchiveSaveProgress>? progress,
         CancellationToken cancellation)
     {
@@ -218,7 +225,7 @@ internal static class ArchiveSaver
         ArchiveEdits current = RefreshAdded(edits);
         ArchiveListing expected = ArchiveListing.Apply(baseListing, current);
         var drops = new ArchiveDrops(current.DroppedPaths(baseListing));
-        ArchiveSpillFolder folder = ArchiveSpillFolder.Create(store.SpillParent);
+        PrivateTempFolder folder = ArchiveSpillFolder.Create(store.SpillParent);
         ArchiveStore? verified = null;
         try
         {
@@ -236,11 +243,21 @@ internal static class ArchiveSaver
 
             // A cancel that came during the check, after its last read, still changes nothing.
             cancellation.ThrowIfCancellationRequested();
-            AtomicFile.WriteExact(store.FilePath, stream =>
+            ArchiveStamp? before = ArchiveStore.StampOf(store.FilePath);
+            try
             {
-                using var source = new FileStream(written, FileMode.Open, FileAccess.Read, FileShare.Read);
-                source.CopyTo(stream);
-            });
+                replace(store.FilePath, stream =>
+                {
+                    using var source = new FileStream(written, FileMode.Open, FileAccess.Read, FileShare.Read);
+                    source.CopyTo(stream);
+                });
+            }
+            catch (Exception ex) when (!IsAsBefore(store.FilePath, before))
+            {
+                // A replacement in place failed part way, so the new archive is now the only good copy.
+                throw KeepNewArchive(store, folder, written, ex);
+            }
+
             ArchiveStamp stamp = ArchiveStore.StampOf(store.FilePath)
                 ?? throw new IOException($"'{store.FileName}' is not there after it was saved.");
             return new ArchiveSaveResult(owner, generation, verified, saved, folder, store.FilePath, stamp);
@@ -251,6 +268,42 @@ internal static class ArchiveSaver
             folder.Dispose();
             throw;
         }
+    }
+
+    /// <summary>Whether the archive's file is still what it was. A file whose state cannot be read counts as changed.</summary>
+    private static bool IsAsBefore(string path, ArchiveStamp? before)
+    {
+        try
+        {
+            return ArchiveStore.StampOf(path) == before;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Keeps the new archive for the user after the old one was damaged: it is moved, under the archive's name, into a folder of its own
+    /// that nothing removes. When it cannot be moved, its temporary folder stays. Returns the error that says where it is.
+    /// </summary>
+    private static ArchiveException KeepNewArchive(ArchiveStore store, PrivateTempFolder folder, string written, Exception cause)
+    {
+        string kept;
+        try
+        {
+            kept = Path.Join(ArchiveSpillFolder.CreateKept(store.SpillParent), store.FileName);
+            File.Move(written, kept);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            folder.Keep();
+            kept = written;
+        }
+
+        return new ArchiveException(
+            $"'{store.FileName}' could not be written, and the archive on disk is damaged: {cause.Message} The new archive is complete, and is kept at '{kept}'.",
+            cause);
     }
 
     /// <summary>

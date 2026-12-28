@@ -12,6 +12,10 @@ namespace Shared.Core;
 /// pinned folders even when no recent file is under them. A pinned path that is not in <see cref="Files"/> is taken as a folder by the tree, so a
 /// pin is made for a file of the list or for a folder. <see cref="Remove"/> also unpins the path.
 /// </para>
+/// <para>
+/// <b>Other instances.</b> <see cref="TrySave"/> reads the store again and applies to it only what this instance changed, so that what
+/// another instance saved in the meantime is kept.
+/// </para>
 /// </remarks>
 public sealed class RecentFiles
 {
@@ -23,6 +27,9 @@ public sealed class RecentFiles
 
     private readonly List<string> _files;
     private readonly HashSet<string> _pinned;
+
+    // The changes made since the list was loaded or last saved, in order. A save applies them to what the store then holds.
+    private readonly List<Action<RecentFiles>> _changes = [];
 
     private RecentFiles(string storePath, List<string> files, HashSet<string> pinned)
     {
@@ -123,6 +130,7 @@ public sealed class RecentFiles
 
         string fullPath = Path.GetFullPath(path);
         StringComparer comparer = PathComparison.Comparer;
+        _changes.Add(list => list.Add(fullPath));
         _files.RemoveAll(entry => comparer.Equals(entry, fullPath));
         _files.Insert(0, fullPath);
         TrimToLimit();
@@ -138,6 +146,7 @@ public sealed class RecentFiles
 
         string fullPath = Path.GetFullPath(path);
         StringComparer comparer = PathComparison.Comparer;
+        _changes.Add(list => list.Remove(fullPath));
         _pinned.Remove(PinKey(path));
         return _files.RemoveAll(entry => comparer.Equals(entry, fullPath)) > 0;
     }
@@ -151,6 +160,7 @@ public sealed class RecentFiles
         ArgumentException.ThrowIfNullOrEmpty(path);
 
         string folder = PinKey(path);
+        _changes.Add(list => list.RemoveUnder(folder));
         int removedFiles = _files.RemoveAll(entry => IsUnder(entry, folder));
         int removedPins = _pinned.RemoveWhere(pin => IsUnder(pin, folder));
         return removedFiles + removedPins > 0;
@@ -168,6 +178,7 @@ public sealed class RecentFiles
 
         string from = PinKey(oldPath);
         string to = PinKey(newPath);
+        _changes.Add(list => list.Replace(from, to));
         if (!_files.Any(entry => IsUnder(entry, from)) && !_pinned.Any(pin => IsUnder(pin, from)))
         {
             return false;
@@ -208,7 +219,9 @@ public sealed class RecentFiles
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
 
-        return _pinned.Add(PinKey(path));
+        string key = PinKey(path);
+        _changes.Add(list => list.Pin(key));
+        return _pinned.Add(key);
     }
 
     /// <summary>
@@ -218,7 +231,9 @@ public sealed class RecentFiles
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
 
-        return _pinned.Remove(PinKey(path));
+        string key = PinKey(path);
+        _changes.Add(list => list.Unpin(key));
+        return _pinned.Remove(key);
     }
 
     /// <summary>Whether <paramref name="path"/> is pinned.</summary>
@@ -230,7 +245,8 @@ public sealed class RecentFiles
     }
 
     /// <summary>
-    /// Saves the list as indented UTF-8 JSON (no BOM, trailing newline), replacing the store atomically.
+    /// Reads the store again, applies the changes made since the last load or save to it, and saves the result, which this instance then
+    /// holds. A store that is missing or cannot be read is written from this instance's list. The list is saved as indented UTF-8 JSON (no BOM, trailing newline), replacing the store atomically.
     /// Creates the parent directory if needed. An existing store keeps its Unix permissions, and a store path that is a symbolic
     /// link keeps the link and updates its target. A dangling link is not saved.
     /// </summary>
@@ -239,10 +255,28 @@ public sealed class RecentFiles
     {
         try
         {
-            var data = new RecentFilesData { Files = new List<string?>(_files), Pinned = new List<string?>(_pinned) };
+            RecentFiles merged = this;
+            if (ReadData(StorePath) is not null)
+            {
+                merged = Load(StorePath);
+                foreach (Action<RecentFiles> change in _changes)
+                {
+                    change(merged);
+                }
+            }
+
+            var data = new RecentFilesData { Files = new List<string?>(merged._files), Pinned = new List<string?>(merged._pinned) };
             byte[] json = JsonSerializer.SerializeToUtf8Bytes(data, RecentFilesJsonContext.Default.RecentFilesData);
             AtomicFile.Write(StorePath, json);
+            if (!ReferenceEquals(merged, this))
+            {
+                _files.Clear();
+                _files.AddRange(merged._files);
+                _pinned.Clear();
+                _pinned.UnionWith(merged._pinned);
+            }
 
+            _changes.Clear();
             return true;
         }
         catch (IOException)

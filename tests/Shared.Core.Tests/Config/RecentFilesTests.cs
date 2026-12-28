@@ -499,4 +499,67 @@ public class RecentFilesTests
     }
 
     private static string Quote(string value) => JsonSerializer.Serialize(value);
+
+    [Fact]
+    public void TrySave_KeepsWhatAnotherInstanceSavedAndHoldsTheMergedList()
+    {
+        using var dir = new TempDir();
+        string store = dir.File("recent.json");
+        string one = dir.File("one"), two = dir.File("two"), three = dir.File("three"), four = dir.File("four");
+        RecentFiles start = RecentFiles.Load(store);
+        start.Add(two);
+        start.Add(one);
+        start.Pin(two);
+        Assert.True(start.TrySave());
+
+        RecentFiles first = RecentFiles.Load(store);
+        RecentFiles second = RecentFiles.Load(store);
+        first.Add(three);
+        first.Pin(three);
+        Assert.True(first.TrySave());
+        second.Remove(one);
+        second.Unpin(two);
+        second.Add(four);
+        Assert.True(second.TrySave());
+
+        Assert.Equal([four, three, two], second.Files);
+        Assert.Equal([three], second.Pinned);
+        RecentFiles stored = RecentFiles.Load(store);
+        Assert.Equal([four, three, two], stored.Files);
+        Assert.Equal([three], stored.Pinned);
+    }
+
+    [Fact]
+    public void TrySave_DoesNotRepeatAnAlreadySavedChange()
+    {
+        using var dir = new TempDir();
+        string store = dir.File("recent.json");
+        RecentFiles first = RecentFiles.Load(store);
+        first.Add(dir.File("one"));
+        Assert.True(first.TrySave());
+        RecentFiles second = RecentFiles.Load(store);
+        second.Remove(dir.File("one"));
+        Assert.True(second.TrySave());
+
+        first.Add(dir.File("two"));
+        Assert.True(first.TrySave());
+
+        Assert.Equal([dir.File("two")], RecentFiles.Load(store).Files);
+    }
+
+    [Fact]
+    public void TrySave_OverAStoreThatCannotBeParsed_WritesItsOwnList()
+    {
+        using var dir = new TempDir();
+        string store = dir.File("recent.json");
+        RecentFiles first = RecentFiles.Load(store);
+        first.Add(dir.File("one"));
+        Assert.True(first.TrySave());
+        File.WriteAllText(store, "not json");
+
+        first.Add(dir.File("two"));
+        Assert.True(first.TrySave());
+
+        Assert.Equal([dir.File("two"), dir.File("one")], RecentFiles.Load(store).Files);
+    }
 }

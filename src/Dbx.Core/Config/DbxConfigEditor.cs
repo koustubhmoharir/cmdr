@@ -34,6 +34,9 @@ public sealed class DbxConfigEditor
 
     private readonly string _path;
 
+    /// <summary>Makes the file's folder, owned by the user also when run with sudo. A test replaces it.</summary>
+    internal Action<string> CreateFolder { get; set; } = UnixOwnership.CreateDirectory;
+
     /// <summary>
     /// Creates an editor for the configuration file at the path. The path is not read until an edit is made.
     /// </summary>
@@ -538,7 +541,7 @@ public sealed class DbxConfigEditor
             string? folder = Path.GetDirectoryName(_path);
             if (!string.IsNullOrEmpty(folder))
             {
-                Directory.CreateDirectory(folder);
+                CreateFolder(folder);
             }
 
             AtomicFile.WriteExact(_path, bytes);

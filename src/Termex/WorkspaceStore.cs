@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Data.Sqlite;
+using Microsoft.Win32.SafeHandles;
 using Shared.Core;
 
 namespace Termex;
@@ -23,8 +24,15 @@ internal sealed class WorkspaceStore : IDisposable
     private WorkspaceStore(SqliteConnection connection, FileStream fileLock, string lockPath, string key)
         => (_connection, _lock, _lockPath, _key) = (connection, fileLock, lockPath, key);
 
-    internal static WorkspaceStore Open(string? directory, string? dataFolder = null)
+    /// <summary>Opens the workspace of a folder, or the default one.</summary>
+    /// <param name="directory">The workspace's folder, or null for the default workspace.</param>
+    /// <param name="dataFolder">The folder of the database and the locks, or null for the user's own.</param>
+    /// <param name="giveAway">
+    /// Gives a new file to the user who ran sudo, or null for <see cref="UnixOwnership.GiveNewFileAway"/>. A test replaces it.
+    /// </param>
+    internal static WorkspaceStore Open(string? directory, string? dataFolder = null, Action<SafeFileHandle, string>? giveAway = null)
     {
+        giveAway ??= UnixOwnership.GiveNewFileAway;
         FileStream? fileLock = null;
         SqliteConnection? connection = null;
         string? lockPath = null;
@@ -49,9 +57,13 @@ internal sealed class WorkspaceStore : IDisposable
                 if (!HeldLocks.Add(lockPath)) throw new IOException("This workspace is already open.");
                 registered = true;
             }
+            bool newLock = !File.Exists(lockPath);
             try { fileLock = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
             catch (IOException ex) { throw new IOException($"Workspace {directory ?? "(default)"} is already in use or its lock cannot be opened.", ex); }
-            connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = Path.Combine(dataFolder, "workspaces.db"), DefaultTimeout = 5, Pooling = false }.ToString());
+            if (newLock) giveAway(fileLock.SafeFileHandle, locks);
+            string database = Path.Combine(dataFolder, "workspaces.db");
+            CreateDatabaseFile(database, dataFolder, giveAway);
+            connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = database, DefaultTimeout = 5, Pooling = false }.ToString());
             connection.Open();
             using (var transaction = connection.BeginTransaction())
             using (var cmd = connection.CreateCommand())
@@ -84,6 +96,28 @@ internal sealed class WorkspaceStore : IDisposable
             fileLock?.Dispose();
             if (registered) lock (LockGate) HeldLocks.Remove(lockPath!);
             throw new IOException($"Unable to open workspace storage: {ex.Message}", ex);
+        }
+    }
+
+    // Makes the empty database before SQLite does, so that a new one belongs to the user who ran sudo. SQLite takes an empty file as a
+    // new database, and as root gives its journal files the database's owner itself.
+    private static void CreateDatabaseFile(string database, string folder, Action<SafeFileHandle, string> giveAway)
+    {
+        if (!OperatingSystem.IsLinux() || File.Exists(database)) return;
+        try
+        {
+            using var file = new FileStream(database, new FileStreamOptions
+            {
+                Mode = FileMode.CreateNew,
+                Access = FileAccess.Write,
+                // The mode SQLite creates a database with.
+                UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead,
+            });
+            giveAway(file.SafeFileHandle, folder);
+        }
+        catch (IOException) when (File.Exists(database))
+        {
+            // Another workspace made it in the meantime.
         }
     }
 

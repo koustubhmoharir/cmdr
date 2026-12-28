@@ -261,4 +261,26 @@ public class ArchiveSpillTests
         content.CopyTo(copy);
         return System.Text.Encoding.UTF8.GetString(copy.ToArray());
     }
+
+    [Fact]
+    public void StaleCheck_ALockThatCannotBeOpenedForWriting_LeavesTheFolder()
+    {
+        // The lock is opened for writing, which some network file systems need for an exclusive lock. A read-only lock shows it.
+        if (!OperatingSystem.IsLinux() || UnixOwnership.IsRoot)
+        {
+            return;
+        }
+
+        using var work = new Work();
+        string folder = work.At("spill/termex-archive-0123abcd.tmp");
+        Directory.CreateDirectory(folder);
+        string lockPath = Path.Join(folder, "lock");
+        File.WriteAllText(lockPath, string.Empty);
+        File.SetLastWriteTimeUtc(lockPath, DateTime.UtcNow.AddHours(-2));
+        File.SetUnixFileMode(lockPath, UnixFileMode.UserRead);
+
+        ArchiveSpillFolder.Create(work.At("spill")).Dispose();
+
+        Assert.True(Directory.Exists(folder));
+    }
 }

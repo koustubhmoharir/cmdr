@@ -148,6 +148,11 @@ internal static class ArchiveOpener
     internal static ArchiveFormat Detect(string path)
     {
         string name = Path.GetFileName(path);
+        if (SpecialFile.IsKnownNotRegular(path))
+        {
+            throw new ArchiveException(SpecialFile.Refusal(path));
+        }
+
         if (SplitPart.IsMatch(name))
         {
             throw new ArchiveException($"'{name}' is one part of a split archive, which termex does not extract.");

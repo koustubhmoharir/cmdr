@@ -125,4 +125,31 @@ public sealed class WorkspaceStoreTests : IDisposable
     }
 
     public void Dispose() => Directory.Delete(_root, true);
+
+    [Fact]
+    public void NewFilesAreGivenToTheUserBeforeSqliteOpensTheDatabase()
+    {
+        // Giving a file away does nothing without root, so what is given is recorded.
+        if (!OperatingSystem.IsLinux()) return;
+        var given = new List<(string Name, long Length, string Folder)>();
+        void Give(Microsoft.Win32.SafeHandles.SafeFileHandle handle, string folder)
+        {
+            string name = new FileInfo($"/proc/self/fd/{handle.DangerousGetHandle()}").LinkTarget!;
+            given.Add((Path.GetFileName(name), new FileInfo(name).Length, folder));
+        }
+
+        using (var store = WorkspaceStore.Open(DirectoryPath, Data, Give))
+        {
+            store.Save(Session(Tab("a")));
+        }
+
+        Assert.Equal(2, given.Count);
+        Assert.EndsWith(".lock", given[0].Name);
+        Assert.Equal(Path.Combine(Data, "workspace-locks"), given[0].Folder);
+        Assert.Equal(("workspaces.db", 0L, Data), given[1]);
+        given.Clear();
+        using var again = WorkspaceStore.Open(DirectoryPath, Data, Give);
+        Assert.Empty(given);
+        Assert.Equal("a", Assert.Single(again.Load()!.Tabs).Id);
+    }
 }

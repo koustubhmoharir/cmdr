@@ -55,6 +55,9 @@ public sealed class LayoutStore
     private readonly string _storePath;
     private readonly List<Entry> _entries;
 
+    // The entries remembered since the last save that worked, oldest first.
+    private readonly List<Entry> _unsaved = [];
+
     private LayoutStore(string storePath, List<Entry> entries)
     {
         _storePath = storePath;
@@ -119,7 +122,8 @@ public sealed class LayoutStore
 
     /// <summary>
     /// Remembers the layout of a file as the most recent entry (replacing any earlier entry for it), keeps the
-    /// <see cref="MaxEntries"/> most recent, and saves the store through <see cref="AtomicFile"/>. A failed save is not thrown:
+    /// <see cref="MaxEntries"/> most recent, and saves the store through <see cref="AtomicFile"/>. The store is read again first, so
+    /// that what another instance saved is kept; one that is missing or cannot be read is written from memory. A failed save is not thrown:
     /// <see cref="LastError"/> says why. The layout is remembered in memory either way.
     /// </summary>
     /// <param name="fullPath">The file's path, which is stored as its full path.</param>
@@ -129,13 +133,31 @@ public sealed class LayoutStore
         ArgumentException.ThrowIfNullOrEmpty(fullPath);
         ArgumentNullException.ThrowIfNull(layout);
 
-        string path = Path.GetFullPath(fullPath);
-        StringComparer comparer = PathComparison.Comparer;
-        _entries.RemoveAll(entry => comparer.Equals(entry.FullPath, path));
-        _entries.Insert(0, new Entry(path, layout));
-        if (_entries.Count > MaxEntries) _entries.RemoveRange(MaxEntries, _entries.Count - MaxEntries);
+        var remembered = new Entry(Path.GetFullPath(fullPath), layout);
+        _unsaved.Add(remembered);
+        if (ReadData(_storePath) is null)
+        {
+            Put(remembered);
+        }
+        else
+        {
+            List<Entry> stored = Load(_storePath)._entries;
+            _entries.Clear();
+            _entries.AddRange(stored);
+            foreach (Entry entry in _unsaved) Put(entry);
+        }
 
         LastError = Save();
+        if (LastError is null) _unsaved.Clear();
+    }
+
+    // Puts an entry at the front, in place of any earlier one for its file.
+    private void Put(Entry added)
+    {
+        StringComparer comparer = PathComparison.Comparer;
+        _entries.RemoveAll(entry => comparer.Equals(entry.FullPath, added.FullPath));
+        _entries.Insert(0, added);
+        if (_entries.Count > MaxEntries) _entries.RemoveRange(MaxEntries, _entries.Count - MaxEntries);
     }
 
     // Returns null when the save failed, with the reason in the message.

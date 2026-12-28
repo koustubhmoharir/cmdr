@@ -471,6 +471,8 @@ file with the name of an existing one replaces it; a file never replaces a folde
 its reason.
 
 **Saving** writes a new archive, checks it, and then puts it in the place of the old one, so a failed or cancelled save leaves the old one.
+In a folder that cannot be written the archive is written in place. If that fails part way, the archive is damaged; the error says so
+and gives the path of the complete new archive, which is kept in a temporary folder of its own.
 Entries that did not change are not compressed again, except in a tar.gz, which is one compressed stream. Undo ends at a save.
 When another program changed the archive meanwhile, termex reads it again, keeps your changes and asks you to check them and save again.
 

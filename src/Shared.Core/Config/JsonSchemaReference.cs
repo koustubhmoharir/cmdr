@@ -14,12 +14,18 @@ public static class JsonSchemaReference
     private const string Member = "$schema";
 
     /// <summary>
-    /// The value of the top-level <c>$schema</c> member, or null when the file cannot be read, is malformed before the member, or has no
+    /// The value of the top-level <c>$schema</c> member, or null when the file cannot be read or is not a regular file, is malformed before the member, or has no
     /// such member in the bytes that are read. Comments are skipped and trailing commas are allowed. A cut-off file is not an error. A UTF-8
     /// byte order mark is skipped. A UTF-16 file gives null. Only a string member of the root object counts; nested members are skipped.
     /// </summary>
     public static string? Read(string path)
     {
+        // Opening a FIFO would block, so only a regular file is read.
+        if (SpecialFile.IsKnownNotRegular(path))
+        {
+            return null;
+        }
+
         byte[] buffer = new byte[MaxBytes];
         int length;
         try

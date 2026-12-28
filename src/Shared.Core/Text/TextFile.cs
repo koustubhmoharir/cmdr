@@ -313,6 +313,12 @@ public sealed class TextFile
 
     private static byte[] ReadBytes(string full, int? maxBytes)
     {
+        // A folder is left to the open, which reports it as such.
+        if (SpecialFile.IsKnownNotRegular(full) && !Directory.Exists(full))
+        {
+            throw new TextFileException(SpecialFile.Refusal(full)) { Path = full };
+        }
+
         try
         {
             if (maxBytes is null) return File.ReadAllBytes(full);

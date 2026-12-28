@@ -100,7 +100,7 @@ public sealed partial class CsvDocument
                 token.ThrowIfCancellationRequested();
                 T value;
                 using (Stream input = intermediate is null ? state.Source.OpenRead() : new FileStream(intermediate, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-                using (var target = new FileStream(output, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                using (var target = TempFolder.CreateFile(output))
                 {
                     value = transform(input, target, layout, start);
                 }
@@ -228,7 +228,7 @@ public sealed partial class CsvDocument
         using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         using Stream baseStream = state.Source.OpenRead();
         using var baseRecords = new BaseReader(state.Source, layout.Format, state.Index);
-        using var destination = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        using var destination = TempFolder.CreateFile(target);
         using var hashing = new HashingStream(destination, hash, cancellation);
         DocumentWriter.Write(baseStream, hashing, layout, state.Start, capture, baseRows, baseRecords.Record);
         hashing.Flush();

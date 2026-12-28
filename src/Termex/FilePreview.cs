@@ -302,11 +302,10 @@ internal static class PreviewText
     };
 
     /// <summary>
-    /// Whether a path names a regular file. On Linux the file's identity is read without a stat that could block on a FIFO, as Logvu does; a
-    /// file with no identity is not regular then. Elsewhere the file must exist.
+    /// Whether a path names a regular file: it exists, and is not known to be a FIFO, socket or device (see <see cref="SpecialFile"/>).
     /// </summary>
     /// <param name="path">The full path.</param>
-    internal static bool IsRegularFile(string path) => OperatingSystem.IsLinux() ? FileIdentity.TryGet(path) is not null : File.Exists(path);
+    internal static bool IsRegularFile(string path) => File.Exists(path) && !SpecialFile.IsKnownNotRegular(path);
 
     /// <summary>
     /// Reads the part of a file that a preview shows, and decodes it as the text editor does. The file is checked to be regular before it is

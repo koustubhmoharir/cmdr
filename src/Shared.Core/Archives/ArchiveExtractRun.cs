@@ -137,7 +137,7 @@ internal sealed partial class ArchiveExtractRun
         }
 
         // The space is checked before the target is created, so that a refusal creates nothing.
-        if (contents.TotalSize > 0 && FreeSpace(_target) is { } free && contents.TotalSize > free)
+        if (contents.TotalSize > 0 && VolumeSpace.Free(_target) is { } free && contents.TotalSize > free)
         {
             Fail(_target, $"Cannot extract '{Path.GetFileName(_archive)}' because it needs {contents.TotalSize.ToString("N0", CultureInfo.InvariantCulture)} bytes, and only {free.ToString("N0", CultureInfo.InvariantCulture)} bytes are free in '{_target}'.");
             return false;
@@ -266,32 +266,6 @@ internal sealed partial class ArchiveExtractRun
     }
 
     private void Fail(string path, string message) => _errors.Add(new FileJobError(path, message));
-
-    /// <summary>The free space of the volume that the target is on, or the nearest folder above it that exists. Null when it is unknown.</summary>
-    private static long? FreeSpace(string target)
-    {
-        string? folder = target;
-        while (folder is not null && !Directory.Exists(folder))
-        {
-            folder = Path.GetDirectoryName(folder);
-        }
-
-        if (folder is null)
-        {
-            return null;
-        }
-
-        try
-        {
-            // NOT VERIFIED ON WINDOWS: a drive is asked by its root there, and by the folder itself on Unix.
-            string drive = OperatingSystem.IsWindows() ? Path.GetPathRoot(folder)! : folder;
-            return new DriveInfo(drive).AvailableFreeSpace;
-        }
-        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException)
-        {
-            return null;
-        }
-    }
 
     private static string FullPath(string path)
     {

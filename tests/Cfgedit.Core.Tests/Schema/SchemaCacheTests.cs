@@ -269,4 +269,22 @@ public sealed class SchemaCacheTests : IDisposable
 
         public override DateTimeOffset GetUtcNow() => Now;
     }
+
+    [Fact]
+    public void A_write_makes_its_folder_as_the_folders_of_the_user_are_made()
+    {
+        // UnixOwnership.CreateDirectory gives the folder to the user who ran sudo, which only root can show.
+        var made = new List<string>();
+        SchemaCache cache = Cache;
+        Assert.Equal((Action<string>)Shared.Core.UnixOwnership.CreateDirectory, cache.CreateFolder);
+        cache.CreateFolder = folder =>
+        {
+            made.Add(folder);
+            Directory.CreateDirectory(folder);
+        };
+
+        Assert.Null(cache.Write(SchemaUri, Body("{}"), null, null));
+
+        Assert.Equal([_folder], made);
+    }
 }

@@ -1,3 +1,6 @@
+using Csvedit.Core;
+using Csvedit.Core.Csv;
+using Csvedit.Core.Document;
 using ProductionFolder = Csvedit.Core.Document.TempFolder;
 
 namespace Csvedit.Core.Tests.Document;
@@ -33,7 +36,7 @@ public sealed class TempFolderTests
         using ProductionFolder folder = ProductionFolder.Create(root);
 
         Assert.Equal(root, Path.GetDirectoryName(folder.Path));
-        Assert.Equal(12, Path.GetFileName(folder.Path).Length);
+        Assert.Matches("^csvedit-[0-9a-f]{8}\\.tmp$", Path.GetFileName(folder.Path));
         Assert.True(File.Exists(Path.Combine(folder.Path, "lock")));
         Assert.Equal(folder.Path, Path.GetDirectoryName(folder.NewFilePath("snapshot")));
     }
@@ -43,9 +46,11 @@ public sealed class TempFolderTests
     {
         using var dir = new TempFolder();
         string root = dir.File("temp");
-        string stale = Path.Combine(root, "aaaaaaaaaaaa");
+        string stale = Path.Combine(root, "csvedit-aaaaaaaa.tmp");
         Directory.CreateDirectory(stale);
         File.WriteAllText(Path.Combine(stale, "lock"), string.Empty);
+        // A lock made a moment ago is not tried, since its maker may be about to take it.
+        File.SetLastWriteTimeUtc(Path.Combine(stale, "lock"), DateTime.UtcNow.AddMinutes(-2));
         File.WriteAllText(Path.Combine(stale, "generation.csv"), "x");
 
         ProductionFolder.CleanupStale(root);
@@ -58,11 +63,11 @@ public sealed class TempFolderTests
     {
         using var dir = new TempFolder();
         string root = dir.File("temp");
-        string stale = Path.Combine(root, "bbbbbbbbbbbb");
+        string stale = Path.Combine(root, "csvedit-bbbbbbbb.tmp");
         Directory.CreateDirectory(Path.Combine(stale, "inner"));
         File.WriteAllText(Path.Combine(stale, "snapshot.csv"), "x");
         // The folder's write time is set after its files are written (writing a file changes it).
-        Directory.SetLastWriteTimeUtc(stale, DateTime.UtcNow.AddMinutes(-11));
+        Directory.SetLastWriteTimeUtc(stale, DateTime.UtcNow.AddMinutes(-61));
 
         ProductionFolder.CleanupStale(root);
 
@@ -75,10 +80,10 @@ public sealed class TempFolderTests
         // A folder being created has no lock file for a moment: a recent one is left alone.
         using var dir = new TempFolder();
         string root = dir.File("temp");
-        string recent = Path.Combine(root, "cccccccccccc");
+        string recent = Path.Combine(root, "csvedit-cccccccc.tmp");
         Directory.CreateDirectory(recent);
         File.WriteAllText(Path.Combine(recent, "snapshot.csv"), "x");
-        Directory.SetLastWriteTimeUtc(recent, DateTime.UtcNow.AddMinutes(-9));
+        Directory.SetLastWriteTimeUtc(recent, DateTime.UtcNow.AddMinutes(-59));
 
         ProductionFolder.CleanupStale(root);
 
@@ -107,5 +112,64 @@ public sealed class TempFolderTests
         ProductionFolder.CleanupStale(dir.File("absent"));
 
         Assert.False(Directory.Exists(dir.File("absent")));
+    }
+
+    [Fact]
+    public void FolderAndFiles_AreForTheUserOnly()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var dir = new TempFolder();
+        using ProductionFolder folder = ProductionFolder.Create(dir.File("temp"));
+        string path = folder.NewFilePath("snapshot");
+
+        ProductionFolder.CreateFile(path).Dispose();
+
+        UnixFileMode file = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        Assert.Equal(file | UnixFileMode.UserExecute, File.GetUnixFileMode(folder.Path));
+        Assert.Equal(file, File.GetUnixFileMode(path));
+        Assert.Equal(file, File.GetUnixFileMode(Path.Combine(folder.Path, "lock")));
+    }
+
+    [Fact]
+    public void DocumentTempFiles_AreForTheUserOnlyInAFolderDirectlyInTheRoot()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        Assert.Equal(Path.GetTempPath(), new DocumentOptions().TempRoot);
+        using var dir = new TempFolder();
+        string root = dir.File("temp");
+        string path = dir.File("data.csv");
+        File.WriteAllText(path, "a,b\r\n1,2\r\n");
+        var queue = new PostQueue();
+        var layout = new CsvLayout(',', 0, true, CsvEncoding.Utf8, "\r\n", QuoteAll: false);
+        var options = new DocumentOptions { TempRoot = root, MemorySnapshotLimit = 1 };
+        using CsvDocument document = CsvDocument.Open(path, layout, queue.Post, options);
+        queue.WaitUntil(() => document.Index.Complete);
+        document.Edit(overlay => overlay.SetCells(0, 0, [["Z"]]));
+
+        queue.Await(document.ConsolidateAsync());
+        using FileStream formula = document.CreateFormulaTempFile();
+
+        string folder = Assert.Single(Directory.GetDirectories(root));
+        string[] files = Directory.GetFiles(folder);
+        Assert.True(files.Length >= 3);
+        UnixFileMode expected = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        Assert.All(files, file => Assert.Equal(expected, File.GetUnixFileMode(file)));
+        Assert.Equal(expected, File.GetUnixFileMode(formula.SafeFileHandle));
+    }
+
+    [Fact]
+    public void DefaultDiskBudget_AsksAboutTheTempFolderItself()
+    {
+        using var dir = new TempFolder();
+        var asked = new List<string>();
+
+        long budget = CsvDocument.DefaultDiskBudget(dir.Path, folder =>
+        {
+            asked.Add(folder);
+            return 3L << 30;
+        });
+
+        Assert.Equal([dir.Path], asked);
+        Assert.Equal(2L << 30, budget);
     }
 }

@@ -137,9 +137,11 @@ results of an older generation are dropped.
 - **Disk budget** (`DiskBudgetBytes`, default the smaller of 4 GB and the free space less 1 GB): past generations' temp
   files beyond it drop the oldest generations entirely (`LastNote`: undo shortened).
 - **Dirty** means the current generation is not based on the file as opened or saved, or its overlay is dirty.
-- **Temp files** live in a folder per document under the system temp folder (`csvedit/<random>/`), holding a `lock` file
-  open (`FileShare.None`) for the document's life. Closing deletes the folder; at the next open, folders whose lock file
-  can be opened (their owner is gone), or that have no lock file and are older than 10 minutes, are deleted.
+- **Temp files** live in a private folder per document directly in the system temp folder (`csvedit-<random>.tmp/`, mode
+  0700, files 0600), holding a `lock` file open (`FileShare.None`) for the document's life (`PrivateTempFolder` in
+  Shared.Core, which termex's archives use too). Closing deletes the folder; at the next open, folders whose lock file
+  can be opened (their owner is gone; a lock under a minute old is not tried), or that have no lock file and are older than
+  an hour, are deleted.
 
 ### Search source (M3e)
 

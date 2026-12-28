@@ -850,4 +850,23 @@ public sealed class DbxConfigEditorTests : IDisposable
         File.SetLastWriteTimeUtc(FilePath, old);
         return old;
     }
+
+    [Fact]
+    public void CreateIfMissing_makes_the_folder_as_the_folders_of_the_user_are_made()
+    {
+        // UnixOwnership.CreateDirectory gives the folder to the user who ran sudo, which only root can show.
+        string folder = Path.Combine(_folder, "made");
+        var made = new List<string>();
+        var editor = new DbxConfigEditor(Path.Combine(folder, "dbx.json"));
+        Assert.Equal((Action<string>)Shared.Core.UnixOwnership.CreateDirectory, editor.CreateFolder);
+        editor.CreateFolder = path =>
+        {
+            made.Add(path);
+            Directory.CreateDirectory(path);
+        };
+
+        editor.CreateIfMissing();
+
+        Assert.Equal([folder], made);
+    }
 }

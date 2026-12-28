@@ -129,6 +129,25 @@ public class LayoutStoreTests
         Assert.NotNull(store.Find(file));
     }
 
+    [Fact]
+    public void Remember_KeepsWhatAnotherInstanceSaved()
+    {
+        using var dir = new TempFolder();
+        string store = System.IO.Path.Combine(dir.Path, "layouts.json");
+        string one = System.IO.Path.Combine(dir.Path, "one.csv");
+        string two = System.IO.Path.Combine(dir.Path, "two.csv");
+        LayoutStore first = LayoutStore.Load(store);
+        LayoutStore second = LayoutStore.Load(store);
+
+        first.Remember(one, Stored(1));
+        second.Remember(two, Stored(2));
+
+        LayoutStore stored = LayoutStore.Load(store);
+        Assert.Equal(1, stored.Find(one)?.SkipLines);
+        Assert.Equal(2, stored.Find(two)?.SkipLines);
+        Assert.Equal(1, second.Find(one)?.SkipLines);
+    }
+
     private static StoredLayout Stored(int skip = 0) =>
         new(',', skip, true, 0, new Dictionary<int, int>());
 

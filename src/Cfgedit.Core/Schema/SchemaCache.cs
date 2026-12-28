@@ -36,6 +36,9 @@ public sealed class SchemaCache
     private readonly string _folder;
     private readonly TimeProvider _time;
 
+    /// <summary>Makes the cache's folder, owned by the user also when run with sudo. A test replaces it.</summary>
+    internal Action<string> CreateFolder { get; set; } = UnixOwnership.CreateDirectory;
+
     /// <summary>Creates the cache over a folder. The folder need not exist: a write creates it.</summary>
     /// <param name="folder">The folder of the entries.</param>
     /// <param name="time">The clock, for the fetch time of a write and the staleness of a read. Null is the system clock.</param>
@@ -157,7 +160,7 @@ public sealed class SchemaCache
         string stem = Path.Combine(_folder, StemOf(key));
         try
         {
-            Directory.CreateDirectory(_folder);
+            CreateFolder(_folder);
             AtomicFile.WriteExact(stem + ".body", body);
             var meta = new Meta(key.AbsoluteUri, fetched.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture), etag, lastModified, Convert.ToHexString(SHA256.HashData(body)));
             // The meta is JSON with camelCase names: uri, fetched, etag, lastModified, sha256.

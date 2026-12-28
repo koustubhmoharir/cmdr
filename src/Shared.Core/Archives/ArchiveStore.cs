@@ -1,7 +1,10 @@
 namespace Shared.Core;
 
-/// <summary>The length and the last write time of an archive's file, taken before the archive is read, so that a change on disk is seen.</summary>
-internal readonly record struct ArchiveStamp(long Length, DateTime LastWriteUtc);
+/// <summary>
+/// The length, the last write time and, on Linux, the <see cref="FileIdentity"/> of an archive's file, taken before the archive is read,
+/// so that a change on disk is seen. The identity finds another file of the same length and time that was moved into its place.
+/// </summary>
+internal readonly record struct ArchiveStamp(long Length, DateTime LastWriteUtc, string? Identity);
 
 /// <summary>
 /// One opened archive: its path, its format and a stamp of its file. A compressed tar is unpacked once to a plain tar in a temporary folder,
@@ -15,10 +18,10 @@ internal sealed class ArchiveStore
 {
     private readonly object _gate = new();
     private ArchiveStamp _stamp;
-    private ArchiveSpillFolder? _spill;
+    private PrivateTempFolder? _spill;
     private int _references = 1;
 
-    private ArchiveStore(string filePath, ArchiveFormat format, string workingPath, ArchiveStamp stamp, ArchiveSpillFolder? spill, string spillParent)
+    private ArchiveStore(string filePath, ArchiveFormat format, string workingPath, ArchiveStamp stamp, PrivateTempFolder? spill, string spillParent)
     {
         FilePath = filePath;
         Format = format;
@@ -70,7 +73,7 @@ internal sealed class ArchiveStore
             return new ArchiveStore(filePath, format, filePath, stamp, spill: null, parent);
         }
 
-        ArchiveSpillFolder spill = ArchiveSpillFolder.Create(parent);
+        PrivateTempFolder spill = ArchiveSpillFolder.Create(parent);
         try
         {
             string tar = System.IO.Path.Join(spill.Folder, "archive.tar");
@@ -100,7 +103,7 @@ internal sealed class ArchiveStore
     /// <summary>Gives back one reference. The last one removes the temporary folder.</summary>
     internal void Release()
     {
-        ArchiveSpillFolder? spill = null;
+        PrivateTempFolder? spill = null;
         lock (_gate)
         {
             if (_references == 0)
@@ -123,7 +126,7 @@ internal sealed class ArchiveStore
     internal bool ChangedOnDisk() => StampOf(FilePath) is not { } now || now != _stamp;
 
     /// <summary>
-    /// The length and last write time of the file that a path finally leads to, following a symbolic link. A link's own time is not the
+    /// The stamp of the file that a path finally leads to, following a symbolic link. A link's own time is not the
     /// time of its target, so the target is the one measured. Null when the file is not there, or a link leads nowhere.
     /// </summary>
     internal static ArchiveStamp? StampOf(string filePath)
@@ -142,7 +145,13 @@ internal sealed class ArchiveStore
 
         var file = target as FileInfo ?? info;
         file.Refresh();
-        return file.Exists ? new ArchiveStamp(file.Length, file.LastWriteTimeUtc) : null;
+        if (!file.Exists)
+        {
+            return null;
+        }
+
+        string? identity = OperatingSystem.IsLinux() ? FileIdentity.TryGet(file.FullName) : null;
+        return new ArchiveStamp(file.Length, file.LastWriteTimeUtc, identity);
     }
 
     /// <summary>

@@ -281,6 +281,8 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
         {
             string full = Path.GetFullPath(path);
             if (Directory.Exists(full)) { Error($"Cannot open a directory as a document: {full}"); return false; }
+            // Before an editor is chosen, since choosing one may read the file.
+            if (SpecialFile.IsKnownNotRegular(full)) { Error(SpecialFile.Refusal(full)); return false; }
             string key = File.Exists(full) ? PhysicalPath.ResolveExisting(full) : PhysicalPath.Resolve(full);
             string? identity = FileIdentity.TryGet(key);
             Tab? existing = _tabs.FirstOrDefault(t => t.Factory != null && (PathComparer.Equals(t.Key, key)

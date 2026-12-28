@@ -708,7 +708,7 @@ public sealed partial class CsvDocument : IDisposable
         var temp = new TempFileSource(target);
         try
         {
-            using (var destination = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            using (var destination = TempFolder.CreateFile(target))
             using (Stream stream = _current.Source.OpenRead())
             {
                 stream.CopyTo(destination);
@@ -738,8 +738,8 @@ public sealed partial class CsvDocument : IDisposable
     {
         lock (_tempLock)
         {
-            return new FileStream(Folder().NewFilePath("formula-", ".bin"), FileMode.CreateNew, FileAccess.ReadWrite,
-                FileShare.Delete, 4096, FileOptions.DeleteOnClose);
+            return TempFolder.CreateFile(Folder().NewFilePath("formula-", ".bin"), FileAccess.ReadWrite, FileShare.Delete,
+                FileOptions.DeleteOnClose);
         }
     }
 
@@ -897,21 +897,19 @@ public sealed partial class CsvDocument : IDisposable
         return generation;
     }
 
-    /// <summary>The free space of the temp root's drive, less 1 GB, at most 4 GB and at least 0; 0 when the drive cannot be read.</summary>
-    private static long DefaultDiskBudget(string tempRoot)
+    /// <summary>
+    /// The free space of the volume that the temp root is on, less 1 GB, at most 4 GB and at least 0; 0 when it cannot be read. The folder
+    /// itself is asked about, since it may be on another volume than the root of its path.
+    /// </summary>
+    /// <param name="tempRoot">The folder of the temp files.</param>
+    /// <param name="freeSpace">The free space for a folder, or null for <see cref="VolumeSpace.Free"/>. A test replaces it.</param>
+    internal static long DefaultDiskBudget(string tempRoot, Func<string, long?>? freeSpace = null)
     {
         const long gigabyte = 1024L * 1024 * 1024;
-        try
-        {
-            string root = System.IO.Path.GetPathRoot(System.IO.Path.GetFullPath(tempRoot)) ?? throw new IOException("No drive.");
-            long free = new DriveInfo(root).AvailableFreeSpace - gigabyte;
-            return Math.Max(0, Math.Min(4 * gigabyte, free));
-        }
-        catch (Exception exception) when (exception is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException)
-        {
-            // The drive is unknown: no undo history is kept on disk.
-            return 0;
-        }
+
+        // An unknown volume: no undo history is kept on disk.
+        long free = (freeSpace ?? VolumeSpace.Free)(System.IO.Path.GetFullPath(tempRoot)) ?? 0;
+        return Math.Max(0, Math.Min(4 * gigabyte, free - gigabyte));
     }
 
     private static void CheckOptions(DocumentOptions options)
