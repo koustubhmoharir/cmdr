@@ -2,11 +2,13 @@ using System.Text;
 using System.Text.Json;
 using Shared.Core;
 using Shared.Tui;
+using Terminal.Gui.Drawing;
 using Terminal.Gui.Editor;
 using Terminal.Gui.Editor.Document;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
 using Terminal.Gui.Views;
+using Attribute = Terminal.Gui.Drawing.Attribute;
 
 namespace Termex;
 
@@ -319,6 +321,7 @@ internal sealed class TextEditorView : View
     private readonly IEditorHost _host;
     private readonly TextDisplayOptions _display;
     private readonly string _path;
+    private readonly bool _readOnly;
     private readonly MessageLine _message;
     private string _encoding = string.Empty;
     private string _newline = string.Empty;
@@ -328,11 +331,13 @@ internal sealed class TextEditorView : View
     /// <param name="path">The path of the file, which chooses its syntax highlighting.</param>
     /// <param name="text">The text of the file, with its format.</param>
     /// <param name="display">The choices of the run, such as the line numbers, which the view applies when it is made.</param>
-    internal TextEditorView(IEditorHost host, string path, SourceText text, TextDisplayOptions display)
+    /// <param name="readOnly">Whether the text is only read: the edits are refused and the keys, menus and hints that make them are left out.</param>
+    internal TextEditorView(IEditorHost host, string path, SourceText text, TextDisplayOptions display, bool readOnly = false)
     {
         _host = host;
         _display = display;
         _path = path;
+        _readOnly = readOnly;
         CanFocus = true;
         Area = new DocumentArea(() => UserInput?.Invoke())
         {
@@ -364,6 +369,45 @@ internal sealed class TextEditorView : View
         Load(text);
         Area.Document!.TextChanged += (_, _) => UpdatePosition();
         Area.CaretChanged += (_, _) => UpdatePosition();
+        if (readOnly) MakeReadOnly();
+    }
+
+    /// <summary>The words the read-only view shows on its message line, in the warning colour.</summary>
+    internal const string ReadOnlyText = "Read-only";
+
+    // The keys that undo and redo, which a read-only view does not bind: the text area's own, and the alternative of Ctrl+Z.
+    private static readonly Key[] UndoKeys = [Key.Z.WithCtrl, Key.Y.WithCtrl, Key.Z.WithCtrl.WithShift, new Key('/').WithCtrl];
+
+    // A read-only view refuses the edits in the text area, and leaves the commands that make them out of its keys, its context menu, its hints and its
+    // palette. The message line shows that the text is read-only, in the warning colour, over its empty left part.
+    private void MakeReadOnly()
+    {
+        Area.ReadOnly = true;
+        foreach (Key key in UndoKeys) Area.KeyBindings.Remove(key);
+        if (Area.ContextMenu?.Root is { } menu)
+        {
+            foreach (View item in menu.GetSubViews(includePadding: true).ToArray())
+            {
+                if (item is MenuItem { Command: Command.Cut or Command.Paste or Command.DeleteAll or Command.Undo or Command.Redo }) menu.Remove(item);
+            }
+        }
+
+        _hints.Show(TextEditorHints.ReadOnly, TextEditorHints.Right);
+        var note = new ReadOnlyNote { X = 0, Y = Pos.AnchorEnd(ClosedRows), Width = TextWidth.Columns(ReadOnlyText), Height = 1 };
+        Add(note);
+    }
+
+    // The words of the read-only mark, in the warning colour, on the band of the message line.
+    private sealed class ReadOnlyNote : View
+    {
+        protected override bool OnDrawingContent(DrawContext? context)
+        {
+            // The text starts at the note's own first cell, so that it is drawn where the note is, not where the last drawing left the cursor.
+            Move(0, 0);
+            SetAttribute(new Attribute(PickerColors.Match(BarColors.Background), BarColors.Background, TextStyle.None));
+            AddStr(ReadOnlyText);
+            return true;
+        }
     }
 
     /// <summary>The text area, which holds the text of the file.</summary>
@@ -566,7 +610,7 @@ internal sealed class TextEditorView : View
             return true;
         }
 
-        if (key == ReplaceKey)
+        if (key == ReplaceKey && !_readOnly)
         {
             Replace();
             return true;
@@ -603,7 +647,7 @@ internal sealed class TextEditorView : View
     /// Ctrl+F1: shows the command palette over the editor. While the search field has the focus, the focus first goes to the text, so that the
     /// chosen key does not type into the field, and cancelling gives the focus back to the field (see <see cref="CommandPalette"/>).
     /// </summary>
-    private void ShowPalette() => CommandPalette.Show(_host.App, _find.Bar, () => Area.SetFocus(), () => Code?.Commands ?? TextEditorHints.Commands);
+    private void ShowPalette() => CommandPalette.Show(_host.App, _find.Bar, () => Area.SetFocus(), () => Code?.Commands ?? (_readOnly ? TextEditorHints.ReadOnlyCommands : TextEditorHints.Commands));
 
     /// <summary>
     /// Replaces the matches of the search: the next one, or all of them, after the search, the choice and the replacement text are given. The

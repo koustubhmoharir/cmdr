@@ -18,7 +18,9 @@ public sealed partial class FileListView
     public void SearchContent(ContentQuery query)
     {
         ArgumentNullException.ThrowIfNull(query);
-        if (_disposed)
+
+        // A source is not on the disk, which the content search reads, so the find in files is not offered for it.
+        if (_disposed || _source is not null)
         {
             return;
         }

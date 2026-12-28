@@ -157,16 +157,16 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
         _jobs.Changed += JobChanged;
         _jobStatus.Clicked += JobStatusClicked;
         // The job's questions and report are shown in the browser that started the job, which is the shown one when they are asked (see ShowPending).
-        BatchPrompt = (batch, answered) => ConflictPrompts.Ask(app, JobBrowser, batch, _formats.Modified, answered);
-        ConflictPrompt = (conflict, answered) => ConflictDialog.Ask(app, _browser, conflict, _formats.Modified, answered);
-        SetAsidePrompt = (items, answered) => Confirm.Choose(app, _browser, "Delete", SetAsideQuestion(items), ["Delete _permanently", items.Count == 1 ? "_Leave it" : "_Leave them"], choice =>
+        BatchPrompt = (batch, answered) => ConflictPrompts.Ask(app, (View?)_jobArchive?.ArchiveView ?? JobBrowser, batch, _formats.Modified, answered);
+        ConflictPrompt = (conflict, answered) => ConflictDialog.Ask(app, JobView, conflict, _formats.Modified, answered);
+        SetAsidePrompt = (items, answered) => Confirm.Choose(app, JobView, "Delete", SetAsideQuestion(items), ["Delete _permanently", items.Count == 1 ? "_Leave it" : "_Leave them"], choice =>
             answered(choice switch
             {
                 0 => true,
                 1 => false,
                 _ => null,
             }));
-        ProblemsPrompt = (title, errors, closed) => ProblemsDialog.Show(app, _browser, title, errors, closed);
+        ProblemsPrompt = (title, errors, closed) => ProblemsDialog.Show(app, JobView, title, errors, closed);
         StopPrompt = (title, message, choices) => Confirm.Choose(app, title, message, choices);
         FindPrompt = (title, message, choices) => Confirm.Choose(app, title, message, choices);
         EditorPrompt = ChooseEditor;
@@ -300,6 +300,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
             FileCreation creation = !create ? FileCreation.None : newFile ? FileCreation.Confirmed : FileCreation.Ask;
             IEditorSession? session = factory.Open(this, full, creation);
             if (session == null) return false;
+            if (session is ArchiveSession archive) ConnectArchive(archive);
             var tab = new Tab(session, factory, key);
             _tabs.Add(tab);
             session.Changed += Refresh;
@@ -422,6 +423,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
             string label = tab.Session switch
             {
                 ReferenceSession refs => refs.Label,
+                ReadOnlyTextSession text => text.TabLabel,
                 ToolSession tool => tool.Path,
                 _ => labels[nextLabel++]
             };
@@ -654,6 +656,9 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
                 _tabs.Remove(t);
                 t.Session.Dispose();
             }
+
+            // A job that an archive tab started goes to the browser from now on, as the questions of a job do when its browser is closed.
+            if (_jobArchive is { } closedArchive && targets.Any(t => ReferenceEquals(t.Session, closedArchive))) _jobArchive = null;
             if (!quit)
             {
                 // The focus cannot go back to a view of a closed browser.
@@ -1311,14 +1316,14 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
             _deferredQuestion = null;
             _deferredBatch = null;
             _deferredSetAside = null;
-            ShowBrowser(JobBrowser);
+            ShowJobTab();
             ShowPending();
             return;
         }
 
         if (_jobs.Kind is not { } kind) return;
         var rows = new List<PaletteCommand>();
-        if (_jobs.CurrentPath is { } path) rows.Add(new PaletteCommand(path, () => ShowBrowser(JobBrowser)) { Cut = FilePaths.CutMiddle });
+        if (_jobs.CurrentPath is { } path) rows.Add(new PaletteCommand(path, ShowJobTab) { Cut = FilePaths.CutMiddle });
         rows.Add(new PaletteCommand(CancelJobText(kind), _jobs.Cancel));
         CommandPalette.ShowContext(App, new System.Drawing.Rectangle(_jobStatus.ViewportToScreen(new System.Drawing.Point(0, 0)), new System.Drawing.Size(_jobStatusWidth, 1)), rows);
     }
@@ -1332,8 +1337,8 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
     // asked again here.
     private void ShowPending()
     {
-        if (_disposed || _quitting || !_browserShown || _browser != JobBrowser) return;
-        if (_closing || App.TopRunnableView != this || App.Popovers?.GetActivePopover() is { Visible: true } || DialogScope.Of(_browser)?.HasOpenDialog == true)
+        if (_disposed || _quitting || !JobShown) return;
+        if (_closing || App.TopRunnableView != this || App.Popovers?.GetActivePopover() is { Visible: true } || DialogScope.Of(JobView)?.HasOpenDialog == true)
         {
             // A dialog is on top, a dialog is open over the browser tab, or a close is being decided, so the question or the report waits for it to end. The
             // status does not change then, so the check is made again from a timer, and only while something waits.
@@ -1464,6 +1469,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(result);
         if (request.Kind == FileJobKind.Trash) return TrashSummary(result);
+        if (request.Extract?.Selection is not null) return CopyOutSummary(request, result);
         if (request.Kind == FileJobKind.Extract) return ExtractSummary(request, result);
         // A cancelled merge can have transferred children without completing a top-level entry.
         if (result.Cancelled && result.Created.Count > result.Done + result.Skipped)
@@ -1492,6 +1498,15 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
 
         string done = result.Done == 0 ? $"Nothing was {past.Lower}" : $"{Items(result.Done)} {(result.Done == 1 ? "was" : "were")} {past.Lower}";
         return $"{FileJobRunner.Verb(request.Kind)} cancelled. {done}{skipped}.";
+    }
+
+    // A copy out of an archive: the count, the archive's name, and the destination, as a copy says it. A cancel says how many were copied.
+    private static string CopyOutSummary(FileJobRequest request, FileJobResult result)
+    {
+        string name = Path.GetFileName(request.Sources[0]);
+        if (result.Cancelled) return result.Done == 0 ? "Copy cancelled. Nothing was copied." : $"Copy cancelled. {Items(result.Done)} {(result.Done == 1 ? "was" : "were")} copied.";
+        string skipped = result.Skipped > 0 ? $", {result.Skipped.ToString("N0", CultureInfo.InvariantCulture)} skipped" : string.Empty;
+        return $"Copied {Items(result.Done)} from {name} to {request.Destination}{skipped}";
     }
 
     // An extract: the archive's name, the one folder it made or else the target, and what was skipped. A cancel says whether the move had begun,
@@ -1551,6 +1566,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
         if (!_settings.Save(formats)) ShowInfo("Could not save the format to the settings file. It applies until termex closes.");
         foreach (BrowserView browser in _browsers) browser.ShowFormats();
         _temporaryBrowser?.ShowFormats();
+        foreach (ArchiveSession archive in _tabs.Select(t => t.Session).OfType<ArchiveSession>()) archive.ArchiveView.SetFormats(formats);
     }
 
     void IBrowserHost.RunTerminalAction(TerminalAction action, string directory) => RunTerminalAction(action, directory);
@@ -1587,9 +1603,12 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
     {
         if (_closing) return false;
         BrowserView? previous = _jobBrowser;
+        ArchiveSession? previousArchive = _jobArchive;
         _jobBrowser = browser;
+        _jobArchive = null;
         if (_jobs.Start(request, result => FinishJob(request, result))) return true;
         _jobBrowser = previous;
+        _jobArchive = previousArchive;
         ShowInfo(StillRunning());
         return false;
     }

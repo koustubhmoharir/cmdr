@@ -27,6 +27,13 @@ internal static class TextEditorHints
         return KeyHints.Join([.. hints]);
     }
 
+    /// <summary>The hints of a read-only view: the keys that read the text, without the ones that change it.</summary>
+    public static Hint ReadOnly { get; } = KeyHints.Join(
+        KeyHints.Bound(TextEditorView.FindKey, "^F Find"),
+        KeyHints.Bound(Key.W.WithAlt, "Alt+W Wrap"),
+        KeyHints.Bound(TextEditorView.GoToLineKey, "^G Go to line"),
+        KeyHints.Bound(TextEditorView.LineNumbersKey, "Alt+L Lines"));
+
     /// <summary>The context menu, command palette and quit hints stay at the right edge.</summary>
     public static Hint Right { get; } = KeyHints.Join(
         KeyHints.Bound(Key.F10.WithShift, "⇧F10 Context"),
@@ -49,6 +56,20 @@ internal static class TextEditorHints
         new("Undo", TextEditorView.UndoKey, "^Z"),
         new("Redo", TextEditorView.RedoKey, "^Y"),
         new("Save", TextEditorView.SaveKey, "^S"),
+        new("File path", TextEditorView.FilePathKey, "⇧F1"),
+        new("Quit", TextEditorView.QuitKey, "^Q"),
+    ];
+
+    /// <summary>The commands of the palette of a read-only view: the commands of <see cref="Commands"/> that do not change the text.</summary>
+    public static IReadOnlyList<PaletteCommand> ReadOnlyCommands { get; } =
+    [
+        new("Context menu", Key.F10.WithShift, "⇧F10"),
+        new("Find", TextEditorView.FindKey, "^F"),
+        new("Find next", TextEditorView.FindNextKey, "F3"),
+        new("Find previous", TextEditorView.FindPreviousKey, "⇧F3"),
+        new("Word wrap", Key.W.WithAlt, "Alt+W"),
+        new("Go to line", TextEditorView.GoToLineKey, "^G"),
+        new("Line numbers", TextEditorView.LineNumbersKey, "Alt+L"),
         new("File path", TextEditorView.FilePathKey, "⇧F1"),
         new("Quit", TextEditorView.QuitKey, "^Q"),
     ];

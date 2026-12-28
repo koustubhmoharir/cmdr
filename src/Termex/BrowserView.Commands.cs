@@ -277,11 +277,10 @@ internal sealed partial class BrowserView
         (FolderSortColumn.Modified, "Modified"),
     ];
 
-    // The sort menu: a dot at the column the list is sorted by, and the arrow of its direction as that column's key text. Choosing another column sorts by
-    // it ascending, and choosing the current one reverses it, as a click on its header does.
-    private IReadOnlyList<PaletteCommand> SortItems()
+    // The sort menu of a list, shared with the archive tab: a dot at the column the list is sorted by, and the arrow of its direction as that column's key
+    // text. Choosing another column sorts by it ascending, and choosing the current one reverses it, as a click on its header does.
+    internal static IReadOnlyList<PaletteCommand> SortMenu(FileListView list)
     {
-        FileListView list = _active.List;
         string arrow = list.SortAscending ? "▲" : "▼";
         return SortChoices.Select(choice =>
         {
@@ -289,6 +288,8 @@ internal sealed partial class BrowserView
             return Choice(choice.Name, current ? arrow : string.Empty, current, () => list.SortBy(choice.Column));
         }).ToArray();
     }
+
+    private IReadOnlyList<PaletteCommand> SortItems() => SortMenu(_active.List);
 
     private static readonly (SizeFormat Format, string Name)[] SizeChoices =
     [
@@ -299,46 +300,54 @@ internal sealed partial class BrowserView
         (SizeFormat.Gigabytes, "GB"),
     ];
 
-    private IReadOnlyList<PaletteCommand> SizeItems()
+    /// <summary>The size formats, with a dot at the current one. Shared with the archive tab, which applies them through <paramref name="apply"/>.</summary>
+    internal static IReadOnlyList<PaletteCommand> SizeMenu(FileListFormats formats, Action<FileListFormats> apply)
     {
-        SizeFormat current = _host.Formats.Size;
+        SizeFormat current = formats.Size;
         return SizeChoices
-            .Select(choice => Choice(choice.Name, string.Empty, choice.Format == current, () => ApplyFormats(_host.Formats with { Size = choice.Format })))
+            .Select(choice => Choice(choice.Name, string.Empty, choice.Format == current, () => apply(formats with { Size = choice.Format })))
             .ToArray();
     }
 
+    private IReadOnlyList<PaletteCommand> SizeItems() => SizeMenu(_host.Formats, ApplyFormats);
+
     // The two modes. Each shows its key text as an example of the column's text.
-    private IReadOnlyList<PaletteCommand> ModeItems()
+    internal static IReadOnlyList<PaletteCommand> ModeMenu(FileListFormats formats, Action<FileListFormats> apply)
     {
-        ModeFormat current = _host.Formats.Mode;
+        ModeFormat current = formats.Mode;
         return
         [
-            Choice("Text", "- rw- r-- r--", current == ModeFormat.Text, () => ApplyFormats(_host.Formats with { Mode = ModeFormat.Text })),
-            Choice("Numeric", "644", current == ModeFormat.Numeric, () => ApplyFormats(_host.Formats with { Mode = ModeFormat.Numeric })),
+            Choice("Text", "- rw- r-- r--", current == ModeFormat.Text, () => apply(formats with { Mode = ModeFormat.Text })),
+            Choice("Numeric", "644", current == ModeFormat.Numeric, () => apply(formats with { Mode = ModeFormat.Numeric })),
         ];
     }
 
+    private IReadOnlyList<PaletteCommand> ModeItems() => ModeMenu(_host.Formats, ApplyFormats);
+
     // The date formats. Each is named by its format and shows, as its key text, how 31 December of this year is written in it. Automatic comes first,
-    // then the presets, then the current format when it is a custom one, then Custom… .
-    private IReadOnlyList<PaletteCommand> DateItems()
+    // then the presets, then the current format when it is a custom one, then Custom… , which runs <paramref name="custom"/>.
+    internal static IReadOnlyList<PaletteCommand> DateMenu(FileListFormats formats, Action<FileListFormats> apply, Action custom)
     {
-        string? current = _host.Formats.Modified;
+        string? current = formats.Modified;
         CultureInfo culture = CultureInfo.CurrentCulture;
         int year = DateTime.Now.Year;
         string Sample(string? format) => ModifiedText.Sample(format, year, culture);
+        void Apply(string? format) => apply(formats with { Modified = format });
         var items = new List<PaletteCommand>
         {
-            Choice($"Automatic ({ModifiedText.Pattern(null, culture)})", Sample(null), current is null, () => ApplyDate(null)),
+            Choice($"Automatic ({ModifiedText.Pattern(null, culture)})", Sample(null), current is null, () => Apply(null)),
         };
-        items.AddRange(ModifiedText.Presets.Select(preset => Choice(preset, Sample(preset), preset == current, () => ApplyDate(preset))));
+        items.AddRange(ModifiedText.Presets.Select(preset => Choice(preset, Sample(preset), preset == current, () => Apply(preset))));
         if (current is not null && !ModifiedText.Presets.Contains(current))
         {
-            items.Add(Choice(current, Sample(current), current: true, () => ApplyDate(current)));
+            items.Add(Choice(current, Sample(current), current: true, () => Apply(current)));
         }
 
-        items.Add(new PaletteCommand(Marked("Custom…", false), AskDate));
+        items.Add(new PaletteCommand(Marked("Custom…", false), custom));
         return items;
     }
+
+    private IReadOnlyList<PaletteCommand> DateItems() => DateMenu(_host.Formats, ApplyFormats, AskDate);
 
     // Custom…: asks for a date format, from the one in use, until one is usable. The text is trimmed, and a refused one is shown with the reason.
     // Esc keeps the format in use.
@@ -384,16 +393,8 @@ internal sealed partial class BrowserView
     }
 
     private void AskPathUntil(string title, string folder, string[] buttons, BrowserPathDialog.Answer initial,
-        Func<BrowserPathDialog.Answer, string?> attempt)
-    {
-        AskPath(title, folder, buttons, initial, answer =>
-        {
-            if (answer is not { } given) return;
-            string? refusal = attempt(given);
-            if (refusal is not null)
-                _host.ShowError(this, refusal, () => AskPathUntil(title, folder, buttons, given, attempt));
-        });
-    }
+        Func<BrowserPathDialog.Answer, string?> attempt) =>
+        DestinationPrompt.AskUntil(PathQuestionOf(), ErrorOf(), title, folder, buttons, initial, attempt);
 
     // The buttons of the New prompt: File is the first, Folder the second. The prompt reports the index of the button pressed.
     private static readonly string[] NewItemButtons = ["_File", "F_older"];
@@ -620,18 +621,14 @@ internal sealed partial class BrowserView
         }
     }
 
-    // Resolve the destination before starting the job; preserve every option on retry.
-    private void AskDestination(string title, string folder, Action<string, bool> chosen)
-    {
-        AskPathUntil(title, folder, ["_OK"], new BrowserPathDialog.Answer(folder, 0), given =>
-        {
-            string? resolved = string.IsNullOrWhiteSpace(given.Text) ? null : ResolvePath(given.Text, folder);
-            if (resolved is null || File.Exists(resolved) || (!given.CreateParents && !Directory.Exists(resolved)))
-                return $"'{given.Text}' is not an existing folder.";
-            chosen(resolved, given.CreateParents);
-            return null;
-        });
-    }
+    // Resolve the destination before starting the job; preserve every option on retry. The question is the one the archive tab asks too.
+    private void AskDestination(string title, string folder, Action<string, bool> chosen) =>
+        DestinationPrompt.Ask(PathQuestionOf(), ErrorOf(), title, folder, chosen);
+
+    // The path question and the error of this browser, as the destination prompt takes them.
+    private PathQuestion PathQuestionOf() => (title, folder, buttons, initial, done) => AskPath(title, folder, buttons, initial, done);
+
+    private Action<string, Action> ErrorOf() => (message, closed) => _host.ShowError(this, message, closed);
 
     // Whether an entry is a file that the menus offer Extract for: one whose name has an archive's extension.
     private static bool IsArchive(FolderEntry? entry) =>

@@ -25,7 +25,8 @@ public sealed record FolderSearchOptions
     public IFileCandidateSource? Source { get; init; }
 
     /// <summary>
-    /// Reads the details of a result the search keeps. Null reads them from the file system. Tests set it to count the reads.
+    /// Reads the details of a result the search keeps: its link flag, size and modified time. Null reads them from the file system. A source whose
+    /// entries already have their details, such as an archive's, gives them as they are, with the identity.
     /// </summary>
-    internal Func<FolderEntry, FolderEntry>? ReadDetails { get; init; }
+    public Func<FolderEntry, FolderEntry>? ReadDetails { get; init; }
 }

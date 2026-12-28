@@ -62,7 +62,7 @@ public static class FileDetailsReader
     /// </summary>
     /// <param name="mode">The mode of the file, with its type bits.</param>
     /// <param name="isLink">Whether the entry is a link, whose mode is then the target's.</param>
-    internal static string PermissionText(uint mode, bool isLink)
+    public static string PermissionText(uint mode, bool isLink)
     {
         var text = new char[10];
         text[0] = isLink ? 'l' : TypeLetter(mode & 0xF000);

@@ -52,6 +52,9 @@ public sealed partial class FileListView : View
     private readonly IApplication _app;
     private IReadOnlyList<FileListColumn> _columns;
     private readonly Func<string, CancellationToken, FolderContents> _read;
+
+    // The source of the folders, when they are not on the disk. Null for the disk: the list then reads and searches the file system.
+    private readonly FileListSource? _source;
     private readonly Func<string, string, IReadOnlyList<string>, Func<FolderEntry, bool>?, FolderSearchRun> _searchFunction;
     private readonly Func<string, ContentQuery, IReadOnlyList<string>, (ContentSearchRun? Run, string? Error)> _contentSearchFunction;
     private readonly Action<Action> _post;
@@ -136,6 +139,20 @@ public sealed partial class FileListView : View
     {
     }
 
+    /// <summary>
+    /// Creates a list of the folders of a source that are not on the disk (see <see cref="FileListSource"/>). The list starts at the source's root, and
+    /// it never leaves the root, nor reads or searches the disk.
+    /// </summary>
+    /// <param name="app">The application the list runs in.</param>
+    /// <param name="source">The folders the list shows.</param>
+    /// <param name="columns">The columns after the name, or null for the standard ones.</param>
+    /// <param name="readDetails">Reads the details of an entry for the list. Null shows no details.</param>
+    public FileListView(IApplication app, FileListSource source, IReadOnlyList<FileListColumn>? columns = null, Func<FolderEntry, FileDetails>? readDetails = null)
+        : this(app, columns, null, null, null, null, null, null, readDetails, null, null, source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+    }
+
     /// <summary>The constructor the tests use to replace the file system, the posting to the UI thread, and the timing.</summary>
     /// <param name="app">The application the list runs in.</param>
     /// <param name="columns">The columns after the name, or null for the standard ones.</param>
@@ -153,6 +170,7 @@ public sealed partial class FileListView : View
     /// Starts a content search below a folder for the query, excluding the folders given, and returns its run or the error. Null starts it with
     /// <see cref="ContentSearch.Start"/>.
     /// </param>
+    /// <param name="source">The folders the list shows instead of the disk, or null for the disk (see <see cref="FileListSource"/>).</param>
     internal FileListView(
         IApplication app,
         IReadOnlyList<FileListColumn>? columns,
@@ -164,19 +182,20 @@ public sealed partial class FileListView : View
         Func<DateTime>? clock,
         Func<FolderEntry, FileDetails>? readDetails = null,
         TimeSpan? searchDelay = null,
-        Func<string, ContentQuery, IReadOnlyList<string>, (ContentSearchRun? Run, string? Error)>? contentSearch = null)
+        Func<string, ContentQuery, IReadOnlyList<string>, (ContentSearchRun? Run, string? Error)>? contentSearch = null,
+        FileListSource? source = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         _app = app;
+        _source = source;
         _clock = clock ?? (() => DateTime.Now);
         _columns = columns ?? FileListColumns.Standard(_clock);
         _readDetails = readDetails;
         Measure();
-        _read = read ?? FolderListing.Read;
-        _searchFunction = search ?? ((folder, terms, excluded, filter) => FolderSearch.Start(
-            folder,
-            terms,
-            new FolderSearchOptions { Filter = filter, ExcludedFolders = excluded, Source = CandidateSources.ForSearch() }));
+        _read = read ?? ((folder, cancellation) => source is null ? FolderListing.Read(folder, cancellation) : source.Read(folder, cancellation));
+        _searchFunction = search ?? ((folder, terms, excluded, filter) => source is null
+            ? FolderSearch.Start(folder, terms, new FolderSearchOptions { Filter = filter, ExcludedFolders = excluded, Source = CandidateSources.ForSearch() })
+            : FolderSearch.Start(folder, terms, new FolderSearchOptions { Filter = filter, ExcludedFolders = excluded, Source = source.Search, ReadDetails = entry => entry }));
         _contentSearchFunction = contentSearch ?? ((folder, query, excluded) => StartContentSearch(folder, query, excluded));
         _post = post ?? (action => _app.Invoke(action));
         _grace = grace ?? DefaultGrace;
@@ -516,6 +535,12 @@ public sealed partial class FileListView : View
             return;
         }
 
+        // A source's root is the top: the folder above it is not in the source.
+        if (_source is not null && SameFolder(Folder, _source.Root))
+        {
+            return;
+        }
+
         string? parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Folder));
         if (parent is not null)
         {
@@ -782,6 +807,11 @@ public sealed partial class FileListView : View
     {
         try
         {
+            if (_source is { } source)
+            {
+                return ResolveInSource(source, requested, cancellation);
+            }
+
             if (Directory.Exists(requested))
             {
                 return new Loaded(_read(requested, cancellation), null);
@@ -799,6 +829,18 @@ public sealed partial class FileListView : View
         {
             return new Loaded(new FolderContents(requested, [], ex.Message), null);
         }
+    }
+
+    // Reads a folder of a source. A folder that the source does not have is replaced by the nearest one above it that it has, and never by one above the root.
+    private static Loaded ResolveInSource(FileListSource source, string requested, CancellationToken cancellation)
+    {
+        string folder = requested;
+        while (!source.Exists(folder) && !SameFolder(folder, source.Root))
+        {
+            folder = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(folder)) ?? source.Root;
+        }
+
+        return new Loaded(source.Read(folder, cancellation), SameFolder(folder, requested) ? null : requested);
     }
 
     // Shows a read folder on the UI thread, if it is still the one awaited.

@@ -1,6 +1,6 @@
 # Archives in termex: design
 
-Status: agreed on 2026-12-28. Steps 1 and 2 are done.
+Status: agreed on 2026-12-28. Steps 1 to 3 are done.
 
 An archive is a file, not a directory, and termex does not show it as one. There are two features: extracting an archive from the
 browser, and an archive tab to look into one and change it.

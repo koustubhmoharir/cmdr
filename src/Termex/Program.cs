@@ -115,7 +115,8 @@ internal static class Program
             IReadOnlyList<IConfigCheck> checks = [new CmdrConfigCheck(), new LogvuConfigCheck(), new CleanupConfigCheck()];
 
             // The configuration editor matches every JSON file, so the cmdr, logvu and cleanup factories come before it: a config of theirs opens in them.
-            using var workspace = new Workspace(app, [new MarkdownEditorFactory(), new ScratchpadEditorFactory(), new AsciidocEditorFactory(), new CommandEditorFactory(), new LogEditorFactory(), new CleanupEditorFactory(), new ConfigEditorFactory(checks), new CsvEditorFactory(), new TextEditorFactory()], directory);
+            var text = new TextEditorFactory();
+            using var workspace = new Workspace(app, [new MarkdownEditorFactory(), new ScratchpadEditorFactory(), new AsciidocEditorFactory(), new CommandEditorFactory(), new LogEditorFactory(), new CleanupEditorFactory(), new ArchiveEditorFactory(text.Display), new ConfigEditorFactory(checks), new CsvEditorFactory(), text], directory);
             var foreground = new ForegroundActions(app, workspace);
             workspace.TerminalActionRequested = foreground.Request;
             workspace.Authenticate = foreground.Authenticate;

@@ -328,8 +328,20 @@ internal static class PreviewText
         }
 
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        long length = stream.Length;
-        DateTime modified = File.GetLastWriteTimeUtc(path);
+        return ReadStream(stream, path, stream.Length, File.GetLastWriteTimeUtc(path), cancellation);
+    }
+
+    /// <summary>
+    /// Reads the part of a stream that a preview shows, and decodes it as the text editor does. This is the read of <see cref="ReadFile"/>, for a
+    /// content that is not a file on the disk, such as an entry of an archive. Nothing is read beyond the limit.
+    /// </summary>
+    /// <param name="stream">The content, read from its start.</param>
+    /// <param name="path">The path the preview shows the content under. Its name decides the encoding, as for a file.</param>
+    /// <param name="length">The length of the content in bytes.</param>
+    /// <param name="modified">The time the content was last changed, in UTC.</param>
+    /// <param name="cancellation">Stops the read.</param>
+    internal static PreviewRead ReadStream(Stream stream, string path, long length, DateTime modified, CancellationToken cancellation)
+    {
         bool truncated = length > LimitBytes;
         int wanted = (int)Math.Min(length, LimitBytes);
         var bytes = new byte[wanted];
@@ -395,6 +407,9 @@ internal sealed class FilePreview : View
     private readonly PreviewArea _area;
     private readonly TextAreaSearch _find;
     private Func<string, CancellationToken, PreviewRead> _read = PreviewText.ReadFile;
+
+    // The state of a path as the check of a shown file sees it, or null when there is none. The disk is the default; an entry of an archive is not on the disk.
+    private Func<string, (long Length, DateTime Modified)?> _stat = DiskStat;
     private PreviewFile? _shown;
     private string? _loading;
     private bool _reloading;
@@ -611,18 +626,38 @@ internal sealed class FilePreview : View
             return;
         }
 
-        if (!File.Exists(shown.FilePath))
+        if (_stat(shown.FilePath) is not { } state)
         {
             Close();
             Notice?.Invoke($"{Path.GetFileName(shown.FilePath)} does not exist. The preview is closed.");
             return;
         }
 
-        var info = new FileInfo(shown.FilePath);
-        if (info.Length != shown.Length || info.LastWriteTimeUtc != shown.Modified)
+        if (state.Length != shown.Length || state.Modified != shown.Modified)
         {
             Load(shown.FilePath, reload: true);
         }
+    }
+
+    /// <summary>
+    /// The state of a path for <see cref="CheckDisk"/>: its length and last write time, or null when the path is gone. The archive tab answers it for
+    /// the entries of its archive.
+    /// </summary>
+    internal Func<string, (long Length, DateTime Modified)?> Stat
+    {
+        get => _stat;
+        set => _stat = value ?? DiskStat;
+    }
+
+    private static (long Length, DateTime Modified)? DiskStat(string path)
+    {
+        if (!File.Exists(path))
+        {
+            return null;
+        }
+
+        var info = new FileInfo(path);
+        return (info.Length, info.LastWriteTimeUtc);
     }
 
     /// <summary>Closes the shown file, or cancels the read that is pending. The find bar closes with it.</summary>

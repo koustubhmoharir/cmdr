@@ -51,7 +51,13 @@ internal sealed class FileJobRunner : IDisposable
     public bool IsRunning => _run is not null;
 
     /// <summary>The kind of the running job, or null when none runs.</summary>
-    public FileJobKind? Kind => _run?.Request.Kind;
+    public FileJobKind? Kind => _run is null ? null : EffectiveKind(_run.Request);
+
+    /// <summary>
+    /// The kind a job is named by in the status, the menus and the problems: a copy out of an archive is a copy for the user, so it is
+    /// <see cref="FileJobKind.Copy"/>, although the job is an extract. Every other job is named by its own kind.
+    /// </summary>
+    internal static FileJobKind EffectiveKind(FileJobRequest request) => request.Extract?.Selection is not null ? FileJobKind.Copy : request.Kind;
 
     /// <summary>
     /// The short text of the running job, such as "Copying 45%", or the problems of the last job until they are seen, such as "Copy: 3 problems".
@@ -277,7 +283,7 @@ internal sealed class FileJobRunner : IDisposable
         run.Batch = null;
         run.SetAside = null;
         _run = null;
-        if (result.Errors.Count > 0) _unseen = (run.Request.Kind, result);
+        if (result.Errors.Count > 0) _unseen = (EffectiveKind(run.Request), result);
         run.Completed(result);
         Raise();
     }
@@ -298,7 +304,7 @@ internal sealed class FileJobRunner : IDisposable
 
     private static string RunningStatus(Run run)
     {
-        FileJobKind kind = run.Request.Kind;
+        FileJobKind kind = EffectiveKind(run.Request);
         if (run.Stopping) return "Cancelling…";
         if (run.Question is not null || run.Batch is not null || run.SetAside is not null) return $"{Verb(kind)} needs an answer";
         FileJobProgress progress = run.Progress;
