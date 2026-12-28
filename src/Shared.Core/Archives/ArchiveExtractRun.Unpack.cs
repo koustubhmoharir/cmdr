@@ -249,7 +249,7 @@ internal sealed partial class ArchiveExtractRun
                 string path = PathOf(folder);
                 if (OperatingSystem.IsLinux() && folder.Mode is { } mode)
                 {
-                    File.SetUnixFileMode(path, (mode & PermissionBits & _allowed) | OwnerAll);
+                    FileJobRun.SetFolderMode(path, (mode & PermissionBits & _allowed) | OwnerAll);
                 }
 
                 if (folder.ModifiedUtc is { } modified)

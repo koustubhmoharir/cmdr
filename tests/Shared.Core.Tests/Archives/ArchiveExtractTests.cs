@@ -619,6 +619,33 @@ public class ArchiveExtractTests
     }
 
     [Fact]
+    public void Folders_InASetgidTarget_KeepTheInheritedSetgid_ButNotTheArchives()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+
+        using var work = new Work();
+        new TarBuilder().Dir("m/", (UnixFileMode)0x5ED).Dir("m/sub/").File("m/sub/a.txt", "a").WriteTo(work.At("in/a.tar"), gzip: false);
+        foreach (string target in new[] { "shared", "plain" })
+        {
+            Directory.CreateDirectory(work.At(target));
+            if (target == "shared")
+            {
+                File.SetUnixFileMode(work.At(target), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.SetGroup);
+            }
+
+            FileJobResult result = Extracts.Run(work.At("in/a.tar"), work.At(target), ArchiveLayout.AsIs);
+
+            Assert.Empty(result.Errors);
+            UnixFileMode expected = target == "shared" ? UnixFileMode.SetGroup : UnixFileMode.None;
+            Assert.Equal(expected, File.GetUnixFileMode(work.At(target + "/m")) & (UnixFileMode)0xE00);
+            Assert.Equal(expected, File.GetUnixFileMode(work.At(target + "/m/sub")) & (UnixFileMode)0xE00);
+        }
+    }
+
+    [Fact]
     public void FolderModes_AreAlwaysWritableByTheOwner_AndTheFilesInsideArrive()
     {
         if (!OperatingSystem.IsLinux())

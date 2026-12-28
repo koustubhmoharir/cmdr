@@ -794,7 +794,7 @@ internal sealed partial class FileJobRun
     /// folder later would not get the shared group.
     /// </summary>
     [SupportedOSPlatform("linux")]
-    private static void SetFolderMode(string folder, UnixFileMode permissions) =>
+    internal static void SetFolderMode(string folder, UnixFileMode permissions) =>
         File.SetUnixFileMode(folder, permissions | (File.GetUnixFileMode(folder) & UnixFileMode.SetGroup));
 
     private static (UnixFileMode? Mode, DateTime Modified) ReadFolderAttributes(string folder)
