@@ -1,0 +1,166 @@
+# Processes design
+
+A termex tab that lists the running processes, finds one by any of its details, and ends it. On Windows it also shows the processes of the running
+WSL distros, in the same list. It is opened from the Alt+T menu, next to Services.
+
+Nothing is built yet. The points under [To confirm on Windows](#to-confirm-on-windows) are checked first, with the probe in `tools/processes`.
+
+## Decisions (2026-12-28)
+
+- **Three views, from the Alt+V menu.** *Apps*, the default, has one row for each app with the totals of its processes. *Tree* has the true
+  parents. *Flat* is a plain list.
+- **The command line is the last column**, shown when there is space for it.
+- **Your own rights first on Windows and on Linux**, then UAC or sudo, under the Ask / Auto / Off setting that Services has. It is one setting, shared
+  by the two tabs.
+- **WSL is always read and changed as root when termex runs on Windows.** A Windows user can run `wsl.exe -u root` without a password, so a question
+  would protect nothing. The setting does not apply there.
+- **Details has a button for the full details**, by one UAC prompt or sudo, when some were withheld.
+- **No administrator process stays running.** Each elevated step is one short-lived process, as in Services.
+- **Del includes the children.** The question lists how many there are, and its default button ends them all.
+
+## The list
+
+```
+ CPU 23% · Memory 21.4 of 32 GB · Disk 4 MB/s                                                View: Apps
+ Find:
+  Name                                   CPU %   Memory     Disk     PID  Command line
+  ▸ Visual Studio Code (14)                6.1   2.3 GB   1 MB/s    8120  Code.exe
+► ▾ WSL                                    9.8   6.1 GB   3 MB/s   21904
+    ▾ fedora                               9.2   3.4 GB   3 MB/s
+        node server.js            :3000    6.3   410 MB        –    1822  node --inspect server.js --port 3000
+        dotnet Termex.dll                  2.1   190 MB        –    2407  dotnet /srv/app/Termex.dll --new-tab
+      Linux cache and system               0.6   2.7 GB
+    svchost · Dnscache                     0.1    12 MB        –    2316  —
+```
+
+- **Name.** What is running rather than its host: `node server.js`, `dotnet Termex.dll`, `svchost · Dnscache`. The listening ports follow it.
+- **CPU %** is the share of the whole machine. A process that uses a full core or more is coloured, since one core of 16 is only 6%.
+- **Memory** is what ending the process would free: the private working set on Windows, and the resident anonymous memory on Linux.
+- **Disk** is bytes read and written per second. Linux gives it for the user's own processes only, or to root.
+- **Command line** takes the width that is left, and is dropped when that is under about 20 columns. A long one is cut at its end. An app's row has the
+  command of its main process.
+- **`—`** is a value the system withholds. `–` is no activity.
+- Kernel threads are not listed.
+
+**Apps.** The app of a process is its highest ancestor that is not a launcher. Explorer, shells, terminals, service managers and the init of a distro are
+launchers: they would otherwise own everything. A parent counts only when it started before the child, as Windows reuses the PID of a parent that ended.
+
+**Rows hold still.** The values refresh every two seconds. The order changes only when no key or click came for a few seconds, and never while a menu
+or a question is open. The cursor and the marks follow the process (its system, PID and start time), not the row. An ended process stays, faint, for a few
+seconds.
+
+**Reading** happens only while the tab is shown, on a background thread. A failed read keeps the last list with a warning, as in Services.
+
+## Keys
+
+| Key | Action |
+|---|---|
+| typing, Ctrl+F | Find: every word must match the name, command line, user, PID or service. `:3000` matches a port |
+| Enter | Details |
+| ← / → | Collapse, expand |
+| Space | Mark |
+| Del | End, with its children |
+| Shift+Del | Force to end, with its children |
+| Alt+S / Alt+V | Sort menu / view menu |
+| Alt+0 | Collapse or expand all |
+| F5 | Read again now |
+| F10 | Item menu: copy the command, PID or path, open the folder in the browser, go to the service |
+
+Find searches the full command line even when the column is cut or not shown. The keys mean the same on every row. Del on the WSL row or on a distro
+changes nothing: the message points to *Shut down* in the F10 menu, which asks first.
+
+*Go to service* works for services of the system termex runs on. For a WSL process seen from Windows, only the service's name is shown, as the Services
+tab has no WSL support.
+
+## Details
+
+The full command line, program, working folder, user, parents, ports, threads, start time, and a short history of CPU and memory.
+
+When something was withheld, there is a button: **Show all as administrator** on Windows, **Show all with sudo** on Linux.
+
+- It is there only when something is missing. Details never asks for rights by itself, not even in Auto, and Off disables the button and says why.
+- The elevated step checks the PID and the start time, reads that one process and exits. It can change nothing.
+- It adds the command line, user, program and working folder, and the open files. Windows can still withhold parts of a protected process, and
+  Details says so.
+- The command line and the user are kept for the row and for Find until the process ends. Values that change show the time they were read.
+
+**Fill in withheld details**, in the Ctrl+P commands, reads the command line and the user of every process that has them withheld, with one prompt.
+
+## Ending a process
+
+- **The question** names the process and the number of its children: *End all 5*, *Only this one*, *Cancel*. It names the owner when that is not the user,
+  and the distro for a WSL process.
+- **Politely.** Linux sends SIGTERM. A Windows program with a window is asked to close it. Another Windows program can only be forced, and the question
+  says so. When a process is still there after a few seconds, the message offers Shift+Del.
+- **The right process.** The start time is compared immediately before each process is ended, in the elevated step too: a password can take a minute to
+  type, and the PID may have a new owner by then. On Windows the check and the end use one handle. On Linux they use a pidfd where the step is our own
+  code; the shell script used for sudo and WSL has a gap of microseconds.
+- **Refused:** processes that Windows marks as critical. **Warned about:** a process that termex itself runs inside.
+- **Refused by the system:** one question for all that were refused, not one for each.
+- The result is read from the list: which processes are gone, and which are not.
+
+## Rights
+
+| Where | How |
+|---|---|
+| Windows | A copy of termex started by the `runas` verb, as `ServiceElevation` does. It accepts a fixed verb and a list of PIDs with start times |
+| Linux | `sudo -n` first. When a password is needed, sudo gets the terminal (`ForegroundActions`), and termex never sees the password |
+| WSL from Windows | `wsl.exe -u root`, always |
+
+**Show all with sudo** on Linux reads the whole list with sudo while the tab is open, as *Logs with sudo* does. The tab's title has `[sudo]`, and Off
+prevents it.
+
+**Data from the administrator process.** The Services helper answers with an exit code. Here it has to send text, over a named pipe with a random name, one
+connection and one answer. Termex accepts data only from the process it started (`GetNamedPipeClientProcessId`), and the helper answers only the process
+that started it. The text is untrusted like any other command line, and control characters are removed before it is drawn.
+
+## WSL on Windows
+
+Each distro has [a process list of its own](https://wsl.dev/technical-documentation/init/), and Windows sees only the virtual machine.
+
+- **A reader in each running distro:** `wsl.exe -d <distro> -u root --cd / --exec /bin/sh -s`, which gets a fixed read-only script on its input. Nothing is
+  installed, and no script text has to survive the quoting of a command line. It answers one request at a time and ends when its input closes, so
+  it does not outlive termex, even after a crash.
+- **The answer is unambiguous.** `grep -H ''` puts the file's name before every line, so a process name with a line break cannot pass for another process.
+  Only the start of a line is read as a name: a command line can contain the same text. Each answer ends with a random token of its request.
+- **Ports are read less often** than the rest. In a container with 26 processes on 2026-12-28 they took about 100 ms, and everything else 10 ms.
+- **Only running distros** are read (`wsl.exe --list --running`), so opening the tab starts none.
+- **A distro may go to sleep.** An open reader can keep it awake. It ends when the tab is hidden, and when nothing but the distro's own system processes is
+  left in it. The row then says so, and F5 reads it again.
+- **No double counting.** The WSL row has what Windows reports for the virtual machine. The rest after its processes is *Linux cache and system*.
+- **A slow or failed distro** has the message on its own row, with a time limit. The Windows list does not wait for it.
+
+Finding the distros, running a command in one and not keeping it awake is a part of its own, with no process knowledge. Services could later use it to list
+the services of each distro.
+
+Termex running inside Linux, WSL included, shows the processes of that system only.
+
+## Code
+
+| Part | Content |
+|---|---|
+| `src/Processes.Core` | The model, the reading of Windows and `/proc`, the names, the grouping into apps, ending, and the WSL part. No UI |
+| `src/Processes.Tui` | The view: list, find, details, menus |
+| `src/Termex` | The session, the menu entry, the elevated step |
+
+The rows use `ListRowStyle`, the find row `ListFindRow`, the menus `CommandPalette`. The parsing, names, grouping, order and the choice of what to end are pure and
+tested without processes. The Linux reading and the script are tested against processes the test starts.
+
+## Order of work
+
+1. The probe on Windows, and changes to this design by its results.
+2. The list, views, find and details, on Linux and Windows.
+3. Ending processes, and the elevated steps.
+4. WSL.
+5. Later: *What is using this?* in the directory browser, for a file that cannot be deleted.
+
+Not planned for now: network and GPU use of a process, and changing priorities.
+
+## To confirm on Windows
+
+- What a normal account gets: the private working set, command lines, users and paths of the processes of others. How long a read takes.
+- The name and the memory of the virtual machine's process, and how they compare with the sum inside the distros.
+- Whether the reader works in every distro, small ones such as `docker-desktop` too, how long an answer takes, and whether it ends with its input and with
+  its `wsl.exe`.
+- Whether an open reader keeps a distro awake, and whether the distro stops after the reader ends.
+- Whether the pipe works across UAC, also when a different administrator account approves, and what is still withheld then.
