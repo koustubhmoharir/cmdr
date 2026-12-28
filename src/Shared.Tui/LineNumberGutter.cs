@@ -22,7 +22,7 @@ namespace Shared.Tui;
 /// </para>
 /// <para>
 /// <b>The caret's row.</b> When the owner gives a function for the caret's row, the columns of its number, without the gap, are drawn with
-/// <see cref="CurrentLineMark.Number"/>, also when the row shows no number. The function is read at each draw, so the owner redraws the gutter when the caret moves.
+/// <see cref="CurrentLineMark.Attribute"/>, also when the row shows no number. The function is read at each draw, so the owner redraws the gutter when the caret moves.
 /// </para>
 /// </remarks>
 public sealed class LineNumberGutter : View
@@ -54,7 +54,7 @@ public sealed class LineNumberGutter : View
     /// under the gutter is not clicked.
     /// </param>
     /// <param name="cursorRow">
-    /// The row of the view that holds the caret, which gets the background of <see cref="CurrentLineMark.Number"/>, or null when no row is marked. Read at each draw.
+    /// The row of the view that holds the caret, which gets the background of <see cref="CurrentLineMark.Attribute"/>, or null when no row is marked. Read at each draw.
     /// A row outside the viewport marks nothing.
     /// </param>
     /// <exception cref="ArgumentNullException">An argument that is required is <c>null</c>.</exception>
@@ -129,7 +129,7 @@ public sealed class LineNumberGutter : View
             if (text is not null || y == cursor)
             {
                 Move(0, y);
-                SetAttribute(y == cursor ? CurrentLineMark.Number : dim);
+                SetAttribute(y == cursor ? CurrentLineMark.Attribute : dim);
                 AddStr(text ?? new string(' ', _digits));
             }
         }

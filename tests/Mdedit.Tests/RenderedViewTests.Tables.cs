@@ -96,7 +96,7 @@ public sealed partial class RenderedViewTests
 
         string header = Rows(screens[^1])[1];
         // The last cell ends at the table's last column, with the left marker in the first column and no right marker.
-        Assert.StartsWith(" ▌◂", header, StringComparison.Ordinal);
+        Assert.StartsWith("  ◂", header, StringComparison.Ordinal);
         Assert.EndsWith("Cdefghijklmnopqrstuv │", header, StringComparison.Ordinal);
         Assert.DoesNotContain("▸", header, StringComparison.Ordinal);
     }
@@ -159,7 +159,7 @@ public sealed partial class RenderedViewTests
         List<TerminalScreen> screens = Screens(View(FitTable), v => ShiftWheelAtCaret(v, MouseFlags.WheeledDown));
 
         Assert.Equal(Rows(screens[0]), Rows(screens[1]));
-        Assert.Equal(Pad(["  ┌───┬───┐", " ▌│ a │ b │", "  ├───┼───┤", "  │ 1 │ 2 │", "  └───┴───┘", "", "  After."]), Rows(screens[0]));
+        Assert.Equal(Pad(["  ┌───┬───┐", "  │ a │ b │", "  ├───┼───┤", "  │ 1 │ 2 │", "  └───┴───┘", "", "  After."]), Rows(screens[0]));
     }
 
     [Fact]
@@ -182,7 +182,7 @@ public sealed partial class RenderedViewTests
     private static string[] InitialTableRows() =>
     [
         "  ┌" + new string('─', 22) + "┬" + new string('─', 13) + "▸",
-        " ▌│ Abcdefghijklmnopqrst │ Bcdefghijklm▸",
+        "  │ Abcdefghijklmnopqrst │ Bcdefghijklm▸",
         "  ├" + new string('─', 22) + "┼" + new string('─', 13) + "▸",
         "  │ one" + new string(' ', 18) + "│ two" + new string(' ', 9) + "▸",
         "  └" + new string('─', 22) + "┴" + new string('─', 13) + "▸",
@@ -194,7 +194,7 @@ public sealed partial class RenderedViewTests
     private static string[] ScrolledTableRows() =>
     [
         "  ◂" + new string('─', 14) + "┬" + new string('─', 21) + "▸",
-        " ▌◂hijklmnopqrst │ Bcdefghijklmnopqrstu▸",
+        "  ◂hijklmnopqrst │ Bcdefghijklmnopqrstu▸",
         "  ◂" + new string('─', 14) + "┼" + new string('─', 21) + "▸",
         "  ◂" + new string(' ', 14) + "│ two" + new string(' ', 17) + "▸",
         "  ◂" + new string('─', 14) + "┴" + new string('─', 21) + "▸",

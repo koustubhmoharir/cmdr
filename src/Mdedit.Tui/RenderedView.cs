@@ -341,7 +341,7 @@ internal sealed partial class RenderedView : View
         int y = 0;
         for (; y < height; y++)
         {
-            // The row the cursor is on gets the current-line mark, in the blank column of its fold gutter (see DrawLine), unless the line
+            // The row the cursor is on gets the current-line mark, on the glyph's column of its fold gutter (see DrawLine), unless the line
             // numbers beside the view have it.
             bool marked = MarksCursorRow && y == MarkedRow;
             if (HasVirtualLine && y == VirtualRow)
@@ -1845,31 +1845,25 @@ internal sealed partial class RenderedView : View
 
         if (marked)
         {
-            MarkCursorRow(texts, attributes, display.PrefixCells, normal);
+            MarkCursorRow(attributes, display.PrefixCells);
         }
 
         DrawColumns(y, texts, attributes);
     }
 
     /// <summary>
-    /// Draws the current-line mark on a row, in the blank second column of the fold gutter, which every line with a prefix has (see
-    /// <see cref="LinePrefix.Gutter"/>). This is drawing only: the layout, the cells and the text are not changed. A row with no prefix has no
-    /// gutter, so it gets no mark, and the column is left as the row draws it.
+    /// Draws the current-line mark on a row: the background of the first column of the fold gutter, the fold glyph's, which every line with a
+    /// prefix has (see <see cref="LinePrefix.Gutter"/>). This is drawing only: the layout, the cells and the text are not changed. A row with no
+    /// prefix has no gutter, so it gets no mark.
     /// </summary>
-    /// <param name="texts">The text of each column of the row, which is changed in the mark's column only.</param>
-    /// <param name="attributes">The attribute of each column of the row.</param>
+    /// <param name="attributes">The attribute of each column of the row, which is changed in the glyph's column only.</param>
     /// <param name="prefixCells">The number of prefix cells of the row, its gutter included.</param>
-    /// <param name="normal">The normal attribute of the view.</param>
-    private static void MarkCursorRow(string?[] texts, Attribute[] attributes, int prefixCells, Attribute normal)
+    private static void MarkCursorRow(Attribute[] attributes, int prefixCells)
     {
-        const int MarkColumn = 1;
-        if (prefixCells <= MarkColumn || texts.Length <= MarkColumn)
+        if (prefixCells > 0 && attributes.Length > 0)
         {
-            return;
+            attributes[0] = CurrentLineMark.Attribute;
         }
-
-        texts[MarkColumn] = CurrentLineMark.Glyph.ToString();
-        attributes[MarkColumn] = CurrentLineMark.Of(normal);
     }
 
     /// <summary>

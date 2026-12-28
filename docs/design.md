@@ -459,10 +459,10 @@ acting, or captures a snapshot and acts only on that.
   text's style; the option toggle that is on keeps black on bright cyan, which is not a match colour. A move to a match that was off
   the screen shows its row in the middle of the rows (the grids through `GridPosition.RequestCentredRow`, the text areas through
   `TextArea.CenterCaretRow`), while a match already on the screen does not scroll.
-- **Current-line mark**: `CurrentLineMark` in Shared.Tui marks the caret's row in a gutter. With line numbers, the number's columns are white on the
-  blue of a selected row: `LineNumberGutter` draws them so when given the row, and `TextArea` recolours the editor's own number after it is
-  drawn. Without line numbers it is a bright yellow `▌` in the fold gutter's blank column, which `TextArea` draws in a view over that column
-  and mdedit's rendered view draws itself. The mark view passes the mouse to the gutter under it, so the clicks and the wheel reach the gutter as before.
+- **Current-line mark**: `CurrentLineMark` in Shared.Tui marks the caret's row in a gutter: white on the blue of a selected row, on the columns of
+  the line number, or on the fold glyph's column when the numbers are hidden. `LineNumberGutter` draws it when given the row, `TextArea`
+  recolours the leftmost view of the editor's own gutter after it is drawn, and mdedit's rendered view colours its fold column while its
+  number gutter is hidden.
 - **Search**: `SearchPattern` compiles the bar's query (literal text is escaped; whole word wraps the pattern in
   `(?<!\w)(?:…)(?!\w)` rather than `\b`, so punctuation at the ends works). Literal text has no match timeout (it cannot
   backtrack badly); a regex uses `RegexOptions.NonBacktracking` (linear) when it can, otherwise the backtracking engine with a 1 s

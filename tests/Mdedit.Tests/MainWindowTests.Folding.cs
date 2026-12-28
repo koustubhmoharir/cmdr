@@ -32,7 +32,7 @@ public sealed partial class MainWindowTests
         Session session = Run(Opened("notes.md", Sectioned), 40, 12, (app, window) => Context(app,
             () => window.View.HandleMouse(new Mouse { Flags = MouseFlags.RightButtonClicked, Position = new Point(3, 0), ScreenPosition = new Point(5, 0) }),
             dialog => ChooseContext(app, dialog, "Fold")));
-        Assert.Equal(Row("▸▌Title … 6 lines"), session.Screens[^1].Line(0));
+        Assert.Equal(Row("▸ Title … 6 lines"), session.Screens[^1].Line(0));
     }
 
     [Fact]
@@ -45,7 +45,7 @@ public sealed partial class MainWindowTests
             Context(app, () => window.View.HandleMouse(new Mouse { Flags = MouseFlags.RightButtonClicked, Position = new Point(3, 0), ScreenPosition = new Point(5, 0) }),
             dialog => ChooseContext(app, dialog, "Unfold"));
         });
-        Assert.Equal(Row("▾▌Title"), session.Screens[^1].Line(0));
+        Assert.Equal(Row("▾ Title"), session.Screens[^1].Line(0));
     }
 
     [Fact]

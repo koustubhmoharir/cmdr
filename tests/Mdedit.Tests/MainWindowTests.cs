@@ -32,7 +32,7 @@ public sealed partial class MainWindowTests : IDisposable
             Enumerable.Range(0, screen.Cells.Count).SelectMany(row => screen.Cells[row]),
             cell => Assert.DoesNotContain(cell.Grapheme, new[] { "\u256D", "\u2502", "\u2570", "\u256E", "\u256F" }));
         // The content is 40 columns wide, from column 0. A heading has its fold glyph before its text.
-        Assert.Equal(Row("\u25BE\u258CInstall"), screen.Line(0));
+        Assert.Equal(Row("\u25BE Install"), screen.Line(0));
         Assert.Equal(Row("  Intro text."), screen.Line(2));
         Assert.Equal(Row("\u25BE Linux"), screen.Line(4));
         Assert.Equal(Row("  \u2022 step one"), screen.Line(6));
@@ -91,7 +91,7 @@ public sealed partial class MainWindowTests : IDisposable
         // left text has none left: the message line is the cut position alone.
         Assert.Equal("[edit]  1…".PadLeft(20), screen.Line(MessageRow));
         // The window is in edit mode, so the first row shows the heading's source with its fold glyph.
-        Assert.Equal("▾▌# Install", screen.Text(0));
+        Assert.Equal("▾ # Install", screen.Text(0));
     }
 
     [Fact]

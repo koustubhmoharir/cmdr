@@ -147,7 +147,7 @@ public sealed partial class MainWindowTests
         Session session = Run(file, 40, 12, (_, window) => window.NewKeyDownEvent(Key.E.WithAlt));
 
         TerminalScreen screen = session.Screens[^1];
-        Assert.Contains(Enumerable.Range(0, screen.Cells.Count), row => screen.Text(row).Contains("\u25BE\u258C# Install", StringComparison.Ordinal));
+        Assert.Contains(Enumerable.Range(0, screen.Cells.Count), row => screen.Text(row).Contains("\u25BE # Install", StringComparison.Ordinal));
         Assert.Contains(Enumerable.Range(0, screen.Cells.Count), row => screen.Text(row).Contains("\u2502 Intro text.", StringComparison.Ordinal));
     }
 

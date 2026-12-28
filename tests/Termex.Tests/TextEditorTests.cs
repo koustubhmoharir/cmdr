@@ -22,8 +22,8 @@ public sealed class TextEditorTests
             app.Keyboard.RaiseKeyDownEvent(Key.Z.WithAlt);
             app.Keyboard.RaiseKeyDownEvent(Key.L.WithAlt);
             app.LayoutAndDraw();
-            // The caret is on the signature, so the current-line mark is in the fold gutter's blank column.
-            Assert.Contains("▸▌public void Save() {...}", RowText(app, view, 0));
+            // The caret is on the signature, and its mark leaves the fold glyph as it is.
+            Assert.Contains("▸ public void Save() {...}", RowText(app, view, 0));
             Assert.Contains("after", RowText(app, view, 1));
             app.Keyboard.RaiseKeyDownEvent(Key.D0.WithAlt);
             app.LayoutAndDraw();
@@ -539,7 +539,7 @@ public sealed class TextEditorTests
         OpenInWorkspace("one\ntwo\nthree", (app, session) =>
         {
             var view = Assert.IsType<TextEditorView>(session.View);
-            // The caret is on the first line, whose number has the mark's background and no bar.
+            // The caret is on the first line, and its mark is only a background.
             Assert.Matches(@"^\s*1 one", RowText(app, view, 0));
 
             app.Keyboard.RaiseKeyDownEvent(TextEditorView.LineNumbersKey);

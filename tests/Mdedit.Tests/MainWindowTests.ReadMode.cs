@@ -552,7 +552,7 @@ public sealed partial class MainWindowTests
         Assert.Equal(Changed, session.Window.Editor.Buffer.Text);
         Assert.True(session.Window.InReadMode);
         Assert.False(session.Window.InEditMode);
-        Assert.Contains("▾▌Two", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("▾ Two", session.Screens[^1].Text(0), StringComparison.Ordinal);
     }
 
     [Fact]

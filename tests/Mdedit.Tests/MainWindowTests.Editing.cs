@@ -105,7 +105,7 @@ public sealed partial class MainWindowTests
 
         const string edited = "# Big Title\n\nBody.\n";
         Assert.Equal(edited, session.Window.Editor.Buffer.Text);
-        Assert.Equal(Row("▾▌Big Title"), session.Screens[^1].Line(0));
+        Assert.Equal(Row("▾ Big Title"), session.Screens[^1].Line(0));
         Assert.Equal(Index(edited, "Title"), session.Window.View.CursorOffset);
     }
 
@@ -179,9 +179,9 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.Y.WithCtrl),
             (_, window) => afterUndo.Add(window.View.CursorOffset));
 
-        Assert.Equal(Row("▾▌XTitle"), session.Screens[3].Line(0));
-        Assert.Equal(Row("▾▌Title"), session.Screens[4].Line(0));
-        Assert.Equal(Row("▾▌XTitle"), session.Screens[^1].Line(0));
+        Assert.Equal(Row("▾ XTitle"), session.Screens[3].Line(0));
+        Assert.Equal(Row("▾ Title"), session.Screens[4].Line(0));
+        Assert.Equal(Row("▾ XTitle"), session.Screens[^1].Line(0));
         // Undo puts the caret where the removed X was; redo puts it after the restored X.
         Assert.Equal([2, 3], afterUndo);
     }
@@ -337,7 +337,7 @@ public sealed partial class MainWindowTests
         Assert.True(view.IsFolded(view.Units[0]));
         Assert.Equal(Index(edited, "# Title"), view.Units[0].Start);
         Assert.Equal(Row("  New paragraph."), session.Screens[^1].Line(0));
-        Assert.Equal(Row("▸▌Title … 6 lines"), session.Screens[^1].Line(2));
+        Assert.Equal(Row("▸ Title … 6 lines"), session.Screens[^1].Line(2));
     }
 
     [Fact]

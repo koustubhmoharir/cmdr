@@ -219,7 +219,7 @@ public sealed class FilePreviewBrowserTests
 
     // Point 1: Right on a file shows its text, and Right on a folder enters it.
 
-    // The cells of the current-line mark on the screen, as row and column: each cell with the background of CurrentLineMark.Number.
+    // The cells of the current-line mark on the screen, as row and column: each cell with the background of CurrentLineMark.Attribute.
     private static List<(int Row, int Column)> Marks(Harness h)
     {
         h.App.LayoutAndDraw();
@@ -228,7 +228,7 @@ public sealed class FilePreviewBrowserTests
         {
             for (int column = 0; column < h.App.Screen.Width; column++)
             {
-                if (h.App.Driver!.Contents![row, column].Attribute?.Background == CurrentLineMark.Number.Background)
+                if (h.App.Driver!.Contents![row, column].Attribute?.Background == CurrentLineMark.Attribute.Background)
                 {
                     marks.Add((row, column));
                 }

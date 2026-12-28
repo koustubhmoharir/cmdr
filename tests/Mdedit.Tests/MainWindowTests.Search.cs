@@ -35,7 +35,7 @@ public sealed partial class MainWindowTests
         TerminalScreen screen = session.Screens[1];
         Assert.StartsWith("Find:", screen.Text(BarRow), StringComparison.Ordinal);
         // The document starts below the bar and ends above the message line.
-        Assert.Equal(Row(" ▌First web."), screen.Line(1));
+        Assert.Equal(Row("  First web."), screen.Line(1));
         Assert.Equal(Row(string.Empty), screen.Line(9));
         Assert.True(fieldFocus);
     }

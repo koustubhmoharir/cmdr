@@ -51,7 +51,7 @@ Alt+E Source  Alt+R Read  ^S Save  ^F Find  ^C Copy  Alt+Z Fold  ^O Browse  ^Q Q
   line numbers do. The tab shows ` *` while the text differs from the file as it was read.
 - **Line numbers** (on at the start): the source line of each row, in a dim column at the left. In view mode a row shows
   the number of the source line its text starts on, and only on the row where that line's display starts, so a wrapped
-  paragraph's later rows, blank rows between blocks and table borders have none. On the row with the caret, the number's columns have a blue background. When the numbers are hidden, that row has a bright yellow bar (`▌`) beside the fold marks instead. Alt+L hides or shows them in both modes,
+  paragraph's later rows, blank rows between blocks and table borders have none. On the row with the caret, the number's columns have a blue background. When the numbers are hidden, the fold column has it instead. Alt+L hides or shows them in both modes,
   for the rest of the session (the files opened later in other tabs included).
 - **Message line**: the path of the headings above the top line, on a darker band and starting with `§`. A message (such as
   `Copied text`) replaces it for a few seconds or until the next key.

@@ -981,7 +981,7 @@ public sealed class TextAreaTests
     }
 
     [Fact]
-    public void The_caret_row_is_marked_in_the_blank_column_of_the_fold_gutter_with_folding()
+    public void The_caret_row_is_marked_in_the_fold_column_with_folding_alone()
     {
         using var f = new Fixture();
         List<TerminalScreen> screens = f.Run(() =>
@@ -995,8 +995,8 @@ public sealed class TextAreaTests
 
         TerminalScreen screen = screens[^1];
         int row = screen.RowOf("head");
-        Assert.Equal([(row, f.Area.Padding.Thickness.Left - 1)], MarksOf(screen));
-        Assert.StartsWith("▸▌head", screen.Text(row), StringComparison.Ordinal);
+        Assert.Equal([(row, 0)], MarksOf(screen));
+        Assert.StartsWith("▸ head", screen.Text(row), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1192,8 +1192,8 @@ public sealed class TextAreaTests
     {
         using var f = new Fixture();
         FoldingManager? manager = null;
-        // The fold column of the heading is row 0, and the mark's column is its second, the fold's blank column.
-        var point = new System.Drawing.Point(1, 0);
+        // The heading is row 0, and the fold gutter's first column is the marked glyph.
+        var point = new System.Drawing.Point(0, 0);
         f.Run(
             () =>
             {
@@ -1212,17 +1212,16 @@ public sealed class TextAreaTests
             () => Assert.Contains(manager!.AllFoldings, fold => fold.IsFolded));
     }
 
-    /// <summary>The cells of the caret mark on a screen, as row and column: each cell with the bar or the number's
+    /// <summary>The cells of the caret mark on a screen, as row and column: each cell with the
     /// background of <see cref="CurrentLineMark"/>.</summary>
     private static List<(int Row, int Column)> MarksOf(TerminalScreen screen)
     {
-        string glyph = CurrentLineMark.Glyph.ToString();
         var marks = new List<(int Row, int Column)>();
         for (int row = 0; row < screen.Cells.Count; row++)
         {
             for (int column = 0; column < screen.Cells[row].Length; column++)
             {
-                if (screen.Cells[row][column].Grapheme == glyph || screen.Cells[row][column].Attribute.Background == CurrentLineMark.Number.Background)
+                if (screen.Cells[row][column].Attribute.Background == CurrentLineMark.Attribute.Background)
                 {
                     marks.Add((row, column));
                 }

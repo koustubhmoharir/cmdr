@@ -116,10 +116,10 @@ internal sealed partial class RenderedView
             texts[GutterWidth + i] = text[i].ToString();
         }
 
-        // The virtual line has the fold gutter's blank column, so the mark goes there when the cursor is on it (see MarkCursorRow).
+        // The virtual line has the fold gutter, so the mark goes there when the cursor is on it (see MarkCursorRow).
         if (marked)
         {
-            MarkCursorRow(texts, attributes, GutterWidth, normal);
+            MarkCursorRow(attributes, GutterWidth);
         }
 
         DrawColumns(y, texts, attributes);

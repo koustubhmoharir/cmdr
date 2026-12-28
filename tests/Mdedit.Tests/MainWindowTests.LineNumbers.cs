@@ -91,8 +91,7 @@ public sealed partial class MainWindowTests
         for (int i = 0; i < rows.Length; i++)
         {
             Assert.Equal([(rows[i], 0), (rows[i], 1)], Enumerable.Range(0, 30).SelectMany(row => Enumerable.Range(0, 40).Select(column => (row, column)))
-                .Where(cell => screens[i].Cells[cell.row][cell.column].Attribute.Background == Shared.Tui.CurrentLineMark.Number.Background));
-            Assert.DoesNotContain(Enumerable.Range(0, 30), row => screens[i].Line(row).Contains('▌', StringComparison.Ordinal));
+                .Where(cell => screens[i].Cells[cell.row][cell.column].Attribute.Background == Shared.Tui.CurrentLineMark.Attribute.Background));
         }
     }
 
@@ -111,7 +110,7 @@ public sealed partial class MainWindowTests
 
         Assert.Equal(" 1 ▾ Guide", screens[0].Text(0));
         // With the gutter hidden the view starts at column 0, so the heading and the paragraph are at the left edge.
-        Assert.Equal("▾▌Guide", screens[1].Text(0));
+        Assert.Equal("▾ Guide", screens[1].Text(0));
         Assert.Equal("  First line of the text second line of", screens[1].Text(2));
         Assert.Equal(" 1 ▾ Guide", screens[2].Text(0));
     }
@@ -144,7 +143,7 @@ public sealed partial class MainWindowTests
         Assert.Equal(" 1 ▾ # Guide", screens[1].Text(0));
         Assert.Equal(" 1 ▾ # Guide", screens[3].Text(0));
         Assert.Contains("[edit]", screens[4].Text(28), StringComparison.Ordinal);
-        Assert.Equal("▾▌# Guide", screens[4].Text(0));
+        Assert.Equal("▾ # Guide", screens[4].Text(0));
         Assert.Equal(" 1 ▾ # Guide", screens[6].Text(0));
     }
 
@@ -163,9 +162,9 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.E.WithAlt)).Screens;
 
         // Hidden in view mode, hidden in edit mode, and hidden again back in view mode.
-        Assert.Equal("▾▌Guide", screens[1].Text(0));
-        Assert.Equal("▾▌# Guide", screens[2].Text(0));
-        Assert.Equal("▾▌Guide", screens[3].Text(0));
+        Assert.Equal("▾ Guide", screens[1].Text(0));
+        Assert.Equal("▾ # Guide", screens[2].Text(0));
+        Assert.Equal("▾ Guide", screens[3].Text(0));
     }
 
     [Fact]
@@ -184,7 +183,7 @@ public sealed partial class MainWindowTests
             display,
             (_, window) => Assert.False(window.Editor.ShowLineNumbers)).Screens;
 
-        Assert.Equal("▾▌Guide", screens[0].Text(0));
+        Assert.Equal("▾ Guide", screens[0].Text(0));
     }
 
     [Fact]

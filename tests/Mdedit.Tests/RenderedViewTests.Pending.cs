@@ -25,7 +25,7 @@ public sealed partial class RenderedViewTests
         Result result = Run(view, v => v.PlaceCaret(0, null), v => v.SetPending(new ViewEditResult.Pending(0, " ")));
 
         // The paragraph is indented by two columns, so the pending space is drawn after the indent, and the text moves right of it.
-        Assert.Equal(" ▌ Some text.", Rows(result.Screens[3])[0].TrimEnd());
+        Assert.Equal("   Some text.", Rows(result.Screens[3])[0].TrimEnd());
         // The cursor is drawn after the pending text: one column right of the caret's cell.
         Assert.Equal(new Point(3, 0), result.Snaps[1].Cursor);
     }
@@ -37,7 +37,7 @@ public sealed partial class RenderedViewTests
 
         Result result = Run(view, v => v.PlaceCaret(0, null), v => v.SetPending(new ViewEditResult.Pending(0, " ")));
 
-        Assert.Equal(" ▌ " + FullLine[..37], Rows(result.Screens[3])[0]);
+        Assert.Equal("   " + FullLine[..37], Rows(result.Screens[3])[0]);
     }
 
     [Fact]
@@ -52,7 +52,7 @@ public sealed partial class RenderedViewTests
             v => v.HandleKey(Key.CursorRight));
 
         Assert.Null(view.Pending);
-        Assert.Equal(" ▌Some text.", Rows(result.Screens[5])[0].TrimEnd());
+        Assert.Equal("  Some text.", Rows(result.Screens[5])[0].TrimEnd());
     }
 
     [Fact]
