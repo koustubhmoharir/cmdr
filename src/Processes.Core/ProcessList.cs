@@ -28,6 +28,45 @@ public static class ProcessList
     }
 
     /// <summary>
+    /// The live processes of the keys and all below them, by their true parents as the tree has them: parents before children,
+    /// each once. The first process of the system is never among them, and a key of it stands for nothing.
+    /// </summary>
+    public static IReadOnlyList<ProcessRow> Descendants(IReadOnlyList<ProcessRow> rows, IReadOnlyCollection<ProcessKey> keys)
+    {
+        var parents = Parents(rows);
+        var children = new List<int>?[rows.Count];
+        for (int i = 0; i < rows.Count; i++)
+        {
+            if (parents[i] >= 0)
+                (children[parents[i]] ??= []).Add(i);
+        }
+
+        var chosen = keys.ToHashSet();
+        var included = new bool[rows.Count];
+        var pending = new Queue<int>();
+        for (int i = 0; i < rows.Count; i++)
+        {
+            if (chosen.Contains(rows[i].Key) && !rows[i].Ended && rows[i].Key.Pid != 1)
+                pending.Enqueue(i);
+        }
+
+        while (pending.TryDequeue(out int row))
+        {
+            if (included[row])
+                continue;
+            included[row] = true;
+            foreach (int child in children[row] ?? [])
+                pending.Enqueue(child);
+        }
+
+        // From those whose parent is not included, so that a chosen child of a chosen process does not come first.
+        var order = new List<int>(Enumerable.Range(0, rows.Count).Where(i => included[i] && (parents[i] < 0 || !included[parents[i]])));
+        for (int i = 0; i < order.Count; i++)
+            order.AddRange((children[order[i]] ?? []).Where(child => included[child]));
+        return [.. order.Select(i => rows[i]).Where(row => !row.Ended && row.Key.Pid != 1)];
+    }
+
+    /// <summary>
     /// Whether every word of the filter is in the title, name, command line, program, user or service, ignoring case, or is the PID.
     /// A word <c>:N</c> matches only a listening port whose number starts with N, and <c>:</c> alone any port.
     /// </summary>

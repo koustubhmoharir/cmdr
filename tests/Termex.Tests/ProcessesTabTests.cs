@@ -7,7 +7,7 @@ using Terminal.Gui.Input;
 namespace Termex.Tests;
 
 [Collection("Terminal GUI")]
-public class ProcessesTabTests
+public partial class ProcessesTabTests
 {
     private sealed class FakeSource(string program) : IProcessSource
     {

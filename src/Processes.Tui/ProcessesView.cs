@@ -65,6 +65,7 @@ public sealed partial class ProcessesView : View
         var keys = _rows.Select(row => row.Key).ToHashSet();
         _collapsed.IntersectWith(keys);
         _expanded.IntersectWith(keys);
+        DropEndedMarks();
 
         _updated = $"Updated {_clock.GetLocalNow():HH:mm:ss}";
         if (_status.StartsWith(StaleStatus, StringComparison.Ordinal))
@@ -299,10 +300,18 @@ public sealed partial class ProcessesView : View
             }
         }
 
+        // A find is closed first, and a second Esc clears the marks.
+        if (key == Key.Esc && _marked.Count > 0) { ClearMarks(); return true; }
         if (HandleCommandKey(key)) return true;
         if (key == Key.Enter) { RequestDetails(); return true; }
         // Space is for marks, and must not start a find.
-        if (key == Key.Space) return true;
+        if (key == Key.Space) { ToggleMark(); return true; }
+        // Before typing: an open find takes the other keys that delete.
+        if (key == Key.Delete || key == Key.Delete.WithShift)
+        {
+            RequestEnd(Selected?.Key, force: key != Key.Delete);
+            return true;
+        }
 
         if (key == Key.CursorUp) MoveTo(_index - 1);
         else if (key == Key.CursorDown) MoveTo(_index + 1);
@@ -405,6 +414,13 @@ public sealed partial class ProcessesView : View
         }, keyText));
 
         Add("Details", row => DetailsRequested?.Invoke(row), "Enter");
+        commands.Add(new("End…", () => RequestEnd(key, force: false), "Del"));
+        commands.Add(new("Force to end…", () => RequestEnd(key, force: true), "⇧Del"));
+        Add("Mark", _ =>
+        {
+            int at = IndexOf(other => LineId(other) == id);
+            if (at >= 0) { MoveTo(at); ToggleMark(); }
+        }, "Space");
         if (info.Arguments is not null)
             Add("Copy command line", row => { if (row.Info.Arguments is { } arguments) Copy(ProcessFormat.Command(arguments)); });
         Add("Copy name", row => Copy(TextWidth.Clean(row.Title)));

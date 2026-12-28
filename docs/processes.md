@@ -47,6 +47,23 @@ The menus, F5 and Ctrl+P work in Find too.
 Press **Enter** or double-click for the full command line, program, working folder, user, start time, threads, service, ports,
 parents, a short history of CPU and memory, and the open files. **Ctrl+C** copies all of it.
 
+## Ending processes
+
+**Del** ends a process and everything it started. **Shift+Del** forces them to end, so that they get no chance to save their work.
+**Space** marks a process and moves down. Del and Shift+Del then act on the marked processes, wherever the cursor is. An app line stands for
+its first process. **Esc** clears an open find first, and then the marks. In the field of Find, Space, Del and Shift+Del edit the text.
+
+A question comes first. It names the process and says how many it started: **End all** ends them all, and **Only this one** leaves those
+it started. With several marked processes it lists up to eight of them. It also names an owner who is not you, and warns when termex runs
+inside one of the processes. Only the processes that there were when the question was asked are ended. The first process of the system
+cannot be ended here.
+
+**End** asks a process to stop (SIGTERM, or SIGHUP for a shell in a terminal, which ignores SIGTERM), and **Force to end** stops it (SIGKILL). When a process that was asked still runs after three
+seconds, a message offers Shift+Del.
+
+When the system refuses, one question offers sudo for all the refused processes. It follows the Ask, Auto and Off setting of
+[Services](services.md). Sudo is first tried without a password. When it needs one, it gets the terminal, and termex never sees the password.
+
 ## Controls
 
 | Key or gesture | Action |
@@ -55,12 +72,16 @@ parents, a short history of CPU and memory, and the open files. **Ctrl+C** copie
 | PgUp / PgDn, Home / End | Move by a page or to either end |
 | ← / → | Collapse, expand, or move to the parent or first child |
 | Alt+0 | Collapse or expand all |
+| Space | Mark, and move down |
+| Del | End, with what it started |
+| Shift+Del | Force to end, with what it started |
+| Esc | Close the find, then clear the marks |
 | Typing or Ctrl+F | Find |
 | Enter or double-click | Details |
 | Alt+S, or click a heading | Sort by a column. Choose it again to reverse |
 | Alt+V, or click View | Choose the view |
 | F5 | Read everything again now |
-| F10 or right-click | Item menu: details, copy the command line, name, PID or program path, open the program folder |
+| F10 or right-click | Item menu: details, end, force to end, mark, copy the command line, name, PID or program path, open the program folder |
 | Ctrl+P | Search the available commands |
 
 The command line, user, program, service and ports of a process are read every ten seconds. **F5** reads them at once.

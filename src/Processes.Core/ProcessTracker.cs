@@ -123,6 +123,6 @@ public sealed class ProcessTracker
     }
 
     private static bool SameTitle(ProcessInfo a, ProcessInfo b) =>
-        a.Name == b.Name && a.Program == b.Program && a.Service == b.Service
+        a.Name == b.Name && a.Program == b.Program && a.Service == b.Service && a.Exited == b.Exited
         && (a.Arguments is null ? b.Arguments is null : b.Arguments is not null && a.Arguments.SequenceEqual(b.Arguments));
 }

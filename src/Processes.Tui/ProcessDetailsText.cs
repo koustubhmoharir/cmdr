@@ -25,7 +25,8 @@ public static class ProcessDetailsText
         var text = new StringBuilder();
         void Line(string label, string value) => text.Append(label.PadRight(16)).Append(value).Append('\n');
 
-        Line("Command", info.Arguments is { } arguments ? ProcessFormat.Command(arguments) : Withheld);
+        if (info.Exited) Line("State", "exited, waiting for its parent to take notice");
+        else Line("Command", info.Arguments is { } arguments ? ProcessFormat.Command(arguments) : Withheld);
         Line("Program", info.Program is { } program ? TextWidth.Clean(program) : Withheld);
         Line("Folder", details.Folder is { } folder ? TextWidth.Clean(folder) : Withheld);
         Line("User", info.User is { } user ? TextWidth.Clean(user) : Withheld);

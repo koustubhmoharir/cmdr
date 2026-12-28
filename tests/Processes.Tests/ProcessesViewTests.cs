@@ -283,7 +283,7 @@ public class ProcessesViewTests
     public void ItemCommandsAreOfferedOnlyForWhatIsKnown() => Screen.Run(100, 20, (_, view, _) =>
     {
         view.Update(Snapshot(1, Process(10, "alpha", program: "/opt/a/alpha")));
-        Assert.Equal(["Details", "Copy command line", "Copy name", "Copy PID", "Copy program path", "Open program folder"],
+        Assert.Equal(["Details", "End…", "Force to end…", "Mark", "Copy command line", "Copy name", "Copy PID", "Copy program path", "Open program folder"],
             view.ItemCommands().Select(command => command.Name));
         string? folder = null;
         view.FolderRequested += path => folder = path;

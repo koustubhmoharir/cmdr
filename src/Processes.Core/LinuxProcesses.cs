@@ -203,6 +203,7 @@ public sealed partial class LinuxProcesses(string root = "/proc") : IProcessSour
             Memory = memory,
             Disk = disk,
             Threads = stat.Threads,
+            Exited = stat.State is 'Z' or 'X',
             Service = slow.Service,
             Ports = slow.Ports,
         };

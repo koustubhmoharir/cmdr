@@ -271,7 +271,7 @@ Of Ctrl+digit only the one that is taken is listed.
 | Shift+PgDn | Output: extend selection | preview: scroll | Select page down | Select page down | | | Extend selection | | | | | grid, file list: extend |
 | Shift+Home | | preview: scroll | Select to line start | Select to line start | | | | | | | | grid, file list: extend |
 | Shift+End | | preview: scroll | Select to line end | Select to line end | | | | | | | | grid, file list: extend |
-| Shift+Del | | browser: delete permanently; preview: ignored | | | | | | | | | | |
+| Shift+Del | | browser: delete permanently; preview: ignored | | | | | | | | force to end | | |
 | Shift+Backspace | | | | | | | | | | | | file list: forward; find field: delete |
 | Shift+Space | | | | | | | | | | | | |
 
@@ -329,7 +329,7 @@ where no text is typed. Arrows, Home, End, PgUp, PgDn, Enter, Esc, Tab and Del d
 | dbx, table designer | a typed character edits the cell; Space toggles Nullable and Key |
 | dbx, activity | a typed character goes to the filter |
 | services | `j` `k` down, up; `g` `G` first, last; `1` `2` `3` view mode; `0` `s` scope (not on Windows); `o` sort; `i` details; `c` copy name; `/` find; other letters type into an open find |
-| processes, list | typed characters open Find and go to it; Space does nothing |
+| processes, list | typed characters open Find and go to it; Space mark |
 | cleanup | Space tick |
 
 ## Keys to avoid

@@ -62,7 +62,7 @@ public class ProcessesDrawingTests
     {
         view.Update(Snapshot(1, Process(10, "alpha")));
         string hints = Screen.Row(app, 9);
-        foreach (string hint in new[] { "Enter Details", "^F Find", "Alt+V View", "Alt+S Sort", "F10 Item", "^P Commands" })
+        foreach (string hint in new[] { "Enter Details", "Del End", "^F Find", "Alt+V View", "Alt+S Sort", "F10 Item", "^P Commands" })
             Assert.Contains(hint, hints);
     });
 

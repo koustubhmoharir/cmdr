@@ -298,4 +298,29 @@ public class ProcessListTests
         Assert.Equal("10 20* 30", Shape(grown));
         Assert.Equal("10 20 30", Shape(shrunk));
     }
+
+    [Fact]
+    public void DescendantsAreTheLiveOnesBelowParentsFirstAndEachOnce()
+    {
+        ProcessRow[] rows =
+        [
+            Make.Row(5, parent: 20, started: 40),
+            Make.Row(10, parent: 1),
+            Make.Row(20, parent: 10),
+            Make.Row(30, parent: 1),
+            Make.Row(40, parent: 10, ended: true),
+            // Older than the process that has its parent's PID, so that is not its parent.
+            Make.Row(50, parent: 30, started: 2),
+            Make.Row(1),
+        ];
+        string Below(params int[] pids) => string.Join(" ",
+            ProcessList.Descendants(rows, [.. pids.Select(pid => rows.Single(row => row.Key.Pid == pid).Key)]).Select(row => row.Key.Pid));
+
+        Assert.Equal("10 20 5", Below(10));
+        Assert.Equal("10 20 5", Below(20, 10, 5));
+        Assert.Equal("20 30 5", Below(20, 30));
+        Assert.Equal("", Below(40));
+        Assert.Equal("", Below(1));
+        Assert.Equal("30", Below(1, 30));
+    }
 }

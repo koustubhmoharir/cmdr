@@ -49,6 +49,9 @@ public static class ProcessNames
     /// <summary>What is running, on one line: the program, and for a host or a shell what it runs.</summary>
     public static string Title(ProcessInfo info)
     {
+        if (info.Exited)
+            return OneLine(info.Name + " (exited)");
+
         var arguments = info.Arguments;
         bool windows = IsWindows(info);
         string program = ProgramName(info, windows);

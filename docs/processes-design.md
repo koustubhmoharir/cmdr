@@ -90,7 +90,7 @@ When something was withheld, there is a button: **Show all as administrator** on
 
 - **The question** names the process and the number of its children: *End all 5*, *Only this one*, *Cancel*. It names the owner when that is not the user,
   and the distro for a WSL process.
-- **Politely.** Linux sends SIGTERM. A Windows program with a window is asked to close it. Another Windows program can only be forced, and the question
+- **Politely.** Linux sends SIGTERM, or SIGHUP to a process that ignores SIGTERM and not SIGHUP, as an interactive shell does. A Windows program with a window is asked to close it. Another Windows program can only be forced, and the question
   says so. When a process is still there after a few seconds, the message offers Shift+Del.
 - **The right process.** The start time is compared immediately before each process is ended, in the elevated step too: a password can take a minute to
   type, and the PID may have a new owner by then. On Windows the check and the end use one handle. On Linux they use a pidfd where the step is our own

@@ -39,6 +39,9 @@ public sealed record ProcessInfo
 
     public int Threads { get; init; }
 
+    /// <summary>It has ended, and is listed only until its parent takes notice. No signal reaches it any more.</summary>
+    public bool Exited { get; init; }
+
     /// <summary>The service the process belongs to, without ".service".</summary>
     public string? Service { get; init; }
 

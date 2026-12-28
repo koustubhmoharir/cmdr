@@ -22,6 +22,10 @@ public class ProcessNamesTests
         Assert.Equal(expected, Title(commandLine, program));
 
     [Fact]
+    public void An_exited_process_says_so() => Assert.Equal("node (exited)",
+        ProcessNames.Title(Make.Info(5, name: "node", service: "web") with { Exited = true }));
+
+    [Fact]
     public void A_linux_path_is_not_split_at_a_backslash() => Assert.Equal("a\\b", Title("x", "/usr/bin/a\\b"));
 
     [Theory]

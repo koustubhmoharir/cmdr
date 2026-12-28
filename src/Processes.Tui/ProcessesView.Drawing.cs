@@ -21,13 +21,15 @@ public sealed partial class ProcessesView
 
     private void UpdateBars()
     {
+        string counts = _snapshot is null ? "" : $"{_processes} processes · {_apps} apps";
         if (Filtered)
         {
             var live = _lines.Where(line => !line.Process.Ended).ToList();
-            _message.SetStatus($"{live.Count} {(live.Count == 1 ? "match" : "matches")} · {ProcessFormat.Percent(live.Sum(line => line.CpuShare))}%"
-                + $" · {ProcessFormat.Size(live.Sum(line => line.Memory))}");
+            counts = $"{live.Count} {(live.Count == 1 ? "match" : "matches")} · {ProcessFormat.Percent(live.Sum(line => line.CpuShare))}%"
+                + $" · {ProcessFormat.Size(live.Sum(line => line.Memory))}";
         }
-        else _message.SetStatus(_snapshot is null ? "" : $"{_processes} processes · {_apps} apps");
+
+        _message.SetStatus(_marked.Count == 0 ? counts : $"{_marked.Count} marked · {counts}");
         _message.SetPosition(_status.Length == 0 ? _updated : "");
         if (_status.Length == 0) _message.ClearMessage();
         else _message.ShowMessage(TextWidth.Clean(_status), _error);
@@ -39,7 +41,8 @@ public sealed partial class ProcessesView
             return;
         }
 
-        _hints.Show(KeyHints.Join(KeyHints.Bound(Key.Enter, "Enter Details"), KeyHints.Bound(Key.F.WithCtrl, "^F Find"),
+        _hints.Show(KeyHints.Join(KeyHints.Bound(Key.Enter, "Enter Details"), KeyHints.Bound(Key.Delete, "Del End"),
+            KeyHints.Bound(Key.F.WithCtrl, "^F Find"),
             KeyHints.Bound(Key.V.WithAlt, "Alt+V View"), KeyHints.Bound(Key.S.WithAlt, "Alt+S Sort"),
             KeyHints.Bound(Key.F10, "F10 Item")), CommandPalette.Hint);
     }
@@ -150,12 +153,14 @@ public sealed partial class ProcessesView
             var bg = band.A == 0 ? background : band;
             Draw(0, y + FirstRow, blank, style);
             if (isCursor) Draw(0, y + FirstRow, ListRowStyle.Gutter(isCursor, HasFocus && !Filtering), ListRowStyle.Arrow(band));
+            bool marked = _marked.Contains(row.Key);
+            if (marked) Draw(1, y + FirstRow, "*", style);
 
             foreach (var column in columns)
             {
                 if (column.Id == ProcessSort.Name)
                 {
-                    DrawName(column, y + FirstRow, line, style, normal, defaults);
+                    DrawName(column, y + FirstRow, line, marked, style, normal, defaults);
                     continue;
                 }
 
@@ -175,7 +180,7 @@ public sealed partial class ProcessesView
 
         return true;
 
-        void DrawName(Column column, int y, ProcessLine line, Attribute style, Attribute normalStyle, Attribute? terminal)
+        void DrawName(Column column, int y, ProcessLine line, bool marked, Attribute style, Attribute normalStyle, Attribute? terminal)
         {
             bool tree = _view != ProcessView.Flat && !Filtered;
             string mark = line.Expanded switch { true => "▾ ", false => "▸ ", _ => tree ? "  " : "" };
@@ -197,7 +202,7 @@ public sealed partial class ProcessesView
             }
 
             Part(prefix, style);
-            Part(TextWidth.Truncate(TextWidth.Clean(line.Process.Title), room), named);
+            Part(TextWidth.Truncate(TextWidth.Clean(line.Process.Title), room), ListRowStyle.Name(false, marked, style.Background, style.Style, name));
             Part(count, named);
             Part(ports, new Attribute(PickerColors.Count(style.Background, terminal), style.Background, style.Style));
         }

@@ -89,12 +89,15 @@ internal abstract class ToolSession(Workspace workspace) : IEditorSession
 
     protected virtual void DisposeView() => View.Dispose();
 
+    // How administrator access is asked for, which the question names.
+    protected virtual bool ElevatesByUac => Host.ServiceManager.IsWindows;
+
     protected void OfferElevation(string operation, Action<bool> answer)
     {
         if (Host.Sudo == SudoMode.Off || Host.Active != this) { answer(false); return; }
         if (Host.Sudo == SudoMode.Auto) { answer(true); return; }
         Confirm.Choose(Host.App, View, "Additional privileges required",
-            Host.ServiceManager.IsWindows
+            ElevatesByUac
                 ? $"{operation} as administrator?\nWindows may prompt for each action. Auto allows future requests in this workspace."
                 : $"{operation} using sudo?\nSudo may prompt in the terminal. Auto also allows future sudo requests in this workspace.",
             ["_Cancel", "_Once", "_Auto"], choice =>

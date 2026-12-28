@@ -104,6 +104,17 @@ internal static class ProcFile
         return TryNumber(NextToken(ref line), out long uid) && uid is >= 0 and <= uint.MaxValue ? (uint)uid : null;
     }
 
+    /// <summary>
+    /// Whether the process ignores the first signal and not the second, from the "SigIgn:" mask of /proc/PID/status.
+    /// </summary>
+    internal static bool IgnoresOnly(ReadOnlySpan<byte> text, int ignored, int heard)
+    {
+        var line = FindLine(text, "SigIgn:"u8);
+        var token = NextToken(ref line);
+        return Utf8Parser.TryParse(token, out ulong mask, out int used, 'x') && used == token.Length
+            && (mask & (1UL << (ignored - 1))) != 0 && (mask & (1UL << (heard - 1))) == 0;
+    }
+
     /// <summary>The bytes read plus written, from /proc/PID/io, or null when either line is missing.</summary>
     internal static long? ParseIo(ReadOnlySpan<byte> text)
     {
