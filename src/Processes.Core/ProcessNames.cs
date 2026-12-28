@@ -132,6 +132,8 @@ public static class ProcessNames
         if (info.Program is { } program)
         {
             name = FileName(program, windows);
+            if (info.Arguments is [var called, ..] && FileName(called.TrimStart('-'), windows) is { Length: > 0 } own && IsBetter(own, name))
+                name = own;
         }
         else if (info.Arguments is [var first, ..])
         {
@@ -146,6 +148,17 @@ public static class ProcessNames
 
         bool exe = windows || (info.Key.System.Length == 0 && OperatingSystem.IsWindows());
         return exe && name.Length > 4 && name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name;
+    }
+
+    // The name the program was started by says more than its file, when the file is named by a version alone (.../versions/2.1.0), is
+    // the same program with a version (python3 is a link to python3.12), or is one file that is many programs.
+    private static bool IsBetter(string called, string file)
+    {
+        if (called.AsSpan().ContainsAny(" :"))
+            return false;
+        string plain = WithoutVersion(file);
+        return plain is "" or "v" || plain.Equals(WithoutVersion(called), StringComparison.OrdinalIgnoreCase)
+            || file is "busybox" or "toybox" or "coreutils" || (file == "dash" && called == "sh");
     }
 
     private static string WithoutVersion(string program)

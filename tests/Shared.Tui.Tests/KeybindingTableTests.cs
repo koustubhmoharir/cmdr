@@ -16,7 +16,7 @@ public sealed class KeybindingTableTests
     [
         ("cmdr", "Cmdr.Tui"), ("termex", "Termex"), ("mdedit", "Mdedit.Tui"), ("scratchpad", "Scratchpad.Tui"),
         ("csvedit", "Csvedit.Tui"), ("cfgedit", "Cfgedit.Tui"), ("logvu", "Logvu.Tui"), ("dbx", "Dbx"),
-        ("services", "Services.Tui"), ("cleanup", "Cleanup.Tui"), ("shared", "Shared.Tui"),
+        ("services", "Services.Tui"), ("processes", "Processes.Tui"), ("cleanup", "Cleanup.Tui"), ("shared", "Shared.Tui"),
     ];
 
     // Keys that a project handles in a way that the scan cannot see.

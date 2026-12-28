@@ -85,6 +85,8 @@ described in the [trust section of logvu](logvu.md#trust).
 
 On Windows and Linux, **Alt+T → [Services](services.md)** opens the local service list. Start with Enter, stop with Ctrl+C, restart with Ctrl+R, refresh with F5 and open logs with Ctrl+L. Windows uses the Service Control Manager and Linux uses systemd.
 
+On Linux, **Alt+T → [Processes](processes.md)** opens the list of running processes. Find one by typing, and press Enter for its details.
+
 ## Browser
 
 The first tab is the browser. It is labelled with its folder, such as `docs/`. It keeps its folder, cursor, marks and

@@ -20,287 +20,287 @@ How to read the tables:
 
 ## Ctrl+letter
 
-| Key | cmdr | termex | mdedit | scratchpad | csvedit | cfgedit | logvu | dbx | services | cleanup | shared |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| Ctrl+A | Mark all in group | conflict review: check all matching | | Select all | Select all | | | Select all columns (results) | | | file list: mark all |
-| Ctrl+B | | browser name find: pin | Bold | Bold | | | | | | | |
-| Ctrl+C | Stop (run mode) | preview with cursor: copy | Copy text | Copy | Copy | | | Copy; catalog: copy line; activity: stop session; designer: copy cells | Stop | | value viewer: copy all |
-| Ctrl+D | | browser find: hide folder | | | Duplicate rows | | | | | | file list find: hide folder |
-| Ctrl+E | | | | | | | | | | | |
-| Ctrl+F | Find | browser, archive: find; document, preview: find; conflict review: filter | Find | | Find | Find | Find | Find; management lists: filter | Find | | |
-| Ctrl+G | New group (edit mode) | document, preview: go to line | Go to line | | Go to | | | activity: go to tab | | | |
-| Ctrl+H | | | read mode: back | | Replace (alias of Ctrl+R) | | | | | | |
-| Ctrl+I | | | Italic | Italic | | | | | | | |
-| Ctrl+J | | | Follow link; read mode: scroll down; fragment editor: apply | | | | | | | | |
-| Ctrl+K | | | read mode: scroll up | | | Pick schema | | query editor: toggle comment | | | |
-| Ctrl+L | Toggle log (run mode) | browser: go to path | read mode: forward | | | | | | Logs | | |
-| Ctrl+M | | | | | | | | | | | |
-| Ctrl+N | New command (edit mode) | browser: new file or folder | | | | | | New query; connections: add | | | |
-| Ctrl+O | Browse files | anywhere: show or hide the temporary browser | Browse files | Browse files | Browse files | Browse files | Browse files | Connections | | | |
-| Ctrl+P | | | | | | | | | | | command palette, in every app |
-| Ctrl+Q | Quit | anywhere: quit | Quit | Quit | Quit | Quit (nested: back) | Quit | Quit | | Quit | search bar: passes to the window |
-| Ctrl+R | Restart (run mode) | browser: rename; document: replace | Replace | | Replace | | | query list, connections: rename or edit | Restart | | |
-| Ctrl+S | Save | anywhere outside the temporary browser: save | Save | Save | Save | Save | | Save query; designer: export CSV | | | search bar: passes to the window |
-| Ctrl+T | | temporary browser, references: move to tab | Table menu | | | | | connections: test | | | |
-| Ctrl+U | | | | | | | | | | | |
-| Ctrl+V | | preview: ignored | Paste | Paste | Paste | | | table designer: paste | | | |
-| Ctrl+W | | | Delete word before | Delete word before | | | | | | | text boxes: delete word before |
-| Ctrl+X | | browser name find: remove from recent; preview: ignored | Cut | Cut | Cut | | | table designer: cut cells | | | |
-| Ctrl+Y | | document, archive: redo; preview: ignored | Redo | Redo | Redo | Redo | | activity: copy menu; designer: redo | | | |
-| Ctrl+Z | | document, archive: undo; preview: ignored | Undo | Undo | Undo | Undo | | table designer: undo | | | dialogs: passes to the application |
+| Key | cmdr | termex | mdedit | scratchpad | csvedit | cfgedit | logvu | dbx | services | processes | cleanup | shared |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Ctrl+A | Mark all in group | conflict review: check all matching | | Select all | Select all | | | Select all columns (results) | | | | file list: mark all |
+| Ctrl+B | | browser name find: pin | Bold | Bold | | | | | | | | |
+| Ctrl+C | Stop (run mode) | preview with cursor: copy | Copy text | Copy | Copy | | | Copy; catalog: copy line; activity: stop session; designer: copy cells | Stop | | | value viewer: copy all |
+| Ctrl+D | | browser find: hide folder | | | Duplicate rows | | | | | | | file list find: hide folder |
+| Ctrl+E | | | | | | | | | | | | |
+| Ctrl+F | Find | browser, archive: find; document, preview: find; conflict review: filter | Find | | Find | Find | Find | Find; management lists: filter | Find | Find | | |
+| Ctrl+G | New group (edit mode) | document, preview: go to line | Go to line | | Go to | | | activity: go to tab | | | | |
+| Ctrl+H | | | read mode: back | | Replace (alias of Ctrl+R) | | | | | | | |
+| Ctrl+I | | | Italic | Italic | | | | | | | | |
+| Ctrl+J | | | Follow link; read mode: scroll down; fragment editor: apply | | | | | | | | | |
+| Ctrl+K | | | read mode: scroll up | | | Pick schema | | query editor: toggle comment | | | | |
+| Ctrl+L | Toggle log (run mode) | browser: go to path | read mode: forward | | | | | | Logs | | | |
+| Ctrl+M | | | | | | | | | | | | |
+| Ctrl+N | New command (edit mode) | browser: new file or folder | | | | | | New query; connections: add | | | | |
+| Ctrl+O | Browse files | anywhere: show or hide the temporary browser | Browse files | Browse files | Browse files | Browse files | Browse files | Connections | | | | |
+| Ctrl+P | | | | | | | | | | | | command palette, in every app |
+| Ctrl+Q | Quit | anywhere: quit | Quit | Quit | Quit | Quit (nested: back) | Quit | Quit | | | Quit | search bar: passes to the window |
+| Ctrl+R | Restart (run mode) | browser: rename; document: replace | Replace | | Replace | | | query list, connections: rename or edit | Restart | | | |
+| Ctrl+S | Save | anywhere outside the temporary browser: save | Save | Save | Save | Save | | Save query; designer: export CSV | | | | search bar: passes to the window |
+| Ctrl+T | | temporary browser, references: move to tab | Table menu | | | | | connections: test | | | | |
+| Ctrl+U | | | | | | | | | | | | |
+| Ctrl+V | | preview: ignored | Paste | Paste | Paste | | | table designer: paste | | | | |
+| Ctrl+W | | | Delete word before | Delete word before | | | | | | | | text boxes: delete word before |
+| Ctrl+X | | browser name find: remove from recent; preview: ignored | Cut | Cut | Cut | | | table designer: cut cells | | | | |
+| Ctrl+Y | | document, archive: redo; preview: ignored | Redo | Redo | Redo | Redo | | activity: copy menu; designer: redo | | | | |
+| Ctrl+Z | | document, archive: undo; preview: ignored | Undo | Undo | Undo | Undo | | table designer: undo | | | | dialogs: passes to the application |
 
 ## Ctrl+Shift+letter
 
-| Key | cmdr | termex | mdedit | scratchpad | csvedit | cfgedit | logvu | dbx | services | cleanup | shared |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| Ctrl+Shift+A | | conflict review: clear checks | | | | | | | | | |
-| Ctrl+Shift+B | | | | | | | | | | | |
-| Ctrl+Shift+C | | | | | | | | | | | |
-| Ctrl+Shift+D | | | | | | | | | | | |
-| Ctrl+Shift+E | | | | | | | | | | | |
-| Ctrl+Shift+F | | | | | | | | | | | |
-| Ctrl+Shift+G | | | | | | | | | | | |
-| Ctrl+Shift+H | | | | | | | | | | | |
-| Ctrl+Shift+I | | | | | | | | | | | |
-| Ctrl+Shift+J | | | | | | | | | | | |
-| Ctrl+Shift+K | | | | | | | | | | | |
-| Ctrl+Shift+L | | anywhere: language servers | | | | | | | | | |
-| Ctrl+Shift+M | | | | | | | | | | | |
-| Ctrl+Shift+N | | browser: new folder | | | | | | | | | |
-| Ctrl+Shift+O | | | | | | | | | | | |
-| Ctrl+Shift+P | | | | | | | | | | | |
-| Ctrl+Shift+Q | | | | | | | | | | | |
-| Ctrl+Shift+R | | | | | | | | | | | |
-| Ctrl+Shift+S | | | | | | | | | | | |
-| Ctrl+Shift+T | | | | | | | | | | | |
-| Ctrl+Shift+U | | | | | | | | | | | |
-| Ctrl+Shift+V | | | | | | | | table designer: paste sample | | | |
-| Ctrl+Shift+W | | | | | | | | | | | |
-| Ctrl+Shift+X | | | | | | | | | | | |
-| Ctrl+Shift+Y | | | | | | | | | | | |
-| Ctrl+Shift+Z | | document: redo (the text area's own) | | | | | | | | | |
+| Key | cmdr | termex | mdedit | scratchpad | csvedit | cfgedit | logvu | dbx | services | processes | cleanup | shared |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Ctrl+Shift+A | | conflict review: clear checks | | | | | | | | | | |
+| Ctrl+Shift+B | | | | | | | | | | | | |
+| Ctrl+Shift+C | | | | | | | | | | | | |
+| Ctrl+Shift+D | | | | | | | | | | | | |
+| Ctrl+Shift+E | | | | | | | | | | | | |
+| Ctrl+Shift+F | | | | | | | | | | | | |
+| Ctrl+Shift+G | | | | | | | | | | | | |
+| Ctrl+Shift+H | | | | | | | | | | | | |
+| Ctrl+Shift+I | | | | | | | | | | | | |
+| Ctrl+Shift+J | | | | | | | | | | | | |
+| Ctrl+Shift+K | | | | | | | | | | | | |
+| Ctrl+Shift+L | | anywhere: language servers | | | | | | | | | | |
+| Ctrl+Shift+M | | | | | | | | | | | | |
+| Ctrl+Shift+N | | browser: new folder | | | | | | | | | | |
+| Ctrl+Shift+O | | | | | | | | | | | | |
+| Ctrl+Shift+P | | | | | | | | | | | | |
+| Ctrl+Shift+Q | | | | | | | | | | | | |
+| Ctrl+Shift+R | | | | | | | | | | | | |
+| Ctrl+Shift+S | | | | | | | | | | | | |
+| Ctrl+Shift+T | | | | | | | | | | | | |
+| Ctrl+Shift+U | | | | | | | | | | | | |
+| Ctrl+Shift+V | | | | | | | | table designer: paste sample | | | | |
+| Ctrl+Shift+W | | | | | | | | | | | | |
+| Ctrl+Shift+X | | | | | | | | | | | | |
+| Ctrl+Shift+Y | | | | | | | | | | | | |
+| Ctrl+Shift+Z | | document: redo (the text area's own) | | | | | | | | | | |
 
 ## Alt+letter
 
-| Key | cmdr | termex | mdedit | scratchpad | csvedit | cfgedit | logvu | dbx | services | cleanup | shared |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| Alt+A | | | | | | | | | | | |
-| Alt+B | | | AsciiDoc: text color | Text color | | | | | | | |
-| Alt+C | | browser: copy; archive: copy out; find in files: match case | Copy source | | Copy as CSV | | | catalog: column search | | | search bar: match case |
-| Alt+D | | browser: go to path | | | | | | Connection menu | | | |
-| Alt+E | Run or edit mode | | Edit source or view | Show source of the text | | Text or tree mode | | | | | search bar: passes to the window |
-| Alt+F | | browser: find in files | | | Formula area | | | Freeze columns (results) | | | |
-| Alt+G | | | | | | | | | | | |
-| Alt+H | | | | | | | | | | | |
-| Alt+I | | find in files: ignored files; extract and path dialogs: create directories | | | | | | | | | |
-| Alt+J | | | | | | | | | | | |
-| Alt+K | | | | | | | | | | | |
-| Alt+L | | document: line numbers | Line numbers | | Layout | | | | | | |
-| Alt+M | | browser: move | | | | | | | | | |
-| Alt+N | | | | | Count matching rows | | | | | | |
-| Alt+O | | code: outline | Outline | Outline | | | | | | | |
-| Alt+P | | | | | | | | activity: pause refresh | | | |
-| Alt+Q | | | | | | | | | | | |
-| Alt+R | | find in files: regex | Read mode | | Replace dialog: regex | | | Refresh schema, catalog, lists | | | search bar: regex |
-| Alt+S | | browser, archive: sort menu | | | | | | Save as | | | |
-| Alt+T | | anywhere: workspace menu | | | | | | Open saved query | | | |
-| Alt+U | | | | | | | | | | | |
-| Alt+V | | | | | | | | | | | |
-| Alt+W | | document, preview: word wrap; find in files: whole word | Word wrap | | Replace dialog: whole word | | | | | | search bar: whole word |
-| Alt+X | | browser, archive: extract | | | | | | | | | |
-| Alt+Y | | | | | | | | | | | |
-| Alt+Z | | code: toggle fold | Toggle fold | | Freeze columns | | | | | | |
+| Key | cmdr | termex | mdedit | scratchpad | csvedit | cfgedit | logvu | dbx | services | processes | cleanup | shared |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Alt+A | | | | | | | | | | | | |
+| Alt+B | | | AsciiDoc: text color | Text color | | | | | | | | |
+| Alt+C | | browser: copy; archive: copy out; find in files: match case | Copy source | | Copy as CSV | | | catalog: column search | | | | search bar: match case |
+| Alt+D | | browser: go to path | | | | | | Connection menu | | | | |
+| Alt+E | Run or edit mode | | Edit source or view | Show source of the text | | Text or tree mode | | | | | | search bar: passes to the window |
+| Alt+F | | browser: find in files | | | Formula area | | | Freeze columns (results) | | | | |
+| Alt+G | | | | | | | | | | | | |
+| Alt+H | | | | | | | | | | | | |
+| Alt+I | | find in files: ignored files; extract and path dialogs: create directories | | | | | | | | | | |
+| Alt+J | | | | | | | | | | | | |
+| Alt+K | | | | | | | | | | | | |
+| Alt+L | | document: line numbers | Line numbers | | Layout | | | | | | | |
+| Alt+M | | browser: move | | | | | | | | | | |
+| Alt+N | | | | | Count matching rows | | | | | | | |
+| Alt+O | | code: outline | Outline | Outline | | | | | | | | |
+| Alt+P | | | | | | | | activity: pause refresh | | | | |
+| Alt+Q | | | | | | | | | | | | |
+| Alt+R | | find in files: regex | Read mode | | Replace dialog: regex | | | Refresh schema, catalog, lists | | | | search bar: regex |
+| Alt+S | | browser, archive: sort menu | | | | | | Save as | | Sort menu | | |
+| Alt+T | | anywhere: workspace menu | | | | | | Open saved query | | | | |
+| Alt+U | | | | | | | | | | | | |
+| Alt+V | | | | | | | | | | View menu | | |
+| Alt+W | | document, preview: word wrap; find in files: whole word | Word wrap | | Replace dialog: whole word | | | | | | | search bar: whole word |
+| Alt+X | | browser, archive: extract | | | | | | | | | | |
+| Alt+Y | | | | | | | | | | | | |
+| Alt+Z | | code: toggle fold | Toggle fold | | Freeze columns | | | | | | | |
 
 ## Alt+Shift+letter
 
 Only the letters that are taken.
 
-| Key | cmdr | termex | mdedit | scratchpad | csvedit | cfgedit | logvu | dbx | services | cleanup | shared |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| Alt+Shift+F | | | | | Freeze formula separator | | | | | | |
+| Key | cmdr | termex | mdedit | scratchpad | csvedit | cfgedit | logvu | dbx | services | processes | cleanup | shared |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Alt+Shift+F | | | | | Freeze formula separator | | | | | | | |
 
 ## Alt+digit and Ctrl+digit
 
 Of Ctrl+digit only the one that is taken is listed.
 
-| Key | cmdr | termex | mdedit | scratchpad | csvedit | cfgedit | logvu | dbx | services | cleanup | shared |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| Alt+0 | Toggle all folds | browser find, references, conflict review, code: toggle all folds | Toggle all folds | | | Toggle all folds | detail: toggle all folds | | | Expand or collapse all | |
-| Alt+1 | | | Show headings to level 1 | | | | | Query tab 1 | | | |
-| Alt+2 | | | Show headings to level 2 | | | | | Query tab 2 | | | |
-| Alt+3 | | | Show headings to level 3 | | | | | Query tab 3 | | | |
-| Alt+4 | | | Show headings to level 4 | | | | | Query tab 4 | | | |
-| Alt+5 | | | Show headings to level 5 | | | | | Query tab 5 | | | |
-| Alt+6 | | | Show headings to level 6 | | | | | Query tab 6 | | | |
-| Alt+7 | | | | | | | | Query tab 7 | | | |
-| Alt+8 | | | | | | | | Query tab 8 | | | |
-| Alt+9 | | | | | | | | Query tab 9 | | | |
-| Ctrl+5 | | | | | | | | Next query tab (Ctrl+] on a legacy terminal) | | | |
+| Key | cmdr | termex | mdedit | scratchpad | csvedit | cfgedit | logvu | dbx | services | processes | cleanup | shared |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Alt+0 | Toggle all folds | browser find, references, conflict review, code: toggle all folds | Toggle all folds | | | Toggle all folds | detail: toggle all folds | | | Collapse or expand all | Expand or collapse all | |
+| Alt+1 | | | Show headings to level 1 | | | | | Query tab 1 | | | | |
+| Alt+2 | | | Show headings to level 2 | | | | | Query tab 2 | | | | |
+| Alt+3 | | | Show headings to level 3 | | | | | Query tab 3 | | | | |
+| Alt+4 | | | Show headings to level 4 | | | | | Query tab 4 | | | | |
+| Alt+5 | | | Show headings to level 5 | | | | | Query tab 5 | | | | |
+| Alt+6 | | | Show headings to level 6 | | | | | Query tab 6 | | | | |
+| Alt+7 | | | | | | | | Query tab 7 | | | | |
+| Alt+8 | | | | | | | | Query tab 8 | | | | |
+| Alt+9 | | | | | | | | Query tab 9 | | | | |
+| Ctrl+5 | | | | | | | | Next query tab (Ctrl+] on a legacy terminal) | | | | |
 
 ## Function keys
 
-| Key | cmdr | termex | mdedit | scratchpad | csvedit | cfgedit | logvu | dbx | services | cleanup | shared |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| F1 | | | | | | Help | | | | | |
-| F2 | Edit | browser: rename | Edit table cell | Edit caption | Edit cell; formula: point mode | Edit; multi-line editor: apply | | query list, connections: rename or edit; designer: edit cell | | | grid cell field: multi-line |
-| F3 | Find next | document, preview: find next | Find next | | Find next | Find next | Find next older | Find next | | | search bar: next match |
-| F4 | Edit config | | | | formula: cycle reference | Embedded: back; field: multi-line | Edit config | Edit config | | Edit config | |
-| F5 | Run environment scripts again (run mode) | browser: refresh; archive: read again; preview: reload | | | | Text mode: parse | journal: load older | Run; designer: create table | Refresh | Check again | dialogs: passes to the application |
-| F6 | | browser: split or close side; temporary browser, references: switch to and from the document | | | | | | Switch pane; designer: preview SQL | | | dialogs: passes to the application |
-| F7 | | | | | | | | | | | |
-| F8 | | | | | | Next problem | | table designer: next problem | | | |
-| F9 | | | | | Recalculate formulas | | | | | | |
-| F10 | | browser, archive: item menu; preview: its menu; document: context menu | Context menu | | | | | Context menu; catalog: table statements; designer: column menu | Context menu | | context menu in text boxes and file lists |
-| F11 | | | | | | | | | | | |
-| F12 | | code: go to definition | | | | | | Show definition | | | |
+| Key | cmdr | termex | mdedit | scratchpad | csvedit | cfgedit | logvu | dbx | services | processes | cleanup | shared |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| F1 | | | | | | Help | | | | | | |
+| F2 | Edit | browser: rename | Edit table cell | Edit caption | Edit cell; formula: point mode | Edit; multi-line editor: apply | | query list, connections: rename or edit; designer: edit cell | | | | grid cell field: multi-line |
+| F3 | Find next | document, preview: find next | Find next | | Find next | Find next | Find next older | Find next | | | | search bar: next match |
+| F4 | Edit config | | | | formula: cycle reference | Embedded: back; field: multi-line | Edit config | Edit config | | | Edit config | |
+| F5 | Run environment scripts again (run mode) | browser: refresh; archive: read again; preview: reload | | | | Text mode: parse | journal: load older | Run; designer: create table | Refresh | Read again | Check again | dialogs: passes to the application |
+| F6 | | browser: split or close side; temporary browser, references: switch to and from the document | | | | | | Switch pane; designer: preview SQL | | | | dialogs: passes to the application |
+| F7 | | | | | | | | | | | | |
+| F8 | | | | | | Next problem | | table designer: next problem | | | | |
+| F9 | | | | | Recalculate formulas | | | | | | | |
+| F10 | | browser, archive: item menu; preview: its menu; document: context menu | Context menu | | | | | Context menu; catalog: table statements; designer: column menu | Context menu | Item menu | | context menu in text boxes and file lists |
+| F11 | | | | | | | | | | | | |
+| F12 | | code: go to definition | | | | | | Show definition | | | | |
 
 ## Shift+function keys
 
-| Key | cmdr | termex | mdedit | scratchpad | csvedit | cfgedit | logvu | dbx | services | cleanup | shared |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| Shift+F1 | | | | | | | | | | | |
-| Shift+F2 | | | | | Multi-line editor | | | | | | grid cell field: multi-line |
-| Shift+F3 | Find previous | document, preview: find previous | Find previous | | Find previous | Find previous | Find next newer | Find previous | | | search bar: previous match |
-| Shift+F4 | | | | | | | | | | | |
-| Shift+F5 | | | | | | | | Cancel query | | | |
-| Shift+F6 | | browser: new browser tab | | | | | | | | | dialogs: passes to the application |
-| Shift+F7 | | | | | | | | | | | |
-| Shift+F8 | | | | | | Previous problem | | table designer: previous problem | | | |
-| Shift+F9 | | | | | | | | | | | |
-| Shift+F10 | | browser, archive: folder menu | | | | | | | | | |
-| Shift+F11 | | | | | | | | | | | |
-| Shift+F12 | | code: find references | | | | | | | | | |
+| Key | cmdr | termex | mdedit | scratchpad | csvedit | cfgedit | logvu | dbx | services | processes | cleanup | shared |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Shift+F1 | | | | | | | | | | | | |
+| Shift+F2 | | | | | Multi-line editor | | | | | | | grid cell field: multi-line |
+| Shift+F3 | Find previous | document, preview: find previous | Find previous | | Find previous | Find previous | Find next newer | Find previous | | | | search bar: previous match |
+| Shift+F4 | | | | | | | | | | | | |
+| Shift+F5 | | | | | | | | Cancel query | | | | |
+| Shift+F6 | | browser: new browser tab | | | | | | | | | | dialogs: passes to the application |
+| Shift+F7 | | | | | | | | | | | | |
+| Shift+F8 | | | | | | Previous problem | | table designer: previous problem | | | | |
+| Shift+F9 | | | | | | | | | | | | |
+| Shift+F10 | | browser, archive: folder menu | | | | | | | | | | |
+| Shift+F11 | | | | | | | | | | | | |
+| Shift+F12 | | code: find references | | | | | | | | | | |
 
 ## Ctrl+function keys
 
-| Key | cmdr | termex | mdedit | scratchpad | csvedit | cfgedit | logvu | dbx | services | cleanup | shared |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| Ctrl+F1 | | | | | | | | | | | |
-| Ctrl+F2 | | | | | Rename column | | | | | | |
-| Ctrl+F3 | | | | | | | | | | | |
-| Ctrl+F4 | | anywhere: close tab | | Close | | | | Close query tab | | | |
-| Ctrl+F5 | | | | | | | | | | | |
-| Ctrl+F6 | | | | | | | | | | | |
-| Ctrl+F7 | | | | | | | | | | | |
-| Ctrl+F8 | | | | | | | | | | | |
-| Ctrl+F9 | | | | | | | | | | | |
-| Ctrl+F10 | | | | | | | | | | | |
-| Ctrl+F11 | | | | | | | | | | | |
-| Ctrl+F12 | | | | | | | | | | | |
-| Ctrl+Shift+F4 | | | | | | | | Close connection | | | |
+| Key | cmdr | termex | mdedit | scratchpad | csvedit | cfgedit | logvu | dbx | services | processes | cleanup | shared |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Ctrl+F1 | | | | | | | | | | | | |
+| Ctrl+F2 | | | | | Rename column | | | | | | | |
+| Ctrl+F3 | | | | | | | | | | | | |
+| Ctrl+F4 | | anywhere: close tab | | Close | | | | Close query tab | | | | |
+| Ctrl+F5 | | | | | | | | | | | | |
+| Ctrl+F6 | | | | | | | | | | | | |
+| Ctrl+F7 | | | | | | | | | | | | |
+| Ctrl+F8 | | | | | | | | | | | | |
+| Ctrl+F9 | | | | | | | | | | | | |
+| Ctrl+F10 | | | | | | | | | | | | |
+| Ctrl+F11 | | | | | | | | | | | | |
+| Ctrl+F12 | | | | | | | | | | | | |
+| Ctrl+Shift+F4 | | | | | | | | Close connection | | | | |
 
 ## Alt+function keys
 
-| Key | cmdr | termex | mdedit | scratchpad | csvedit | cfgedit | logvu | dbx | services | cleanup | shared |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| Alt+F1 | | | | | | | | | | | |
-| Alt+F2 | | | | | | | | | | | |
-| Alt+F3 | | | | | Set column type | | | | | | |
-| Alt+F4 | | | | | | | | | | | |
-| Alt+F5 | | | | | Show value | | | | | | |
-| Alt+F6 | | | | | Fill down | | | | | | |
-| Alt+F7 | | | | | | | | | | | |
-| Alt+F8 | | | | | | | | | | | |
-| Alt+F9 | | | | | | | | | | | |
-| Alt+F10 | | | | | | | | | | | |
-| Alt+F11 | | | | | | | | | | | |
-| Alt+F12 | | | | | Edit skipped lines | | | | | | |
+| Key | cmdr | termex | mdedit | scratchpad | csvedit | cfgedit | logvu | dbx | services | processes | cleanup | shared |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Alt+F1 | | | | | | | | | | | | |
+| Alt+F2 | | | | | | | | | | | | |
+| Alt+F3 | | | | | Set column type | | | | | | | |
+| Alt+F4 | | | | | | | | | | | | |
+| Alt+F5 | | | | | Show value | | | | | | | |
+| Alt+F6 | | | | | Fill down | | | | | | | |
+| Alt+F7 | | | | | | | | | | | | |
+| Alt+F8 | | | | | | | | | | | | |
+| Alt+F9 | | | | | | | | | | | | |
+| Alt+F10 | | | | | | | | | | | | |
+| Alt+F11 | | | | | | | | | | | | |
+| Alt+F12 | | | | | Edit skipped lines | | | | | | | |
 
 ## Ctrl with arrows and other named keys
 
-| Key | cmdr | termex | mdedit | scratchpad | csvedit | cfgedit | logvu | dbx | services | cleanup | shared |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| Ctrl+Up | | document, preview: scroll a row | Scroll a row | Jump up | Scroll a row | | | | | | |
-| Ctrl+Down | | document, preview: scroll a row | Scroll a row | Jump down | Scroll a row | | | | | | |
-| Ctrl+Left | | preview without cursor: close | Word left | Jump left | | | | catalog: scroll left | | | |
-| Ctrl+Right | | preview without cursor: ignored | Word right | Jump right | | | | catalog: scroll right | | | |
-| Ctrl+Home | | preview without cursor: top | Document start | Pad or text start | | | | | | | grid: first row |
-| Ctrl+End | | preview without cursor: end | Document end | Pad or text end | | | | | | | grid: last row |
-| Ctrl+PgUp | | anywhere: previous tab | | | | | | Previous query tab | | | |
-| Ctrl+PgDn | | anywhere: next tab | | | | | | Next query tab | | | |
-| Ctrl+Del | | | Delete word after | Delete word after; grid: remove column | Delete columns | | | | | | |
-| Ctrl+Backspace | | | Delete word before; read mode: back | Delete word before | | | | | | | |
-| Ctrl+Enter | | browser: open with; conflict review: apply | Follow link; read mode: scroll down; fragment editor: apply | | Show value; formula column: fill down; value editor: apply | Multi-line edit | | designer: open SQL in a query | | | |
-| Ctrl+Space | | code: completion | | | Select column; formula: completion | Suggestions | | editor: complete; results: select column; designer: type list | | | |
+| Key | cmdr | termex | mdedit | scratchpad | csvedit | cfgedit | logvu | dbx | services | processes | cleanup | shared |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Ctrl+Up | | document, preview: scroll a row | Scroll a row | Jump up | Scroll a row | | | | | | | |
+| Ctrl+Down | | document, preview: scroll a row | Scroll a row | Jump down | Scroll a row | | | | | | | |
+| Ctrl+Left | | preview without cursor: close | Word left | Jump left | | | | catalog: scroll left | | | | |
+| Ctrl+Right | | preview without cursor: ignored | Word right | Jump right | | | | catalog: scroll right | | | | |
+| Ctrl+Home | | preview without cursor: top | Document start | Pad or text start | | | | | | | | grid: first row |
+| Ctrl+End | | preview without cursor: end | Document end | Pad or text end | | | | | | | | grid: last row |
+| Ctrl+PgUp | | anywhere: previous tab | | | | | | Previous query tab | | | | |
+| Ctrl+PgDn | | anywhere: next tab | | | | | | Next query tab | | | | |
+| Ctrl+Del | | | Delete word after | Delete word after; grid: remove column | Delete columns | | | | | | | |
+| Ctrl+Backspace | | | Delete word before; read mode: back | Delete word before | | | | | | | | |
+| Ctrl+Enter | | browser: open with; conflict review: apply | Follow link; read mode: scroll down; fragment editor: apply | | Show value; formula column: fill down; value editor: apply | Multi-line edit | | designer: open SQL in a query | | | | |
+| Ctrl+Space | | code: completion | | | Select column; formula: completion | Suggestions | | editor: complete; results: select column; designer: type list | | | | |
 
 ## Ctrl+Shift with arrows and other named keys
 
-| Key | cmdr | termex | mdedit | scratchpad | csvedit | cfgedit | logvu | dbx | services | cleanup | shared |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| Ctrl+Shift+Up | | | | Jump up, selecting | | | | | | | |
-| Ctrl+Shift+Down | | | | Jump down, selecting | | | | | | | |
-| Ctrl+Shift+Left | | | Select word left | Jump left, selecting | | | | | | | |
-| Ctrl+Shift+Right | | | Select word right | Jump right, selecting | | | | | | | |
-| Ctrl+Shift+Home | | | | Select to the start | | | | | | | grid, file list: extend to the first row |
-| Ctrl+Shift+End | | | | Select to the end | | | | | | | grid, file list: extend to the last row |
-| Ctrl+Shift+PgUp | | | | | | | | Previous connection | | | |
-| Ctrl+Shift+PgDn | | | | | | | | Next connection | | | |
+| Key | cmdr | termex | mdedit | scratchpad | csvedit | cfgedit | logvu | dbx | services | processes | cleanup | shared |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Ctrl+Shift+Up | | | | Jump up, selecting | | | | | | | | |
+| Ctrl+Shift+Down | | | | Jump down, selecting | | | | | | | | |
+| Ctrl+Shift+Left | | | Select word left | Jump left, selecting | | | | | | | | |
+| Ctrl+Shift+Right | | | Select word right | Jump right, selecting | | | | | | | | |
+| Ctrl+Shift+Home | | | | Select to the start | | | | | | | | grid, file list: extend to the first row |
+| Ctrl+Shift+End | | | | Select to the end | | | | | | | | grid, file list: extend to the last row |
+| Ctrl+Shift+PgUp | | | | | | | | Previous connection | | | | |
+| Ctrl+Shift+PgDn | | | | | | | | Next connection | | | | |
 
 ## Alt with arrows and other named keys
 
-| Key | cmdr | termex | mdedit | scratchpad | csvedit | cfgedit | logvu | dbx | services | cleanup | shared |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| Alt+Up | Move item up (edit mode) | | Move table row up | Move item, cell or block up | Move rows up | Move node or row up | | designer: move row up | | | file list: parent folder (nothing in a find) |
-| Alt+Down | Move item down (edit mode) | | Move table row down | Move item, cell or block down | Move rows down | Move node or row down | | designer: move row down | | | |
-| Alt+Left | | browser find: previous folder; code: back | Back; table: move column left | Move left or out a level | | XML: move attribute left | | Previous result | | | file list: back |
-| Alt+Right | | browser find: next folder; code: forward | Forward; table: move column right | Move right or in a level | | XML: move attribute right | | Next result | | | file list: forward |
-| Alt+Home | | | | | | | | | | | |
-| Alt+End | | | | | | | | | | | |
-| Alt+PgUp | | | | | | | | Previous connection | | | |
-| Alt+PgDn | | | | | | | | Next connection | | | |
-| Alt+Del | | | | Grid: remove row | Delete rows | | | designer: remove rows | | | |
-| Alt+Backspace | | | | | | | | | | | |
-| Alt+Enter | | | | | | | | | | | |
-| Alt+Space | | | | | | | | | | | |
-| Alt+Shift+Up | | | | | | Move node up, into or out of a container | | | | | |
-| Alt+Shift+Down | | | | | | Move node down, into or out of a container | | | | | |
-| Alt+Shift+Left | | | | | Move formula separator left | | | | | | |
-| Alt+Shift+Right | | | | | Move formula separator right | | | | | | |
+| Key | cmdr | termex | mdedit | scratchpad | csvedit | cfgedit | logvu | dbx | services | processes | cleanup | shared |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Alt+Up | Move item up (edit mode) | | Move table row up | Move item, cell or block up | Move rows up | Move node or row up | | designer: move row up | | | | file list: parent folder (nothing in a find) |
+| Alt+Down | Move item down (edit mode) | | Move table row down | Move item, cell or block down | Move rows down | Move node or row down | | designer: move row down | | | | |
+| Alt+Left | | browser find: previous folder; code: back | Back; table: move column left | Move left or out a level | | XML: move attribute left | | Previous result | | | | file list: back |
+| Alt+Right | | browser find: next folder; code: forward | Forward; table: move column right | Move right or in a level | | XML: move attribute right | | Next result | | | | file list: forward |
+| Alt+Home | | | | | | | | | | | | |
+| Alt+End | | | | | | | | | | | | |
+| Alt+PgUp | | | | | | | | Previous connection | | | | |
+| Alt+PgDn | | | | | | | | Next connection | | | | |
+| Alt+Del | | | | Grid: remove row | Delete rows | | | designer: remove rows | | | | |
+| Alt+Backspace | | | | | | | | | | | | |
+| Alt+Enter | | | | | | | | | | | | |
+| Alt+Space | | | | | | | | | | | | |
+| Alt+Shift+Up | | | | | | Move node up, into or out of a container | | | | | | |
+| Alt+Shift+Down | | | | | | Move node down, into or out of a container | | | | | | |
+| Alt+Shift+Left | | | | | Move formula separator left | | | | | | | |
+| Alt+Shift+Right | | | | | Move formula separator right | | | | | | | |
 
 ## Shift with arrows and other named keys (selection and more)
 
-| Key | cmdr | termex | mdedit | scratchpad | csvedit | cfgedit | logvu | dbx | services | cleanup | shared |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| Shift+Tab | Previous pane | browser, find fields: previous part or other side | Previous link or cell; outdent | Previous block, level or cell | Previous cell | Previous editable | | Previous pane or cell | find field: leave | | dialogs, grid field: previous; text boxes: unindent |
-| Shift+Enter | | | Line break | Line break; edge: fit block | | | | | | | |
-| Shift+Up | Extend marks or selection | conflict review: extend; preview: scroll | Select up | Select or resize up | | | Extend selection | | | | grid, file list: extend |
-| Shift+Down | Extend marks or selection | conflict review: extend; preview: scroll | Select down | Select or resize down | | | Extend selection | | | | grid, file list: extend |
-| Shift+Left | | preview, references: scroll sideways | Select left | Select or resize left | | | | | | | grid: extend |
-| Shift+Right | | preview, references: scroll sideways | Select right | Select or resize right | | | | catalog: expand all | | | grid: extend |
-| Shift+PgUp | Output: extend selection | preview: scroll | Select page up | Select page up | | | Extend selection | | | | grid, file list: extend |
-| Shift+PgDn | Output: extend selection | preview: scroll | Select page down | Select page down | | | Extend selection | | | | grid, file list: extend |
-| Shift+Home | | preview: scroll | Select to line start | Select to line start | | | | | | | grid, file list: extend |
-| Shift+End | | preview: scroll | Select to line end | Select to line end | | | | | | | grid, file list: extend |
-| Shift+Del | | browser: delete permanently; preview: ignored | | | | | | | | | |
-| Shift+Backspace | | | | | | | | | | | file list: forward; find field: delete |
-| Shift+Space | | | | | | | | | | | |
+| Key | cmdr | termex | mdedit | scratchpad | csvedit | cfgedit | logvu | dbx | services | processes | cleanup | shared |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Shift+Tab | Previous pane | browser, find fields: previous part or other side | Previous link or cell; outdent | Previous block, level or cell | Previous cell | Previous editable | | Previous pane or cell | find field: leave | find field: leave | | dialogs, grid field: previous; text boxes: unindent |
+| Shift+Enter | | | Line break | Line break; edge: fit block | | | | | | | | |
+| Shift+Up | Extend marks or selection | conflict review: extend; preview: scroll | Select up | Select or resize up | | | Extend selection | | | | | grid, file list: extend |
+| Shift+Down | Extend marks or selection | conflict review: extend; preview: scroll | Select down | Select or resize down | | | Extend selection | | | | | grid, file list: extend |
+| Shift+Left | | preview, references: scroll sideways | Select left | Select or resize left | | | | | | | | grid: extend |
+| Shift+Right | | preview, references: scroll sideways | Select right | Select or resize right | | | | catalog: expand all | | | | grid: extend |
+| Shift+PgUp | Output: extend selection | preview: scroll | Select page up | Select page up | | | Extend selection | | | | | grid, file list: extend |
+| Shift+PgDn | Output: extend selection | preview: scroll | Select page down | Select page down | | | Extend selection | | | | | grid, file list: extend |
+| Shift+Home | | preview: scroll | Select to line start | Select to line start | | | | | | | | grid, file list: extend |
+| Shift+End | | preview: scroll | Select to line end | Select to line end | | | | | | | | grid, file list: extend |
+| Shift+Del | | browser: delete permanently; preview: ignored | | | | | | | | | | |
+| Shift+Backspace | | | | | | | | | | | | file list: forward; find field: delete |
+| Shift+Space | | | | | | | | | | | | |
 
 ## Ctrl and Alt with punctuation
 
-| Key | cmdr | termex | mdedit | scratchpad | csvedit | cfgedit | logvu | dbx | services | cleanup | shared |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| Ctrl+; | | | | New column | Insert column right | | | New entry: connection, table, result draft, list item | | | InsertKeys: new column or list entry |
-| Ctrl+Shift+; | | | | New column left | Insert column left | | | | | | InsertKeys: new column left |
-| Alt+; | | | | New row, item or block | Insert row below | | | designer: insert row | | | InsertKeys: new row |
-| Alt+Shift+; | | | | New row or item above | Insert row above | | | designer: insert row above | | | InsertKeys: new row above |
-| Ctrl+' | | | Inline code | | | | | | | | |
-| Ctrl+/ | | document: undo (the text area's own) | | | | | | | | | |
-| Ctrl+[ | | | | | | | | Previous query tab | | | |
-| Ctrl+] | | | | | | | | Next query tab | | | |
-| Ctrl+Shift+[ | | | | | | | | Previous connection | | | |
-| Ctrl+Shift+] | | | | | | | | Next connection | | | |
-| Ctrl+, | | | | | | | | | | | |
-| Ctrl+. | | | | | | | | | | | |
-| Ctrl+- | | | | | | | | | | | |
-| Ctrl+= | | | | | | | | | | | |
-| Alt+' | | | | | | | | | | | |
-| Alt+/ | | | | | | | | | | | |
-| Alt+[ | | | | | | | | | | | |
-| Alt+] | | | | | | | | | | | |
-| Alt+, | | | | | | | | | | | |
-| Alt+. | | | | | | | | | | | |
-| Alt+- | | | | | | | | | | | |
-| Alt+= | | | | | | | | | | | |
+| Key | cmdr | termex | mdedit | scratchpad | csvedit | cfgedit | logvu | dbx | services | processes | cleanup | shared |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Ctrl+; | | | | New column | Insert column right | | | New entry: connection, table, result draft, list item | | | | InsertKeys: new column or list entry |
+| Ctrl+Shift+; | | | | New column left | Insert column left | | | | | | | InsertKeys: new column left |
+| Alt+; | | | | New row, item or block | Insert row below | | | designer: insert row | | | | InsertKeys: new row |
+| Alt+Shift+; | | | | New row or item above | Insert row above | | | designer: insert row above | | | | InsertKeys: new row above |
+| Ctrl+' | | | Inline code | | | | | | | | | |
+| Ctrl+/ | | document: undo (the text area's own) | | | | | | | | | | |
+| Ctrl+[ | | | | | | | | Previous query tab | | | | |
+| Ctrl+] | | | | | | | | Next query tab | | | | |
+| Ctrl+Shift+[ | | | | | | | | Previous connection | | | | |
+| Ctrl+Shift+] | | | | | | | | Next connection | | | | |
+| Ctrl+, | | | | | | | | | | | | |
+| Ctrl+. | | | | | | | | | | | | |
+| Ctrl+- | | | | | | | | | | | | |
+| Ctrl+= | | | | | | | | | | | | |
+| Alt+' | | | | | | | | | | | | |
+| Alt+/ | | | | | | | | | | | | |
+| Alt+[ | | | | | | | | | | | | |
+| Alt+] | | | | | | | | | | | | |
+| Alt+, | | | | | | | | | | | | |
+| Alt+. | | | | | | | | | | | | |
+| Alt+- | | | | | | | | | | | | |
+| Alt+= | | | | | | | | | | | | |
 
 ## Bare keys
 
@@ -329,6 +329,7 @@ where no text is typed. Arrows, Home, End, PgUp, PgDn, Enter, Esc, Tab and Del d
 | dbx, table designer | a typed character edits the cell; Space toggles Nullable and Key |
 | dbx, activity | a typed character goes to the filter |
 | services | `j` `k` down, up; `g` `G` first, last; `1` `2` `3` view mode; `0` `s` scope (not on Windows); `o` sort; `i` details; `c` copy name; `/` find; other letters type into an open find |
+| processes, list | typed characters open Find and go to it; Space does nothing |
 | cleanup | Space tick |
 
 ## Keys to avoid
