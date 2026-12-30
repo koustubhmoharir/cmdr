@@ -5,7 +5,10 @@ namespace Services.Core;
 
 public static class LinuxCommands
 {
-    internal const string Systemctl = "/usr/bin/systemctl", Journalctl = "/usr/bin/journalctl", Sudo = "/usr/bin/sudo";
+    internal const string Systemctl = "/usr/bin/systemctl", Journalctl = "/usr/bin/journalctl";
+
+    /// <summary>The path of sudo, which is never looked for.</summary>
+    public const string Sudo = "/usr/bin/sudo";
     // systemctl and journalctl accept patterns as well as exact names. Only the
     // discovery query uses a pattern. An action must identify one instance.
     internal static bool Valid(string unit) =>

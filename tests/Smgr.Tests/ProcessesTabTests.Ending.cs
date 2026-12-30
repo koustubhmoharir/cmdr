@@ -100,6 +100,7 @@ public partial class ProcessesTabTests
         app.Driver!.SetScreenSize(108, 30);
         using var workspace = new SmgrWindow(app, null)
         {
+            Elevated = false,
             ProcessSource = rig.Source,
             ProcessEnder = rig.Ender,
             ProcessClock = rig.Clock,

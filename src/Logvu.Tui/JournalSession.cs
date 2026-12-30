@@ -65,6 +65,13 @@ public sealed class JournalSession : IEditorSession
         ArgumentNullException.ThrowIfNull(message);
         if (!_disposed) _controller.JournalStatus(new string(message.Select(c => char.IsControl(c) ? ' ' : c).ToArray()), error);
     }
+    /// <summary>Commands of the host, which the palette lists after those of the journal.</summary>
+    public Func<IEnumerable<PaletteCommand>>? HostCommands
+    {
+        get => _controller.HostCommands;
+        set => _controller.HostCommands = value;
+    }
+
     internal TimelineController Timeline => _controller;
     public View View => _view;
     public string Path { get; }

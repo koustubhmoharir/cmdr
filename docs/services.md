@@ -49,6 +49,7 @@ The history limits and [timeline controls](#journal-tabs) below apply on both pl
 
 The list starts in **System** scope. Press **0** or click **Scope** to choose between **System**
 and your own **User** manager. Smgr reads the installed unit files and the units loaded by the manager.
+An [elevated smgr](smgr.md#running-as-administrator) cannot ask your own manager as root, and the User scope says so.
 
 **Live** includes active, changing and failed units. **Failed** isolates failures. **All** also
 shows stopped services. To start a stopped service, press **3**, type **/** and part of its name,
@@ -85,12 +86,13 @@ Watch the state column for the result. The service manager can apply its own dep
 
 ## Sudo
 
-Run smgr as your usual user. System service actions first use your existing privileges.
+Smgr run as your usual user first uses your existing privileges for System service actions.
 If the manager requires authorization, the default **Ask** mode offers Cancel, Once or Auto.
 Choose Once to authorize a single sudo attempt. Auto enables automatic attempts until smgr
 closes. Change the mode by clicking Sudo or choosing **Sudo mode** in the command palette.
-**Off** prevents new sudo calls. It leaves already open privileged log readers running until you close them.
-User services never use sudo.
+**Off** prevents new sudo calls for the actions and logs of the tabs. It leaves already open privileged log readers running until you close them.
+User services never use sudo. To do everything as root,
+[restart smgr with sudo](smgr.md#running-as-administrator): an elevated smgr has none of this, and asks for nothing.
 
 Smgr tries non-interactive sudo first. When a password is required, smgr gives sudo the terminal
 and takes it back after it exits. Sudo handles authentication, permission checks and credential

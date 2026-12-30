@@ -9,23 +9,50 @@ smgr processes               # the same
 smgr services                # the services
 smgr cleanup                 # Clean up disk, with the default config
 smgr cleanup my-cleanup.json # Clean up disk, with that config
+smgr --admin                 # as root or administrator, see below
+smgr --admin services        # the same, on the services
 smgr --version
 ```
 
-The command line is `smgr [<tab> [<arguments of that tab>]]`. The first operand is always the name of a tab, and what follows is read by that
-tab: only `cleanup` takes an argument, its [config](cleanup.md#config). An unknown tab, which includes a file named without `cleanup`, and
-arguments that a tab does not take are refused with the usage and exit code 2:
+The command line is `smgr [--admin] [<tab> [<arguments of that tab>]]`. `--admin` is an option of the whole application, and goes before the
+name of the tab. The first operand is always the name of a tab, and what follows is read by that tab: only `cleanup` takes an argument, its
+[config](cleanup.md#config). An unknown tab, which includes a file named without `cleanup`, arguments that a tab does not take, and `--admin`
+anywhere else or twice are refused with the usage and exit code 2:
 
 ```
-usage: smgr
-       smgr processes
-       smgr services
-       smgr cleanup [config.json]
+usage: smgr [--admin]
+       smgr [--admin] processes
+       smgr [--admin] services
+       smgr [--admin] cleanup [config.json]
        smgr --version
 ```
 
 A config that is missing, is not a cleanup config or does not load is reported as `smgr: <message>` with exit code 1, before anything is shown.
 A config given this way is [listed](cleanup.md#several-configs) and becomes the one that Clean up disk starts with.
+
+## Running as administrator
+
+Smgr normally runs as you, and asks for [sudo or UAC](services.md#sudo) for single actions. It can also run elevated as a whole, so that
+everything is read with those rights and nothing is asked for again. Start it with `smgr --admin`, or choose **Restart with sudo** (Linux) or
+**Restart as administrator** (Windows) in the Ctrl+P commands of any tab. The command line and the config are checked before any rights are
+asked for. `sudo smgr` and a terminal that is elevated already give the same elevated smgr.
+
+An elevated smgr is titled `smgr [root]` on Linux and `smgr [administrator]` on Windows. It never asks for more rights: there is no Sudo mode
+or UAC mode, no button for them in Services, no **Logs with sudo** and no **Show all** in the details of a process. A `termex` started from it,
+such as by **Open program folder**, is elevated too.
+
+The restart command first settles what a quit would: unsaved changes of the cleanup config, and a deletion that is still running. The elevated
+smgr opens on the tab that is shown (on Services for a log), and for the cleanup with the config that is loaded.
+
+**On Linux** `/usr/bin/sudo` runs smgr in the same terminal, and smgr's exit code is that of the elevated one. The restart command asks for the
+password first, and smgr stays as it is when that is cancelled. The settings, the configs and `~` of the elevated smgr are those of the user who
+ran sudo, whatever sudo makes of `HOME`, and new files are given to that user. The [User scope](services.md#linux) of Services is not available,
+and Clean up disk does not run.
+
+**On Windows** UAC asks, and the elevated smgr opens in a new window, after which the first one ends. From Windows Terminal it is a new window of
+Windows Terminal, and otherwise, or when Windows Terminal cannot be started, a window of the console. When the request is refused, smgr says so,
+and the command leaves it running. When another account approves the request, the elevated smgr runs as that account, and uses that account's
+settings and configs.
 
 ## Tabs
 
@@ -36,7 +63,7 @@ log, which goes on following. The disk is checked when Clean up disk is first sh
 
 Quit asks first about unsaved changes of the cleanup config that is being edited, and then about a deletion that is still running.
 
-The title `smgr` at the left of the tab row opens a menu with the tabs, the tab commands and Quit.
+The title `smgr` at the left of the tab row, with its suffix when [elevated](#running-as-administrator), opens a menu with the tabs, the tab commands and Quit.
 
 | Key or gesture | Action |
 |---|---|

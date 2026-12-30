@@ -30,6 +30,7 @@ internal sealed class JournalTab : ElevatingSession
         _sudo = sudo;
         _viewer = new(host, Path);
         _viewer.OlderRequested += cursor => Older(cursor);
+        _viewer.HostCommands = host.RestartCommands;
     }
 
     public override void Activate()

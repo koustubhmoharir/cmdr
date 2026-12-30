@@ -16,7 +16,7 @@ internal sealed class ServicesSession : ElevatingSession
     public ServicesSession(SmgrWindow host) : base(host)
     {
         bool windows = host.ServiceManager.IsWindows;
-        _list = new(host.App, windows);
+        _list = new(host.App, windows, host.Elevated) { HostCommands = host.RestartCommands };
         _list.RefreshRequested += Refresh;
         _list.ScopeChanged += () =>
         {
@@ -82,8 +82,11 @@ internal sealed class ServicesSession : ElevatingSession
                 if (_scan != scan) return;
                 _scan = null;
                 scan.Dispose();
-                if (rows == null) _list.Status($"Service list stale · {error}", true);
-                else _list.UpdateRows(rows);
+                if (rows != null) _list.UpdateRows(rows);
+                // Root has no way to the user's own systemd, and systemctl's words for that say little.
+                else if (Host.Elevated && !Host.ServiceManager.IsWindows && scope == ServiceScope.User)
+                    _list.Status(ServicesView.UserScopeUnavailable, true);
+                else _list.Status($"Service list stale · {error}", true);
             });
         });
     }

@@ -61,13 +61,18 @@ internal static class ServiceElevation
             UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden,
             WorkingDirectory = Environment.SystemDirectory
         };
-        if (Path.GetFileNameWithoutExtension(path).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
-        {
-            if (string.IsNullOrEmpty(assembly) || !Path.IsPathFullyQualified(assembly))
-                throw new InvalidOperationException("Cannot resolve Smgr assembly.");
-            start.ArgumentList.Add(assembly);
-        }
+        foreach (string argument in Launch(path, assembly).Skip(1)) start.ArgumentList.Add(argument);
         return start;
+    }
+
+    /// <summary>What starts this smgr again: its program, and under dotnet also its assembly.</summary>
+    /// <exception cref="InvalidOperationException">Under dotnet the assembly is not known.</exception>
+    internal static IReadOnlyList<string> Launch(string path, string? assembly)
+    {
+        if (!Path.GetFileNameWithoutExtension(path).Equals("dotnet", StringComparison.OrdinalIgnoreCase)) return [path];
+        if (string.IsNullOrEmpty(assembly) || !Path.IsPathFullyQualified(assembly))
+            throw new InvalidOperationException("Cannot resolve Smgr assembly.");
+        return [path, assembly];
     }
 
     internal static async Task<ServiceResult> RunAsync(string unit, ServiceAction action, CancellationToken ct)

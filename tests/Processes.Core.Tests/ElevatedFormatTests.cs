@@ -69,7 +69,7 @@ public sealed class ElevatedFormatTests
         Refused(ElevatedFormat.Write([new EndResult(One, EndOutcome.Signalled, "")]));
         // More entries than there can be, and fewer than there are.
         var many = answer.ToArray();
-        BinaryPrimitives.WriteInt32LittleEndian(many.AsSpan(ElevatedFormat.HeaderLength), ElevatedFormat.MaxReadings + 1);
+        BinaryPrimitives.WriteInt32LittleEndian(many.AsSpan(ElevatedFormat.HeaderLength), ElevatedFormat.MaxKeys + 1);
         Refused(many);
         Refused(Changed(ElevatedFormat.HeaderLength, 1));
         // A text of one character more than the longest.

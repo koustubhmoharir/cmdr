@@ -15,7 +15,8 @@ internal abstract class ElevatingSession(SmgrWindow window) : ToolSession
 
     protected void OfferElevation(string operation, Action<bool> answer)
     {
-        if (Host.Sudo == SudoMode.Off || Host.Active != this) { answer(false); return; }
+        // With the rights of an administrator there is nothing more to ask for.
+        if (Host.Elevated || Host.Sudo == SudoMode.Off || Host.Active != this) { answer(false); return; }
         if (Host.Sudo == SudoMode.Auto) { answer(true); return; }
         Confirm.Choose(Host.App, View, "Additional privileges required",
             ElevatesByUac

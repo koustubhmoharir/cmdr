@@ -277,7 +277,7 @@ public partial class ProcessesTabTests
         if (!OperatingSystem.IsLinux()) return;
         using var app = Application.Create();
         app.Init("ansi");
-        using var workspace = new SmgrWindow(app, null);
+        using var workspace = new SmgrWindow(app, null) { Elevated = false };
         Assert.Null(workspace.DesktopShell);
     }
 }

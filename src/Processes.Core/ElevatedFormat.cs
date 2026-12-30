@@ -30,7 +30,7 @@ public static class ElevatedFormat
     /// <summary>The most processes one request can name.</summary>
     public const int MaxKeys = 2000;
 
-    internal const int MaxLength = 64 * 1024 * 1024, MaxText = 32767, MaxReadings = 100_000;
+    internal const int MaxLength = 64 * 1024 * 1024, MaxText = 32767;
 
     private const byte Version = 1, Ends = 1, Readings = 2;
 
@@ -84,7 +84,7 @@ public static class ElevatedFormat
     /// <summary>What was read of those that were asked for.</summary>
     public static IReadOnlyList<LearnedProcess> ReadProcesses(byte[] answer, IReadOnlyCollection<ProcessKey> asked)
     {
-        var reader = Open(answer, Readings, MaxReadings, out int count);
+        var reader = Open(answer, Readings, MaxKeys, out int count);
         var wanted = asked.ToHashSet();
         var processes = new List<LearnedProcess>();
         for (int i = 0; i < count; i++)

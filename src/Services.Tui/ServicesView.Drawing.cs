@@ -83,7 +83,7 @@ public sealed partial class ServicesView
         [
             _windows ? "" : $"0 Scope - {_scope}",
             $"1 Live ({live})", $"2 Failed ({failed})", $"3 All ({_rows.Count})",
-            $"{(_windows ? "UAC" : "Sudo")} {_sudo}"
+            _elevated ? "" : $"{(_windows ? "UAC" : "Sudo")} {_sudo}"
         ];
         int Width() => parts.Where(p => p.Length > 0).Sum(p => p.Length + 1) - 1;
         if (Width() > Viewport.Width && !_windows) parts[0] = $"0 {_scope}";

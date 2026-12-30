@@ -73,7 +73,11 @@ its processor and disk use, ports, a short history of CPU and memory, and the op
 
 When the folder, files, program or command line is withheld, the dialog has a button **Show all with sudo**. It reads that
 one process with sudo and shows the result in the same dialog. Nothing is asked for until you press it, and it is disabled
-when sudo is off.
+when sudo is off. Sudo is first tried without a password. When it needs one, it gets the terminal, and smgr never sees the
+password.
+
+**Sudo mode** in the Ctrl+P commands is the Ask, Auto and Off setting of [Services](services.md). To read the whole list
+with the rights of root, [restart smgr with sudo](smgr.md#running-as-administrator).
 
 ## Windows
 
@@ -82,27 +86,11 @@ Details does not list open files. What Windows withholds shows `—`, and can be
 Windows may ask through UAC for each such step. Smgr starts a short-lived copy of itself for it, which does that one thing
 and exits. **UAC mode** in the Ctrl+P commands is the Ask, Auto and Off setting of [Services](services.md).
 
-- **Show all as administrator** in Details reads the command line, user, program and working folder of that one process. It is
-  there when one of them is withheld, and disabled when UAC is off. Nothing is asked for until you press it.
-- **Fill in withheld details** in the Ctrl+P commands reads the command line, user and program of every process that lacks them,
-  with one prompt. It is offered when something is withheld.
-
-What was read this way is kept for the list, Find and the name until the process ends. The working folder is shown in the dialog only.
-Some values are withheld from an administrator too.
-
-## Show all with sudo
-
-On Linux only.
-
-**Show all with sudo** in the Ctrl+P commands reads the whole list with sudo, so that nothing is withheld, and the tab is
-titled **Processes [sudo]**. **Stop showing all with sudo** goes back. Sudo reads only while the tab is shown, and starts
-again when you return to it.
-
-Sudo is first tried without a password. When it needs one, it gets the terminal, and smgr never sees the password. When
-you cancel, or the reading fails, the normal list comes back and the message line says why.
-
-**Sudo mode** in the Ctrl+P commands is the Ask, Auto and Off setting of [Services](services.md). Off prevents reading
-with sudo, and stops it at once. Showing all with sudo gives no right to end processes: a refused one is still asked about.
+**Show all as administrator** in Details reads the command line, user, program and working folder of that one process. It is
+there when one of them is withheld, and disabled when UAC is off. Nothing is asked for until you press it. What was read this
+way is kept for the list, Find and the name until the process ends. The working folder is shown in the dialog only. To read
+all of them, [restart smgr as administrator](smgr.md#running-as-administrator). Some values are withheld from an administrator
+too.
 
 ## Ending processes
 

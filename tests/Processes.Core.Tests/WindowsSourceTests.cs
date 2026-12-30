@@ -380,19 +380,10 @@ public sealed class WindowsSourceTests
     }
 
     [Fact]
-    public void The_elevated_copy_reads_all_processes_without_their_folders()
+    public void The_elevated_copy_has_no_request_for_all_processes()
     {
-        _system.Processes[1] = new Fake();
-        _system.Processes[2] = new Fake { Program = null };
-        _system.Name = ("home", "joe");
-
-        var answer = WindowsElevated.Answer("read-all", [], () => throw new InvalidOperationException(), () => _system);
-        var read = ElevatedFormat.ReadProcesses(answer, [new("", 1, 100), new("", 2, 100)]);
-
-        Assert.Equal([("joe", @"C:\app.exe", null), ("joe", @"E:\other.exe", null)], read.Select(p => (p.User, p.Program, p.Folder)));
-        Assert.DoesNotContain(_system.Calls, call => call.EndsWith("memory", StringComparison.Ordinal));
-        // One lookup for the SID they share.
-        Assert.Equal(1, Count("account"));
-        Assert.Equal(0, _system.Open_);
+        Assert.Throws<ArgumentException>(() =>
+            WindowsElevated.Answer("read-all", [], () => throw new InvalidOperationException(), () => _system));
+        Assert.Empty(_system.Calls);
     }
 }

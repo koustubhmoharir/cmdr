@@ -983,6 +983,9 @@ internal sealed class TimelineController : IDisposable, ISearchHost
     /// </summary>
     private void ShowPalette() => CommandPalette.Show(_app, _search.Bar, ((ISearchHost)this).FocusContent, PaletteCommands);
 
+    /// <summary>Commands of the host of a journal, listed after its own.</summary>
+    internal Func<IEnumerable<PaletteCommand>>? HostCommands { get; set; }
+
     /// <summary>The commands of the palette: those of the open detail, or else those of the timeline.</summary>
     private IReadOnlyList<PaletteCommand> PaletteCommands()
     {
@@ -992,6 +995,7 @@ internal sealed class TimelineController : IDisposable, ISearchHost
         if (!_journal) return commands;
         var journal = commands.Where(c => c.Key != Key.F4 && c.Key != Key.O.WithCtrl).ToList();
         if (_detail is null) journal.Insert(0, new PaletteCommand("Load older", Key.F5, "F5"));
+        journal.AddRange(HostCommands?.Invoke() ?? []);
         return journal;
     }
 

@@ -62,7 +62,7 @@ public partial class ProcessesTabTests
             using var app = Application.Create();
             app.Init("ansi");
             app.Driver!.SetScreenSize(108, 30);
-            using var workspace = new SmgrWindow(app, null) { ProcessSource = source, ServiceManager = new QuietServices() };
+            using var workspace = new SmgrWindow(app, null) { Elevated = false, ProcessSource = source, ServiceManager = new QuietServices() };
             try { UiScenario.Run(app, workspace, () => steps(app, workspace, source, folder.FullName)); }
             finally { source.Gate.Set(); }
         }

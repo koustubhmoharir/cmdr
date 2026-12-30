@@ -8,7 +8,7 @@ namespace Processes.Core;
 public static class WindowsElevated
 {
     /// <summary>The answer to a request, as <see cref="ElevatedFormat"/> writes it.</summary>
-    /// <param name="verb">"end", "force", "read" or "read-all".</param>
+    /// <param name="verb">"end", "force" or "read".</param>
     public static byte[] Answer(string verb, IReadOnlyList<ProcessKey> keys)
     {
         if (!OperatingSystem.IsWindows())
@@ -26,24 +26,22 @@ public static class WindowsElevated
         {
             "end" or "force" => ElevatedFormat.Write(ender().EndAsync(keys, verb == "force", CancellationToken.None).GetAwaiter().GetResult()),
             "read" => ElevatedFormat.Write(Read(system(), keys)),
-            "read-all" => ElevatedFormat.Write(Read(system(), null)),
             _ => throw new ArgumentException("Unknown request.", nameof(verb)),
         };
 
     /// <summary>
-    /// The command line, user and program of the given processes, with their working folders, or of all processes without them. A
+    /// The command line, user, program and working folder of the given processes. A
     /// process that has ended, or whose PID has a new owner, has no entry. One that cannot be opened has an entry without values.
     /// </summary>
-    internal static IReadOnlyList<LearnedProcess> Read(IWindowsSystem system, IReadOnlyList<ProcessKey>? keys)
+    internal static IReadOnlyList<LearnedProcess> Read(IWindowsSystem system, IReadOnlyList<ProcessKey> keys)
     {
         var users = new Dictionary<string, string>();
         IReadOnlyList<(string Drive, string Device)>? drives = null;
         var results = new List<LearnedProcess>();
-        bool folders = keys is not null;
-        keys ??= [.. WindowsParsers.Processes(system.ProcessList()).Select(row => new ProcessKey("", row.Pid, row.Created))];
         foreach (var key in keys)
         {
-            var readable = folders ? system.Open(key.Pid, memory: true, out _) : null;
+            // The working folder is read from the memory, which not every process allows.
+            var readable = system.Open(key.Pid, memory: true, out _);
             bool gone = false;
             using var process = readable ?? system.Open(key.Pid, memory: false, out gone);
             if (process is null)
@@ -68,7 +66,7 @@ public static class WindowsElevated
                 program = WindowsParsers.DrivePath(device, drives ??= system.Drives());
 
             results.Add(new(key, process.CommandLine() is { Length: > 0 } line ? line : null, User(process.UserSid()), program,
-                folders ? process.WorkingFolder() : null));
+                process.WorkingFolder()));
         }
 
         return results;

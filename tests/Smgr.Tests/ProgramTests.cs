@@ -10,7 +10,11 @@ public sealed class ProgramTests
         var shown = new List<string>();
         var stdout = new StringWriter();
         var stderr = new StringWriter();
-        int code = Program.Run(args, stdout, stderr, (tab, _) => shown.Add(tab.Command));
+        int code = Program.Run(args, stdout, stderr, (tab, _) =>
+        {
+            shown.Add(tab.Command);
+            return null;
+        }, AdminStartTests.Untouched());
         return (code, shown, stdout.ToString(), stderr.ToString());
     }
 
@@ -38,6 +42,11 @@ public sealed class ProgramTests
     [InlineData("services", "x")]
     [InlineData("cleanup", "a.json", "b.json")]
     [InlineData("cleanup", "-x")]
+    [InlineData("processes", "--admin")]
+    [InlineData("cleanup", "--admin")]
+    [InlineData("--admin", "--admin")]
+    [InlineData("--admin", "nope")]
+    [InlineData("--admin", "--version")]
     public void An_unknown_tab_and_arguments_a_tab_does_not_take_are_refused_with_the_usage(params string[] args)
     {
         var run = Run(args);
@@ -49,14 +58,15 @@ public sealed class ProgramTests
 
     private static string Usage => string.Concat(new[]
     {
-        "usage: smgr", "       smgr processes", "       smgr services", "       smgr cleanup [config.json]", "       smgr --version",
+        "usage: smgr [--admin]", "       smgr [--admin] processes", "       smgr [--admin] services",
+        "       smgr [--admin] cleanup [config.json]", "       smgr --version",
     }.Select(line => line + Environment.NewLine));
 
     [Fact]
     public void The_usage_is_built_from_the_table_of_tabs()
     {
-        var expected = new List<string> { "usage: smgr" };
-        expected.AddRange(FixedTab.All.Select(tab => $"       smgr {tab.Command} {tab.Usage}".TrimEnd()));
+        var expected = new List<string> { "usage: smgr [--admin]" };
+        expected.AddRange(FixedTab.All.Select(tab => $"       smgr [--admin] {tab.Command} {tab.Usage}".TrimEnd()));
         expected.Add("       smgr --version");
 
         Assert.Equal(expected, Run("nope").Error.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
@@ -80,8 +90,14 @@ public sealed class ProgramTests
             var shown = new List<(FixedTab, string?)>();
             string[] args = ["cleanup", Path.GetRelativePath(Directory.GetCurrentDirectory(), config)];
 
-            Assert.Equal(0, Program.Run(["cleanup"], new StringWriter(), new StringWriter(), (tab, path) => shown.Add((tab, path))));
-            Assert.Equal(0, Program.Run(args, new StringWriter(), new StringWriter(), (tab, path) => shown.Add((tab, path))));
+            AdminTarget? Shown(FixedTab tab, string? path)
+            {
+                shown.Add((tab, path));
+                return null;
+            }
+
+            Assert.Equal(0, Program.Run(["cleanup"], new StringWriter(), new StringWriter(), Shown, AdminStartTests.Untouched()));
+            Assert.Equal(0, Program.Run(args, new StringWriter(), new StringWriter(), Shown, AdminStartTests.Untouched()));
 
             Assert.Equal([(FixedTab.Cleanup, null), (FixedTab.Cleanup, config)], shown);
         }

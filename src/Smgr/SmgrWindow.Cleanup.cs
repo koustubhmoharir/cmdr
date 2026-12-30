@@ -65,6 +65,9 @@ public sealed partial class SmgrWindow : IEditorHostFilePath
         CleanupSession? session = null;
         session = CleanupSessions.Open(this, config, path => ShowInTermex(path, session!.View, message => session!.ShowMessage(message, error: true)),
             CleanupEnvironmentFor, CleanupClock);
+        // The palette of the tab also has the commands of the window.
+        var show = session.Tab.ShowPalette;
+        session.Tab.ShowPalette = commands => show([.. commands, .. RestartCommands()]);
         return session;
     }
 

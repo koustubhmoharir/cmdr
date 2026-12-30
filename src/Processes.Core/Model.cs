@@ -101,31 +101,6 @@ public sealed record ProcessSnapshot(TimeSpan At, IReadOnlyList<ProcessInfo> Pro
     /// <summary>What was read and written counts all input and output, the network and pipes too.</summary>
     public bool DiskIsAllIo { get; init; }
 
-    /// <summary>
-    /// This read, with what it has withheld taken from another read of the same system. Root in a container can be refused what the owner of a
-    /// process may read.
-    /// </summary>
-    public ProcessSnapshot FilledFrom(ProcessSnapshot other)
-    {
-        var known = other.Processes.ToDictionary(info => info.Key);
-        return this with
-        {
-            Processes = [.. Processes.Select(info => !known.TryGetValue(info.Key, out var more) || info.Exited ? info : info with
-            {
-                Arguments = info.Arguments ?? more.Arguments,
-                Program = info.Program ?? more.Program,
-                User = info.User ?? more.User,
-                Read = info.Read ?? more.Read,
-                Written = info.Written ?? more.Written,
-                Disk = info.Disk ?? more.Disk,
-                Swap = info.Swap ?? more.Swap,
-                PeakResident = info.PeakResident ?? more.PeakResident,
-                CommandLine = info.CommandLine ?? more.CommandLine,
-                Service = info.Service ?? more.Service,
-                Ports = info.Ports.Count > 0 ? info.Ports : more.Ports,
-            })],
-        };
-    }
 }
 
 /// <summary>The figures of a whole system. Sizes are in bytes. A null value is one that was not read or that the system does not have.</summary>

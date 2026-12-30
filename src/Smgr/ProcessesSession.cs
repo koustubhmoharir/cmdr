@@ -37,10 +37,6 @@ internal sealed class ProcessesSession : ElevatingSession, IEditorRunningWork
     private IReadOnlyDictionary<ProcessKey, string> _awaited = new Dictionary<ProcessKey, string>();
     private object? _reminderTimer;
 
-    // "Show all with sudo": the whole list is read with sudo, by a reader that runs only while the tab is shown.
-    private bool _sudo, _askedPassword;
-    private ScriptProcesses? _reader;
-
     // The one process that is being read with sudo for the dialog of its details.
     private Action? _stopFull;
 
@@ -57,18 +53,16 @@ internal sealed class ProcessesSession : ElevatingSession, IEditorRunningWork
         _list.FolderRequested += folder => host.ShowInTermex(folder, _list, message => _list.Status(message, true));
         _list.RefreshRequested += () => Read(everything: true);
         _list.DetailsRequested += ShowDetails;
-        _list.HostCommands = host.ProcessesOnWindows ? AdministratorCommands : SudoCommands;
+        _list.HostCommands = HostCommands;
     }
 
     public override View View => _list;
-    public override string Path => _sudo ? "Processes [sudo]" : "Processes";
+    public override string Path => "Processes";
     protected override bool ElevatesByUac => Host.ProcessesOnWindows;
 
     public override void Activate()
     {
         if (_timer is null && _scan is null) _reads = 0;
-        if (_sudo && Host.Sudo == SudoMode.Off) StopSudo("Sudo is off.");
-        _askedPassword = false;
         Read(everything: false);
     }
 
@@ -80,94 +74,14 @@ internal sealed class ProcessesSession : ElevatingSession, IEditorRunningWork
         Cancel(ref _details);
         _stopFull?.Invoke();
         _again = false;
-        EndReader();
     }
 
-    private void EndReader()
-    {
-        _reader?.Dispose();
-        _reader = null;
-    }
-
-    private IEnumerable<PaletteCommand> SudoCommands() =>
-    [
-        _sudo ? new("Stop showing all with sudo", () => StopSudo()) : new("Show all with sudo", ShowAll),
-        new("Sudo mode", () => ChooseSudoMode(mode =>
-        {
-            if (mode == SudoMode.Off && _sudo) StopSudo("Sudo is off.");
-        })),
-    ];
-
-    private IEnumerable<PaletteCommand> AdministratorCommands()
-    {
-        if (_list.Rows.Any(row => !row.Ended && Withheld(row.Info))) yield return new("Fill in withheld details", FillIn);
-        yield return new("UAC mode", () => ChooseSudoMode(_ => { }));
-    }
+    // With the rights of an administrator there is no mode to choose.
+    private IEnumerable<PaletteCommand> HostCommands() => Host.Elevated
+        ? []
+        : [new(Host.ProcessesOnWindows ? "UAC mode" : "Sudo mode", () => ChooseSudoMode(_ => { })), .. Host.RestartCommands()];
 
     private static bool Withheld(ProcessInfo info) => info.CommandLine == null || info.User == null || info.Program == null;
-
-    // Windows asks the user, so no question comes first.
-    private void FillIn()
-    {
-        if (Disposed || Host.Active != this) return;
-        if (Host.Sudo == SudoMode.Off) { _list.Status("UAC is off. Change the UAC setting first.", true); return; }
-        if (_pending) { _list.Status("Wait for the current process request to finish."); return; }
-        var live = _list.Rows.Where(row => !row.Ended).ToList();
-        var withheld = live.Where(row => Withheld(row.Info)).Select(row => row.Info).ToList();
-        if (withheld.Count == 0) return;
-        var asked = live.Select(row => row.Key).ToList();
-        var run = Host.ProcessAdministrator;
-        var source = Host.ProcessSource;
-        var ct = _life.Token;
-        _pending = true;
-        Background(async () => ElevatedFormat.ReadProcesses(await run("read-all", asked, ct), asked), learned =>
-        {
-            _pending = false;
-            (source as ILearningSource)?.Learn(learned);
-            var byKey = learned.ToDictionary(process => process.Key);
-            int filled = withheld.Count(info => byKey.TryGetValue(info.Key, out var got)
-                && (info.CommandLine == null && got.CommandLine != null || info.User == null && got.User != null
-                    || info.Program == null && got.Program != null));
-            _list.Status($"Filled in {filled} of {Count(withheld.Count)}.");
-            Read(everything: false);
-        }, message =>
-        {
-            _pending = false;
-            _list.Status(TextWidth.Clean(message == ElevationCancelledException.Text
-                ? message : $"Cannot fill in the details · {message}"), true);
-        });
-    }
-
-    // The user asked for it, so no question comes first.
-    private void ShowAll()
-    {
-        if (Disposed || _sudo) return;
-        if (Host.Sudo == SudoMode.Off) { _list.Status("Sudo is off. Change the sudo setting first.", true); return; }
-        _sudo = true;
-        _askedPassword = false;
-        _list.Status("");
-        Restart();
-        Relabel();
-    }
-
-    private void StopSudo(string? message = null)
-    {
-        if (!_sudo) return;
-        _sudo = false;
-        if (message != null) _list.Status(message, true);
-        Restart();
-        Relabel();
-    }
-
-    // The read that runs is of the other source.
-    private void Restart()
-    {
-        Cancel(ref _scan);
-        EndReader();
-        Read(everything: false);
-    }
-
-    private ScriptProcesses Reader() => _reader ??= new ScriptProcesses(Host.ProcessReaderCommand);
 
     // True when sudo wanted a password and has it now, so that it is worth another try.
     private bool Authenticate(ProcessReaderException failure, out string message)
@@ -180,23 +94,6 @@ internal sealed class ProcessesSession : ElevatingSession, IEditorRunningWork
         int? code = Prompt(validate);
         message = code == null ? "Authentication unavailable." : "Authentication cancelled or unavailable.";
         return code == 0;
-    }
-
-    private void SudoReadFailed(ProcessReaderException failure)
-    {
-        // One try with a password, until a read succeeds again.
-        if (!_askedPassword)
-        {
-            _askedPassword = true;
-            if (Authenticate(failure, out string refused))
-            {
-                Read(everything: false);
-                return;
-            }
-
-            StopSudo($"Cannot show all with sudo · {refused}");
-        }
-        else StopSudo($"Cannot show all with sudo · {failure.Message}");
     }
 
     private static void Cancel(ref CancellationTokenSource? source)
@@ -227,24 +124,18 @@ internal sealed class ProcessesSession : ElevatingSession, IEditorRunningWork
         var ct = scan.Token;
         // Only a read that starts after the wait tells what is still running.
         var reminder = _reminder is { } waiting && Waited(waiting) ? waiting : null;
-        bool sudo = _sudo;
-        IProcessSource source = sudo ? Reader() : Host.ProcessSource;
+        IProcessSource source = Host.ProcessSource;
         _ = Task.Run(async () =>
         {
             ProcessSnapshot? snapshot = null;
             string? error = null;
-            ProcessReaderException? failure = null;
             try
             {
                 await _gate.WaitAsync(ct);
-                try { 
-                    snapshot = source.Read(everything, ct);
-                    if (sudo) snapshot = Filled(snapshot, everything, ct);
-                }
+                try { snapshot = source.Read(everything, ct); }
                 finally { _gate.Release(); }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
-            catch (ProcessReaderException ex) when (sudo) { failure = ex; }
             catch (Exception ex) { error = ex.Message; }
             if (ct.IsCancellationRequested) return;
             Host.App.Invoke(() =>
@@ -252,13 +143,6 @@ internal sealed class ProcessesSession : ElevatingSession, IEditorRunningWork
                 if (_scan != scan) return;
                 _scan = null;
                 scan.Dispose();
-                if (failure != null)
-                {
-                    SudoReadFailed(failure);
-                    return;
-                }
-
-                if (sudo && snapshot != null) _askedPassword = false;
                 if (snapshot == null) _list.Status($"{ProcessesView.StaleStatus} · {error}", true);
                 else _list.Update(snapshot);
                 if (reminder != null && reminder == _reminder)
@@ -280,13 +164,6 @@ internal sealed class ProcessesSession : ElevatingSession, IEditorRunningWork
                 });
             });
         });
-    }
-
-    // Sudo shows more, never less: root in a container can be refused what the user may read.
-    private ProcessSnapshot Filled(ProcessSnapshot snapshot, bool everything, CancellationToken ct)
-    {
-        try { return snapshot.FilledFrom(Host.ProcessSource.Read(everything, ct)); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return snapshot; }
     }
 
     // The exact processes that are ended are those of the list as it is now: nothing that appears during the question.
@@ -671,16 +548,14 @@ internal sealed class ProcessesSession : ElevatingSession, IEditorRunningWork
         if (_details != null) return;
         var read = _details = new CancellationTokenSource();
         var ct = read.Token;
-        var own = Host.ProcessSource;
-        var sudo = _sudo ? Reader() : null;
+        var source = Host.ProcessSource;
         _ = Task.Run(() =>
         {
             ProcessDetails? details = null;
             string? error = null;
             try
             {
-                details = (sudo ?? own).ReadDetails(row.Key, ct);
-                if (sudo != null && details is { } some && (some.Folder == null || some.Files == null)) details = some.FilledFrom(own.ReadDetails(row.Key, ct));
+                details = source.ReadDetails(row.Key, ct);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
             catch (Exception ex) { error = ex.Message; }
@@ -704,7 +579,7 @@ internal sealed class ProcessesSession : ElevatingSession, IEditorRunningWork
             // A title can contain the underscore that would mark a hot key.
             HotKeySpecifier = new System.Text.Rune('\uffff'),
         };
-        // The row may be older than the details, such as just after sudo was turned on.
+        // The list may have been read again since the dialog was asked for.
         var info = _list.Rows.FirstOrDefault(other => other.Key == row.Key)?.Info ?? row.Info;
         bool windows = Host.ProcessesOnWindows;
         bool withheld = !info.Exited && (windows
@@ -712,7 +587,7 @@ internal sealed class ProcessesSession : ElevatingSession, IEditorRunningWork
             : details.Folder == null || details.Files == null && !details.FilesUnsupported || info.Program == null || info.Arguments == null);
         string how = windows ? "as administrator" : "with sudo", offNote = windows ? "UAC is off" : "Sudo is off";
         CancellationTokenSource? full = null;
-        if (withheld)
+        if (withheld && !Host.Elevated)
         {
             bool off = Host.Sudo == SudoMode.Off;
             dialog.AddAction($"Show all {how}", !off, () => ReadFull(dialog, info, attempt: 1));
@@ -787,15 +662,14 @@ internal sealed class ProcessesSession : ElevatingSession, IEditorRunningWork
         }
     }
 
-    // While the whole list is read with sudo, its reader does it. Otherwise one reads this process and ends.
+    // One reader under sudo reads this process and ends.
     private Func<Task<(ProcessInfo Info, ProcessDetails Details)?>> WithSudo(ProcessInfo known, CancellationToken ct)
     {
-        var own = _sudo ? null : new ScriptProcesses(Host.ProcessReaderCommand);
-        var reader = own ?? Reader();
+        var reader = new ScriptProcesses(Host.ProcessReaderCommand);
         return () =>
         {
             try { return Task.FromResult(reader.ReadFull(known, ct)); }
-            finally { own?.Dispose(); }
+            finally { reader.Dispose(); }
         };
     }
 

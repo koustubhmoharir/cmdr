@@ -35,6 +35,7 @@ public partial class ProcessesTabTests
         app.Driver!.SetScreenSize(108, 60);
         using var workspace = new SmgrWindow(app, settings)
         {
+            Elevated = false,
             ProcessSource = new WindowsSource(), ProcessesOnWindows = true,
         };
         UiScenario.Run(app, workspace, () => steps(app, workspace));

@@ -69,7 +69,8 @@ public sealed partial class CleanupTabTests
         public bool Shows(string text) => Enumerable.Range(0, App.Screen.Height).Any(row => UiScenario.Row(App, row).Contains(text));
     }
 
-    private static void Test(Func<Context, IEnumerable<bool>> steps, bool elevated = false, string? config = null, Action<string>? arrange = null)
+    private static void Test(Func<Context, IEnumerable<bool>> steps, bool elevated = false, string? config = null, Action<string>? arrange = null,
+        Action<Context>? after = null)
     {
         if (!OperatingSystem.IsLinux()) return;
         string root = Directory.CreateTempSubdirectory("smgr-cleanup-").FullName;
@@ -93,7 +94,7 @@ public sealed partial class CleanupTabTests
             app.Driver!.SetScreenSize(108, 30);
             using var window = new SmgrWindow(app, Path.Combine(root, "settings", "settings.json"))
             {
-                ProcessesAvailable = true, ProcessSource = new Source(), ProcessesOnWindows = false, ServiceManager = new QuietServices(),
+                Elevated = false, ProcessesAvailable = true, ProcessSource = new Source(), ProcessesOnWindows = false, ServiceManager = new QuietServices(),
                 CleanupClock = clock,
                 CleanupEnvironmentFor = path =>
                 {
@@ -104,6 +105,7 @@ public sealed partial class CleanupTabTests
             };
             context = new Context { App = app, Window = window, Root = root };
             UiScenario.Run(app, window, () => steps(context));
+            after?.Invoke(context);
         }
         finally { Directory.Delete(root, recursive: true); }
     }

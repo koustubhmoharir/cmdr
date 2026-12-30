@@ -93,6 +93,7 @@ public partial class ProcessesTabTests
         app.Driver!.SetScreenSize(108, 30);
         using var workspace = new SmgrWindow(app, null)
         {
+            Elevated = false,
             ProcessSource = rig.Source,
             ServiceManager = new QuietServices(),
             ProcessReaderCommand = rig.Command,
@@ -104,142 +105,8 @@ public partial class ProcessesTabTests
 
     private static string Title(SmgrWindow workspace) => Assert.IsType<ProcessesSession>(workspace.Active).Path;
 
-    private static void Command(IApplication app, string name)
-    {
-        Choose(app, name);
-        Press(app, Key.P.WithCtrl);
-    }
-
     private static bool Running(int pid) => Directory.Exists($"/proc/{pid}")
         && !File.ReadAllText($"/proc/{pid}/stat").Contains(") Z ");
-
-    // Every process of this system, so there are more than the one the normal source has.
-    private static bool ShowsTheSystem(SmgrWindow workspace) => List(workspace).Rows.Any(row => !row.Ended && row.Key.Pid == Environment.ProcessId);
-
-    private static IEnumerable<bool> NextReads(SudoRig rig)
-    {
-        int reads = rig.Source.Reads;
-        return UiScenario.Until(() => rig.Source.Reads >= reads + 2, "two more reads");
-    }
-
-    [Fact]
-    public void AllIsShownWithSudoAndOnlyWhileTheTabIsShown() => WithSudo(_ => { }, Shown);
-
-    private static IEnumerable<bool> Shown(IApplication app, SmgrWindow workspace, SudoRig rig)
-    {
-        Assert.Equal("Processes", Title(workspace));
-        Assert.Equal(0, rig.Commands);
-        var session = workspace.Active;
-        Choose(app, "Flat");
-        Press(app, Key.V.WithAlt);
-        Press(app, Key.Home);
-        Command(app, "Show all with sudo");
-        Assert.Equal("Processes [sudo]", Title(workspace));
-        foreach (var tick in UiScenario.Until(() => ShowsTheSystem(workspace), "the list of the reader")) yield return tick;
-        Assert.Equal(rig.Child.Id, List(workspace).Selected!.Key.Pid);
-        Assert.Empty(rig.Prompts);
-        int first = Assert.Single(rig.Readers());
-
-        workspace.OpenServices();
-        Assert.IsType<ServicesSession>(workspace.Active);
-        foreach (var tick in UiScenario.Until(() => !Running(first), "the reader of the hidden tab to end")) yield return tick;
-        for (int i = 0; i < 60; i++) yield return true;
-        Assert.Single(rig.Readers());
-
-        workspace.OpenProcesses();
-        Assert.Same(session, workspace.Active);
-        foreach (var tick in UiScenario.Until(() => rig.Readers().Length == 2, "another reader")) yield return tick;
-        Assert.Equal("Processes [sudo]", Title(workspace));
-        int second = rig.Readers()[1];
-
-        Command(app, "Stop showing all with sudo");
-        Assert.Equal("Processes", Title(workspace));
-        foreach (var tick in UiScenario.Until(() => !Running(second) && !ShowsTheSystem(workspace)
-            && List(workspace).Rows.Any(row => !row.Ended), "the normal list")) yield return tick;
-        Assert.Equal(rig.Child.Id, List(workspace).Selected!.Key.Pid);
-
-        Command(app, "Show all with sudo");
-        foreach (var tick in UiScenario.Until(() => rig.Readers().Length == 3 && ShowsTheSystem(workspace), "the reader")) yield return tick;
-        Command(app, "Sudo mode");
-        foreach (var tick in Question(app, workspace, "Ask before using sudo", "Off")) yield return tick;
-        Press(app, (Key)'o');
-        foreach (var tick in Sees(app, "Sudo is off.")) yield return tick;
-        Assert.Equal("Processes", Title(workspace));
-        foreach (var tick in UiScenario.Until(() => !Running(rig.Readers()[2]), "the reader to end")) yield return tick;
-    }
-
-    [Fact]
-    public void OffPreventsIt() => WithSudo(rig => rig.Sudo = SudoMode.Off, OffSteps);
-
-    private static IEnumerable<bool> OffSteps(IApplication app, SmgrWindow workspace, SudoRig rig)
-    {
-        Command(app, "Show all with sudo");
-        foreach (var tick in Sees(app, "Sudo is off. Change the sudo setting first.")) yield return tick;
-        Assert.Equal("Processes", Title(workspace));
-        Assert.Equal(0, rig.Commands);
-    }
-
-    [Fact]
-    public void APasswordIsAskedForInTheTerminalAndThenItReads() => WithSudo(rig => rig.NeedsPassword = true, PasswordSteps);
-
-    private static IEnumerable<bool> PasswordSteps(IApplication app, SmgrWindow workspace, SudoRig rig)
-    {
-        Command(app, "Show all with sudo");
-        foreach (var tick in UiScenario.Until(() => ShowsTheSystem(workspace), "the list of the reader")) yield return tick;
-        Assert.Equal(["/usr/bin/sudo", "-v"], Assert.Single(rig.Prompts));
-        Assert.Equal("Processes [sudo]", Title(workspace));
-        Assert.Equal(2, rig.Commands);
-
-        // The password has run out when the tab is shown again.
-        workspace.OpenServices();
-        Assert.IsType<ServicesSession>(workspace.Active);
-        File.Delete(Path.Combine(rig.Folder, "password"));
-        workspace.OpenProcesses();
-        foreach (var tick in UiScenario.Until(() => rig.Prompts.Count == 2 && rig.Readers().Length == 2, "another prompt")) yield return tick;
-        Assert.Equal("Processes [sudo]", Title(workspace));
-    }
-
-    [Theory]
-    [InlineData(1, "Cannot show all with sudo · Authentication cancelled or unavailable.")]
-    [InlineData(null, "Cannot show all with sudo · Authentication unavailable.")]
-    // The password was taken, and sudo still wants one: it is asked for once.
-    [InlineData(0, "Cannot show all with sudo · The reader ended. sudo: a password is required")]
-    public void WithoutAPasswordTheNormalListComesBack(int? code, string message)
-    {
-        WithSudo(rig =>
-        {
-            rig.PromptCode = code;
-            if (code == 0) rig.Failure = "echo 'sudo: a password is required' >&2; exit 1";
-            else rig.NeedsPassword = true;
-        }, Steps);
-
-        IEnumerable<bool> Steps(IApplication app, SmgrWindow workspace, SudoRig rig)
-        {
-            Command(app, "Show all with sudo");
-            foreach (var tick in Sees(app, message)) yield return tick;
-            Assert.Equal("Processes", Title(workspace));
-            foreach (var tick in NextReads(rig)) yield return tick;
-            yield return true;
-            Assert.True(Shows(app, message));
-            Assert.Single(rig.Prompts);
-        }
-    }
-
-    [Fact]
-    public void AFailedReaderGivesTheNormalListAndItsMessageStays() =>
-        WithSudo(rig => rig.Failure = "echo boom >&2; exit 3", FailureSteps);
-
-    private static IEnumerable<bool> FailureSteps(IApplication app, SmgrWindow workspace, SudoRig rig)
-    {
-        Command(app, "Show all with sudo");
-        foreach (var tick in Sees(app, "Cannot show all with sudo · The reader ended. boom")) yield return tick;
-        Assert.Equal("Processes", Title(workspace));
-        foreach (var tick in NextReads(rig)) yield return tick;
-        yield return true;
-        Assert.True(Shows(app, "Cannot show all with sudo · The reader ended. boom"));
-        Assert.Empty(rig.Prompts);
-        Assert.Equal(1, rig.Commands);
-    }
 
     private const string Button = "Show all with sudo";
 
@@ -278,32 +145,72 @@ public partial class ProcessesTabTests
         Assert.True(Asks(workspace));
         Assert.Null(Action(workspace));
         Assert.Equal(["/usr/bin/sudo", "-v"], Assert.Single(rig.Prompts));
-        // Only this process was read, and the reader has ended. The list is still the normal one.
+        Assert.Equal(2, rig.Commands);
+        // Only this process was read, and the reader has ended.
         int reader = Assert.Single(rig.Readers());
         foreach (var tick in UiScenario.Until(() => !Running(reader), "the reader to end")) yield return tick;
         Assert.Equal("Processes", Title(workspace));
     }
 
-    [Fact]
-    public void WithoutAPasswordTheDetailsStay() => WithSudo(rig =>
+    [Theory]
+    [InlineData(1, "Cannot show all with sudo · Authentication cancelled or unavailable.")]
+    [InlineData(null, "Cannot show all with sudo · Authentication unavailable.")]
+    // The password was taken, and sudo still wants one: it is asked for once.
+    [InlineData(0, "Cannot show all with sudo · The reader ended. sudo: a password is required")]
+    public void WithoutAPasswordTheDetailsStay(int? code, string message)
     {
-        rig.NeedsPassword = true;
-        rig.PromptCode = 1;
-    }, CancelledSteps);
+        WithSudo(rig =>
+        {
+            rig.PromptCode = code;
+            if (code == 0) rig.Failure = "echo 'sudo: a password is required' >&2; exit 1";
+            else rig.NeedsPassword = true;
+        }, Steps);
 
-    private static IEnumerable<bool> CancelledSteps(IApplication app, SmgrWindow workspace, SudoRig rig)
+        IEnumerable<bool> Steps(IApplication app, SmgrWindow workspace, SudoRig rig)
+        {
+            foreach (var tick in Details(app, workspace)) yield return tick;
+            Action(workspace)!.InvokeCommand(Terminal.Gui.Input.Command.Accept);
+            foreach (var tick in Sees(app, message)) yield return tick;
+            Assert.True(Asks(workspace));
+            Assert.True(Shows(app, "withheld"));
+            Assert.True(Action(workspace)!.Enabled);
+            Assert.Single(rig.Prompts);
+            Press(app, Key.Esc);
+            foreach (var tick in UiScenario.Until(() => !Asks(workspace))) yield return tick;
+            // And it is in the status line of the list.
+            Assert.True(Shows(app, message));
+        }
+    }
+
+    [Fact]
+    public void AFailedReaderIsSaidAndTheListStays() => WithSudo(rig => rig.Failure = "echo boom >&2; exit 3", FailureSteps);
+
+    private static IEnumerable<bool> FailureSteps(IApplication app, SmgrWindow workspace, SudoRig rig)
     {
-        const string message = "Cannot show all with sudo · Authentication cancelled or unavailable.";
         foreach (var tick in Details(app, workspace)) yield return tick;
         Action(workspace)!.InvokeCommand(Terminal.Gui.Input.Command.Accept);
-        foreach (var tick in Sees(app, message)) yield return tick;
-        Assert.True(Asks(workspace));
-        Assert.True(Shows(app, "withheld"));
+        foreach (var tick in Sees(app, "Cannot show all with sudo · The reader ended. boom")) yield return tick;
         Assert.True(Action(workspace)!.Enabled);
+        Assert.Empty(rig.Prompts);
+        Assert.Equal(1, rig.Commands);
         Press(app, Key.Esc);
         foreach (var tick in UiScenario.Until(() => !Asks(workspace))) yield return tick;
-        // And it is in the status line of the list.
-        Assert.True(Shows(app, message));
+        Assert.Contains(List(workspace).Rows, row => !row.Ended && row.Key.Pid == rig.Child.Id);
+    }
+
+    [Fact]
+    public void TheWholeListIsNeverReadWithSudo() => WithSudo(_ => { }, NoListSteps);
+
+    private static IEnumerable<bool> NoListSteps(IApplication app, SmgrWindow workspace, SudoRig rig)
+    {
+        var rows = new List<string>();
+        ReadMenu(app, rows);
+        Press(app, Key.P.WithCtrl);
+        yield return true;
+        Assert.Contains(rows, row => row.StartsWith("Sudo mode", StringComparison.Ordinal));
+        Assert.DoesNotContain(rows, row => row.Contains("showing all", StringComparison.OrdinalIgnoreCase)
+            || row.StartsWith("Show all", StringComparison.Ordinal));
+        Assert.Equal(0, rig.Commands);
     }
 
     [Fact]
@@ -347,23 +254,6 @@ public partial class ProcessesTabTests
             foreach (var tick in Details(app, workspace)) yield return tick;
             Assert.Equal(there, Action(workspace) != null);
         }
-    }
-
-    [Fact]
-    public void WhileAllIsShownWithSudoItsReaderGivesTheDetails() => WithSudo(_ => { }, ReaderDetailsSteps);
-
-    private static IEnumerable<bool> ReaderDetailsSteps(IApplication app, SmgrWindow workspace, SudoRig rig)
-    {
-        Command(app, "Show all with sudo");
-        foreach (var tick in UiScenario.Until(() => ShowsTheSystem(workspace), "the list of the reader")) yield return tick;
-        Find(app, "31.4159");
-        Assert.Equal(rig.Child.Id, List(workspace).Selected!.Key.Pid);
-        foreach (var tick in Details(app, workspace)) yield return tick;
-        Assert.True(Shows(app, "/bin/sleep 31.4159"));
-        Assert.True(Shows(app, rig.Folder));
-        Assert.Null(Action(workspace));
-        Assert.Single(rig.Readers());
-        Assert.Equal(1, rig.Commands);
     }
 
     [Fact]

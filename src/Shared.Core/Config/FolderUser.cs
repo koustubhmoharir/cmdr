@@ -47,7 +47,13 @@ public sealed record FolderUser(uint Uid, uint Gid, string Name, string Home)
 
     /// <summary>The user who ran sudo to start this process as root. Null when this process is not root on Linux, or not by sudo of another user.</summary>
     public static FolderUser? BySudo() =>
-        OperatingSystem.IsLinux() && UnixOwnership.IsRoot && UnixOwnership.SudoUser() is { } uid and not 0 ? Find(uid) : null;
+        OperatingSystem.IsLinux() ? BySudo(UnixOwnership.IsRoot, UnixOwnership.SudoUser()) : null;
+
+    /// <summary><see cref="BySudo()"/> of a process that is or is not root, with what sudo recorded.</summary>
+    /// <param name="root">Whether the effective user is root.</param>
+    /// <param name="sudoUid">The id in SUDO_UID, or null when there is none.</param>
+    internal static FolderUser? BySudo(bool root, uint? sudoUid) =>
+        OperatingSystem.IsLinux() && root && sudoUid is { } uid and not 0 ? Find(uid) : null;
 
     /// <summary>
     /// Makes the folder for the user alone, with the missing folders above it, and gives them to the user. The folder is given away last, by

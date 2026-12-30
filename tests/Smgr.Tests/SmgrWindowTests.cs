@@ -49,7 +49,7 @@ public class SmgrWindowTests
         var source = new Source();
         using var window = new SmgrWindow(app, settings)
         {
-            ProcessesAvailable = processes, ProcessSource = source, ProcessesOnWindows = windows, ServiceManager = new Services(),
+            Elevated = false, ProcessesAvailable = processes, ProcessSource = source, ProcessesOnWindows = windows, ServiceManager = new Services(),
             JournalCommand = (_, _, _) => Child(),
         };
         UiScenario.Run(app, window, () => steps(app, window, source));

@@ -58,6 +58,7 @@ public class ServicesTabTests
         app.Driver!.SetScreenSize(108, 25);
         using var workspace = new SmgrWindow(app, null)
         {
+            Elevated = false,
             ServiceManager = new FakeManager(windows),
             EventReader = name =>
             {
@@ -127,6 +128,7 @@ public class ServicesTabTests
         ProcessStartInfo? requested = null;
         using var workspace = new SmgrWindow(app, null)
         {
+            Elevated = false,
             ServiceManager = manager,
             Sudo = Enum.Parse<SudoMode>(mode),
             Authenticate = (start, _) => { requested = start; return 0; }
@@ -175,6 +177,7 @@ public class ServicesTabTests
         var prompts = new List<ProcessStartInfo>();
         using var workspace = new SmgrWindow(app, null)
         {
+            Elevated = false,
             Sudo = SudoMode.Auto,
             ServiceManager = new FakeManager(),
             Authenticate = (start, _) => { prompts.Add(start); return 0; },

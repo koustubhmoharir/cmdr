@@ -26,7 +26,7 @@ internal static class ProcessElevation
 
     internal sealed record Request(string Verb, string Pipe, int Server, IReadOnlyList<ProcessKey> Keys);
 
-    private static bool ValidVerb(string verb) => verb is "end" or "force" or "read" or "read-all";
+    private static bool ValidVerb(string verb) => verb is "end" or "force" or "read";
 
     private static bool Number<T>(string text, out T value) where T : struct, System.Numerics.INumberBase<T> =>
         T.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out value);
@@ -38,7 +38,7 @@ internal static class ProcessElevation
             || pipe.Length != PipePrefix.Length + PipeDigits || !pipe.StartsWith(PipePrefix, StringComparison.Ordinal)
             || !pipe[PipePrefix.Length..].All(char.IsAsciiHexDigit)
             || !Number(server, out int id) || id <= 0
-            || items.Length > ElevatedFormat.MaxKeys || (verb == "read-all") != (items.Length == 0))
+            || items.Length is 0 or > ElevatedFormat.MaxKeys)
             return null;
 
         var keys = new List<ProcessKey>(items.Length);
@@ -53,15 +53,13 @@ internal static class ProcessElevation
         return new(verb, pipe, id, keys);
     }
 
-    /// <summary>The start of the copy. The processes of "read-all" are not named, as it reads all of them.</summary>
+    /// <summary>The start of the copy.</summary>
     /// <exception cref="InvalidOperationException">The processes are too many for one command line.</exception>
     internal static ProcessStartInfo Command(string path, string? assembly, string verb, string pipe, int server, IReadOnlyList<ProcessKey> keys)
     {
         if (!Path.IsPathFullyQualified(path) || !ValidVerb(verb) || keys.Any(key => key.System.Length != 0 || key.Pid < 0 || key.Started < 0))
             throw new ArgumentException("Invalid process request.");
-        if (verb == "read-all")
-            keys = [];
-        else if (keys.Count > ElevatedFormat.MaxKeys)
+        if (keys.Count > ElevatedFormat.MaxKeys)
             throw new InvalidOperationException(TooMany);
 
         var start = ServiceElevation.Copy(path, assembly);

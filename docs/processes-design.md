@@ -15,13 +15,20 @@ Linux and Windows are built. WSL is not. The points under [To confirm on Windows
 - **WSL is always read and changed as root when smgr runs on Windows.** A Windows user can run `wsl.exe -u root` without a password, so a question
   would protect nothing. The setting does not apply there.
 - **Details has a button for the full details**, by one UAC prompt or sudo, when some were withheld.
-- **No administrator process stays running.** Each elevated step is one short-lived process, as in Services. *Show all with
-  sudo* on Linux is the exception: its reader runs while the tab is shown.
+- **No administrator process stays running** beside a normal smgr. Each elevated step is one short-lived process, as in Services.
 - **Del includes the children.** The question lists how many there are, and its default button ends them all.
 
 ## Decisions (2026-12-30)
 
 - **The tabs are a separate application, smgr, and not a part of termex, so that it can be run elevated as a whole.**
+
+## Decisions (2026-12-31)
+
+- **Elevation is for one action, or for all of smgr.** Single actions keep their own UAC prompt or sudo. To read or change much
+  with the rights, smgr is [run elevated](smgr.md#running-as-administrator), by `--admin` or the restart command. Nothing reads
+  the whole list elevated from a normal smgr.
+- **An elevated smgr asks for nothing.** It offers no elevation, and says in its title what it is, however it was started.
+- **Under sudo it is still your smgr.** `HOME` is set to the home folder of the user who ran sudo before anything reads a folder.
 
 ## The list
 
@@ -104,12 +111,10 @@ When something was withheld, there is a button: **Show all as administrator** on
 
 - It is there only when something is missing. Details never asks for rights by itself, not even in Auto, and Off disables the button and says why.
 - The elevated step checks the PID and the start time, reads that one process and exits. It can change nothing.
-- It adds the command line, user, program and working folder, and the open files. Windows can still withhold parts of a protected process, and
+- It adds the command line, user, program and working folder, and on Linux the open files. Windows can still withhold parts of a protected process, and
   Details says so.
 - The command line and the user are kept for the row and for Find until the process ends. Not done on Linux: what the
   button reads is in the dialog only. Values that change show the time they were read.
-
-**Fill in withheld details**, in the Ctrl+P commands, reads the command line and the user of every process that has them withheld, with one prompt.
 
 ## Ending a process
 
@@ -144,10 +149,9 @@ When something was withheld, there is a button: **Show all as administrator** on
 | Linux | `sudo -n` first. When a password is needed, sudo gets the terminal (`ForegroundProgram`), and smgr never sees the password |
 | WSL from Windows | `wsl.exe -u root`, always |
 
-**Show all with sudo** on Linux reads the whole list with sudo while the tab is shown, as *Logs with sudo* does. The tab's title has `[sudo]`, and Off
-prevents it. A `/bin/sh` under sudo gets a constant script and then requests, as the [WSL reader](#wsl-on-windows) does, and sends the text of the files of
-`/proc`, which the same code parses. The button of Details uses one for a single process. A link's target has no NUL, so it is sent as one line with its
-NULs and line breaks exchanged. What root is refused, as happens in a container, is taken from the user's own read; where `find` has no `-printf`, as in busybox, each link is read by `readlink`.
+On Linux the button of Details runs a `/bin/sh` under sudo for the one process. It gets a constant script and then requests, as the
+[WSL reader](#wsl-on-windows) does, and sends the text of the files of `/proc`, which the same code parses. A link's target has no NUL, so it is sent
+as one line with its NULs and line breaks exchanged. Where `find` has no `-printf`, as in busybox, each link is read by `readlink`.
 
 **Data from the administrator process.** The Services helper answers with an exit code. Here it has to send text, over a named pipe with a random name, one
 connection and one answer. Smgr accepts data only from the process it started (`GetNamedPipeClientProcessId`), and the helper answers only the process

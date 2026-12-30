@@ -78,6 +78,7 @@ public sealed partial class SmgrWindow : Window, IEditorHost
         // No frame, as the other apps' windows: the screen is the tab row, the rule under it and the tab. The title is still set (see Refresh), and the border
         // view emits it as the terminal title.
         BorderStyle = LineStyle.None;
+        // The caller has not yet said what the window is, so the name is shown again when the tabs are made.
         Title = AppTitle;
         _menu.Show(AppTitle, false);
         _menu.Clicked += Menu;
@@ -128,6 +129,7 @@ public sealed partial class SmgrWindow : Window, IEditorHost
     private void Start(FixedTab? given = null, string? argument = null)
     {
         if (_tabs.Count > 0) return;
+        _menu.Show(AppName, false);
         foreach (FixedTab entry in FixedTab.All)
             if (entry.Create(this, entry == given ? argument : null) is { } session) Add(session).Fixed = entry;
         Refresh();
@@ -228,7 +230,7 @@ public sealed partial class SmgrWindow : Window, IEditorHost
     private void Refresh()
     {
         _bar.Show(_tabs.Select(t => new TabBarItem(BarLabel(t), t.Session.IsDirty)).ToList(), _active == null ? -1 : _tabs.IndexOf(_active));
-        Title = _active == null ? AppTitle : $"{_active.Label} — {AppTitle}";
+        Title = _active == null ? AppName : $"{_active.Label} — {AppName}";
     }
 
     // Only the log tabs can be closed.

@@ -11,7 +11,8 @@ public sealed partial class SmgrWindow
         || OperatingSystem.IsWindows() && RuntimeInformation.ProcessArchitecture is Architecture.X64 or Architecture.Arm64;
 
     /// <summary>
-    /// The processes of the tab are those of Windows: all that differs between the systems there follows this, so that a test can
+    /// The processes of the tab are those of Windows: all that differs between the systems there, and in the window's name and its
+    /// restart command, follows this, so that a test can
     /// show the tab as Windows does with a source that stands in.
     /// </summary>
     internal bool ProcessesOnWindows { get; init; } = OperatingSystem.IsWindows();
@@ -25,7 +26,7 @@ public sealed partial class SmgrWindow
         init => _processSource = value;
     }
 
-    // The reader of "Show all with sudo", which gets a script on its input.
+    // The reader that shows all of one process with sudo, which gets a script on its input.
     internal Func<ProcessStartInfo> ProcessReaderCommand { get; init; } = ScriptProcesses.Sudo;
     private IProcessEnder? _processEnder;
 

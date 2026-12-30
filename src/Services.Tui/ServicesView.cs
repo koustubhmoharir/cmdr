@@ -10,6 +10,15 @@ public sealed partial class ServicesView : View
 {
     private readonly IApplication _app;
     private readonly bool _windows;
+    // Whether the host has the rights of an administrator, so that there is nothing to elevate.
+    private readonly bool _elevated;
+
+    /// <summary>What is said of the user scope when the host runs as root.</summary>
+    public const string UserScopeUnavailable = "User services belong to your own systemd, which smgr run as root cannot ask.";
+
+    /// <summary>Commands of the host, which the menu and the palette list last.</summary>
+    public Func<IEnumerable<PaletteCommand>>? HostCommands { get; set; }
+
     private bool SameUnit(string? a, string? b) => string.Equals(a, b, _windows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
     private IReadOnlyList<ServiceInfo> _rows = [];
     private List<ServiceInfo> _shown = [];
@@ -24,10 +33,11 @@ public sealed partial class ServicesView : View
     private ServiceInfo? _pendingRow;
     private ServiceScope _scope;
 
-    public ServicesView(IApplication app, bool windows = false)
+    public ServicesView(IApplication app, bool windows = false, bool elevated = false)
     {
         _app = app;
         _windows = windows;
+        _elevated = elevated;
         CanFocus = true;
         _findRow = CreateFindRow();
         Add(_hints, _message, _findRow);
@@ -44,7 +54,7 @@ public sealed partial class ServicesView : View
     {
         _rows = rows;
         _updated = $"Updated {DateTime.Now:HH:mm:ss}";
-        if (_status == "Checking services…" || _status.StartsWith("Service list stale", StringComparison.Ordinal))
+        if (_status is "Checking services…" or UserScopeUnavailable || _status.StartsWith("Service list stale", StringComparison.Ordinal))
         {
             _status = "";
             _error = false;
@@ -268,7 +278,7 @@ public sealed partial class ServicesView : View
         if (Selected is { } row)
         {
             commands.Add(new("Logs", ForTarget(() => LogsRequested?.Invoke(row, false)), "^L"));
-            if (!_windows && _scope == ServiceScope.System && _sudo != "Off")
+            if (!_windows && !_elevated && _scope == ServiceScope.System && _sudo != "Off")
                 commands.Add(new("Logs with sudo", ForTarget(() => LogsRequested?.Invoke(row, true))));
             commands.Add(new("Details", ForTarget(() => HandleKey(Key.I)), "i"));
             commands.Add(new(_windows ? "Copy service name" : "Copy unit", ForTarget(() => HandleKey(Key.C)), "c"));
@@ -277,7 +287,8 @@ public sealed partial class ServicesView : View
         commands.Add(new("Sort by", ChooseSort, "o"));
         commands.Add(new("Refresh", () => RefreshRequested?.Invoke(), "F5"));
         if (!_windows) commands.Add(new("Change scope", ChooseScope, "0"));
-        commands.Add(new(_windows ? "UAC mode" : "Sudo mode", () => SudoRequested?.Invoke()));
+        if (!_elevated) commands.Add(new(_windows ? "UAC mode" : "Sudo mode", () => SudoRequested?.Invoke()));
+        commands.AddRange(HostCommands?.Invoke() ?? []);
         return commands;
     }
 

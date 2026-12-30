@@ -96,6 +96,7 @@ public partial class ProcessesTabTests
         app.Driver!.SetScreenSize(108, 60);
         using var workspace = new SmgrWindow(app, null)
         {
+            Elevated = false,
             ProcessSource = rig.Source,
             ProcessEnder = rig.Ender,
             ProcessClock = rig.Clock,
@@ -314,39 +315,7 @@ public partial class ProcessesTabTests
     }
 
     [Fact]
-    public void WhatIsFilledInIsCountedAndThenNotOfferedAgain()
-    {
-        var rig = new AdminRig();
-        rig.Source.Processes = [Win(700, 4, "secret", withheld: true), Win(701, 4, "closed", withheld: true), Win(702, 4, "open")];
-        Administering(rig, Steps);
-
-        IEnumerable<bool> Steps(IApplication app, SmgrWindow workspace)
-        {
-            Command(app, "Fill in withheld details");
-            foreach (var tick in Sees(app, "Administrator request cancelled.")) yield return tick;
-
-            rig.Answer = (_, keys) => Learned([.. keys.Where(key => key.Pid != 701)]);
-            Command(app, "Fill in withheld details");
-            foreach (var tick in Sees(app, "Filled in 1 of 2 processes.")) yield return tick;
-            Assert.Equal("read-all", rig.Requests.Last().Verb);
-            Assert.Equal([700, 701, 702], rig.Requests.Last().Pids.Order());
-            foreach (var tick in UiScenario.Until(() => List(workspace).Rows.Single(row => row.Key.Pid == 700).Info.Program != null)) yield return tick;
-            Assert.Equal(@"C:\Apps\open.exe", List(workspace).Rows.Single(row => row.Key.Pid == 702).Info.Program);
-
-            rig.Source.Processes = [Win(702, 4, "open")];
-            foreach (var tick in UiScenario.Until(() => List(workspace).Rows.All(row => row.Ended || row.Key.Pid == 702), "the read"))
-                yield return tick;
-            var rows = new List<string>();
-            ReadMenu(app, rows);
-            Press(app, Key.P.WithCtrl);
-            yield return true;
-            Assert.Contains(rows, row => row.StartsWith("UAC mode", StringComparison.Ordinal));
-            Assert.DoesNotContain(rows, row => row.StartsWith("Fill in", StringComparison.Ordinal));
-        }
-    }
-
-    [Fact]
-    public void WithUacOffNothingIsFilledInUntilItIsSetOtherwise()
+    public void TheUacModeIsChosenAndThePaletteFillsNothingIn()
     {
         var rig = new AdminRig { Sudo = SudoMode.Off };
         rig.Source.Processes = [Win(700, 4, "secret", withheld: true)];
@@ -354,16 +323,20 @@ public partial class ProcessesTabTests
 
         IEnumerable<bool> Steps(IApplication app, SmgrWindow workspace)
         {
-            Command(app, "Fill in withheld details");
-            foreach (var tick in Sees(app, "UAC is off. Change the UAC setting first.")) yield return tick;
-            Assert.Empty(rig.Requests);
+            var rows = new List<string>();
+            ReadMenu(app, rows);
+            Press(app, Key.P.WithCtrl);
+            yield return true;
+            Assert.DoesNotContain(rows, row => row.StartsWith("Fill in", StringComparison.Ordinal));
 
-            Command(app, "UAC mode");
+            Choose(app, "UAC mode");
+            Press(app, Key.P.WithCtrl);
             foreach (var tick in Question(app, workspace, "Ask before requesting administrator access")) yield return tick;
             // Auto is the button after the default.
             Press(app, Key.Tab, Key.Enter);
             foreach (var tick in UiScenario.Until(() => !Asks(workspace))) yield return tick;
             Assert.Equal(SudoMode.Auto, workspace.Sudo);
+            Assert.Empty(rig.Requests);
         }
     }
 
@@ -389,10 +362,6 @@ public partial class ProcessesTabTests
         var request = ProcessElevation.Parse(args)!;
         Assert.Equal(("force", pipe, 77), (request.Verb, request.Pipe, request.Server));
         Assert.Equal(TwoKeys, request.Keys);
-
-        var all = ProcessElevation.Command(host, dll, "read-all", pipe, 77, TwoKeys).ArgumentList;
-        Assert.Equal([ProcessElevation.Flag, "read-all", pipe, "77"], all.TakeLast(4));
-        Assert.NotNull(ProcessElevation.Parse([.. all.TakeLast(4)]));
     }
 
     [Fact]
@@ -404,7 +373,6 @@ public partial class ProcessesTabTests
             Assert.Equal("Too many processes for one request.",
                 Assert.Throws<InvalidOperationException>(() => ProcessElevation.Command(host, null, "end", pipe, 1, keys)).Message);
         ProcessElevation.Command(host, null, "end", pipe, 1, Keys(1000, 133000000000000000));
-        ProcessElevation.Command(host, null, "read-all", pipe, 1, Keys(5000, 1));
     }
 
     [Fact]
@@ -414,7 +382,7 @@ public partial class ProcessesTabTests
         string[][] wrong =
         [
             [flag], [flag, "end", pipe, "1"], [flag, "End", pipe, "1", "2:3"], [flag, "kill", pipe, "1", "2:3"],
-            [flag, "read-all", pipe, "1", "2:3"], [flag, "read", pipe, "1"],
+            [flag, "read-all", pipe, "1", "2:3"], [flag, "read-all", pipe, "1"], [flag, "read", pipe, "1"],
             [flag, "end", pipe[..^1], "1", "2:3"], [flag, "end", pipe[..^1] + "g", "1", "2:3"], [flag, "end", pipe + "0", "1", "2:3"],
             [flag, "end", "othr-" + pipe[5..], "1", "2:3"], [flag, "end", @"..\smgr" + pipe[7..], "1", "2:3"],
             [flag, "end", pipe, "0", "2:3"], [flag, "end", pipe, "-1", "2:3"], [flag, "end", pipe, " 1", "2:3"],
