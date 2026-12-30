@@ -5,7 +5,7 @@ using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
 
-namespace Termex.Tests;
+namespace Smgr.Tests;
 
 // Nothing here ends a process or starts sudo: the source, the ender and the elevated runner are all stand-ins.
 public partial class ProcessesTabTests
@@ -92,13 +92,13 @@ public partial class ProcessesTabTests
         Info(3000, 1, ["redis"]),
     ];
 
-    private static void Ending(Rig rig, Func<IApplication, Workspace, IEnumerable<bool>> steps)
+    private static void Ending(Rig rig, Func<IApplication, SmgrWindow, IEnumerable<bool>> steps)
     {
         if (!OperatingSystem.IsLinux()) return;
         using var app = Application.Create();
         app.Init("ansi");
         app.Driver!.SetScreenSize(108, 30);
-        using var workspace = new Workspace(app, [new TextEditorFactory()], Path.GetTempPath(), null)
+        using var workspace = new SmgrWindow(app, null)
         {
             ProcessSource = rig.Source,
             ProcessEnder = rig.Ender,
@@ -119,7 +119,7 @@ public partial class ProcessesTabTests
         finally { rig.Ender.Gate.Set(); }
     }
 
-    private static IEnumerable<bool> Opened(IApplication app, Workspace workspace, Func<IApplication, Workspace, IEnumerable<bool>> steps)
+    private static IEnumerable<bool> Opened(IApplication app, SmgrWindow workspace, Func<IApplication, SmgrWindow, IEnumerable<bool>> steps)
     {
         workspace.OpenProcesses();
         foreach (var tick in UiScenario.Until(() => List(workspace).Selected != null, "the first read")) yield return tick;
@@ -144,9 +144,9 @@ public partial class ProcessesTabTests
         Press(app, Key.Space, Key.Esc);
     }
 
-    private static bool Asks(Workspace workspace) => DialogScope.Of(List(workspace))?.HasOpenDialog == true;
+    private static bool Asks(SmgrWindow workspace) => DialogScope.Of(List(workspace))?.HasOpenDialog == true;
 
-    private static IEnumerable<bool> Question(IApplication app, Workspace workspace, params string[] texts)
+    private static IEnumerable<bool> Question(IApplication app, SmgrWindow workspace, params string[] texts)
     {
         foreach (var tick in UiScenario.Until(() => Asks(workspace), "the question")) yield return tick;
         yield return true;
@@ -154,7 +154,7 @@ public partial class ProcessesTabTests
             Assert.True(Shows(app, text), $"Missing: {text}\n{string.Join('\n', Enumerable.Range(0, app.Screen.Height).Select(row => UiScenario.Row(app, row)))}");
     }
 
-    private static IEnumerable<bool> Dismiss(IApplication app, Workspace workspace)
+    private static IEnumerable<bool> Dismiss(IApplication app, SmgrWindow workspace)
     {
         Press(app, Key.Esc);
         foreach (var tick in UiScenario.Until(() => !Asks(workspace), "the question to close")) yield return tick;
@@ -169,13 +169,13 @@ public partial class ProcessesTabTests
         rig.Source.Processes = Family();
         Ending(rig, Steps);
 
-        IEnumerable<bool> Steps(IApplication app, Workspace workspace)
+        IEnumerable<bool> Steps(IApplication app, SmgrWindow workspace)
         {
             Find(app, "helper");
             Press(app, Key.Delete);
             foreach (var tick in Question(app, workspace, "End helper (PID 1824)?", "Cancel")) yield return tick;
             Assert.False(Shows(app, "Owner:"));
-            Assert.False(Shows(app, "Termex"));
+            Assert.False(Shows(app, "Smgr"));
             foreach (var tick in Dismiss(app, workspace)) yield return tick;
 
             Press(app, Key.Esc);
@@ -208,7 +208,7 @@ public partial class ProcessesTabTests
         rig.Source.Processes = [.. Family(), .. Enumerable.Range(1, 8).Select(i => Info(4000 + i, 1, [$"job{i}x"]))];
         Ending(rig, Steps);
 
-        IEnumerable<bool> Steps(IApplication app, Workspace workspace)
+        IEnumerable<bool> Steps(IApplication app, SmgrWindow workspace)
         {
             Find(app, "systemd");
             Press(app, Key.Delete);
@@ -242,13 +242,13 @@ public partial class ProcessesTabTests
     }
 
     [Fact]
-    public void TermexAndWhatItRunsInAreEndedLast()
+    public void SmgrAndWhatItRunsInAreEndedLast()
     {
         var rig = new Rig();
-        rig.Source.Processes = [Info(Environment.ProcessId, 812, ["termex"]), .. Family()];
+        rig.Source.Processes = [Info(Environment.ProcessId, 812, ["smgr"]), .. Family()];
         Ending(rig, Steps);
 
-        IEnumerable<bool> Steps(IApplication app, Workspace workspace)
+        IEnumerable<bool> Steps(IApplication app, SmgrWindow workspace)
         {
             Find(app, "bash");
             Press(app, Key.Delete);
@@ -260,22 +260,22 @@ public partial class ProcessesTabTests
     }
 
     [Fact]
-    public void TermexWarnsWhenItRunsInsideWhatIsEnded()
+    public void SmgrWarnsWhenItRunsInsideWhatIsEnded()
     {
         var rig = new Rig();
-        rig.Source.Processes = [.. Family(), Info(Environment.ProcessId, 812, ["termex"])];
+        rig.Source.Processes = [.. Family(), Info(Environment.ProcessId, 812, ["smgr"])];
         Ending(rig, Steps);
 
-        IEnumerable<bool> Steps(IApplication app, Workspace workspace)
+        IEnumerable<bool> Steps(IApplication app, SmgrWindow workspace)
         {
             Find(app, "bash");
             Press(app, Key.Delete);
-            foreach (var tick in Question(app, workspace, "Termex runs inside bash (PID 812) and ends with it.")) yield return tick;
+            foreach (var tick in Question(app, workspace, "Smgr runs inside bash (PID 812) and ends with it.")) yield return tick;
             foreach (var tick in Dismiss(app, workspace)) yield return tick;
             Press(app, Key.Esc);
-            Find(app, "termex");
+            Find(app, "smgr");
             Press(app, Key.Delete);
-            foreach (var tick in Question(app, workspace, $"Termex itself (PID {Environment.ProcessId}) is among them and ends."))
+            foreach (var tick in Question(app, workspace, $"Smgr itself (PID {Environment.ProcessId}) is among them and ends."))
                 yield return tick;
             foreach (var tick in Dismiss(app, workspace)) yield return tick;
         }
@@ -288,7 +288,7 @@ public partial class ProcessesTabTests
         rig.Source.Processes = Family();
         Ending(rig, Steps);
 
-        IEnumerable<bool> Steps(IApplication app, Workspace workspace)
+        IEnumerable<bool> Steps(IApplication app, SmgrWindow workspace)
         {
             Find(app, "server");
             Press(app, Key.Delete);
@@ -317,7 +317,7 @@ public partial class ProcessesTabTests
         rig.Ender.Refused = [1823, 1824];
         Ending(rig, Steps);
 
-        IEnumerable<bool> Steps(IApplication app, Workspace workspace)
+        IEnumerable<bool> Steps(IApplication app, SmgrWindow workspace)
         {
             Find(app, "server");
             Press(app, Key.Delete);
@@ -355,7 +355,7 @@ public partial class ProcessesTabTests
         rig.Ender.Refused = [1823, 1824];
         Ending(rig, Steps);
 
-        IEnumerable<bool> Steps(IApplication app, Workspace workspace)
+        IEnumerable<bool> Steps(IApplication app, SmgrWindow workspace)
         {
             Find(app, "server");
             Press(app, Key.Delete.WithShift);
@@ -377,7 +377,7 @@ public partial class ProcessesTabTests
         rig.Ender.Ends = false;
         Ending(rig, Steps);
 
-        IEnumerable<bool> Steps(IApplication app, Workspace workspace)
+        IEnumerable<bool> Steps(IApplication app, SmgrWindow workspace)
         {
             Find(app, "server");
             Press(app, Key.Delete);
@@ -421,7 +421,7 @@ public partial class ProcessesTabTests
         rig.Ender.Gate.Reset();
         Ending(rig, Steps);
 
-        IEnumerable<bool> Steps(IApplication app, Workspace workspace)
+        IEnumerable<bool> Steps(IApplication app, SmgrWindow workspace)
         {
             Find(app, "redis");
             Press(app, Key.Delete);

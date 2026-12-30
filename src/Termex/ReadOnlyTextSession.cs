@@ -1,4 +1,5 @@
 using Shared.Core;
+using Shared.Tui;
 using Terminal.Gui.ViewBase;
 
 namespace Termex;
@@ -23,7 +24,6 @@ internal sealed class ReadOnlyTextSession : ToolSession
     /// <param name="text">The text of the entry, read by <see cref="ReadEntry"/>.</param>
     /// <param name="display">The line numbers the text editor shows, which the entry's view shares.</param>
     internal ReadOnlyTextSession(Workspace workspace, string archivePath, string entry, (long? Size, DateTime? Modified) stamp, SourceText text, TextDisplayOptions display)
-        : base(workspace)
     {
         ArchivePath = archivePath;
         EntryPath = entry;

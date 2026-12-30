@@ -423,7 +423,6 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
             {
                 ReferenceSession refs => refs.Label,
                 ReadOnlyTextSession text => text.TabLabel,
-                ToolSession tool => tool.Path,
                 _ => labels[nextLabel++]
             };
             items.Add(new TabBarItem(label, tab.Session.IsDirty));
@@ -1157,8 +1156,6 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
         files.Add(new PaletteCommand("Find and recent files", () => ShowRecent()));
         files.Add(new PaletteCommand("Language servers", _languages.ShowServers, "^⇧L"));
         files.Add(new PaletteCommand("Manage trusted folders", _languages.ManageTrust));
-        if (ServicesAvailable && !_tabs.Any(t => t.Session is ServicesSession)) files.Add(new PaletteCommand("Services", OpenServices));
-        if (ProcessesAvailable && !_tabs.Any(t => t.Session is ProcessesSession)) files.Add(new PaletteCommand("Processes", OpenProcesses));
         if (TermexSettings.PathFor(_recent) is not null) files.Add(new PaletteCommand("Clean up disk", OpenCleanup));
         if (_jobs.Kind is { } running) files.Add(new PaletteCommand(CancelJobText(running), _jobs.Cancel));
         var tabCommands = new List<PaletteCommand>

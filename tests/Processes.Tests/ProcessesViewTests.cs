@@ -298,15 +298,13 @@ public class ProcessesViewTests
     });
 
     [Fact]
-    public void ItemCommandsAreOfferedOnlyForWhatIsKnown() => Screen.Run(100, 20, (_, view, _) =>
+    public void ItemCommandsAreOfferedOnlyForWhatIsKnown() => Screen.Run(100, 20, (app, view, _) =>
     {
         view.Update(Snapshot(1, Process(10, "alpha", program: "/opt/a/alpha")));
-        Assert.Equal(["Details", "End…", "Force to end…", "Mark", "Copy command line", "Copy name", "Copy PID", "Copy program path", "Open program folder"],
+        Assert.Equal(["Details", "End…", "Force to end…", "Mark", "Copy command line", "Copy name", "Copy PID", "Copy program path", "Copy program folder"],
             view.ItemCommands().Select(command => command.Name));
-        string? folder = null;
-        view.FolderRequested += path => folder = path;
-        view.ItemCommands().Single(command => command.Name == "Open program folder").Execute!();
-        Assert.Equal("/opt/a", folder);
+        view.ItemCommands().Single(command => command.Name == "Copy program folder").Execute!();
+        Assert.Equal("Copied /opt/a", Screen.Row(app, 18).Trim());
         view.Update(Snapshot(2, Process(11, "beta") with { Arguments = null }));
         view.HandleKey(Key.End);
         Assert.DoesNotContain(view.ItemCommands(), command => command.Name.StartsWith("Copy command", StringComparison.Ordinal)

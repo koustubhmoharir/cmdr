@@ -54,7 +54,7 @@ fall back to the launch directory, and a missing selected tab falls back to a su
 Opening or closing a tab queues a background save immediately. Termex batches cursor and scroll changes for up
 to five seconds and finishes saving on quit. After a crash, the last few changes may be missing. Closing a tab
 removes its position from the workspace. Save your files as usual. The workspace does not store unsaved edits,
-undo history, running actions, or temporary tabs such as Services, journal and References.
+undo history, running actions, or temporary tabs such as the text of an archive entry and References.
 
 | Key or gesture | Action |
 |---|---|
@@ -83,9 +83,7 @@ A logvu config with an `envScript` asks before the script runs, unless its folde
 script and trusts the folder. Cancel does not open the config, and nothing is shown. The question and the trust are
 described in the [trust section of logvu](logvu.md#trust).
 
-On Windows and Linux, **Alt+T → [Services](services.md)** opens the local service list. Start with Enter, stop with Ctrl+C, restart with Ctrl+R, refresh with F5 and open logs with Ctrl+L. Windows uses the Service Control Manager and Linux uses systemd.
-
-On Windows and Linux, **Alt+T → [Processes](processes.md)** opens the list of running processes. Find one by typing, and press Enter for its details.
+The services and the running processes of the machine are in a separate application, [smgr](smgr.md).
 
 ## Browser
 
@@ -177,7 +175,7 @@ orange for the characters a find matched.
 
 The current row has a faint blue band, bold text and a yellow arrow at its left: `►` when the list has the focus, and `>` when it has not, for
 example while you type in the find field. A name on a bright block of its own colour is pinned (see [Find and recent files](#find-and-recent-files)),
-and one on a darker block, with a `*` at the left, is marked. The rows of the Services tab show the current one in the same way.
+and one on a darker block, with a `*` at the left, is marked. The rows of smgr's Services tab show the current one in the same way.
 
 Some terminals send Ctrl+Enter as Enter. There, use the right-click menu's Open with… instead.
 
@@ -817,8 +815,7 @@ the paths below.
 
 ## Running with sudo
 
-termex does not need sudo, and is best run without it. To read protected journals
-it asks for sudo itself. If it is started with sudo on Linux anyway, it says so,
+termex does not need sudo, and is best run without it. If it is started with sudo on Linux anyway, it says so,
 and leaves nothing of root's in your folders:
 
 - Files and folders it creates belong to you, and saved files keep their owner.

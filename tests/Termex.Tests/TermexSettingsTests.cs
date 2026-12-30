@@ -1,5 +1,4 @@
 using System.Text.Json.Nodes;
-using Processes.Core;
 using Shared.Core;
 using Shared.Tui.Files;
 using Termex;
@@ -98,41 +97,6 @@ public sealed class TermexSettingsTests : IDisposable
         Assert.Equal("name", root["browser"]!["sort"]!.GetValue<string>());
         Assert.Equal("b", root["browser"]!["size"]!.GetValue<string>());
         Assert.Equal("numeric", root["browser"]!["mode"]!.GetValue<string>());
-    }
-
-    [Fact]
-    public void The_columns_of_the_processes_tab_are_saved_one_by_one_beside_what_is_there()
-    {
-        Write("{ \"browser\": { \"size\": \"b\" }, \"processes\": { \"other\": 1, \"columns\": { \"read\": true, \"disk\": \"no\", \"new\": true } } }");
-        TermexSettings first = TermexSettings.Load(SettingsPath), second = TermexSettings.Load(SettingsPath);
-        Assert.Equal([new(ProcessSort.Read, true)], first.ProcessColumns.ToArray());
-
-        Assert.True(first.SaveProcessColumn(ProcessSort.Memory, false));
-        Assert.True(second.SaveProcessColumn(ProcessSort.CpuTime, false));
-        // What another instance wrote stays, and so do the formats.
-        Assert.True(second.Save(second.Formats with { Mode = ModeFormat.Numeric }));
-
-        JsonNode root = Read();
-        Assert.Equal(1, root["processes"]!["other"]!.GetValue<int>());
-        Assert.False(root["processes"]!["columns"]!["private"]!.GetValue<bool>());
-        Assert.Equal("no", root["processes"]!["columns"]!["disk"]!.GetValue<string>());
-        var read = TermexSettings.Load(SettingsPath);
-        Assert.Equal(SizeFormat.Bytes, read.Formats.Size);
-        Assert.Equal((true, false, false), (read.ProcessColumns[ProcessSort.Read], read.ProcessColumns[ProcessSort.Memory],
-            read.ProcessColumns[ProcessSort.CpuTime]));
-    }
-
-    [Theory]
-    [InlineData("{ \"processes\": 1 }")]
-    [InlineData("{ \"processes\": { \"columns\": [] } }")]
-    [InlineData("[1]")]
-    public void A_column_is_kept_for_the_session_when_the_file_cannot_take_it(string text)
-    {
-        Write(text);
-        TermexSettings settings = TermexSettings.Load(SettingsPath);
-        Assert.False(settings.SaveProcessColumn(ProcessSort.User, false));
-        Assert.False(settings.ProcessColumns[ProcessSort.User]);
-        Assert.Equal(text, File.ReadAllText(SettingsPath));
     }
 
     [Fact]

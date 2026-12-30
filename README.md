@@ -7,7 +7,7 @@ stopping a command stops everything it started.
 
 Runs on Linux and Windows.
 
-The application in this repository is **termex**, a tabbed terminal workspace (see [docs/termex.md](docs/termex.md)). It opens each file in an editor, in a tab: **cmdr** (above) for command configs, **logvu**, a terminal viewer for rotated application logs (see [docs/logvu.md](docs/logvu.md)), **cfgedit**, a tree editor for XML, JSON, `.env`, TOML and YAML config files that changes only what you edit (see [docs/cfgedit.md](docs/cfgedit.md)), **mdedit**, a terminal viewer and editor for Markdown and AsciiDoc files (see [docs/mdedit.md](docs/mdedit.md)), and **csvedit**, a terminal viewer and editor for CSV and TSV files that writes back only what you change (see [docs/csvedit.md](docs/csvedit.md)). **Scratchpads**, canvases of texts, lists and grids kept in AsciiDoc files, open in an editor of their own that saves by itself (see [docs/termex.md](docs/termex.md#scratchpads)). Plain text opens in termex's own text editor. **dbx**, a terminal tool for exploring databases and running queries on SQL Server, PostgreSQL and Oracle, is a separate application with its own executable (see [docs/dbx.md](docs/dbx.md)). [docs/keybindings.md](docs/keybindings.md) lists the keys of every application, taken and free.
+The application in this repository is **termex**, a tabbed terminal workspace (see [docs/termex.md](docs/termex.md)). It opens each file in an editor, in a tab: **cmdr** (above) for command configs, **logvu**, a terminal viewer for rotated application logs (see [docs/logvu.md](docs/logvu.md)), **cfgedit**, a tree editor for XML, JSON, `.env`, TOML and YAML config files that changes only what you edit (see [docs/cfgedit.md](docs/cfgedit.md)), **mdedit**, a terminal viewer and editor for Markdown and AsciiDoc files (see [docs/mdedit.md](docs/mdedit.md)), and **csvedit**, a terminal viewer and editor for CSV and TSV files that writes back only what you change (see [docs/csvedit.md](docs/csvedit.md)). **Scratchpads**, canvases of texts, lists and grids kept in AsciiDoc files, open in an editor of their own that saves by itself (see [docs/termex.md](docs/termex.md#scratchpads)). Plain text opens in termex's own text editor. **dbx**, a terminal tool for exploring databases and running queries on SQL Server, PostgreSQL and Oracle, is a separate application with its own executable (see [docs/dbx.md](docs/dbx.md)). **smgr**, a system manager in the terminal, for now with the processes and services of the machine, is another (see [docs/smgr.md](docs/smgr.md)). [docs/keybindings.md](docs/keybindings.md) lists the keys of every application, taken and free.
 
 ```
 ── Commands ────────────────────┬── servers / web ──────────────────────────────
@@ -57,9 +57,11 @@ dotnet publish src/Termex -c Release -r win-x64      # Windows → termex.exe
 dotnet publish src/Termex -c Release -r linux-x64    # Linux   → termex
 ```
 
+`src/Dbx` and `src/Smgr` are published in the same way, to dbx and smgr.
+
 The executable lands in `src/Termex/bin/Release/net10.0/<rid>/publish/`; add `-o <dir>` to choose the
-folder. `./publish.ps1` (PowerShell) publishes dbx and termex for the current platform to `publish/<rid>/` and installs
-them: on Windows it adds that folder to the user PATH, on Linux it links `~/.local/bin/dbx` and `~/.local/bin/termex` to
+folder. `./publish.ps1` (PowerShell) publishes dbx, smgr and termex for the current platform to `publish/<rid>/` and installs
+them: on Windows it adds that folder to the user PATH, on Linux it links `~/.local/bin/dbx`, `~/.local/bin/smgr` and `~/.local/bin/termex` to
 the executables. It also removes the executables that earlier versions published for cmdr, logvu, cfgedit, mdedit and csvedit
 from `publish/<rid>/`, and the links to them in `~/.local/bin`. `-All` also publishes for `win-x64` and `linux-x64`; `-NoInstall` skips the install; `-NoRestore` skips the NuGet restore, which is usually unnecessary once a run has restored the same RIDs. It publishes all of
 them in one MSBuild run (`publish.proj`, which lists the applications), so shared projects are restored and built once. On first run a published executable unpacks native libraries of dependencies under `%TEMP%\.net\` on

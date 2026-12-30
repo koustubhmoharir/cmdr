@@ -12,6 +12,7 @@
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
     <Using Include="Xunit" />
+    <Using Include="Shared.Tui.TestSupport" />
   </ItemGroup>
 
   <ItemGroup>
@@ -24,6 +25,7 @@
   <ItemGroup>
     <Compile Include="..\SharedTuiLoader.cs" Link="SharedTuiLoader.cs" />
     <Compile Include="..\TabOrder.cs" Link="TabOrder.cs" />
+    <Compile Include="..\UiScenario.cs" Link="UiScenario.cs" />
   </ItemGroup>
 
 </Project>

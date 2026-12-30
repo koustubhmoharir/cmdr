@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using Microsoft.Win32.SafeHandles;
 using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.ViewBase;
@@ -68,60 +67,22 @@ internal sealed class ForegroundActions(IApplication app, Workspace workspace)
         Run(CreateStartInfo(action, directory, command), action == TerminalAction.RunCommand, from);
     }
 
-    // Sudo owns the terminal for the prompt. Never pass the command through the shell.
-    internal int? Authenticate(ProcessStartInfo start, View from)
-    {
-        if (_running || _asking || workspace.Active?.View != from || !Ready("/", from)) return null;
-        return Run(start, false, from);
-    }
-
-    private int? Run(ProcessStartInfo start, bool waitForEnter, View? from)
+    private void Run(ProcessStartInfo start, bool waitForEnter, View? from)
     {
         var active = workspace.Active;
         View? focus = app.TopRunnableView?.MostFocused;
         _running = true;
-        ConsoleCancelEventHandler cancel = (_, e) => e.Cancel = true;
         try
         {
             active?.Deactivate();
-            Console.CancelKeyPress += cancel;
-            try
-            {
-                using (ReleaseTerminal?.Invoke() ?? app.ReleaseTerminal())
-                {
-                    using var process = Process.Start(start) ?? throw new InvalidOperationException("The process did not start.");
-                    process.WaitForExit();
-                    if (waitForEnter)
-                    {
-                        Console.WriteLine($"\nExit status: {process.ExitCode}. Press Enter to return to termex.");
-                        if (OperatingSystem.IsWindows()) Console.ReadLine();
-                        else
-                        {
-                            // Console input caches terminal state and can restore the UI's raw mode on exit.
-                            using var input = new FileStream(new SafeFileHandle(IntPtr.Zero, ownsHandle: false), FileAccess.Read, bufferSize: 1);
-                            WaitForEnter(input);
-                        }
-                    }
-                    return process.ExitCode;
-                }
-            }
-            finally { Console.CancelKeyPress -= cancel; }
+            ForegroundProgram.Run(app, start, ReleaseTerminal, waitForEnter ? "termex" : null, message => Error(message, from));
         }
-        catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException or System.ComponentModel.Win32Exception or IOException or UnauthorizedAccessException)
-        { Error($"Could not run program: {ex.Message}", from); return null; }
         finally
         {
             workspace.ResumeAfterTerminal();
             focus?.SetFocus();
             _running = false;
         }
-    }
-
-    internal static void WaitForEnter(Stream input)
-    {
-        // Read only through the newline so input intended for the resumed UI stays available.
-        byte[] buffer = new byte[1];
-        while (input.Read(buffer, 0, 1) != 0 && buffer[0] != (byte)'\n') { }
     }
 
     internal static ProcessStartInfo CreateStartInfo(TerminalAction action, string directory, string? command)

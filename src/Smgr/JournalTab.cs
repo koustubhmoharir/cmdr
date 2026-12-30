@@ -4,11 +4,11 @@ using Logvu.Tui;
 using Services.Core;
 using Terminal.Gui.ViewBase;
 
-namespace Termex;
+namespace Smgr;
 
 // One reader per tab. A bounded pipe between the process and UI applies backpressure
 // during bursts and while the terminal has been handed to an interactive command.
-internal sealed class JournalTab : ToolSession
+internal sealed class JournalTab : ElevatingSession
 {
     private readonly JournalSession _viewer;
     private readonly IServiceEvents? _events;
@@ -22,7 +22,7 @@ internal sealed class JournalTab : ToolSession
     private string Label => _events == null && Unit.EndsWith(".service", StringComparison.Ordinal) ? Unit[..^8] : Unit;
     public override string Path => $"{(Scope == ServiceScope.User ? "User " : "")}{Label} logs{(_sudo ? " [sudo]" : "")}";
 
-    internal JournalTab(Workspace host, ServiceScope scope, string unit, bool sudo, IServiceEvents? events = null) : base(host)
+    internal JournalTab(SmgrWindow host, ServiceScope scope, string unit, bool sudo, IServiceEvents? events = null) : base(host)
     {
         Scope = scope;
         Unit = unit;

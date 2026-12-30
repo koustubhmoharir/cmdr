@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Processes.Core;
 using Shared.Core;
 using Shared.Tui.Files;
 
@@ -10,8 +9,7 @@ namespace Termex;
 
 /// <summary>
 /// termex's settings: <c>settings.json</c> beside the recent-files store, with the formats the browser's columns show. The file is
-/// <c>{ "browser": { "size": "automatic", "modified": "yyyy-MM-dd HH:mm", "mode": "text" } }</c>, and the columns of the processes tab that the user turned
-/// on or off, as <c>{ "processes": { "columns": { "read": true } } }</c>. A missing member is the default, and an Automatic
+/// <c>{ "browser": { "size": "automatic", "modified": "yyyy-MM-dd HH:mm", "mode": "text" } }</c>, A missing member is the default, and an Automatic
 /// date is stored by leaving the member out. Reading never fails: a missing, unreadable or malformed file, a member of the wrong type and a value
 /// that is not known give the default for that member.
 /// </summary>
@@ -25,15 +23,12 @@ internal sealed class TermexSettings
     private const string SizeMember = "size";
     private const string ModifiedMember = "modified";
     private const string ModeMember = "mode";
-    private const string ProcessesMember = "processes";
-    private const string ColumnsMember = "columns";
     private const string FileName = "settings.json";
 
     private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
 
     private readonly string? _path;
     private FileListFormats _saved;
-    private readonly Dictionary<ProcessSort, bool> _columns = [];
 
     private TermexSettings(string? path, FileListFormats formats)
     {
@@ -64,9 +59,7 @@ internal sealed class TermexSettings
             return new TermexSettings(path, FileListFormats.Default);
         }
 
-        var settings = new TermexSettings(path, ReadFormats(path));
-        settings.ReadColumns(path);
-        return settings;
+        return new TermexSettings(path, ReadFormats(path));
     }
 
     /// <summary>
@@ -125,65 +118,6 @@ internal sealed class TermexSettings
             return false;
         }
     }
-
-    /// <summary>The columns of the processes tab that the user turned on or off, with whether each is on.</summary>
-    public IReadOnlyDictionary<ProcessSort, bool> ProcessColumns => _columns;
-
-    /// <summary>
-    /// Turns a column on or off, and writes that one member into the file as it is now. The choice is kept by this instance also when it
-    /// cannot be written.
-    /// </summary>
-    /// <returns>As <see cref="Save"/>.</returns>
-    public bool SaveProcessColumn(ProcessSort column, bool on)
-    {
-        _columns[column] = on;
-        if (_path is null) return true;
-
-        try
-        {
-            JsonNode? root = File.Exists(_path) ? JsonNode.Parse(File.ReadAllText(_path)) : new JsonObject();
-            if (root is not JsonObject document || document[ProcessesMember] is not null and not JsonObject) return false;
-            if (document[ProcessesMember] is not JsonObject processes) document[ProcessesMember] = processes = new JsonObject();
-            if (processes[ColumnsMember] is not null and not JsonObject) return false;
-            if (processes[ColumnsMember] is not JsonObject columns) processes[ColumnsMember] = columns = new JsonObject();
-            columns[ColumnText(column)] = JsonValue.Create(on);
-            AtomicFile.Write(_path, Encoding.UTF8.GetBytes(document.ToJsonString(Indented)));
-            return true;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException or NotSupportedException)
-        {
-            return false;
-        }
-    }
-
-    // Members that are not known, and values that are not true or false, are left alone.
-    private void ReadColumns(string path)
-    {
-        try
-        {
-            if (JsonNode.Parse(File.ReadAllText(path)) is not JsonObject document
-                || document[ProcessesMember] is not JsonObject processes || processes[ColumnsMember] is not JsonObject columns)
-            {
-                return;
-            }
-
-            foreach (ProcessSort column in Enum.GetValues<ProcessSort>())
-            {
-                if (column != ProcessSort.Name && columns[ColumnText(column)] is { } node
-                    && node.GetValueKind() is JsonValueKind.True or JsonValueKind.False)
-                {
-                    _columns[column] = node.GetValue<bool>();
-                }
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException or NotSupportedException)
-        {
-            // As for the formats: the defaults.
-        }
-    }
-
-    // The names of the columns in the file, after their headings.
-    private static string ColumnText(ProcessSort column) => column == ProcessSort.Memory ? "private" : column.ToString().ToLowerInvariant();
 
     // The formats of a settings file. Anything that cannot be read is the default of its member.
     private static FileListFormats ReadFormats(string path)

@@ -2,7 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using Services.Core;
 
-namespace Termex;
+namespace Smgr;
 
 // The elevated process has no UI, configuration file, IPC endpoint or command interpreter.
 // It opens the service again and performs the same state and capability checks as its caller.
@@ -53,7 +53,7 @@ internal static class ServiceElevation
         return start;
     }
 
-    /// <summary>The start of an elevated copy of termex, without the arguments of its request.</summary>
+    /// <summary>The start of an elevated copy of smgr, without the arguments of its request.</summary>
     internal static ProcessStartInfo Copy(string path, string? assembly)
     {
         var start = new ProcessStartInfo(path)
@@ -64,7 +64,7 @@ internal static class ServiceElevation
         if (Path.GetFileNameWithoutExtension(path).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
         {
             if (string.IsNullOrEmpty(assembly) || !Path.IsPathFullyQualified(assembly))
-                throw new InvalidOperationException("Cannot resolve Termex assembly.");
+                throw new InvalidOperationException("Cannot resolve Smgr assembly.");
             start.ArgumentList.Add(assembly);
         }
         return start;
@@ -72,7 +72,7 @@ internal static class ServiceElevation
 
     internal static async Task<ServiceResult> RunAsync(string unit, ServiceAction action, CancellationToken ct)
     {
-        // Under 'dotnet termex.dll' the runtime supplies the entry assembly as argv[0].
+        // Under 'dotnet smgr.dll' the runtime supplies the entry assembly as argv[0].
         // An apphost (including a single-file publish) only needs its own path.
         var start = Command(Environment.ProcessPath ?? throw new InvalidOperationException("Unknown executable."),
             Environment.GetCommandLineArgs()[0], unit, action);

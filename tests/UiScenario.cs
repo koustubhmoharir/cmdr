@@ -2,7 +2,7 @@ using Terminal.Gui.App;
 using Terminal.Gui.ViewBase;
 using Terminal.Gui.Views;
 
-namespace Termex.Tests;
+namespace Shared.Tui.TestSupport;
 
 /// <summary>
 /// Runs a test on the UI loop. The steps run on timer ticks: a step that yields waits one tick, so that posted work (folder reads, search results)

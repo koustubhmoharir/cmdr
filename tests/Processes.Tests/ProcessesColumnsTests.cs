@@ -217,16 +217,14 @@ public class ProcessesColumnsTests
     }, windows: true);
 
     [Fact]
-    public void AProgramFolderOfWindowsIsTakenFromItsPath() => Screen.Run(100, 12, (_, view, _) =>
+    public void AProgramFolderOfWindowsIsTakenFromItsPath() => Screen.Run(100, 12, (app, view, _) =>
     {
         view.Update(Snapshot(1, Process(10, "a.exe", program: @"C:\Tools\a.exe")));
-        string? folder = null;
-        view.FolderRequested += path => folder = path;
-        view.ItemCommands().Single(command => command.Name == "Open program folder").Execute!();
-        Assert.Equal(@"C:\Tools", folder);
+        view.ItemCommands().Single(command => command.Name == "Copy program folder").Execute!();
+        Assert.Equal(@"Copied C:\Tools", Screen.Row(app, 10).Trim());
         view.Update(Snapshot(2, Process(10, "a.exe", program: @"C:\a.exe")));
-        view.ItemCommands().Single(command => command.Name == "Open program folder").Execute!();
-        Assert.Equal(@"C:\", folder);
+        view.ItemCommands().Single(command => command.Name == "Copy program folder").Execute!();
+        Assert.Equal(@"Copied C:\", Screen.Row(app, 10).Trim());
     }, windows: true);
 
     [Fact]

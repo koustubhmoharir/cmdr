@@ -5,9 +5,9 @@ using Services.Core;
 using Shared.Tui;
 using Terminal.Gui.ViewBase;
 
-namespace Termex;
+namespace Smgr;
 
-internal sealed class ProcessesSession : ToolSession
+internal sealed class ProcessesSession : ElevatingSession
 {
     private const int ShownNames = 8;
     private static readonly TimeSpan PoliteWait = TimeSpan.FromSeconds(3);
@@ -40,15 +40,18 @@ internal sealed class ProcessesSession : ToolSession
     // The one process that is being read with sudo for the dialog of its details.
     private Action? _stopFull;
 
-    public ProcessesSession(Workspace host) : base(host)
+    public ProcessesSession(SmgrWindow host) : base(host)
     {
         _list = new(host.App, host.ProcessClock, host.ProcessesOnWindows) { ColumnChoices = host.ProcessColumns };
-        _list.ColumnChosen += host.SetProcessColumn;
+        _list.ColumnChosen += (column, on) =>
+        {
+            if (!host.SetProcessColumn(column, on))
+                _list.Status("Could not save the columns to the settings file. They apply until smgr closes.", true);
+        };
         _list.SystemDetailsRequested += ShowSystemDetails;
         _list.EndRequested += RequestEnd;
         _list.RefreshRequested += () => Read(everything: true);
         _list.DetailsRequested += ShowDetails;
-        _list.FolderRequested += host.ShowFolder;
         _list.HostCommands = host.ProcessesOnWindows ? AdministratorCommands : SudoCommands;
     }
 
@@ -353,15 +356,15 @@ internal sealed class ProcessesSession : ToolSession
             fields.Add(new("", unasked == 1
                 ? "1 of them has no window and is not asked. Shift+Del forces it to end."
                 : $"{unasked} of them have no window and are not asked. Shift+Del forces them to end."));
-        if (TermexWarning(rows, targets) is { } warning) fields.Add(new("", warning, FieldKind.Warning));
+        if (SmgrWarning(rows, targets) is { } warning) fields.Add(new("", warning, FieldKind.Warning));
 
         string everything = $"{button} all {targets.Count}", chosenOnly = picked.Count == 1 ? "_Only this one" : $"_Only the {picked.Count} chosen";
         // Explorer started most of what the user runs, so all of that is not the first choice.
         bool chosenFirst = picked.Any(row => ProcessNames.StartsAllOfWindows(row.Info));
         string[] choices = others == 0 ? [button, "_Cancel"]
             : chosenFirst ? [chosenOnly, everything, "_Cancel"] : [everything, chosenOnly, "_Cancel"];
-        // What termex runs in goes last, and termex after it, or it would not get to the others.
-        var chain = TermexChain(rows);
+        // What smgr runs in goes last, and smgr after it, or it would not get to the others.
+        var chain = SmgrChain(rows);
         var all = targets.OrderBy(row => row.Key.Pid == Environment.ProcessId ? 2 : chain.Contains(row.Key) ? 1 : 0).Select(row => row.Key).ToList();
         var only = all.Where(keys.Contains).ToList();
         var titles = targets.ToDictionary(row => row.Key, row => TextWidth.Clean(row.Title));
@@ -379,8 +382,8 @@ internal sealed class ProcessesSession : ToolSession
 
     private static string Named(ProcessRow row) => $"{TextWidth.Clean(row.Title)} (PID {row.Key.Pid})";
 
-    // Termex and the processes it runs in.
-    private static HashSet<ProcessKey> TermexChain(IReadOnlyList<ProcessRow> rows)
+    // Smgr and the processes it runs in.
+    private static HashSet<ProcessKey> SmgrChain(IReadOnlyList<ProcessRow> rows)
     {
         var chain = new HashSet<ProcessKey>();
         var at = rows.FirstOrDefault(row => !row.Ended && row.Key.System.Length == 0 && row.Key.Pid == Environment.ProcessId);
@@ -394,14 +397,14 @@ internal sealed class ProcessesSession : ToolSession
         return chain;
     }
 
-    private static string? TermexWarning(IReadOnlyList<ProcessRow> rows, IReadOnlyList<ProcessRow> targets)
+    private static string? SmgrWarning(IReadOnlyList<ProcessRow> rows, IReadOnlyList<ProcessRow> targets)
     {
-        var chain = TermexChain(rows);
+        var chain = SmgrChain(rows);
         // Parents come first, so this is the highest of them.
         if (targets.FirstOrDefault(row => chain.Contains(row.Key)) is not { } hit) return null;
         return hit.Key.Pid == Environment.ProcessId
-            ? $"Termex itself (PID {hit.Key.Pid}) is among them and ends."
-            : $"Termex runs inside {Named(hit)} and ends with it.";
+            ? $"Smgr itself (PID {hit.Key.Pid}) is among them and ends."
+            : $"Smgr runs inside {Named(hit)} and ends with it.";
     }
 
     // What one request was for, which its outcome needs: the chosen among the processes, and how they are named.

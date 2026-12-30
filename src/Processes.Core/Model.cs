@@ -3,7 +3,7 @@ namespace Processes.Core;
 /// <summary>
 /// One process for as long as it lives. The start time tells it from a later process with the same PID.
 /// </summary>
-/// <param name="System">Where it runs: empty for the system termex runs on, else the name of a WSL distro.</param>
+/// <param name="System">Where it runs: empty for the system smgr runs on, else the name of a WSL distro.</param>
 /// <param name="Pid">Its PID in that system.</param>
 /// <param name="Started">Its start time in the units of that system, only to be compared: clock ticks since boot on Linux.</param>
 public readonly record struct ProcessKey(string System, int Pid, long Started);

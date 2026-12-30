@@ -38,7 +38,7 @@
     <Compile Include="..\Csvedit.Tests\TerminalHarness.cs" Link="TerminalHarness.cs" />
     <Compile Include="..\Csvedit.Tests\TerminalGuiCollection.cs" Link="TerminalGuiCollection.cs" />
     <Compile Include="..\Csvedit.Tests\DialogWatch.cs" Link="DialogWatch.cs" />
-    <Compile Include="..\Termex.Tests\UiScenario.cs" Link="UiScenario.cs" />
+    <Compile Include="..\UiScenario.cs" Link="UiScenario.cs" />
   </ItemGroup>
 
   <ItemGroup>

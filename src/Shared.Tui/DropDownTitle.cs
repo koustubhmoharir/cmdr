@@ -12,7 +12,7 @@ namespace Shared.Tui;
 /// </summary>
 /// <remarks>
 /// A left click (a click, not a press or a release) on any column but the separator raises <see cref="Clicked"/>; the window shows the menu there.
-/// The view cannot take the focus. dbx shows the selected connection in it, and termex its workspace menu.
+/// The view cannot take the focus. dbx shows the selected connection in it, and termex and smgr their menus.
 /// </remarks>
 public sealed class DropDownTitle : View
 {

@@ -15,7 +15,7 @@ public sealed class KeybindingTableTests
     private static readonly (string Column, string Project)[] Columns =
     [
         ("cmdr", "Cmdr.Tui"), ("termex", "Termex"), ("mdedit", "Mdedit.Tui"), ("scratchpad", "Scratchpad.Tui"),
-        ("csvedit", "Csvedit.Tui"), ("cfgedit", "Cfgedit.Tui"), ("logvu", "Logvu.Tui"), ("dbx", "Dbx"),
+        ("csvedit", "Csvedit.Tui"), ("cfgedit", "Cfgedit.Tui"), ("logvu", "Logvu.Tui"), ("dbx", "Dbx"), ("smgr", "Smgr"),
         ("services", "Services.Tui"), ("processes", "Processes.Tui"), ("cleanup", "Cleanup.Tui"), ("shared", "Shared.Tui"),
     ];
 

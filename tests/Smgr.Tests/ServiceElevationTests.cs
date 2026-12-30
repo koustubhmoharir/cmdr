@@ -1,16 +1,16 @@
 using Services.Core;
 
-namespace Termex.Tests;
+namespace Smgr.Tests;
 
 public class ServiceElevationTests
 {
     [Theory]
-    [InlineData("termex.exe")]
+    [InlineData("smgr.exe")]
     [InlineData("dotnet.exe")]
     public void HelperUsesOnlyTheCurrentExecutableAndExactTarget(string exe)
     {
         string host = Path.GetFullPath(exe);
-        string? dll = exe == "dotnet.exe" ? Path.GetFullPath("test folder/termex.dll") : null;
+        string? dll = exe == "dotnet.exe" ? Path.GetFullPath("test folder/smgr.dll") : null;
         var command = ServiceElevation.Command(host, dll, "Example & Worker", ServiceAction.Restart);
         Assert.Equal(host, command.FileName);
         Assert.True(command.UseShellExecute);

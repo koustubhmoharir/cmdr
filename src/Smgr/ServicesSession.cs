@@ -3,9 +3,9 @@ using Services.Tui;
 using Shared.Tui;
 using Terminal.Gui.ViewBase;
 
-namespace Termex;
+namespace Smgr;
 
-internal sealed class ServicesSession : ToolSession
+internal sealed class ServicesSession : ElevatingSession
 {
     private readonly ServicesView _list;
     private readonly CancellationTokenSource _life = new();
@@ -13,7 +13,7 @@ internal sealed class ServicesSession : ToolSession
     private CancellationTokenSource? _scan;
     private bool _pending;
 
-    public ServicesSession(Workspace host) : base(host)
+    public ServicesSession(SmgrWindow host) : base(host)
     {
         bool windows = host.ServiceManager.IsWindows;
         _list = new(host.App, windows);

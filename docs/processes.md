@@ -1,6 +1,6 @@
 # Processes
 
-Choose **Processes** from the Alt+T workspace menu to see what is running. The tab is available on Linux and on 64-bit Windows.
+**Processes** is a tab of [smgr](smgr.md), and shows what is running. Run `smgr`, or choose the tab from smgr's Alt+T menu. The tab is available on Linux and on 64-bit Windows.
 It lists the processes without the kernel's threads, and it has no file to save.
 The list is read every two seconds while the tab is shown. A failed read leaves the previous list on screen with a stale warning.
 
@@ -79,7 +79,7 @@ when sudo is off.
 
 Details does not list open files. What Windows withholds shows `—`, and can be read as administrator.
 
-Windows may ask through UAC for each such step. Termex starts a short-lived copy of itself for it, which does that one thing
+Windows may ask through UAC for each such step. Smgr starts a short-lived copy of itself for it, which does that one thing
 and exits. **UAC mode** in the Ctrl+P commands is the Ask, Auto and Off setting of [Services](services.md).
 
 - **Show all as administrator** in Details reads the command line, user, program and working folder of that one process. It is
@@ -98,7 +98,7 @@ On Linux only.
 titled **Processes [sudo]**. **Stop showing all with sudo** goes back. Sudo reads only while the tab is shown, and starts
 again when you return to it.
 
-Sudo is first tried without a password. When it needs one, it gets the terminal, and termex never sees the password. When
+Sudo is first tried without a password. When it needs one, it gets the terminal, and smgr never sees the password. When
 you cancel, or the reading fails, the normal list comes back and the message line says why.
 
 **Sudo mode** in the Ctrl+P commands is the Ask, Auto and Off setting of [Services](services.md). Off prevents reading
@@ -111,7 +111,7 @@ with sudo, and stops it at once. Showing all with sudo gives no right to end pro
 its first process. **Esc** clears an open find first, and then the marks. In the field of Find, Space, Del and Shift+Del edit the text.
 
 A question comes first. It names the process and says how many it started: **End all** ends them all, and **Only this one** leaves those
-it started. With several marked processes it lists up to eight of them. It also names an owner who is not you, and warns when termex runs
+it started. With several marked processes it lists up to eight of them. It also names an owner who is not you, and warns when smgr runs
 inside one of the processes. Only the processes that there were when the question was asked are ended. The first process of the system
 on Linux, and Windows itself (PID 4) on Windows, cannot be ended here.
 
@@ -128,7 +128,7 @@ When Windows refuses, one question asks for an administrator for all the refused
 setting of [Services](services.md).
 
 On Linux, when the system refuses, one question offers sudo for all the refused processes. It follows the Ask, Auto and Off setting of
-[Services](services.md). Sudo is first tried without a password. When it needs one, it gets the terminal, and termex never sees the password.
+[Services](services.md). Sudo is first tried without a password. When it needs one, it gets the terminal, and smgr never sees the password.
 
 ## Controls
 
@@ -149,7 +149,7 @@ On Linux, when the system refuses, one question offers sudo for all the refused 
 | Click the top line | System details |
 | Alt+V, or click View | Choose the view |
 | F5 | Read everything again now |
-| F10 or right-click | Item menu: details, end, force to end, mark, copy the command line, name, PID or program path, open the program folder |
+| F10 or right-click | Item menu: details, end, force to end, mark, copy the command line, name, PID, program path or program folder |
 | Ctrl+P | Search the available commands |
 
 The command line, user, program, service and ports of a process are read every ten seconds. **F5** reads them at once.

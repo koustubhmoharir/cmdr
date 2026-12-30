@@ -1,10 +1,11 @@
 using Processes.Core;
 using Processes.Tui;
+using Services.Core;
 using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
 
-namespace Termex.Tests;
+namespace Smgr.Tests;
 
 [Collection("Terminal GUI")]
 public partial class ProcessesTabTests
@@ -41,18 +42,26 @@ public partial class ProcessesTabTests
         public ProcessDetails? ReadDetails(ProcessKey key, CancellationToken ct) => Ended ? null : new("/srv/example", ["/dev/null"]);
     }
 
-    private static void Test(Func<IApplication, Workspace, FakeSource, string, IEnumerable<bool>> steps)
+    // Services that list nothing, for a test that leaves the tab.
+    private sealed class QuietServices : IServiceManager
+    {
+        public bool IsWindows => false;
+        public Task<IReadOnlyList<ServiceInfo>> ListAsync(ServiceScope scope, CancellationToken ct) => Task.FromResult<IReadOnlyList<ServiceInfo>>([]);
+        public Task<ServiceResult> RunAsync(ServiceScope scope, string unit, ServiceAction action, bool sudo, CancellationToken ct) =>
+            throw new InvalidOperationException();
+    }
+
+    private static void Test(Func<IApplication, SmgrWindow, FakeSource, string, IEnumerable<bool>> steps)
     {
         if (!OperatingSystem.IsLinux()) return;
         var folder = Directory.CreateTempSubdirectory("processes-tab-");
         try
         {
-            File.WriteAllText(Path.Combine(folder.FullName, "marker-file.txt"), "text");
             var source = new FakeSource(Path.Combine(folder.FullName, "example"));
             using var app = Application.Create();
             app.Init("ansi");
             app.Driver!.SetScreenSize(108, 30);
-            using var workspace = new Workspace(app, [new TextEditorFactory()], Path.GetTempPath(), null) { ProcessSource = source };
+            using var workspace = new SmgrWindow(app, null) { ProcessSource = source, ServiceManager = new QuietServices() };
             try { UiScenario.Run(app, workspace, () => steps(app, workspace, source, folder.FullName)); }
             finally { source.Gate.Set(); }
         }
@@ -62,7 +71,7 @@ public partial class ProcessesTabTests
     private static bool Shows(IApplication app, string text) =>
         Enumerable.Range(0, app.Screen.Height).Any(row => UiScenario.Row(app, row).Contains(text));
 
-    private static ProcessesView List(Workspace workspace) => Assert.IsType<ProcessesView>(Assert.IsType<ProcessesSession>(workspace.Active).View);
+    private static ProcessesView List(SmgrWindow workspace) => Assert.IsType<ProcessesView>(Assert.IsType<ProcessesSession>(workspace.Active).View);
 
     // Chooses a command of the next menu by typing its name.
     private static void Choose(IApplication app, string name) =>
@@ -88,10 +97,11 @@ public partial class ProcessesTabTests
         });
 
     [Fact]
-    public void TheMenuOpensOneTab() => Test(Steps);
+    public void TheMenuSelectsTheOneTab() => Test(Steps);
 
-    private static IEnumerable<bool> Steps(IApplication app, Workspace workspace, FakeSource source, string folder)
+    private static IEnumerable<bool> Steps(IApplication app, SmgrWindow workspace, FakeSource source, string folder)
     {
+        workspace.OpenServices();
         Choose(app, "Processes");
         app.Keyboard.RaiseKeyDownEvent(Key.T.WithAlt);
         var session = Assert.IsType<ProcessesSession>(workspace.Active);
@@ -101,12 +111,12 @@ public partial class ProcessesTabTests
         Assert.True(Shows(app, "example --serve"));
         workspace.OpenProcesses();
         Assert.Same(session, workspace.Active);
-        Assert.Single(workspace.Sessions);
+        Assert.Equal(2, workspace.Sessions.Count);
 
         var rows = new List<string>();
         ReadMenu(app, rows);
         app.Keyboard.RaiseKeyDownEvent(Key.T.WithAlt);
-        // The tab is listed, and the command that would open it is not.
+        // The tab is listed once, and no command would open it.
         Assert.Contains("● Processes", rows);
         Assert.DoesNotContain("Processes", rows);
     }
@@ -114,11 +124,12 @@ public partial class ProcessesTabTests
     [Fact]
     public void ItReadsOnlyWhileShownAndTwiceSoon() => Test(ShownSteps);
 
-    private static IEnumerable<bool> ShownSteps(IApplication app, Workspace workspace, FakeSource source, string folder)
+    private static IEnumerable<bool> ShownSteps(IApplication app, SmgrWindow workspace, FakeSource source, string folder)
     {
         workspace.OpenProcesses();
         foreach (var tick in UiScenario.Until(() => source.Reads >= 2, "the second read")) yield return tick;
-        Assert.True(workspace.Open(Path.Combine(folder, "marker-file.txt")));
+        workspace.OpenServices();
+        Assert.IsType<ServicesSession>(workspace.Active);
         yield return true;
         int reads = source.Reads;
         // Longer than any interval: a read that was still planned would have started.
@@ -131,7 +142,7 @@ public partial class ProcessesTabTests
     [Fact]
     public void AFailedReadKeepsTheListUntilTheNextGoodOne() => Test(StaleSteps);
 
-    private static IEnumerable<bool> StaleSteps(IApplication app, Workspace workspace, FakeSource source, string folder)
+    private static IEnumerable<bool> StaleSteps(IApplication app, SmgrWindow workspace, FakeSource source, string folder)
     {
         workspace.OpenProcesses();
         var list = List(workspace);
@@ -149,7 +160,7 @@ public partial class ProcessesTabTests
     [Fact]
     public void ThereAreNeverTwoReadsAtOnce() => Test(OneAtATimeSteps);
 
-    private static IEnumerable<bool> OneAtATimeSteps(IApplication app, Workspace workspace, FakeSource source, string folder)
+    private static IEnumerable<bool> OneAtATimeSteps(IApplication app, SmgrWindow workspace, FakeSource source, string folder)
     {
         source.Gate.Reset();
         workspace.OpenProcesses();
@@ -157,7 +168,8 @@ public partial class ProcessesTabTests
         app.Keyboard.RaiseKeyDownEvent(Key.F5);
         app.Keyboard.RaiseKeyDownEvent(Key.F5);
         // Leaving and coming back cancels the read, which still runs.
-        Assert.True(workspace.Open(Path.Combine(folder, "marker-file.txt")));
+        workspace.OpenServices();
+        Assert.IsType<ServicesSession>(workspace.Active);
         workspace.OpenProcesses();
         app.Keyboard.RaiseKeyDownEvent(Key.F5);
         for (int i = 0; i < 20; i++) yield return true;
@@ -170,7 +182,7 @@ public partial class ProcessesTabTests
     [Fact]
     public void EnterShowsTheDetailsInTheTab() => Test(DetailsSteps);
 
-    private static IEnumerable<bool> DetailsSteps(IApplication app, Workspace workspace, FakeSource source, string folder)
+    private static IEnumerable<bool> DetailsSteps(IApplication app, SmgrWindow workspace, FakeSource source, string folder)
     {
         workspace.OpenProcesses();
         var list = List(workspace);
@@ -189,16 +201,16 @@ public partial class ProcessesTabTests
     }
 
     [Fact]
-    public void TheProgramFolderIsShownInTheBrowser() => Test(FolderSteps);
+    public void TheProgramFolderIsCopied() => Test(FolderSteps);
 
-    private static IEnumerable<bool> FolderSteps(IApplication app, Workspace workspace, FakeSource source, string folder)
+    private static IEnumerable<bool> FolderSteps(IApplication app, SmgrWindow workspace, FakeSource source, string folder)
     {
         workspace.OpenProcesses();
         var list = List(workspace);
         foreach (var tick in UiScenario.Until(() => list.Selected != null)) yield return tick;
-        Assert.False(Shows(app, "marker-file.txt"));
-        Choose(app, "Open program folder");
+        Assert.False(Shows(app, $"Copied {folder}"));
+        Choose(app, "Copy program folder");
         app.Keyboard.RaiseKeyDownEvent(Key.F10);
-        foreach (var tick in UiScenario.Until(() => Shows(app, "marker-file.txt"), "the folder")) yield return tick;
+        foreach (var tick in UiScenario.Until(() => Shows(app, $"Copied {folder}"), "the copy")) yield return tick;
     }
 }

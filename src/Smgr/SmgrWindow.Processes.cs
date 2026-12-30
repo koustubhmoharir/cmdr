@@ -2,12 +2,12 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Processes.Core;
 
-namespace Termex;
+namespace Smgr;
 
-public sealed partial class Workspace
+public sealed partial class SmgrWindow
 {
-    // WindowsProcesses reads for a 64-bit process only.
-    private static bool ProcessesAvailable => OperatingSystem.IsLinux()
+    // Whether there is a Processes tab. WindowsProcesses reads for a 64-bit process only.
+    internal bool ProcessesAvailable { get; init; } = OperatingSystem.IsLinux()
         || OperatingSystem.IsWindows() && RuntimeInformation.ProcessArchitecture is Architecture.X64 or Architecture.Arm64;
 
     /// <summary>
@@ -35,7 +35,7 @@ public sealed partial class Workspace
         init => _processEnder = value;
     }
 
-    // One request to an elevated copy of termex on Windows: its verb and processes, and the bytes of its answer.
+    // One request to an elevated copy of smgr on Windows: its verb and processes, and the bytes of its answer.
     internal Func<string, IReadOnlyList<ProcessKey>, CancellationToken, Task<byte[]>> ProcessAdministrator { get; init; } = ProcessElevation.RunAsync;
 
     // The current user as the list of Windows shows it.
@@ -45,12 +45,12 @@ public sealed partial class Workspace
     // Runs sudo where it asks nothing, and gives its exit code, output and errors.
     internal Func<ProcessStartInfo, CancellationToken, Task<(int Code, string Output, string Error)>> ProcessElevated { get; init; } = RunElevated;
 
+    private readonly SmgrSettings _settings;
+
     internal IReadOnlyDictionary<ProcessSort, bool> ProcessColumns => _settings.ProcessColumns;
 
-    internal void SetProcessColumn(ProcessSort column, bool on)
-    {
-        if (!_settings.SaveProcessColumn(column, on)) ShowInfo("Could not save the columns to the settings file. They apply until termex closes.");
-    }
+    // False when the choice is kept only until smgr closes, as the settings file could not take it.
+    internal bool SetProcessColumn(ProcessSort column, bool on) => _settings.SaveProcessColumn(column, on);
 
     private static async Task<(int Code, string Output, string Error)> RunElevated(ProcessStartInfo start, CancellationToken ct)
     {
@@ -63,15 +63,9 @@ public sealed partial class Workspace
 
     internal void OpenProcesses()
     {
-        if (_closing || !ProcessesAvailable) return;
-        if (_tabs.FirstOrDefault(t => t.Session is ProcessesSession) is { } tab) Select(tab);
-        else OpenTool(new ProcessesSession(this));
-    }
-
-    // As a path is revealed for a tool's tab, but with the folder's content shown rather than the folder in its parent.
-    internal void ShowFolder(string folder)
-    {
-        if (_browserShown) GoToBrowser(_browser, browser => browser.Active.List.Open(folder));
-        else OpenTemporaryBrowser()?.Active.List.Open(folder);
+        if (_closing) return;
+        Start();
+        // Without a Processes tab, Services is the first.
+        Select(_tabs[0]);
     }
 }

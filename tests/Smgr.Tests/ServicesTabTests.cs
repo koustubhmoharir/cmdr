@@ -7,7 +7,7 @@ using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
 
-namespace Termex.Tests;
+namespace Smgr.Tests;
 
 [Collection("Terminal GUI")]
 public class ServicesTabTests
@@ -56,7 +56,7 @@ public class ServicesTabTests
         using var app = Application.Create();
         app.Init("ansi");
         app.Driver!.SetScreenSize(108, 25);
-        using var workspace = new Workspace(app, [new TextEditorFactory()], Path.GetTempPath(), null)
+        using var workspace = new SmgrWindow(app, null)
         {
             ServiceManager = new FakeManager(windows),
             EventReader = name =>
@@ -70,6 +70,7 @@ public class ServicesTabTests
 
         IEnumerable<bool> Steps()
         {
+            workspace.OpenProcesses();
             app.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
             {
                 if (app.TopRunnableView is not CommandPaletteDialog) return true;
@@ -102,8 +103,7 @@ public class ServicesTabTests
             Assert.Same(initial, workspace.Active);
             workspace.OpenJournal(ServiceScope.System, windows ? "bits" : "example.service", false);
             Assert.Same(journal, workspace.Active);
-            Assert.Equal(2, workspace.Sessions.Count);
-            Assert.Empty(((IEditorHostFiles)workspace).OpenFiles);
+            Assert.Equal(3, workspace.Sessions.Count);
             app.Keyboard.RaiseKeyDownEvent(Key.F4.WithCtrl);
             yield return true;
             Assert.Same(initial, workspace.Active);
@@ -125,7 +125,7 @@ public class ServicesTabTests
         app.Driver!.SetScreenSize(100, 25);
         var manager = new FakeManager(windows);
         ProcessStartInfo? requested = null;
-        using var workspace = new Workspace(app, [new TextEditorFactory()], Path.GetTempPath(), null)
+        using var workspace = new SmgrWindow(app, null)
         {
             ServiceManager = manager,
             Sudo = Enum.Parse<SudoMode>(mode),
@@ -173,7 +173,7 @@ public class ServicesTabTests
         app.Driver!.SetScreenSize(108, 25);
         int attempts = 0;
         var prompts = new List<ProcessStartInfo>();
-        using var workspace = new Workspace(app, [new TextEditorFactory()], Path.GetTempPath(), null)
+        using var workspace = new SmgrWindow(app, null)
         {
             Sudo = SudoMode.Auto,
             ServiceManager = new FakeManager(),

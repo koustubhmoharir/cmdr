@@ -56,7 +56,7 @@ public static class ElevatedFormat
     public static int BodyLength(ReadOnlySpan<byte> header)
     {
         if (header.Length < HeaderLength || !header[..4].SequenceEqual(Magic))
-            throw Invalid("It is not an answer of termex.");
+            throw Invalid("It is not an answer of smgr.");
         if (header[4] != Version)
             throw Invalid("It has another version.");
         int length = BinaryPrimitives.ReadInt32LittleEndian(header[6..]);

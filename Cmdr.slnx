@@ -3,6 +3,7 @@
     <Build Project="false" />
   </Project>
   <Folder Name="/src/">
+    <Project Path="src/Smgr/Smgr.csproj" />
     <Project Path="src/Processes.Core/Processes.Core.csproj" />
     <Project Path="src/Processes.Tui/Processes.Tui.csproj" />
     <Project Path="src/Services.Core/Services.Core.csproj" />
@@ -30,6 +31,7 @@
     <Project Path="src/Scratchpad.Tui/Scratchpad.Tui.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Smgr.Tests/Smgr.Tests.csproj" />
     <Project Path="tests/Processes.Core.Tests/Processes.Core.Tests.csproj" />
     <Project Path="tests/Processes.Tests/Processes.Tests.csproj" />
     <Project Path="tests/Services.Core.Tests/Services.Core.Tests.csproj" />

@@ -1,7 +1,7 @@
 # Processes design
 
-A termex tab that lists the running processes, finds one by any of its details, and ends it. On Windows it also shows the processes of the running
-WSL distros, in the same list. It is opened from the Alt+T menu, next to Services.
+A tab of [smgr](smgr.md) that lists the running processes, finds one by any of its details, and ends it. On Windows it also shows the processes of the running
+WSL distros, in the same list. It is the tab that smgr starts with, next to Services.
 
 Linux and Windows are built. WSL is not. The points under [To confirm on Windows](#to-confirm-on-windows) are checked first, with the probe in `tools/processes`.
 
@@ -12,12 +12,16 @@ Linux and Windows are built. WSL is not. The points under [To confirm on Windows
 - **The command line is the last column**, shown when there is space for it.
 - **Your own rights first on Windows and on Linux**, then UAC or sudo, under the Ask / Auto / Off setting that Services has. It is one setting, shared
   by the two tabs.
-- **WSL is always read and changed as root when termex runs on Windows.** A Windows user can run `wsl.exe -u root` without a password, so a question
+- **WSL is always read and changed as root when smgr runs on Windows.** A Windows user can run `wsl.exe -u root` without a password, so a question
   would protect nothing. The setting does not apply there.
 - **Details has a button for the full details**, by one UAC prompt or sudo, when some were withheld.
 - **No administrator process stays running.** Each elevated step is one short-lived process, as in Services. *Show all with
   sudo* on Linux is the exception: its reader runs while the tab is shown.
 - **Del includes the children.** The question lists how many there are, and its default button ends them all.
+
+## Decisions (2026-12-30)
+
+- **The tabs are a separate application, smgr, and not a part of termex, so that it can be run elevated as a whole.**
 
 ## The list
 
@@ -84,12 +88,12 @@ is at its limit while memory is free, and one memory value hides that.
 | Alt+S / Alt+V | Sort menu / view menu |
 | Alt+0 | Collapse or expand all |
 | F5 | Read again now |
-| F10 | Item menu: copy the command, PID or path, open the folder in the browser, go to the service |
+| F10 | Item menu: copy the command, PID, path or folder, go to the service |
 
 Find searches the full command line even when the column is cut or not shown. The keys mean the same on every row. Del on the WSL row or on a distro
 changes nothing: the message points to *Shut down* in the F10 menu, which asks first.
 
-*Go to service* works for services of the system termex runs on. For a WSL process seen from Windows, only the service's name is shown, as the Services
+*Go to service* works for services of the system smgr runs on. For a WSL process seen from Windows, only the service's name is shown, as the Services
 tab has no WSL support.
 
 ## Details
@@ -119,7 +123,7 @@ When something was withheld, there is a button: **Show all as administrator** on
 - **The right process.** The start time is compared immediately before each process is ended, in the elevated step too: a password can take a minute to
   type, and the PID may have a new owner by then. On Windows the check and the end use one handle. On Linux they use a pidfd where the step is our own
   code; the shell script used for sudo and WSL has a gap of microseconds.
-- **Refused:** processes that Windows marks as critical. **Warned about:** a process that termex itself runs inside.
+- **Refused:** processes that Windows marks as critical. **Warned about:** a process that smgr itself runs inside.
 - **Refused by the system:** one question for all that were refused, not one for each.
 - The result is read from the list: which processes are gone, and which are not.
 
@@ -127,8 +131,8 @@ When something was withheld, there is a button: **Show all as administrator** on
 
 | Where | How |
 |---|---|
-| Windows | A copy of termex started by the `runas` verb, as `ServiceElevation` does. It accepts a fixed verb and a list of PIDs with start times |
-| Linux | `sudo -n` first. When a password is needed, sudo gets the terminal (`ForegroundActions`), and termex never sees the password |
+| Windows | A copy of smgr started by the `runas` verb, as `ServiceElevation` does. It accepts a fixed verb and a list of PIDs with start times |
+| Linux | `sudo -n` first. When a password is needed, sudo gets the terminal (`ForegroundProgram`), and smgr never sees the password |
 | WSL from Windows | `wsl.exe -u root`, always |
 
 **Show all with sudo** on Linux reads the whole list with sudo while the tab is shown, as *Logs with sudo* does. The tab's title has `[sudo]`, and Off
@@ -137,7 +141,7 @@ prevents it. A `/bin/sh` under sudo gets a constant script and then requests, as
 NULs and line breaks exchanged. What root is refused, as happens in a container, is taken from the user's own read; where `find` has no `-printf`, as in busybox, each link is read by `readlink`.
 
 **Data from the administrator process.** The Services helper answers with an exit code. Here it has to send text, over a named pipe with a random name, one
-connection and one answer. Termex accepts data only from the process it started (`GetNamedPipeClientProcessId`), and the helper answers only the process
+connection and one answer. Smgr accepts data only from the process it started (`GetNamedPipeClientProcessId`), and the helper answers only the process
 that started it. The text is untrusted like any other command line, and control characters are removed before it is drawn.
 
 ## WSL on Windows
@@ -146,7 +150,7 @@ Each distro has [a process list of its own](https://wsl.dev/technical-documentat
 
 - **A reader in each running distro:** `wsl.exe -d <distro> -u root --cd / --exec /bin/sh -s`, which gets a fixed read-only script on its input. Nothing is
   installed, and no script text has to survive the quoting of a command line. It answers one request at a time and ends when its input closes, so
-  it does not outlive termex, even after a crash.
+  it does not outlive smgr, even after a crash.
 - **The answer is unambiguous.** `grep -H ''` puts the file's name before every line, so a process name with a line break cannot pass for another process.
   Only the start of a line is read as a name: a command line can contain the same text. Each answer ends with a random token of its request.
 - **Ports are read less often** than the rest. In a container with 26 processes on 2026-12-28 they took about 100 ms, and everything else 10 ms.
@@ -160,7 +164,7 @@ Each distro has [a process list of its own](https://wsl.dev/technical-documentat
 Finding the distros, running a command in one and not keeping it awake is a part of its own, with no process knowledge. Services could later use it to list
 the services of each distro.
 
-Termex running inside Linux, WSL included, shows the processes of that system only.
+Smgr running inside Linux, WSL included, shows the processes of that system only.
 
 ## Code
 
@@ -168,7 +172,7 @@ Termex running inside Linux, WSL included, shows the processes of that system on
 |---|---|
 | `src/Processes.Core` | The model, the reading of Windows and `/proc`, the names, the grouping into apps, ending, and the WSL part. No UI |
 | `src/Processes.Tui` | The view: list, find, details, menus |
-| `src/Termex` | The session, the menu entry, the elevated step |
+| `src/Smgr` | The application: the window, the session, the elevated step, the settings |
 
 The rows use `ListRowStyle`, the find row `ListFindRow`, the menus `CommandPalette`. The parsing, names, grouping, order and the choice of what to end are pure and
 tested without processes. The Linux reading and the script are tested against processes the test starts.

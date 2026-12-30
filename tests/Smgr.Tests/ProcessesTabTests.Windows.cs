@@ -1,12 +1,11 @@
 using Processes.Core;
-using Shared.Core;
 using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
 
-namespace Termex.Tests;
+namespace Smgr.Tests;
 
-// The tab as Windows shows it, on any system: the source stands in, and the workspace says that its processes are those of Windows.
+// The tab as Windows shows it, on any system: the source stands in, and the window says that its processes are those of Windows.
 public partial class ProcessesTabTests
 {
     private sealed class WindowsSource : IProcessSource
@@ -29,12 +28,12 @@ public partial class ProcessesTabTests
         public ProcessDetails? ReadDetails(ProcessKey key, CancellationToken ct) => new(null, null) { FilesUnsupported = true };
     }
 
-    private static void TestWindows(Func<IApplication, Workspace, IEnumerable<bool>> steps, RecentFiles? recent = null)
+    private static void TestWindows(Func<IApplication, SmgrWindow, IEnumerable<bool>> steps, string? settings = null)
     {
         using var app = Application.Create();
         app.Init("ansi");
         app.Driver!.SetScreenSize(108, 60);
-        using var workspace = new Workspace(app, [new TextEditorFactory()], Path.GetTempPath(), recent)
+        using var workspace = new SmgrWindow(app, settings)
         {
             ProcessSource = new WindowsSource(), ProcessesOnWindows = true,
         };
@@ -44,7 +43,7 @@ public partial class ProcessesTabTests
     [Fact]
     public void OnWindowsSudoIsNotOffered() => TestWindows(OnWindowsSteps);
 
-    private static IEnumerable<bool> OnWindowsSteps(IApplication app, Workspace workspace)
+    private static IEnumerable<bool> OnWindowsSteps(IApplication app, SmgrWindow workspace)
     {
         workspace.OpenProcesses();
         var list = List(workspace);
@@ -77,20 +76,20 @@ public partial class ProcessesTabTests
     }
 
     [Fact]
-    public void AChosenColumnIsRememberedByTheNextWorkspace()
+    public void AChosenColumnIsRememberedByTheNextWindow()
     {
         var folder = Directory.CreateTempSubdirectory("processes-columns-");
         try
         {
-            var recent = RecentFiles.Load(Path.Combine(folder.FullName, "recent.json"));
-            TestWindows(TurnOffSteps, recent);
-            Assert.Contains("\"commit\": false", File.ReadAllText(Path.Combine(folder.FullName, "settings.json")));
-            TestWindows(RememberedSteps, recent);
+            string settings = Path.Combine(folder.FullName, "settings.json");
+            TestWindows(TurnOffSteps, settings);
+            Assert.Contains("\"commit\": false", File.ReadAllText(settings));
+            TestWindows(RememberedSteps, settings);
         }
         finally { folder.Delete(recursive: true); }
     }
 
-    private static IEnumerable<bool> TurnOffSteps(IApplication app, Workspace workspace)
+    private static IEnumerable<bool> TurnOffSteps(IApplication app, SmgrWindow workspace)
     {
         workspace.OpenProcesses();
         var list = List(workspace);
@@ -107,7 +106,7 @@ public partial class ProcessesTabTests
         foreach (var tick in UiScenario.Until(() => !Shows(app, "Commit  "), "the column to go")) yield return tick;
     }
 
-    private static IEnumerable<bool> RememberedSteps(IApplication app, Workspace workspace)
+    private static IEnumerable<bool> RememberedSteps(IApplication app, SmgrWindow workspace)
     {
         workspace.OpenProcesses();
         var list = List(workspace);

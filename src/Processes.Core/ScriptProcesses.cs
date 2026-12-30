@@ -584,7 +584,7 @@ public sealed class ScriptProcesses(Func<ProcessStartInfo> command) : IProcessSo
             if (parts is not ["cmdr-processes", "hz", var ticks, "page", var page] || hello.IndexOf('\n') != hello.Length - 1)
                 throw Fail("The reader started with something unexpected.");
 
-            // Without getconf these are taken from the system termex runs on.
+            // Without getconf these are taken from the system smgr runs on.
             TicksPerSecond = long.TryParse(ticks, NumberStyles.None, CultureInfo.InvariantCulture, out long hz) && hz > 0
                 ? hz : ProcessReading.TicksPerSecond();
             PageSize = long.TryParse(page, NumberStyles.None, CultureInfo.InvariantCulture, out long size) && size > 0

@@ -50,7 +50,6 @@ public sealed partial class ProcessesView : View
 
     public event Action? RefreshRequested;
     public event Action<ProcessRow>? DetailsRequested;
-    public event Action<string>? FolderRequested;
     public event Action? SystemDetailsRequested;
 
     /// <summary>Commands of the host for the whole list, for the palette.</summary>
@@ -437,9 +436,9 @@ public sealed partial class ProcessesView : View
         {
             Add("Copy program path", row => { if (row.Info.Program is { } path) Copy(path); });
             if (Folder(program) is not null)
-                Add("Open program folder", row =>
+                Add("Copy program folder", row =>
                 {
-                    if (row.Info.Program is { } path && Folder(path) is { } folder) FolderRequested?.Invoke(folder);
+                    if (row.Info.Program is { } path && Folder(path) is { } folder) Copy(folder);
                 });
         }
 

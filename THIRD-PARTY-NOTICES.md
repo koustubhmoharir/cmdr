@@ -1,6 +1,6 @@
 # Third-party notices
 
-dbx and termex are published as single executables that include the third-party components below. Each
+dbx, smgr and termex are published as single executables that include the third-party components below. Each
 component is used under its own licence, reproduced or referenced here. Build-only tools (compilers, analyzers, source
 link, GitVersion, the IL linker tasks) are not shipped and are not listed.
 

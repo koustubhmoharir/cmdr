@@ -64,7 +64,7 @@ internal interface IWindowsProcess : IDisposable
 }
 
 /// <summary>
-/// Reads the processes of Windows, for 64-bit termex only. The idle process is left out. Command line, user and program are read
+/// Reads the processes of Windows, for 64-bit smgr only. The idle process is left out. Command line, user and program are read
 /// once for each process, as they do not change, and a refusal is kept too until a read of everything.
 /// </summary>
 public sealed class WindowsProcesses : ILearningSource
@@ -98,7 +98,7 @@ public sealed class WindowsProcesses : ILearningSource
     private static IWindowsSystem Supported() =>
         OperatingSystem.IsWindows() && RuntimeInformation.ProcessArchitecture is Architecture.X64 or Architecture.Arm64
             ? new WindowsSystem()
-            : throw new PlatformNotSupportedException("Processes are read by the 64-bit termex on Windows only.");
+            : throw new PlatformNotSupportedException("Processes are read by the 64-bit smgr on Windows only.");
 
     private sealed class Kept
     {

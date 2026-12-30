@@ -29,6 +29,7 @@
       MSBuildProjectFullPath each project reports, and a path with a / on Windows warned NU1503 for every application.
     -->
     <PublishApp Include="$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', 'src/Dbx/Dbx.csproj'))" />
+    <PublishApp Include="$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', 'src/Smgr/Smgr.csproj'))" />
     <PublishApp Include="$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', 'src/Termex/Termex.csproj'))" />
 
     <PublishRid Include="$(_Rids)" />

@@ -3,7 +3,8 @@
 ## Windows implementation and verification
 
 Windows support is implemented. See [Services](services.md#windows) for current behavior.
-The original implementation brief follows for context.
+The original implementation brief follows for context. The Services and log tabs have since moved from termex into
+[smgr](smgr.md), so what is said below of termex is true of smgr.
 
 On Windows 11 Home Single Language (10.0.26300, x64) with .NET SDK 10.0.405,
 read-only SCM discovery agreed with `Get-Service` on all 320 visible Win32 service names.

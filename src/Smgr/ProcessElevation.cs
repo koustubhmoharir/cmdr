@@ -6,7 +6,7 @@ using System.Security.Principal;
 using Microsoft.Win32.SafeHandles;
 using Processes.Core;
 
-namespace Termex;
+namespace Smgr;
 
 /// <summary>The user did not approve the administrator process.</summary>
 internal sealed class ElevationCancelledException() : IOException(Text)
@@ -14,12 +14,12 @@ internal sealed class ElevationCancelledException() : IOException(Text)
     internal const string Text = "Administrator request cancelled.";
 }
 
-// One elevated copy of termex for each request on processes of Windows. The copy has no UI, configuration file or IPC endpoint, and
-// starts nothing. It answers over a named pipe of the termex that started it.
+// One elevated copy of smgr for each request on processes of Windows. The copy has no UI, configuration file or IPC endpoint, and
+// starts nothing. It answers over a named pipe of the smgr that started it.
 internal static class ProcessElevation
 {
     internal const string Flag = "--windows-processes";
-    private const string PipePrefix = "termex-", TooMany = "Too many processes for one request.";
+    private const string PipePrefix = "smgr-", TooMany = "Too many processes for one request.";
     private const int PipeDigits = 32, LongestCommandLine = 30000;
     private const int InvalidParameter = 87, OtherServer = 3, Failed = 1;
     private static readonly TimeSpan ConnectLimit = TimeSpan.FromSeconds(10), AnswerLimit = TimeSpan.FromSeconds(30);

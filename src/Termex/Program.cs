@@ -39,9 +39,6 @@ internal static class Program
     /// <param name="stderr">Receives the usage and the errors.</param>
     internal static int Run(string[] args, TextWriter stdout, TextWriter stderr)
     {
-        if (args is [ServiceElevation.Flag, ..]) return ServiceElevation.Execute(args);
-        if (args is [ProcessElevation.Flag, ..]) return ProcessElevation.Execute(args);
-
         // A stop of a command with Ctrl+C restarts this executable as the helper, so the helper is answered before anything else.
         if (CtrlCHelperArguments.TryRun(args, "termex") is { } helperExitCode)
         {
@@ -124,7 +121,6 @@ internal static class Program
             using var workspace = new Workspace(app, [new MarkdownEditorFactory(), new ScratchpadEditorFactory(), new AsciidocEditorFactory(), new CommandEditorFactory(), new LogEditorFactory(), new CleanupEditorFactory(), new ArchiveEditorFactory(text.Display), new ConfigEditorFactory(checks), new CsvEditorFactory(), text], directory);
             var foreground = new ForegroundActions(app, workspace);
             workspace.TerminalActionRequested = foreground.Request;
-            workspace.Authenticate = foreground.Authenticate;
             app.AddTimeout(TimeSpan.FromMilliseconds(1), () =>
             {
                 if (writer != null)

@@ -7,7 +7,7 @@ using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
 using Terminal.Gui.Views;
 
-namespace Termex.Tests;
+namespace Smgr.Tests;
 
 // Sudo is never run: the reader is a plain /bin/sh, or a stand-in, and the password prompt is a stand-in. What the reader reads
 // is this system as the current user, and the only process that is ended is one a test started itself.
@@ -83,7 +83,7 @@ public partial class ProcessesTabTests
         }
     }
 
-    private static void WithSudo(Action<SudoRig> arrange, Func<IApplication, Workspace, SudoRig, IEnumerable<bool>> steps)
+    private static void WithSudo(Action<SudoRig> arrange, Func<IApplication, SmgrWindow, SudoRig, IEnumerable<bool>> steps)
     {
         if (!OperatingSystem.IsLinux()) return;
         using var rig = new SudoRig();
@@ -91,9 +91,10 @@ public partial class ProcessesTabTests
         using var app = Application.Create();
         app.Init("ansi");
         app.Driver!.SetScreenSize(108, 30);
-        using var workspace = new Workspace(app, [new TextEditorFactory()], Path.GetTempPath(), null)
+        using var workspace = new SmgrWindow(app, null)
         {
             ProcessSource = rig.Source,
+            ServiceManager = new QuietServices(),
             ProcessReaderCommand = rig.Command,
             Sudo = rig.Sudo,
             Authenticate = (start, _) => rig.Prompt(start),
@@ -101,7 +102,7 @@ public partial class ProcessesTabTests
         UiScenario.Run(app, workspace, () => Opened(app, workspace, (a, w) => steps(a, w, rig)));
     }
 
-    private static string Title(Workspace workspace) => Assert.IsType<ProcessesSession>(workspace.Active).Path;
+    private static string Title(SmgrWindow workspace) => Assert.IsType<ProcessesSession>(workspace.Active).Path;
 
     private static void Command(IApplication app, string name)
     {
@@ -113,7 +114,7 @@ public partial class ProcessesTabTests
         && !File.ReadAllText($"/proc/{pid}/stat").Contains(") Z ");
 
     // Every process of this system, so there are more than the one the normal source has.
-    private static bool ShowsTheSystem(Workspace workspace) => List(workspace).Rows.Any(row => !row.Ended && row.Key.Pid == Environment.ProcessId);
+    private static bool ShowsTheSystem(SmgrWindow workspace) => List(workspace).Rows.Any(row => !row.Ended && row.Key.Pid == Environment.ProcessId);
 
     private static IEnumerable<bool> NextReads(SudoRig rig)
     {
@@ -124,7 +125,7 @@ public partial class ProcessesTabTests
     [Fact]
     public void AllIsShownWithSudoAndOnlyWhileTheTabIsShown() => WithSudo(_ => { }, Shown);
 
-    private static IEnumerable<bool> Shown(IApplication app, Workspace workspace, SudoRig rig)
+    private static IEnumerable<bool> Shown(IApplication app, SmgrWindow workspace, SudoRig rig)
     {
         Assert.Equal("Processes", Title(workspace));
         Assert.Equal(0, rig.Commands);
@@ -139,8 +140,8 @@ public partial class ProcessesTabTests
         Assert.Empty(rig.Prompts);
         int first = Assert.Single(rig.Readers());
 
-        File.WriteAllText(Path.Combine(rig.Folder, "file.txt"), "text");
-        Assert.True(workspace.Open(Path.Combine(rig.Folder, "file.txt")));
+        workspace.OpenServices();
+        Assert.IsType<ServicesSession>(workspace.Active);
         foreach (var tick in UiScenario.Until(() => !Running(first), "the reader of the hidden tab to end")) yield return tick;
         for (int i = 0; i < 60; i++) yield return true;
         Assert.Single(rig.Readers());
@@ -170,7 +171,7 @@ public partial class ProcessesTabTests
     [Fact]
     public void OffPreventsIt() => WithSudo(rig => rig.Sudo = SudoMode.Off, OffSteps);
 
-    private static IEnumerable<bool> OffSteps(IApplication app, Workspace workspace, SudoRig rig)
+    private static IEnumerable<bool> OffSteps(IApplication app, SmgrWindow workspace, SudoRig rig)
     {
         Command(app, "Show all with sudo");
         foreach (var tick in Sees(app, "Sudo is off. Change the sudo setting first.")) yield return tick;
@@ -181,7 +182,7 @@ public partial class ProcessesTabTests
     [Fact]
     public void APasswordIsAskedForInTheTerminalAndThenItReads() => WithSudo(rig => rig.NeedsPassword = true, PasswordSteps);
 
-    private static IEnumerable<bool> PasswordSteps(IApplication app, Workspace workspace, SudoRig rig)
+    private static IEnumerable<bool> PasswordSteps(IApplication app, SmgrWindow workspace, SudoRig rig)
     {
         Command(app, "Show all with sudo");
         foreach (var tick in UiScenario.Until(() => ShowsTheSystem(workspace), "the list of the reader")) yield return tick;
@@ -190,8 +191,8 @@ public partial class ProcessesTabTests
         Assert.Equal(2, rig.Commands);
 
         // The password has run out when the tab is shown again.
-        File.WriteAllText(Path.Combine(rig.Folder, "file.txt"), "text");
-        Assert.True(workspace.Open(Path.Combine(rig.Folder, "file.txt")));
+        workspace.OpenServices();
+        Assert.IsType<ServicesSession>(workspace.Active);
         File.Delete(Path.Combine(rig.Folder, "password"));
         workspace.OpenProcesses();
         foreach (var tick in UiScenario.Until(() => rig.Prompts.Count == 2 && rig.Readers().Length == 2, "another prompt")) yield return tick;
@@ -212,7 +213,7 @@ public partial class ProcessesTabTests
             else rig.NeedsPassword = true;
         }, Steps);
 
-        IEnumerable<bool> Steps(IApplication app, Workspace workspace, SudoRig rig)
+        IEnumerable<bool> Steps(IApplication app, SmgrWindow workspace, SudoRig rig)
         {
             Command(app, "Show all with sudo");
             foreach (var tick in Sees(app, message)) yield return tick;
@@ -228,7 +229,7 @@ public partial class ProcessesTabTests
     public void AFailedReaderGivesTheNormalListAndItsMessageStays() =>
         WithSudo(rig => rig.Failure = "echo boom >&2; exit 3", FailureSteps);
 
-    private static IEnumerable<bool> FailureSteps(IApplication app, Workspace workspace, SudoRig rig)
+    private static IEnumerable<bool> FailureSteps(IApplication app, SmgrWindow workspace, SudoRig rig)
     {
         Command(app, "Show all with sudo");
         foreach (var tick in Sees(app, "Cannot show all with sudo · The reader ended. boom")) yield return tick;
@@ -242,11 +243,11 @@ public partial class ProcessesTabTests
 
     private const string Button = "Show all with sudo";
 
-    private static ValueDialog Dialog(Workspace workspace) => Assert.IsType<ValueDialog>(DialogScope.Of(List(workspace))!.TopDialog);
+    private static ValueDialog Dialog(SmgrWindow workspace) => Assert.IsType<ValueDialog>(DialogScope.Of(List(workspace))!.TopDialog);
 
-    private static Button? Action(Workspace workspace) => Dialog(workspace).SubViews.OfType<Button>().SingleOrDefault();
+    private static Button? Action(SmgrWindow workspace) => Dialog(workspace).SubViews.OfType<Button>().SingleOrDefault();
 
-    private static IEnumerable<bool> Details(IApplication app, Workspace workspace)
+    private static IEnumerable<bool> Details(IApplication app, SmgrWindow workspace)
     {
         Press(app, Key.Enter);
         foreach (var tick in UiScenario.Until(() => Asks(workspace), "the details")) yield return tick;
@@ -256,7 +257,7 @@ public partial class ProcessesTabTests
     [Fact]
     public void DetailsOfferSudoForWhatIsWithheldAndShowIt() => WithSudo(rig => rig.NeedsPassword = true, ButtonSteps);
 
-    private static IEnumerable<bool> ButtonSteps(IApplication app, Workspace workspace, SudoRig rig)
+    private static IEnumerable<bool> ButtonSteps(IApplication app, SmgrWindow workspace, SudoRig rig)
     {
         foreach (var tick in Details(app, workspace)) yield return tick;
         Assert.True(Shows(app, "withheld"));
@@ -290,7 +291,7 @@ public partial class ProcessesTabTests
         rig.PromptCode = 1;
     }, CancelledSteps);
 
-    private static IEnumerable<bool> CancelledSteps(IApplication app, Workspace workspace, SudoRig rig)
+    private static IEnumerable<bool> CancelledSteps(IApplication app, SmgrWindow workspace, SudoRig rig)
     {
         const string message = "Cannot show all with sudo · Authentication cancelled or unavailable.";
         foreach (var tick in Details(app, workspace)) yield return tick;
@@ -308,7 +309,7 @@ public partial class ProcessesTabTests
     [Fact]
     public void OffDisablesTheButtonAndSaysWhy() => WithSudo(rig => rig.Sudo = SudoMode.Off, DisabledSteps);
 
-    private static IEnumerable<bool> DisabledSteps(IApplication app, Workspace workspace, SudoRig rig)
+    private static IEnumerable<bool> DisabledSteps(IApplication app, SmgrWindow workspace, SudoRig rig)
     {
         foreach (var tick in Details(app, workspace)) yield return tick;
         Assert.False(Action(workspace)!.Enabled);
@@ -341,7 +342,7 @@ public partial class ProcessesTabTests
             rig.Source.Details = new ProcessDetails(missing == "folder" ? null : "/", missing == "files" ? null : []);
         }, Steps);
 
-        IEnumerable<bool> Steps(IApplication app, Workspace workspace, SudoRig rig)
+        IEnumerable<bool> Steps(IApplication app, SmgrWindow workspace, SudoRig rig)
         {
             foreach (var tick in Details(app, workspace)) yield return tick;
             Assert.Equal(there, Action(workspace) != null);
@@ -351,7 +352,7 @@ public partial class ProcessesTabTests
     [Fact]
     public void WhileAllIsShownWithSudoItsReaderGivesTheDetails() => WithSudo(_ => { }, ReaderDetailsSteps);
 
-    private static IEnumerable<bool> ReaderDetailsSteps(IApplication app, Workspace workspace, SudoRig rig)
+    private static IEnumerable<bool> ReaderDetailsSteps(IApplication app, SmgrWindow workspace, SudoRig rig)
     {
         Command(app, "Show all with sudo");
         foreach (var tick in UiScenario.Until(() => ShowsTheSystem(workspace), "the list of the reader")) yield return tick;
@@ -368,7 +369,7 @@ public partial class ProcessesTabTests
     [Fact]
     public void AProcessThatEndedMeanwhileIsSaidSo() => WithSudo(_ => { }, EndedSteps);
 
-    private static IEnumerable<bool> EndedSteps(IApplication app, Workspace workspace, SudoRig rig)
+    private static IEnumerable<bool> EndedSteps(IApplication app, SmgrWindow workspace, SudoRig rig)
     {
         foreach (var tick in Details(app, workspace)) yield return tick;
         rig.Child.Kill();

@@ -13,7 +13,7 @@ public class ForegroundTests
     public void WaitForEnterDoesNotConsumeFollowingInput(string input, string remaining)
     {
         using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(input));
-        ForegroundActions.WaitForEnter(stream);
+        ForegroundProgram.WaitForEnter(stream);
         using var reader = new StreamReader(stream);
         Assert.Equal(remaining, reader.ReadToEnd());
     }

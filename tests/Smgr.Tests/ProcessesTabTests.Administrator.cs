@@ -6,7 +6,7 @@ using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
 
-namespace Termex.Tests;
+namespace Smgr.Tests;
 
 // Ending and elevation as on Windows, on any system: the source, the ender and the administrator process are stand-ins.
 public partial class ProcessesTabTests
@@ -86,12 +86,12 @@ public partial class ProcessesTabTests
         Win(3000, 700, "redis"),
     ];
 
-    private static void Administering(AdminRig rig, Func<IApplication, Workspace, IEnumerable<bool>> steps)
+    private static void Administering(AdminRig rig, Func<IApplication, SmgrWindow, IEnumerable<bool>> steps)
     {
         using var app = Application.Create();
         app.Init("ansi");
         app.Driver!.SetScreenSize(108, 60);
-        using var workspace = new Workspace(app, [new TextEditorFactory()], Path.GetTempPath(), null)
+        using var workspace = new SmgrWindow(app, null)
         {
             ProcessSource = rig.Source,
             ProcessEnder = rig.Ender,
@@ -116,7 +116,7 @@ public partial class ProcessesTabTests
         rig.Ender.Windowed = [1823];
         Administering(rig, Steps);
 
-        IEnumerable<bool> Steps(IApplication app, Workspace workspace)
+        IEnumerable<bool> Steps(IApplication app, SmgrWindow workspace)
         {
             Find(app, "server");
             Press(app, Key.Delete);
@@ -147,7 +147,7 @@ public partial class ProcessesTabTests
         rig.Source.Processes = [.. WindowsFamily(), Win(812, 1, "explorer")];
         Administering(rig, Steps);
 
-        IEnumerable<bool> Steps(IApplication app, Workspace workspace)
+        IEnumerable<bool> Steps(IApplication app, SmgrWindow workspace)
         {
             Find(app, "explorer");
             Press(app, Key.Delete);
@@ -167,7 +167,7 @@ public partial class ProcessesTabTests
         rig.Ender.Windowed = [3000];
         Administering(rig, Steps);
 
-        IEnumerable<bool> Steps(IApplication app, Workspace workspace)
+        IEnumerable<bool> Steps(IApplication app, SmgrWindow workspace)
         {
             Mark(app, "redis");
             Mark(app, "postgres");
@@ -203,7 +203,7 @@ public partial class ProcessesTabTests
         rig.Source.Processes = WindowsFamily();
         Administering(rig, Steps);
 
-        IEnumerable<bool> Steps(IApplication app, Workspace workspace)
+        IEnumerable<bool> Steps(IApplication app, SmgrWindow workspace)
         {
             Find(app, "System.exe");
             Press(app, Key.Delete);
@@ -222,7 +222,7 @@ public partial class ProcessesTabTests
         rig.Ender.Outcomes = new() { [1825] = EndOutcome.Protected, [1826] = EndOutcome.Denied };
         Administering(rig, Steps);
 
-        IEnumerable<bool> Steps(IApplication app, Workspace workspace)
+        IEnumerable<bool> Steps(IApplication app, SmgrWindow workspace)
         {
             Find(app, "server");
             Press(app, Key.Delete);
@@ -248,7 +248,7 @@ public partial class ProcessesTabTests
             rig.Answer = (_, keys) => ElevatedFormat.Write([.. keys.Select(key => new EndResult(key, EndOutcome.Signalled, ""))]);
         Administering(rig, Steps);
 
-        IEnumerable<bool> Steps(IApplication app, Workspace workspace)
+        IEnumerable<bool> Steps(IApplication app, SmgrWindow workspace)
         {
             Find(app, "server");
             Press(app, Key.Delete.WithShift);
@@ -276,7 +276,7 @@ public partial class ProcessesTabTests
         rig.Source.Processes = [Win(700, 4, "secret", withheld: true)];
         Administering(rig, Steps);
 
-        IEnumerable<bool> Steps(IApplication app, Workspace workspace)
+        IEnumerable<bool> Steps(IApplication app, SmgrWindow workspace)
         {
             Press(app, Key.Enter);
             foreach (var tick in Sees(app, "Show all as administrator")) yield return tick;
@@ -316,7 +316,7 @@ public partial class ProcessesTabTests
         rig.Source.Processes = [Win(700, 4, "secret", withheld: true), Win(701, 4, "closed", withheld: true), Win(702, 4, "open")];
         Administering(rig, Steps);
 
-        IEnumerable<bool> Steps(IApplication app, Workspace workspace)
+        IEnumerable<bool> Steps(IApplication app, SmgrWindow workspace)
         {
             Command(app, "Fill in withheld details");
             foreach (var tick in Sees(app, "Administrator request cancelled.")) yield return tick;
@@ -348,7 +348,7 @@ public partial class ProcessesTabTests
         rig.Source.Processes = [Win(700, 4, "secret", withheld: true)];
         Administering(rig, Steps);
 
-        IEnumerable<bool> Steps(IApplication app, Workspace workspace)
+        IEnumerable<bool> Steps(IApplication app, SmgrWindow workspace)
         {
             Command(app, "Fill in withheld details");
             foreach (var tick in Sees(app, "UAC is off. Change the UAC setting first.")) yield return tick;
@@ -365,17 +365,17 @@ public partial class ProcessesTabTests
 
     // The elevated copy and the pipe it answers on.
 
-    private static string PipeName() => "termex-" + Guid.NewGuid().ToString("N");
+    private static string PipeName() => "smgr-" + Guid.NewGuid().ToString("N");
 
     private static readonly ProcessKey[] TwoKeys = [new("", 10, 133000000000000000), new("", 11, 5)];
 
     [Theory]
-    [InlineData("termex.exe")]
+    [InlineData("smgr.exe")]
     [InlineData("dotnet.exe")]
     public void TheCopyIsStartedElevatedAndReadsItsArgumentsBack(string exe)
     {
         string host = Path.GetFullPath(exe), pipe = PipeName();
-        string? dll = exe == "dotnet.exe" ? Path.GetFullPath("test folder/termex.dll") : null;
+        string? dll = exe == "dotnet.exe" ? Path.GetFullPath("test folder/smgr.dll") : null;
 
         var command = ProcessElevation.Command(host, dll, "force", pipe, 77, TwoKeys);
 
@@ -394,7 +394,7 @@ public partial class ProcessesTabTests
     [Fact]
     public void TooManyProcessesForOneRequestAreReported()
     {
-        string host = Path.GetFullPath("termex.exe"), pipe = PipeName();
+        string host = Path.GetFullPath("smgr.exe"), pipe = PipeName();
         ProcessKey[] Keys(int count, long created) => [.. Enumerable.Range(1, count).Select(pid => new ProcessKey("", pid, created))];
         foreach (var keys in new[] { Keys(ElevatedFormat.MaxKeys + 1, 1), Keys(1500, 133000000000000000) })
             Assert.Equal("Too many processes for one request.",
@@ -412,7 +412,7 @@ public partial class ProcessesTabTests
             [flag], [flag, "end", pipe, "1"], [flag, "End", pipe, "1", "2:3"], [flag, "kill", pipe, "1", "2:3"],
             [flag, "read-all", pipe, "1", "2:3"], [flag, "read", pipe, "1"],
             [flag, "end", pipe[..^1], "1", "2:3"], [flag, "end", pipe[..^1] + "g", "1", "2:3"], [flag, "end", pipe + "0", "1", "2:3"],
-            [flag, "end", "other-" + pipe[6..] + "0", "1", "2:3"], [flag, "end", @"..\termex" + pipe[9..], "1", "2:3"],
+            [flag, "end", "othr-" + pipe[5..], "1", "2:3"], [flag, "end", @"..\smgr" + pipe[7..], "1", "2:3"],
             [flag, "end", pipe, "0", "2:3"], [flag, "end", pipe, "-1", "2:3"], [flag, "end", pipe, " 1", "2:3"],
             [flag, "end", pipe, "1", "2"], [flag, "end", pipe, "1", "2:3:4"], [flag, "end", pipe, "1", "+2:3"], [flag, "end", pipe, "1", "2:x"],
             [flag, "end", pipe, "1", "99999999999:3"], [flag, "end", pipe, "1", "2:3", ""],
@@ -500,7 +500,7 @@ public partial class ProcessesTabTests
         }, _ => 1, Generous, cancel.Token));
     }
 
-    // Two real processes without elevation, on Windows only: the copy of termex reads a child that this test starts.
+    // Two real processes without elevation, on Windows only: the copy of smgr reads a child that this test starts.
     [Fact]
     public async Task ARealCopyReadsAStartedProcessOverThePipe()
     {
@@ -514,7 +514,7 @@ public partial class ProcessesTabTests
         {
             ProcessKey[] keys = [new("", child.Id, child.StartTime.ToUniversalTime().ToFileTimeUtc())];
             var start = new ProcessStartInfo("dotnet") { UseShellExecute = false, CreateNoWindow = true };
-            foreach (string argument in new[] { Path.Combine(AppContext.BaseDirectory, "termex.dll"), ProcessElevation.Flag, "read", pipe,
+            foreach (string argument in new[] { Path.Combine(AppContext.BaseDirectory, "smgr.dll"), ProcessElevation.Flag, "read", pipe,
                 Environment.ProcessId.ToString(), $"{keys[0].Pid}:{keys[0].Started}" }) start.ArgumentList.Add(argument);
 
             var answer = await ProcessElevation.ReceiveAsync(pipe, () =>

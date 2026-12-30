@@ -3,7 +3,7 @@ using Scratchpad.Core;
 using Scratchpad.Core.Canvas;
 using Scratchpad.Tests;
 using Scratchpad.Tui;
-using Termex.Tests;
+using Shared.Tui.TestSupport;
 using Terminal.Gui.Input;
 
 namespace FormattedEditing;
