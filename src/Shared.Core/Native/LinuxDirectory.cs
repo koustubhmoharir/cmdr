@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 namespace Shared.Core;
 
 /// <summary>
-/// The libc calls that a content search uses on 64-bit Linux: a folder is listed with <c>opendir</c>, <c>readdir</c> and
+/// The libc calls that a content search and a deletion by folder handles use on 64-bit Linux: a folder is listed with <c>opendir</c>, <c>readdir</c> and
 /// <c>closedir</c>, which give each entry's kind in <c>d_type</c>, and a file is read with <c>open</c>, <c>pread</c> and <c>close</c>.
 /// Paths are null-terminated UTF-8 byte arrays, so a name that is not valid UTF-8 can still be opened.
 /// </summary>
@@ -51,9 +51,110 @@ internal static unsafe partial class LinuxDirectory
     private const int AtSymlinkNoFollow = 0x100;
     private const uint StatxTypeMask = 0x1; // STATX_TYPE: the file type bits of the mode
     private const int EIntr = 4;
+    private const int AtRemoveDirectory = 0x200;
+    private const int AtEmptyPath = 0x1000;
+    private const int OPath = 0x200000; // O_PATH, the same on x86 and ARM64
+    private const int FDuplicateCloexec = 1030; // F_DUPFD_CLOEXEC
 
     /// <summary>The <c>O_NOFOLLOW</c> flag of this CPU.</summary>
     private static int NoFollowFlag => RuntimeInformation.ProcessArchitecture is Architecture.X64 or Architecture.X86 ? 0x20000 : 0x8000;
+
+    /// <summary>The <c>O_DIRECTORY</c> flag of this CPU.</summary>
+    private static int DirectoryFlag => RuntimeInformation.ProcessArchitecture is Architecture.X64 or Architecture.X86 ? 0x10000 : 0x4000;
+
+    // The calls below work on a folder's handle and a name in it, so that what they act on cannot be led elsewhere by a change of a path
+    // above it. Each returns -1 with the error number on failure.
+
+    /// <summary>
+    /// Opens the folder of a name in an open folder, never through a link: a link, or anything but a folder, fails with ENOTDIR. A handle
+    /// that is not <paramref name="readable"/> needs only the right to pass through the folder, and cannot list it.
+    /// </summary>
+    internal static int OpenFolderAt(int folder, string name, bool readable, out int error)
+    {
+        int flags = (readable ? OReadOnly : OPath) | DirectoryFlag | NoFollowFlag | OCloexec;
+        return Retry(() => OpenAtNative(folder, name, flags), out error);
+    }
+
+    /// <summary>Opens the root folder for passing through.</summary>
+    internal static int OpenRoot(out int error) => OpenFolderAt(AtFdCwd, "/", readable: false, out error);
+
+    /// <summary>Opens the parent of an open folder, for passing through.</summary>
+    internal static int OpenParentFolder(int folder, out int error) =>
+        Retry(() => OpenAtNative(folder, "..", OPath | DirectoryFlag | OCloexec), out error);
+
+    /// <summary>Reads an entry of an open folder without following a link, or the folder itself when the name is empty. 0 on success.</summary>
+    internal static int StatAt(int folder, string name, uint mask, out LinuxNative.StatxBuffer buffer, out int error)
+    {
+        int flags = name.Length == 0 ? AtEmptyPath : AtSymlinkNoFollow;
+        int result = LinuxNative.Statx(folder, name, flags, mask, out buffer);
+        error = result == 0 ? 0 : Marshal.GetLastPInvokeError();
+        return result;
+    }
+
+    /// <summary>Removes a name from an open folder: an empty folder, or anything else, a link as a link. 0 on success.</summary>
+    internal static int RemoveAt(int folder, string name, bool isFolder, out int error) =>
+        Retry(() => UnlinkAtNative(folder, name, isFolder ? AtRemoveDirectory : 0), out error);
+
+    /// <summary>
+    /// The names in a folder that was opened as readable, without <c>.</c> and <c>..</c>. The handle stays open. A name that is not valid
+    /// UTF-8 has replacement characters and names nothing, as in a .NET listing.
+    /// </summary>
+    /// <returns>The names, or null with the error number when the folder cannot be listed.</returns>
+    internal static List<string>? ReadNames(int folder, out int error)
+    {
+        int copy = FcntlNative(folder, FDuplicateCloexec, 0);
+        if (copy < 0)
+        {
+            error = Marshal.GetLastPInvokeError();
+            return null;
+        }
+
+        nint listing = FdOpenDirectoryNative(copy);
+        if (listing == 0)
+        {
+            error = Marshal.GetLastPInvokeError();
+            CloseFile(copy);
+            return null;
+        }
+
+        try
+        {
+            var names = new List<string>();
+            while (true)
+            {
+                // The import clears the error number first, so that the end and a failure can be told apart.
+                nint entry = ReadEntry(listing);
+                if (entry == 0)
+                {
+                    error = Marshal.GetLastPInvokeError();
+                    return error == 0 ? names : null;
+                }
+
+                string name = System.Text.Encoding.UTF8.GetString(EntryName(entry));
+                if (name is not ("." or ".."))
+                {
+                    names.Add(name);
+                }
+            }
+        }
+        finally
+        {
+            CloseDirectory(listing);
+        }
+    }
+
+    private static int Retry(Func<int> call, out int error)
+    {
+        while (true)
+        {
+            int result = call();
+            error = result >= 0 ? 0 : Marshal.GetLastPInvokeError();
+            if (error != EIntr)
+            {
+                return result;
+            }
+        }
+    }
 
     /// <summary>
     /// Opens a folder for listing. Returns 0 when it cannot be opened, for example when it is missing or unreadable. The result is
@@ -189,4 +290,17 @@ internal static unsafe partial class LinuxDirectory
 
     [LibraryImport("libc", EntryPoint = "close")]
     private static partial int CloseNative(int descriptor);
+
+    // openat is variadic in C. Without O_CREAT it takes these three arguments.
+    [LibraryImport("libc", EntryPoint = "openat", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial int OpenAtNative(int directoryFd, string path, int flags);
+
+    [LibraryImport("libc", EntryPoint = "unlinkat", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial int UnlinkAtNative(int directoryFd, string path, int flags);
+
+    [LibraryImport("libc", EntryPoint = "fdopendir", SetLastError = true)]
+    private static partial nint FdOpenDirectoryNative(int descriptor);
+
+    [LibraryImport("libc", EntryPoint = "fcntl", SetLastError = true)]
+    private static partial int FcntlNative(int descriptor, int command, int argument);
 }

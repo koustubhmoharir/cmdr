@@ -81,6 +81,12 @@ public sealed class FileJobProgress
     /// <summary>Called on the job's thread after each change, so that a test can stop a job at a known point. Not used by the UI.</summary>
     internal Action<string?>? OnCurrent { get; set; }
 
+    /// <summary>Called on a delete's thread for a folder, after it was seen to be one and before it is opened and listed. For tests.</summary>
+    internal Action<string>? OnEntering { get; set; }
+
+    /// <summary>Gives the device that a delete by folder handles sees for a folder, from the real one. For tests, which cannot mount.</summary>
+    internal Func<string, ulong, ulong>? DeviceSeen { get; set; }
+
     /// <summary>Called on the job's thread after each chunk of content is copied, with the bytes done so far.</summary>
     internal Action<long>? OnBytes { get; set; }
 

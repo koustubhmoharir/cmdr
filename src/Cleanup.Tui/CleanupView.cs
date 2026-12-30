@@ -1,9 +1,11 @@
+using Cleanup.Core;
 using Cleanup.Core.Scan;
 using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
+using Terminal.Gui.Views;
 using Attribute = Terminal.Gui.Drawing.Attribute;
 
 namespace Cleanup.Tui;
@@ -24,9 +26,22 @@ public sealed record ReadyState : CleanupState;
 /// <param name="Total">The items to delete.</param>
 public sealed record DeletingState(int Done, int Total) : CleanupState;
 
-/// <summary>One message fills the tab in place of the list: not supported here, root, a configuration that does not load.</summary>
+/// <summary>One message fills the tab in place of the list: not supported here, a configuration that does not load.</summary>
 /// <param name="Text">The message.</param>
 public sealed record MessageState(string Text) : CleanupState;
+
+/// <summary>
+/// The process runs elevated and the user has not agreed to a cleanup with those rights: the notice and its button fill the tab, and nothing
+/// was checked.
+/// </summary>
+/// <param name="Kind">The system, which names the rights.</param>
+public sealed record NoticeState(PlatformKind Kind) : CleanupState;
+
+/// <summary>Whether the user agreed to clean up with the rights of an administrator. The host keeps one, so that it is asked once.</summary>
+public sealed class ElevationConsent
+{
+    public bool Given { get; set; }
+}
 
 /// <summary>
 /// The cleanup tab: a header, the column titles, the rows of the <see cref="CleanupModel"/>, the explanation of the cursor's row and the hints.
@@ -82,6 +97,7 @@ public sealed partial class CleanupView : View
     private readonly FieldRow _explanationAbove = new(0, new DialogField("", ""));
     private readonly MessageLine _explanation = new();
     private readonly HintsLine _hints = new();
+    private readonly Button _continue = new() { X = NoticeColumn, Visible = false };
     private CleanupState _state = new ReadyState();
     private int _top;
     private HeaderText _header = new(string.Empty, false, string.Empty, string.Empty);
@@ -117,6 +133,13 @@ public sealed partial class CleanupView : View
         Add(_explanationAbove);
         Add(_explanation);
         Add(_hints);
+        _continue.Y = Pos.Func(_ => FirstRow + NoticeLines().Count + 1);
+        _continue.Accepting += (_, e) =>
+        {
+            e.Handled = true;
+            ContinueRequested?.Invoke();
+        };
+        Add(_continue);
         Update();
     }
 
@@ -141,6 +164,12 @@ public sealed partial class CleanupView : View
     /// <summary>Raised by Ctrl+O. The owner shows the configs to choose from.</summary>
     public event Action? ConfigsRequested;
 
+    /// <summary>Raised by the button of the notice, and by Enter or Space while it is shown. The owner starts the check.</summary>
+    public event Action? ContinueRequested;
+
+    /// <summary>The button of the notice. For the tests.</summary>
+    internal Button ContinueButton => _continue;
+
     /// <summary>Raised by Esc while a check or a deletion runs. The owner stops it.</summary>
     public event Action? StopRequested;
 
@@ -157,6 +186,16 @@ public sealed partial class CleanupView : View
     {
         ArgumentNullException.ThrowIfNull(state);
         _state = state;
+        var notice = state as NoticeState;
+        if (_continue.Visible != (notice != null))
+        {
+            bool focused = HasFocus;
+            if (notice != null) _continue.Text = CleanupTexts.ContinueButton(notice.Kind);
+            _continue.Visible = notice != null;
+            if (focused) (notice != null ? _continue : (View)this).SetFocus();
+            SetNeedsLayout();
+        }
+
         SetNeedsDraw(); // one message may follow another, and the header is empty in both
         Update();
     }
@@ -252,6 +291,11 @@ public sealed partial class CleanupView : View
         {
             ShowPalette(Commands());
             return true;
+        }
+
+        if (_state is NoticeState)
+        {
+            return HandleNoticeKey(key);
         }
 
         int count = _model.Rows.Count;
@@ -375,6 +419,30 @@ public sealed partial class CleanupView : View
         return false;
     }
 
+    // While the notice is shown the list's keys do nothing, and are taken so that they move nothing else either.
+    private bool HandleNoticeKey(Key key)
+    {
+        if (key == Key.Enter || key == Key.Space)
+        {
+            ContinueRequested?.Invoke();
+        }
+        else if (key == Key.F4)
+        {
+            ConfigRequested?.Invoke();
+        }
+        else if (key == Key.O.WithCtrl)
+        {
+            ConfigsRequested?.Invoke();
+        }
+        else
+        {
+            return key == Key.CursorUp || key == Key.CursorDown || key == Key.CursorLeft || key == Key.CursorRight || key == Key.PageUp
+                || key == Key.PageDown || key == Key.Home || key == Key.End || key == Key.D0.WithAlt || key == Key.Delete || key == Key.F5;
+        }
+
+        return true;
+    }
+
     /// <summary>
     /// Handles a mouse event on the rows. The wheel moves the view by <see cref="WheelRows"/> rows. A click selects the row, and a click on its box
     /// ticks it, and a click on its mark expands or collapses it. A double-click shows the row, and the right button opens the menu of commands.
@@ -383,6 +451,13 @@ public sealed partial class CleanupView : View
     internal bool HandleMouse(Mouse mouse)
     {
         _model.CancelPendingCursor();
+        if (_state is NoticeState)
+        {
+            if (!mouse.Flags.HasFlag(MouseFlags.RightButtonClicked)) return false;
+            ShowMenu(new System.Drawing.Rectangle(mouse.ScreenPosition, new System.Drawing.Size(1, 1)), [Commands()]);
+            return true;
+        }
+
         if (mouse.Flags.HasFlag(MouseFlags.WheeledUp))
         {
             return ScrollBy(-WheelRows);
@@ -451,6 +526,16 @@ public sealed partial class CleanupView : View
     /// <summary>The commands of the tab, for the palette and the menu, in the order they are shown. Each one does what its key does.</summary>
     internal IReadOnlyList<PaletteCommand> Commands()
     {
+        if (_state is NoticeState notice)
+        {
+            return
+            [
+                new PaletteCommand(CleanupTexts.ContinueButton(notice.Kind).Replace("_", ""), () => HandleKey(Key.Enter), "Enter"),
+                new PaletteCommand("Edit config", () => HandleKey(Key.F4), "F4"),
+                new PaletteCommand(ConfigsCommand, () => HandleKey(Key.O.WithCtrl), "^O"),
+            ];
+        }
+
         CleanupRow? row = CursorRow;
         bool ticked = row is not null && _model.BoxOf(row) == CleanupBox.On;
         bool collapsing = _model.IsAnyCollapsed;
@@ -619,6 +704,10 @@ public sealed partial class CleanupView : View
             KeyHints.Bound(Key.F5, "F5 Check"),
             KeyHints.Bound(Key.F4, "F4 Config"),
             KeyHints.Bound(Key.O.WithCtrl, "^O Configs")),
+        NoticeState => KeyHints.Join(
+            KeyHints.Bound(Key.Enter, "Enter Continue"),
+            KeyHints.Bound(Key.F4, "F4 Config"),
+            KeyHints.Bound(Key.O.WithCtrl, "^O Configs")),
         _ => KeyHints.Join(
             KeyHints.Bound(Key.Space, "Space Tick"),
             KeyHints.Bound(Key.CursorRight, "→ Open"),
@@ -631,7 +720,7 @@ public sealed partial class CleanupView : View
 
     private (string First, string Second) Explanation()
     {
-        if (_state is MessageState || CursorRow is not { } row)
+        if (_state is MessageState or NoticeState || CursorRow is not { } row)
         {
             return (string.Empty, string.Empty);
         }
@@ -641,7 +730,7 @@ public sealed partial class CleanupView : View
 
     private HeaderText MakeHeader()
     {
-        if (_state is MessageState)
+        if (_state is MessageState or NoticeState)
         {
             return new HeaderText(string.Empty, false, string.Empty, string.Empty);
         }

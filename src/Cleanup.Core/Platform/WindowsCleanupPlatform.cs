@@ -33,7 +33,7 @@ internal sealed class WindowsCleanupPlatform : ICleanupPlatform
     public bool BelongsToCurrentUser(string path)
     {
         FileAttributes attributes = File.GetAttributes(path);
-        if ((attributes & (FileAttributes.ReparsePoint | FileAttributes.Offline)) != 0)
+        if (IsReparseOrOffline(attributes))
         {
             return false;
         }
@@ -43,6 +43,10 @@ internal sealed class WindowsCleanupPlatform : ICleanupPlatform
             : new FileInfo(path).GetAccessControl(AccessControlSections.Owner);
         return _owner.Equals(security.GetOwner(typeof(SecurityIdentifier)));
     }
+
+    public bool MayBeTakenFromAnyUser(string path) => !IsReparseOrOffline(File.GetAttributes(path));
+
+    private static bool IsReparseOrOffline(FileAttributes attributes) => (attributes & (FileAttributes.ReparsePoint | FileAttributes.Offline)) != 0;
 
     public InUseAnswer InUse(string path) => WindowsTreeUsage.CheckUse(path);
 

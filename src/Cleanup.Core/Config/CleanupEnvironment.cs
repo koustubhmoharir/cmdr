@@ -20,6 +20,12 @@ public sealed record CleanupEnvironment(
     /// <summary>Where the search for a git repository above an item stops; null for the root (see <see cref="Safety.GitState"/>).</summary>
     internal string? GitCeiling { get; init; }
 
+    /// <summary>
+    /// That the user agreed to a cleanup with the rights of an administrator (root on Linux). Without it such a run is refused; with it the
+    /// items of other users may go too.
+    /// </summary>
+    public bool AllowElevated { get; init; }
+
     internal string LocalAppData { get; init; } = Path.Join(Platform.HomeFolder, "AppData", "Local");
 
     /// <summary>The environment of this process, with a configuration file or without one.</summary>

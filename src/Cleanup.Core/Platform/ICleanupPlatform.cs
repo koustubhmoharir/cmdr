@@ -30,14 +30,25 @@ public interface ICleanupPlatform
     /// <summary>The temporary folder that the categories look in, a full path.</summary>
     string TempFolder { get; }
 
-    /// <summary>A token that names the current user in the temporary folders of programs, for example the user id on Linux.</summary>
+    /// <summary>A token that names the user the cleanup runs for in the temporary folders of programs, for example the user id on Linux.</summary>
     string UserToken { get; }
 
-    /// <summary>True when the process runs with the rights of an administrator (root on Linux). The cleanup refuses to run then.</summary>
+    /// <summary>
+    /// True when the process runs with the rights of an administrator (root on Linux). The cleanup then runs only when the user agreed
+    /// (<see cref="Config.CleanupEnvironment.AllowElevated"/>).
+    /// </summary>
     bool RunsElevated { get; }
 
-    /// <summary>Whether the entry at the path belongs to the current user. Throws when it cannot be read.</summary>
+    /// <summary>
+    /// Whether the entry at the path belongs to the user the cleanup runs for: the current user, and under sudo the user who ran it. Throws
+    /// when it cannot be read.
+    /// </summary>
     bool BelongsToCurrentUser(string path);
+
+    /// <summary>
+    /// Whether an entry that <see cref="BelongsToCurrentUser"/> refuses may go in an elevated cleanup: true when only its owner stands against it.
+    /// </summary>
+    bool MayBeTakenFromAnyUser(string path) => true;
 
     /// <summary>Whether the guard must check each entry during the walk. A process snapshot covers descendants in one lookup.</summary>
     bool CheckUsePerEntry => false;

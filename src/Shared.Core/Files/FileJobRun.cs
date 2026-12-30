@@ -295,6 +295,10 @@ internal sealed partial class FileJobRun
         {
             Fail(source, refusal);
         }
+        else if (Deleting && _request.ByFolderHandles && OperatingSystem.IsLinux())
+        {
+            DeleteByHandles(source);
+        }
         else if (Deleting)
         {
             DeleteEntry(source, stack);

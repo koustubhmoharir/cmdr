@@ -1,3 +1,5 @@
+using Shared.Core;
+
 namespace Cleanup.Core;
 
 /// <summary>The one place where the platform of this system is chosen.</summary>
@@ -11,7 +13,8 @@ public static class CleanupPlatforms
             return new LinuxCleanupPlatform(
                 Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
                 tempFolder: "/tmp",
-                procRoot: "/proc");
+                procRoot: "/proc",
+                sudoUser: FolderUser.BySudo()?.Uid);
         }
 
         string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);

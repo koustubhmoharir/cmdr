@@ -13,7 +13,7 @@ public static class CleanupScan
 {
     /// <summary>
     /// The number of categories a check of this system runs: those that exist on this system and are enabled. Zero where the check would not run
-    /// (on another system, or as root). Reads the processes once, through the environment's platform.
+    /// (on another system, or as root without <see cref="CleanupEnvironment.AllowElevated"/>). Reads the processes once, through the environment's platform.
     /// </summary>
     /// <param name="settings">The configuration.</param>
     /// <param name="environment">The run's environment, which a check of the same settings uses.</param>
@@ -21,13 +21,15 @@ public static class CleanupScan
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(environment);
-        if (!environment.Platform.IsSupported || environment.Platform.RunsElevated)
+        if (!environment.Platform.IsSupported || Refused(environment))
         {
             return 0;
         }
 
         return Enabled(settings, environment).Count;
     }
+
+    private static bool Refused(CleanupEnvironment environment) => environment.Platform.RunsElevated && !environment.AllowElevated;
 
     // The categories of this system that are enabled, with their settings resolved, in the design's order.
     private static List<EffectiveCategory> Enabled(CleanupSettings settings, CleanupEnvironment environment)
@@ -40,7 +42,9 @@ public static class CleanupScan
             .ToList();
     }
 
-    /// <summary>Runs the scan unless the platform is unsupported or the process is elevated.</summary>
+    /// <summary>
+    /// Runs the scan unless the platform is unsupported, or the process is elevated and the environment does not say that the user agreed.
+    /// </summary>
     /// <exception cref="OperationCanceledException"><paramref name="cancellation"/> was cancelled.</exception>
     public static CleanupScanResult Run(CleanupSettings settings, CleanupEnvironment environment, CleanupProgress progress, CancellationToken cancellation)
     {
@@ -54,7 +58,7 @@ public static class CleanupScan
             return new CleanupScanResult($"Cleanup is not supported on this system yet ({platform.Kind}).", []);
         }
 
-        if (platform.RunsElevated)
+        if (Refused(environment))
         {
             return new CleanupScanResult("Cleanup does not run as root or as an administrator. Run it as your own user.", []);
         }
@@ -180,19 +184,28 @@ public static class CleanupScan
                 }
 
                 var candidate = new CleanupCandidate(category, path, category.IdleFor(path, effective, environment));
-                CleanupRefusal? refusal = CleanupGuard.Check(candidate, settings, environment, git, out TreeUsageReport? measure, cancellation, locations);
+                CleanupRefusal? refusal = CleanupGuard.Check(
+                    candidate, settings, environment, git, out TreeUsageReport? measure, out ItemFacts facts, cancellation, locations);
                 if (refusal is not null)
                 {
                     DateTime? lastUsed = measure is null ? null : LastUsed(measure, category.Clock);
                     ScanItem? overrideItem = measure is not null && refusal.Kind is RefusalKind.InUse or RefusalKind.TooRecent
                         ? new ScanItem(path, category.Id, measure.AllocatedBytes, measure.EntryCount, lastUsed)
+                        {
+                            PhysicalPath = facts.PhysicalPath,
+                            OfOtherUser = facts.OfOtherUser,
+                        }
                         : null;
                     refused.Add(new RefusedItem(path, measure?.AllocatedBytes, refusal, overrideItem, lastUsed));
                     continue;
                 }
 
                 TreeUsageReport report = measure!;
-                items.Add(new ScanItem(path, category.Id, report.AllocatedBytes, report.EntryCount, LastUsed(report, category.Clock)));
+                items.Add(new ScanItem(path, category.Id, report.AllocatedBytes, report.EntryCount, LastUsed(report, category.Clock))
+                {
+                    PhysicalPath = facts.PhysicalPath,
+                    OfOtherUser = facts.OfOtherUser,
+                });
                 progress.ItemAccepted(report.AllocatedBytes);
             }
 

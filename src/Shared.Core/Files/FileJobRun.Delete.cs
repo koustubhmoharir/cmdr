@@ -35,6 +35,7 @@ internal sealed partial class FileJobRun
             bool listedChild = known is not null && stack.Count > 0;
             if (kind == EntryKind.Folder)
             {
+                _progress.OnEntering?.Invoke(path);
                 try
                 {
                     stack.Push(DeleteFrame(path));

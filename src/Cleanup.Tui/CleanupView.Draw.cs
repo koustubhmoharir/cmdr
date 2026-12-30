@@ -55,6 +55,12 @@ public sealed partial class CleanupView
             return true;
         }
 
+        if (_state is NoticeState notice)
+        {
+            DrawNotice(notice, width, height, normal);
+            return true;
+        }
+
         DrawHeader(width, look);
         CleanupColumnLayout layout = CleanupColumns.For(width);
         DrawTitles(width, layout, look);
@@ -73,6 +79,42 @@ public sealed partial class CleanupView
         }
 
         return true;
+    }
+
+    private const int NoticeColumn = 2;
+
+    // The lines of the notice below its title, wrapped to the width, with a blank one before each paragraph.
+    private List<string> NoticeLines()
+    {
+        var lines = new List<string> { string.Empty };
+        foreach (string paragraph in CleanupTexts.Notice)
+        {
+            lines.Add(string.Empty);
+            lines.AddRange(TextWidth.Wrap(paragraph, Math.Max(1, Viewport.Width - (2 * NoticeColumn))));
+        }
+
+        // The title is on the first of them.
+        lines.RemoveAt(0);
+        return lines;
+    }
+
+    private void DrawNotice(NoticeState notice, int width, int height, Attribute normal)
+    {
+        for (int y = 0; y < height; y++)
+        {
+            DrawBlankRow(y, width, normal);
+        }
+
+        Move(NoticeColumn, FirstRow);
+        SetAttribute(new Attribute(normal.Foreground, normal.Background, TextStyle.Bold));
+        AddStr(TextWidth.Truncate(CleanupTexts.RunsElevated(notice.Kind), Math.Max(1, width - NoticeColumn)));
+        SetAttribute(normal);
+        List<string> lines = NoticeLines();
+        for (int i = 1; i < lines.Count && FirstRow + i < height - 1; i++)
+        {
+            Move(NoticeColumn, FirstRow + i);
+            AddStr(lines[i]);
+        }
     }
 
     // The header: the left text, which is drawn in the warning colour when the check is stale, and the right text, which keeps the free space only

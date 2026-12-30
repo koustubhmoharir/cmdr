@@ -12,16 +12,19 @@ internal static class CleanupGuard
 {
     /// <param name="locations">The places of these settings and this environment, when the caller has worked them out already.</param>
     /// <param name="measure">The complete measurement, or null if the walk stopped early.</param>
+    /// <param name="facts">The physical path and the owner, as far as the check got.</param>
     public static CleanupRefusal? Check(
         CleanupCandidate candidate,
         CleanupSettings settings,
         CleanupEnvironment environment,
         IGitAnswers git,
         out TreeUsageReport? measure,
+        out ItemFacts facts,
         CancellationToken cancellation = default,
         CleanupLocations? locations = null)
     {
         measure = null;
+        facts = default;
         ICleanupPlatform platform = environment.Platform;
         string path = candidate.Path;
         // A managed disk can be measurable even when its owner cannot be read. Never request delete access.
@@ -34,7 +37,8 @@ internal static class CleanupGuard
 
         locations ??= CleanupLocations.For(settings, environment);
 
-        // Rule 1: strictly inside an allowed folder by its physical path, of the current user, on the device of its folder.
+        // Rule 1: strictly inside an allowed folder by its physical path, of the current user (any user, when elevated and agreed), on the
+        // device of its folder.
         string? parent = Path.GetDirectoryName(path);
         if (parent is null || !Directory.Exists(parent))
         {
@@ -65,10 +69,13 @@ internal static class CleanupGuard
 
         try
         {
-            if (!platform.BelongsToCurrentUser(path))
+            bool own = platform.BelongsToCurrentUser(path);
+            if (!own && !(platform.RunsElevated && environment.AllowElevated && platform.MayBeTakenFromAnyUser(path)))
             {
                 return Refuse(RefusalKind.Protected, "belongs to another user");
             }
+
+            facts = new ItemFacts(physicalItem, !own);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

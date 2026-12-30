@@ -1,3 +1,4 @@
+using Cleanup.Tui;
 using Shared.Tui;
 using Terminal.Gui.Input;
 
@@ -84,5 +85,30 @@ public sealed partial class CleanupTabTests
             Restart(c);
             foreach (bool tick in Ends(c)) yield return tick;
         }
+    }
+
+    [Fact]
+    public void A_running_deletion_is_stopped_for_a_restart_only_by_its_own_button() => Test(RestartDeletionSteps);
+
+    private static IEnumerable<bool> RestartDeletionSteps(Context c)
+    {
+        Folder(c, "go-build1");
+        foreach (bool tick in Checked(c)) yield return tick;
+        CleanupSession session = c.Cleanup;
+        session.Ask = (_, _, _, _, chosen) => chosen(0);
+        var asked = new List<string[]>();
+        session.AskNow = (_, _, choices) =>
+        {
+            asked.Add(choices);
+            return 1;
+        };
+
+        // The result of the deletion does not come back while the question is put, as nothing else runs on this thread.
+        session.Dispatch = _ => { };
+        session.Tab.HandleKey(Key.Delete);
+        Assert.True(session.IsDeleting);
+        Assert.False(session.AskToClose("Restart"));
+
+        Assert.Equal(["_Stop and restart", "_Cancel"], Assert.Single(asked));
     }
 }

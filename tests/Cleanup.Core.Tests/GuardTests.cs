@@ -24,7 +24,7 @@ public class GuardTests
         string? currentFolder = null)
     {
         var candidate = new CleanupCandidate(CleanupCategories.Find(category)!, path, idle ?? TimeSpan.FromDays(7));
-        return CleanupGuard.Check(candidate, settings ?? CleanupSettings.Default, world.Env(currentFolder: currentFolder), new GitState(world.Root), out measure);
+        return CleanupGuard.Check(candidate, settings ?? CleanupSettings.Default, world.Env(currentFolder: currentFolder), new GitState(world.Root), out measure, out _);
     }
 
     private static CleanupRefusal? Judge(CleanupWorld world, string path, string category = "dotnetBundles") =>

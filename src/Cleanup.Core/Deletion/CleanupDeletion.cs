@@ -19,7 +19,8 @@ public sealed record CleanupDeletionResult(
 /// <summary>
 /// Deletes the items that the user ticked, from one check. It deletes only items that the scan result lists, and treats an item that is already
 /// gone as deleted. The deletion is permanent and runs as a <see cref="FileJob"/> with <see cref="FileJobKind.Delete"/>, on a thread of its own.
-/// Links are never followed: the job removes a link as a link.
+/// Links are never followed: the job removes a link as a link. On Linux the job goes by folder handles from the physical path that the check
+/// resolved (<see cref="FileJobRequest.ByFolderHandles"/>), so that a folder swapped for a link since then does not lead it elsewhere.
 /// </summary>
 public static class CleanupDeletion
 {
@@ -65,13 +66,25 @@ public static class CleanupDeletion
         IReadOnlySet<string>? approvedUnsafe = null)
     {
         var listed = new HashSet<string>(PathComparison.Comparer);
+        var physical = new Dictionary<string, string>(PathComparison.Comparer);
         foreach (CategoryResult category in scan.Categories)
         {
             foreach (ScanItem item in category.Items)
             {
                 listed.Add(item.Path);
             }
+
+            foreach (ScanItem item in category.Items.Concat(category.Refused.Select(refused => refused.OverrideItem).OfType<ScanItem>()))
+            {
+                if (item.PhysicalPath is { } resolved)
+                {
+                    physical[item.Path] = resolved;
+                }
+            }
         }
+
+        // What the job is given for an item. Only Linux goes by handles, and so needs the path without links.
+        string SourceOf(ScanItem item) => OperatingSystem.IsLinux() && physical.TryGetValue(item.Path, out string? path) ? path : item.Path;
 
         var overrides = scan.Categories.SelectMany(category => category.Refused)
             .Where(refused => refused.OverrideItem is not null)
@@ -102,13 +115,13 @@ public static class CleanupDeletion
         var toDelete = new List<ScanItem>();
         foreach (ScanItem item in sources)
         {
-            if (Exists(item.Path))
+            if (Gone(SourceOf(item)))
             {
-                toDelete.Add(item);
+                deleted.Add(item);
             }
             else
             {
-                deleted.Add(item);
+                toDelete.Add(item);
             }
         }
 
@@ -116,14 +129,17 @@ public static class CleanupDeletion
         var errors = new Dictionary<string, string>(PathComparison.Comparer);
         if (toDelete.Count > 0)
         {
-            var request = new FileJobRequest(FileJobKind.Delete, toDelete.Select(item => item.Path).ToList(), Destination: null);
+            var request = new FileJobRequest(FileJobKind.Delete, toDelete.Select(SourceOf).ToList(), Destination: null)
+            {
+                ByFolderHandles = OperatingSystem.IsLinux(),
+            };
             try
             {
                 FileJobResult result = FileJob.Run(request, NoQuestions.Instance, progress, cancellation);
                 cancelled = result.Cancelled;
 
                 // An error is about an entry in the item, so it is given to the item that holds the entry. The first one is the reason shown.
-                var paths = toDelete.Select(item => item.Path).ToHashSet(PathComparison.Comparer);
+                var paths = toDelete.Select(SourceOf).ToHashSet(PathComparison.Comparer);
                 foreach (FileJobError error in result.Errors)
                 {
                     for (string? path = error.Path; path is not null; path = Path.GetDirectoryName(path))
@@ -145,13 +161,15 @@ public static class CleanupDeletion
         // What the job did is read from the disk, here on the thread of the run.
         foreach (ScanItem item in toDelete)
         {
-            if (!Exists(item.Path))
+            string source = SourceOf(item);
+            bool failed = errors.TryGetValue(source, out string? message);
+            if (failed ? Gone(source) : !Exists(source))
             {
                 deleted.Add(item);
             }
-            else if (errors.TryGetValue(item.Path, out string? message))
+            else if (failed)
             {
-                left.Add(new LeftItem(item, message));
+                left.Add(new LeftItem(item, message!));
             }
             else
             {
@@ -164,6 +182,33 @@ public static class CleanupDeletion
             deleted.Sum(item => item.Size),
             left,
             cancelled);
+    }
+
+    /// <summary>
+    /// Whether nothing is at the path any more. On Linux, where the path has no link on the way, an item that only seems gone behind a folder
+    /// that was swapped for a link is not: the job then says what is wrong.
+    /// </summary>
+    private static bool Gone(string source)
+    {
+        if (Exists(source))
+        {
+            return false;
+        }
+
+        if (!OperatingSystem.IsLinux())
+        {
+            return true;
+        }
+
+        try
+        {
+            string parent = Path.GetDirectoryName(source)!;
+            return PathComparison.Comparer.Equals(PhysicalPath.ResolveExisting(parent), parent);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Whether something is at the path: a file, a folder or a link, which is not followed.</summary>

@@ -47,7 +47,7 @@ smgr opens on the tab that is shown (on Services for a log), and for the cleanup
 **On Linux** `/usr/bin/sudo` runs smgr in the same terminal, and smgr's exit code is that of the elevated one. The restart command asks for the
 password first, and smgr stays as it is when that is cancelled. The settings, the configs and `~` of the elevated smgr are those of the user who
 ran sudo, whatever sudo makes of `HOME`, and new files are given to that user. The [User scope](services.md#linux) of Services is not available,
-and Clean up disk does not run.
+and Clean up disk [starts with a notice](cleanup.md#as-root-or-administrator), as it does on Windows.
 
 **On Windows** UAC asks, and the elevated smgr opens in a new window, after which the first one ends. From Windows Terminal it is a new window of
 Windows Terminal, and otherwise, or when Windows Terminal cannot be started, a window of the console. When the request is refused, smgr says so,

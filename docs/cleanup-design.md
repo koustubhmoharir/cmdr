@@ -31,6 +31,15 @@ Linux and Windows share `src/Cleanup.Core` and `src/Cleanup.Tui`. On 2026-12-19 
 - **Several configs.** smgr lists cleanup configs in its settings and the tab switches between them with Ctrl+O. One config is loaded at a time:
   switching replaces the tab's check, list and ticks, after the same questions as quitting. The command line has no option for this.
 
+## Decisions (2026-12-31)
+
+- **It runs elevated after a notice.** As root or administrator the tab first says what is at risk and checks nothing until the user
+  continues; then it works in full, on the items of any user. Deleting with these checks and questions is safer than deleting with
+  sudo commands, which is what a refusal leads to. The answer holds until smgr closes and is not stored. The scan refuses an elevated
+  run by itself unless its caller says that the user agreed (`CleanupEnvironment.AllowElevated`).
+- **Under sudo it stands for the user who ran it** (`SUDO_UID`): for the owner of an item and for `/tmp/claude-<uid>`.
+- **The deletion on Linux goes by folder handles**, elevated or not (see [Deletion](#deletion)).
+
 ## Configuration
 
 `cleanup.json`, with `schemas/cleanup-config.schema.json`. Comments and trailing commas are allowed, an unknown member is an
@@ -79,7 +88,8 @@ error, and a newer `version` is refused, as in cmdr and logvu.
 
 One function decides whether an item may go, and the scan calls it for each item. It refuses an item when:
 
-1. it is not strictly below an allowed location, by its physical path, or a link, a mount point or another user's;
+1. it is not strictly below an allowed location, by its physical path, or a link, a mount point or another user's (when elevated and agreed, the
+   owner does not matter; on Windows a reparse point or an offline entry is still refused);
 2. it is, or contains, the home folder, an allowed location, a folder of a category, the config or the current folder;
 3. it is excluded, or something excluded is inside it;
 4. it is in a git repository that does not ignore it, or that tracks something in it;
@@ -93,14 +103,32 @@ The scan completes the other checks even after either warning. Only a fully meas
 can be selected for an override. The additional confirmation lists counts and sizes by reason and defaults to Cancel.
 The deletion uses the approved items from that scan without repeating the walk.
 
-Processes of other users in the same container can never be read, so the result counts them for the tab to show. A `.git` that a program leaves in
+Processes of other users in the same container can never be read, so the result counts them for the tab to show. As root every process should
+be readable, so one that is not makes the usage unknown, whoever owns it. A `.git` that a program leaves in
 a shared folder such as `/tmp` makes rule 4 refuse everything in it, with the path of that `.git` as the reason. Links are never followed. Processes of the host or of other containers cannot be seen, so the idle time is the only guard
-against them. Nothing is scanned or deleted as root.
+against them.
+
+git is run from the `PATH`, never from the current folder, with its optional locks, its file system monitor, its hooks, every
+transport and its traces switched off, so that no config, of a repository or of the user, makes it run a program or write a file. git
+itself refuses a repository of a user other than the current one and, under sudo, the one who ran it.
 
 **Size** is the disk space that deleting the item gives back: allocated blocks, with a file that has more hard links than
 the item holds counted as nothing.
 
+## Deletion
+
 The deletion takes only what the check listed and the user ticked, and never follows a link.
+
+On Linux it does not go by path, as another program that can write to a folder on the way (in `/tmp`, or in a user's own folder) could
+replace a folder by a link between the look and the removal, and lead the deletion elsewhere. Each item is reached from `/`, one name at a
+time along the physical path that the check resolved, opening each folder from its parent's handle without following a link; a name on the way
+that has become a link is an error. Folders are listed through their handles, and entries are removed from their parent's handle. A folder on
+another device than the item's parent is not entered. A folder that is mounted a second time on the same device (a bind mount) is not told apart
+by this. It is an option of a delete job (`FileJobRequest.ByFolderHandles`); termex's deletions go by path. At most 32 folders of an item are held
+open; one further up is opened again as `..` of its child, and checked to be the same folder.
+
+Windows has no such protection: the deletion goes by path, and a folder that is swapped for a junction while it runs can lead it elsewhere,
+with the rights that smgr has.
 
 ## A config in a repository
 

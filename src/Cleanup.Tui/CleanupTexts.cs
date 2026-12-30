@@ -1,5 +1,6 @@
 using System.Globalization;
 using Shared.Tui;
+using Cleanup.Core;
 using Cleanup.Core.Scan;
 using Cleanup.Core.Safety;
 using Shared.Tui.Files;
@@ -158,9 +159,50 @@ public static class CleanupTexts
         return (TextWidth.Clean(first), TextWidth.Clean(second ?? string.Empty));
     }
 
-    public static string UnsafeQuestion(IReadOnlyList<RefusedItem> items)
+    /// <summary>The title of the notice of an elevated smgr, and the line that its questions have.</summary>
+    public static string RunsElevated(PlatformKind kind) => "Smgr runs as " + Rights(kind);
+
+    /// <summary>The button of the notice that starts the check.</summary>
+    public static string ContinueButton(PlatformKind kind) => "_Continue as " + Rights(kind);
+
+    /// <summary>The paragraphs of the notice, which the tab shows before an elevated smgr checks anything.</summary>
+    public static IReadOnlyList<string> Notice =>
+    [
+        "Here it can also delete files of the system and of other users, which your own account could not. A mistake in a config then does more harm.",
+        "What is checked before a deletion stays the same, and nothing is deleted without a question.",
+        "To clean up as yourself, quit and run: smgr cleanup",
+    ];
+
+    private static string Rights(PlatformKind kind) => kind == PlatformKind.Windows ? "administrator" : "root";
+
+    // The lines of a question of an elevated smgr, and none otherwise.
+    private static IEnumerable<string> ElevationLines(PlatformKind? elevated, int ofOtherUsers)
+    {
+        if (elevated is not { } kind)
+        {
+            yield break;
+        }
+
+        yield return RunsElevated(kind) + ".";
+        if (ofOtherUsers > 0)
+        {
+            yield return $"{Count(ofOtherUsers)} of them {(ofOtherUsers == 1 ? "belongs to another user" : "belong to other users")}.";
+        }
+    }
+
+    /// <summary>The question about the ticked items that failed a check which can be overridden.</summary>
+    /// <param name="items">Those items.</param>
+    /// <param name="elevated">The system, when smgr runs with the rights of an administrator, else null.</param>
+    public static string UnsafeQuestion(IReadOnlyList<RefusedItem> items, PlatformKind? elevated = null)
     {
         var lines = new List<string> { $"Selected despite warnings — {Items(items.Count)}", "" };
+        var rights = ElevationLines(elevated, items.Count(item => item.OverrideItem?.OfOtherUser == true)).ToList();
+        if (rights.Count > 0)
+        {
+            lines.AddRange(rights);
+            lines.Add("");
+        }
+
         foreach (var group in items.GroupBy(item => item.Refusal.Kind))
         {
             string reason = group.Key == RefusalKind.InUse ? "In use or usage unknown" : "Recent or future timestamp";
@@ -173,15 +215,16 @@ public static class CleanupTexts
     }
 
     /// <summary>
-    /// The delete question: <c>Delete N items permanently? This frees X.</c>, and the lines that apply. The lines say how many of the items cannot be
-    /// rebuilt and in which categories, and, when the check is stale, how old it is.
+    /// The delete question: <c>Delete N items permanently? This frees X.</c>, and the lines that apply. The lines say that smgr runs elevated and how
+    /// many of the items belong to other users, how many cannot be rebuilt and in which categories, and, when the check is stale, how old it is.
     /// </summary>
     /// <param name="plan">The items to delete.</param>
     /// <param name="staleAge">The age of the check when it is stale, or null when it is not.</param>
-    public static CleanupQuestionText DeleteQuestion(CleanupDeletePlan plan, TimeSpan? staleAge)
+    /// <param name="elevated">The system, when smgr runs with the rights of an administrator, else null.</param>
+    public static CleanupQuestionText DeleteQuestion(CleanupDeletePlan plan, TimeSpan? staleAge, PlatformKind? elevated = null)
     {
         ArgumentNullException.ThrowIfNull(plan);
-        var lines = new List<string>();
+        var lines = ElevationLines(elevated, plan.Items.Count(item => item.OfOtherUser)).ToList();
         if (plan.CannotBeRebuilt > 0)
         {
             lines.Add($"{Count(plan.CannotBeRebuilt)} of them cannot be rebuilt: {string.Join(", ", plan.CannotBeRebuiltTitles)}.");

@@ -8,7 +8,14 @@ namespace Cleanup.Core.Scan;
 /// <param name="Size">The bytes that deleting the item gives back.</param>
 /// <param name="Entries">The entries in the item, the item itself included.</param>
 /// <param name="LastUsedUtc">The newest time that the category measures the item by, or null when there is none.</param>
-public sealed record ScanItem(string Path, string CategoryId, long Size, long Entries, DateTime? LastUsedUtc);
+public sealed record ScanItem(string Path, string CategoryId, long Size, long Entries, DateTime? LastUsedUtc)
+{
+    /// <summary>The path with no link on the way to the item, as the check resolved it. The deletion on Linux goes by it.</summary>
+    public string? PhysicalPath { get; init; }
+
+    /// <summary>Whether the item itself belongs to another user than the one the cleanup runs for. Only an elevated check lists such items.</summary>
+    public bool OfOtherUser { get; init; }
+}
 
 /// <summary>An item that was found but refused by the guard, with the refusal. Size requires a complete walk. Only an explicit OverrideItem can be approved for deletion.</summary>
 public sealed record RefusedItem(string Path, long? Size, CleanupRefusal Refusal, ScanItem? OverrideItem = null, DateTime? LastUsedUtc = null);

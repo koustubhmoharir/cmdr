@@ -11,13 +11,22 @@ internal sealed class LinuxCleanupPlatform : ICleanupPlatform
 {
     private readonly string _procRoot;
     private readonly Lazy<ProcessPaths> _processes;
+    private readonly string? _givenUser;
+    private readonly uint? _sudoUser;
 
-    public LinuxCleanupPlatform(string homeFolder, string tempFolder, string procRoot)
+    /// <param name="homeFolder">The home folder of the user.</param>
+    /// <param name="tempFolder">The temporary folder.</param>
+    /// <param name="procRoot">The proc file system.</param>
+    /// <param name="effectiveUser">The user id the process acts with, in decimal; this process's when null. Tests give another.</param>
+    /// <param name="sudoUser">The user who ran sudo, which counts only when the process acts as root.</param>
+    public LinuxCleanupPlatform(string homeFolder, string tempFolder, string procRoot, string? effectiveUser = null, uint? sudoUser = null)
     {
+        _givenUser = effectiveUser;
+        _sudoUser = sudoUser;
         HomeFolder = homeFolder;
         TempFolder = tempFolder;
         _procRoot = procRoot;
-        _processes = new Lazy<ProcessPaths>(() => new ProcessPaths(procRoot), LazyThreadSafetyMode.ExecutionAndPublication);
+        _processes = new Lazy<ProcessPaths>(() => new ProcessPaths(procRoot, everyProcessCounts: RunsElevated), LazyThreadSafetyMode.ExecutionAndPublication);
     }
 
     public PlatformKind Kind => PlatformKind.Linux;
@@ -28,11 +37,14 @@ internal sealed class LinuxCleanupPlatform : ICleanupPlatform
 
     public string TempFolder { get; }
 
-    public string UserToken => TreeUsage.CurrentOwner;
+    private string EffectiveUser => _givenUser ?? TreeUsage.CurrentOwner;
 
-    public bool RunsElevated => TreeUsage.CurrentOwner == "0";
+    // Under sudo the user who ran it: that is whose folders in the temporary folder, and whose files, the cleanup is about.
+    public string UserToken => RunsElevated && _sudoUser is { } user ? user.ToString(CultureInfo.InvariantCulture) : EffectiveUser;
 
-    public bool BelongsToCurrentUser(string path) => TreeUsage.OwnerOf(path) == TreeUsage.CurrentOwner;
+    public bool RunsElevated => EffectiveUser == "0";
+
+    public bool BelongsToCurrentUser(string path) => TreeUsage.OwnerOf(path) == UserToken;
 
     public InUseAnswer InUse(string path) => _processes.Value.Check(path);
 

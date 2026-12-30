@@ -8,9 +8,10 @@ namespace Cleanup.Core;
 /// The paths that running processes use: their current folders, programs, open files and mapped files, read from a proc root (<c>/proc</c>
 /// in use, a fake one in tests). The table is read once, when it is first asked; a process of the current
 /// user that cannot be read makes every answer that finds nothing <see cref="InUseAnswer.Unknown"/> rather than <see cref="InUseAnswer.No"/>.
-/// Processes of other users, such as root's, can never be read, so they are only counted, for the screen to say so.
+/// Processes of other users, such as root's, can never be read, so they are only counted, for the screen to say so. As root every process
+/// can be expected to be read, so one that cannot makes the answers unknown, whoever owns it.
 /// </summary>
-internal sealed class ProcessPaths(string procRoot, Func<string, string?>? ownerOf = null)
+internal sealed class ProcessPaths(string procRoot, Func<string, string?>? ownerOf = null, bool everyProcessCounts = false)
 {
     private const string DeletedSuffix = " (deleted)";
     private const int MaxLinkLength = 4096;
@@ -44,7 +45,7 @@ internal sealed class ProcessPaths(string procRoot, Func<string, string?>? owner
         }
     }
 
-    /// <summary>The number of processes of the current user whose paths could not be read.</summary>
+    /// <summary>The number of processes that make an answer unknown: those of the current user, and as root any, that could not be read.</summary>
     public int UnreadableCount
     {
         get
@@ -80,7 +81,7 @@ internal sealed class ProcessPaths(string procRoot, Func<string, string?>? owner
 
                 if (!ReadProcess(process, paths))
                 {
-                    if (IsOfAnotherUser(process))
+                    if (!everyProcessCounts && IsOfAnotherUser(process))
                     {
                         _otherUsers++;
                     }

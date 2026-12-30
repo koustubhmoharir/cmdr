@@ -1,6 +1,7 @@
 using System.Text;
 using Cfgedit.Core;
 using Cfgedit.Tui;
+using Cleanup.Core;
 using Cleanup.Core.Categories;
 using Cleanup.Core.Config;
 using Cleanup.Core.Deletion;
@@ -50,6 +51,9 @@ public sealed class CleanupSession : IEditorSession, IEditorRunningWork
     private readonly CleanupView _tab;
     private readonly View _view;
     private readonly TabConfigEditor _editor;
+    private readonly ElevationConsent _consent;
+    // The system, when the last check found the process elevated, for the lines of the questions.
+    private PlatformKind? _elevated;
     private CleanupSettings _settings;
     private bool _exists;
     private CleanupState _state = new ReadyState();
@@ -73,6 +77,7 @@ public sealed class CleanupSession : IEditorSession, IEditorRunningWork
     /// <param name="show">Shows the path of a row, on Enter or a double-click.</param>
     /// <param name="environmentFor">The environment of a check, given the file's path or null without a file.</param>
     /// <param name="utcNow">The clock, in UTC: the age of the check and the stale warning are measured against it.</param>
+    /// <param name="consent">Whether the user agreed to an elevated cleanup, shared by the tabs of one host; a new one when null.</param>
     internal CleanupSession(
         IEditorHost host,
         string path,
@@ -80,8 +85,10 @@ public sealed class CleanupSession : IEditorSession, IEditorRunningWork
         bool exists,
         Action<string> show,
         Func<string?, CleanupEnvironment> environmentFor,
-        Func<DateTime>? utcNow = null)
+        Func<DateTime>? utcNow = null,
+        ElevationConsent? consent = null)
     {
+        _consent = consent ?? new ElevationConsent();
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _path = path ?? throw new ArgumentNullException(nameof(path));
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
@@ -107,6 +114,11 @@ public sealed class CleanupSession : IEditorSession, IEditorRunningWork
         // The host shows the configs, as it does when the editor asks it to browse.
         _tab.ConfigsRequested += () => _host.Browse();
         _tab.StopRequested += Stop;
+        _tab.ContinueRequested += () =>
+        {
+            _consent.Given = true;
+            StartCheck();
+        };
 
         _view = new View { Width = Dim.Fill(), Height = Dim.Fill(), CanFocus = true };
         _view.Add(_tab);
@@ -216,7 +228,13 @@ public sealed class CleanupSession : IEditorSession, IEditorRunningWork
             return true;
         }
 
-        string stop = title switch { "Quit" => "_Stop and quit", "Switch" => "_Stop and switch", _ => "_Stop and close" };
+        string stop = title switch
+        {
+            "Quit" => "_Stop and quit",
+            "Switch" => "_Stop and switch",
+            "Restart" => "_Stop and restart",
+            _ => "_Stop and close",
+        };
         int? choice = AskNow("Clean up disk", "Deleting is still running.", [stop, "_Cancel"]);
         return choice == 0;
     }
@@ -308,6 +326,29 @@ public sealed class CleanupSession : IEditorSession, IEditorRunningWork
             return;
         }
 
+        string? configPath = _exists ? _path : null;
+        CleanupEnvironment environment;
+        try
+        {
+            environment = _environmentFor(configPath);
+            _elevated = environment.Platform.RunsElevated ? environment.Platform.Kind : null;
+        }
+        catch (Exception ex)
+        {
+            FailCheck(ex.GetBaseException().Message);
+            return;
+        }
+
+        // Nothing of the system is looked at before the user agreed.
+        if (_elevated is { } kind && !_consent.Given)
+        {
+            _result = null;
+            _model.SetResult(new CleanupScanResult(null, []));
+            SetState(new NoticeState(kind));
+            return;
+        }
+
+        environment = environment with { AllowElevated = _consent.Given };
         var cancel = new CancellationTokenSource();
         _checkCancel = cancel;
         _finished = 0;
@@ -315,7 +356,6 @@ public sealed class CleanupSession : IEditorSession, IEditorRunningWork
         _model.BeginCheck();
         SetState(new CheckingState(0, 0));
         CleanupSettings settings = _settings;
-        string? configPath = _exists ? _path : null;
         StopPoll();
         _pollTimer = _host.App.AddTimeout(PollInterval, () =>
         {
@@ -323,7 +363,7 @@ public sealed class CleanupSession : IEditorSession, IEditorRunningWork
             _tab.SetNeedsDraw();
             return true;
         });
-        _ = Task.Run(() => RunCheck(id, settings, configPath, cancel.Token));
+        _ = Task.Run(() => RunCheck(id, settings, environment, cancel.Token));
     }
 
     // Reads the configuration. A file that does not load shows its message in the tab, empties the list and keeps the last configuration that loaded,
@@ -360,13 +400,12 @@ public sealed class CleanupSession : IEditorSession, IEditorRunningWork
     }
 
     // The check, on a thread of its own. Its results are posted to the UI thread, in order, under its id.
-    private void RunCheck(int id, CleanupSettings settings, string? configPath, CancellationToken cancellation)
+    private void RunCheck(int id, CleanupSettings settings, CleanupEnvironment environment, CancellationToken cancellation)
     {
         try
         {
             IReadOnlyList<DiskSpaceInfo> startMounts = DiskSpace.Mounts();
             Post(id, () => _mounts = startMounts);
-            CleanupEnvironment environment = _environmentFor(configPath);
             var progress = new CleanupProgress();
             progress.CategoriesReady += categories => Post(id, () =>
             {
@@ -529,7 +568,7 @@ public sealed class CleanupSession : IEditorSession, IEditorRunningWork
         }
 
         _asking = true;
-        Ask(_tab, "Not safe to delete", CleanupTexts.UnsafeQuestion(plan.UnsafeItems), ["_Cancel", "C_ontinue"], choice =>
+        Ask(_tab, "Not safe to delete", CleanupTexts.UnsafeQuestion(plan.UnsafeItems, _elevated), ["_Cancel", "C_ontinue"], choice =>
         {
             _asking = false;
             if (choice == 1 && !_disposed && _state is ReadyState) ConfirmDelete(plan);
@@ -539,7 +578,7 @@ public sealed class CleanupSession : IEditorSession, IEditorRunningWork
     private void ConfirmDelete(CleanupDeletePlan plan)
     {
         TimeSpan? stale = StaleAge();
-        CleanupQuestionText question = CleanupTexts.DeleteQuestion(plan, stale);
+        CleanupQuestionText question = CleanupTexts.DeleteQuestion(plan, stale, _elevated);
         string[] choices = stale is null ? ["_Delete", "_Cancel"] : ["_Delete", "_Check again", "_Cancel"];
         _asking = true;
         Ask(_tab, "Delete", CleanupTexts.QuestionMessage(question), choices, choice =>
@@ -853,6 +892,8 @@ public sealed class CleanupSession : IEditorSession, IEditorRunningWork
             for (int i = 0; i < items.Count; i++)
             {
                 Index.TryAdd(items[i].Path, i);
+                // The job reports the path without links.
+                if (items[i].PhysicalPath is { } physical) Index.TryAdd(physical, i);
             }
         }
 

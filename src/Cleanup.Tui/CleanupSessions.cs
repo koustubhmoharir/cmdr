@@ -54,12 +54,14 @@ public static class CleanupSessions
     /// list of a platform is read once. Tests pass a temporary world.
     /// </param>
     /// <param name="utcNow">The clock of the tab, in UTC. It is the clock of the environments too.</param>
+    /// <param name="consent">Whether the user agreed to an elevated cleanup, which the tabs of one host share.</param>
     internal static CleanupSession Open(
         IEditorHost host,
         string path,
         Action<string> show,
         Func<string?, CleanupEnvironment> environmentFor,
-        Func<DateTime> utcNow)
+        Func<DateTime> utcNow,
+        ElevationConsent? consent = null)
     {
         ArgumentNullException.ThrowIfNull(path);
         string full = Path.GetFullPath(path);
@@ -77,6 +79,6 @@ public static class CleanupSessions
             }
         }
 
-        return new CleanupSession(host, full, settings, exists, show, environmentFor, utcNow);
+        return new CleanupSession(host, full, settings, exists, show, environmentFor, utcNow, consent);
     }
 }

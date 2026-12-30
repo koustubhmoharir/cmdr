@@ -332,7 +332,7 @@ where no text is typed. Arrows, Home, End, PgUp, PgDn, Enter, Esc, Tab and Del d
 | dbx, activity | a typed character goes to the filter |
 | services | `j` `k` down, up; `g` `G` first, last; `1` `2` `3` view mode; `0` `s` scope (not on Windows); `o` sort; `i` details; `c` copy name; `/` find; other letters type into an open find |
 | processes, list | typed characters open Find and go to it; Space mark |
-| cleanup | Space tick |
+| cleanup | Space tick; on the notice of an elevated smgr, continue |
 
 ## Keys to avoid
 

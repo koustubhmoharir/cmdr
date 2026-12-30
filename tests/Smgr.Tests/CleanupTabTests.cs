@@ -34,8 +34,8 @@ public sealed partial class CleanupTabTests
             throw new InvalidOperationException();
     }
 
-    // The platform of the temporary system, as root would see it.
-    private sealed class ElevatedPlatform(ICleanupPlatform inner) : ICleanupPlatform
+    // The platform of the temporary system, as root would see it. A folder named go-build9 is of another user.
+    private sealed class ElevatedPlatform(ICleanupPlatform inner, Action looked) : ICleanupPlatform
     {
         public PlatformKind Kind => inner.Kind;
         public bool IsSupported => inner.IsSupported;
@@ -44,12 +44,15 @@ public sealed partial class CleanupTabTests
         public string UserToken => inner.UserToken;
         public bool RunsElevated => true;
         public int UncheckedProcesses => inner.UncheckedProcesses;
-        public bool BelongsToCurrentUser(string path) => inner.BelongsToCurrentUser(path);
-        public InUseAnswer InUse(string path) => inner.InUse(path);
+        public bool BelongsToCurrentUser(string path) => !path.EndsWith("go-build9", StringComparison.Ordinal) && inner.BelongsToCurrentUser(path);
+        public InUseAnswer InUse(string path) { looked(); return inner.InUse(path); }
         public bool IsProcessRunning(int processId) => inner.IsProcessRunning(processId);
         public string? DeviceOf(string path) => inner.DeviceOf(path);
-        public TreeUsageReport Measure(string path, Func<string, bool>? onEntry, CancellationToken cancellation) =>
-            inner.Measure(path, onEntry, cancellation);
+        public TreeUsageReport Measure(string path, Func<string, bool>? onEntry, CancellationToken cancellation)
+        {
+            looked();
+            return inner.Measure(path, onEntry, cancellation);
+        }
     }
 
     private sealed class Context
@@ -60,6 +63,9 @@ public sealed partial class CleanupTabTests
 
         // How many checks asked for their environment.
         public int Checks;
+
+        // How often an elevated check looked at an item.
+        public int Looks;
 
         public string Settings => Path.Combine(Root, "settings");
         public string Config => Path.Combine(Settings, CleanupConfig.FileName);
@@ -100,7 +106,8 @@ public sealed partial class CleanupTabTests
                 {
                     Interlocked.Increment(ref context!.Checks);
                     ICleanupPlatform platform = new LinuxCleanupPlatform(home, temp, proc);
-                    return new CleanupEnvironment(elevated ? new ElevatedPlatform(platform) : platform, clock, null, root, path) { GitCeiling = root };
+                    if (elevated) platform = new ElevatedPlatform(platform, () => Interlocked.Increment(ref context.Looks));
+                    return new CleanupEnvironment(platform, clock, null, root, path) { GitCeiling = root };
                 },
             };
             context = new Context { App = app, Window = window, Root = root };
@@ -209,18 +216,6 @@ public sealed partial class CleanupTabTests
         yield return true;
         Assert.Same(c.Cleanup, c.Window.Active);
         Assert.Equal(named, c.Cleanup.Path);
-    }
-
-    [Fact]
-    public void As_root_the_tab_says_that_it_does_not_clean_up() => Test(ElevatedSteps, elevated: true);
-
-    private static IEnumerable<bool> ElevatedSteps(Context c)
-    {
-        Folder(c, "go-build1");
-        c.Window.OpenCleanup();
-        foreach (bool tick in UiScenario.Until(() => c.Cleanup.State is MessageState, "the refusal")) yield return tick;
-        Assert.True(c.Shows("Cleanup does not run as root or as an administrator."));
-        Assert.Equal(0, c.Cleanup.Model.ItemCount);
     }
 
     [Fact]

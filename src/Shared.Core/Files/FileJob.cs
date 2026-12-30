@@ -57,6 +57,11 @@ public static class FileJob
             throw new ArgumentException("Only an extract has layout options.", nameof(request));
         }
 
+        if (request.ByFolderHandles && request.Kind != FileJobKind.Delete)
+        {
+            throw new ArgumentException("Only a delete goes by folder handles.", nameof(request));
+        }
+
         if (request.Kind is FileJobKind.Delete or FileJobKind.Trash)
         {
             if (request.Destination is not null)

@@ -37,6 +37,9 @@ public sealed partial class SmgrWindow : IEditorHostFilePath
     /// <summary>Writes a raw sequence to the terminal, for a copy. Replaced by tests.</summary>
     internal Action<string> WriteRaw { get; set; }
 
+    // Whether the user agreed to clean up elevated, which holds until smgr closes, whatever config is loaded.
+    private readonly ElevationConsent _elevationConsent = new();
+
     internal void OpenCleanup() => Open(FixedTab.Cleanup);
 
     // The cleanup tab as smgr starts: with the file named on the command line, else the one loaded last, else the default. Null when there is none.
@@ -64,7 +67,7 @@ public sealed partial class SmgrWindow : IEditorHostFilePath
     {
         CleanupSession? session = null;
         session = CleanupSessions.Open(this, config, path => ShowInTermex(path, session!.View, message => session!.ShowMessage(message, error: true)),
-            CleanupEnvironmentFor, CleanupClock);
+            CleanupEnvironmentFor, CleanupClock, _elevationConsent);
         // The palette of the tab also has the commands of the window.
         var show = session.Tab.ShowPalette;
         session.Tab.ShowPalette = commands => show([.. commands, .. RestartCommands()]);

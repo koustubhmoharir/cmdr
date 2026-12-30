@@ -1,11 +1,29 @@
 # Clean up disk
 
 A tab of [smgr](smgr.md) that shows what can be deleted to free disk space, and how much each part would free, and deletes what you
-tick. It works on Linux and Windows as a non-elevated user. The design is in
+tick. It works on Linux and Windows, as your own user or, after a [notice](#as-root-or-administrator), as root or administrator. The design is in
 [cleanup-design.md](cleanup-design.md).
 
 It is the third tab of smgr. Run `smgr cleanup`, or `smgr cleanup <config.json>` to use a [config](#config) of your own, or choose the
 tab from smgr's Alt+T menu. Showing it only checks; nothing is deleted until you press Del and answer the question.
+
+## As root or administrator
+
+An elevated smgr (see [smgr.md](smgr.md#running-as-administrator)) first shows what is at risk, in place of the list, and checks nothing
+until you press **Continue as root** (**Continue as administrator** on Windows) with Enter, Space or a click. Until then F4, Ctrl+O and
+Ctrl+P work, and the other keys of the list do nothing. You are asked once: the answer holds until smgr closes, whatever config you load or save.
+
+After that it works as for your own user, with these differences:
+
+- Files of other users, and of the system, may be deleted too, when they pass the other checks.
+- The questions before a deletion say that smgr runs as root or administrator, and how many of the items belong to other users.
+- Under sudo, you are still the one the check is for: `~`, the config, and the folders of Claude in `/tmp` are yours, and an item is another
+  user's when it is not yours.
+- As root, a process that cannot be looked into makes the use of every item unknown, whoever owns the process. This can be so in a
+  container. Such items are under **Not safe to delete**, where you can tick them.
+- git refuses a repository that belongs to a user other than you and root, so nothing in such a repository is safe to delete.
+
+To clean up as yourself, quit and run `smgr cleanup`.
 
 ## Use
 
@@ -44,6 +62,7 @@ the hints show the full path and warning for an item, or explain what deleting a
 **Deleting is permanent.** Nothing goes to the Trash, as that would free no space. The items are not checked again when you
 press Del, so look at the time of the check. When it is more than an hour old, the question says so and offers to check again.
 A file that is open in another program, such as termex, is not known to the cleanup. Links are deleted as links; what they point to is not touched.
+On Linux a folder that was swapped for a link after the check is not followed either: that item stays, with the reason.
 
 **Enter** runs the termex beside smgr, or else the one on the `PATH`, on the folder: the folder itself, or the one that holds a file. Quit termex to
 come back; the list is as you left it, without a new check.
@@ -104,7 +123,7 @@ and applications that use the selected folders and refresh with F5 before deleti
 
 `testOutput` and `dotnetBuildOutput` look only in the folders that the config names.
 
-In every category, an item is classified as safe only when it is yours, in an allowed folder, not excluded, not used by a process, and
+In every category, an item is classified as safe only when it is yours (when [elevated](#as-root-or-administrator), anyone's), in an allowed folder, not excluded, not used by a process, and
 unused for the time above. In a git repository it must also be ignored by git, with no tracked file in it. A process of the host
 or of another container cannot be seen. A file that has another hard link elsewhere counts as freeing nothing.
 
