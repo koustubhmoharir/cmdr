@@ -198,12 +198,16 @@ public sealed partial class EditingWindowTests
             24,
             (app, w) =>
             {
-                using var dialog = new DialogWatch(app, "the file dialog", view => view is OpenDialog, view =>
+                using var dialog = new DialogWatch(app, "the file dialog", view => view is Dialog<string?> { Title: "Open file" }, view =>
                 {
-                    var open = (OpenDialog)view;
-                    dialogFolder = open.Path;
-                    open.Path = schema;
-                    open.NewKeyDownEvent(Key.Enter);
+                    view.NewKeyDownEvent(Key.L.WithCtrl);
+                    dialogFolder = Assert.IsAssignableFrom<TextField>(view.MostFocused).Text;
+                    foreach (char ch in schema)
+                    {
+                        view.NewKeyDownEvent(new Key(ch));
+                    }
+
+                    view.NewKeyDownEvent(Key.Enter);
                 }, null);
                 using var question = new DialogWatch(app, "the reference question", IsDialogTitled("Schema reference"), null, "No");
                 using var picker = new DialogWatch(app, "the picker", IsPicker, view =>

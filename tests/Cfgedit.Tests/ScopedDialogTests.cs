@@ -564,11 +564,15 @@ public sealed class ScopedDialogTests : IDisposable
             rig.App.Keyboard.RaiseKeyDownEvent(Key.Enter);
 
             // The file dialog opens in the tab once the picker closes, in the document's folder.
-            foreach (bool tick in Until(() => rig.Scope.TopDialog is OpenDialog, "the file dialog opened")) yield return tick;
-            OpenDialog files = (OpenDialog)rig.Scope.TopDialog!;
+            foreach (bool tick in Until(() => rig.Scope.TopDialog is Dialog<string?> { Title: "Open file" }, "the file dialog opened")) yield return tick;
             Assert.Same(rig.Outer, rig.App.TopRunnableView);
-            files.Path = Path.Combine(Path.GetDirectoryName(rig.FilePath)!, SchemaName);
-            files.NewKeyDownEvent(Key.Enter);
+            rig.App.Keyboard.RaiseKeyDownEvent(Key.L.WithCtrl);
+            foreach (char ch in Path.Combine(Path.GetDirectoryName(rig.FilePath)!, SchemaName))
+            {
+                rig.App.Keyboard.RaiseKeyDownEvent(new Key(ch));
+            }
+
+            rig.App.Keyboard.RaiseKeyDownEvent(Key.Enter);
 
             // The chosen file is the reference, which a JSON document offers to write.
             foreach (bool tick in Until(() => rig.Scope.TopDialog is Dialog { Title: "Schema reference" }, "the reference question opened")) yield return tick;
@@ -590,7 +594,7 @@ public sealed class ScopedDialogTests : IDisposable
             SchemaPickDialog picker = Assert.IsType<SchemaPickDialog>(rig.Scope.TopDialog);
             picker.List.SelectedItem = picker.VisibleTexts.ToList().FindIndex(text => text.Contains("Choose file", StringComparison.Ordinal));
             rig.App.Keyboard.RaiseKeyDownEvent(Key.Enter);
-            foreach (bool tick in Until(() => rig.Scope.TopDialog is OpenDialog, "the file dialog opened")) yield return tick;
+            foreach (bool tick in Until(() => rig.Scope.TopDialog is Dialog<string?> { Title: "Open file" }, "the file dialog opened")) yield return tick;
 
             rig.App.Keyboard.RaiseKeyDownEvent(Key.Esc);
             foreach (bool tick in Until(() => !rig.Scope.HasOpenDialog, "the file dialog closed")) yield return tick;

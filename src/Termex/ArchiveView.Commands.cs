@@ -357,7 +357,7 @@ internal sealed partial class ArchiveView
     {
         if (_list is not { } list || list.IsSearching) return;
         System.Drawing.Rectangle anchor = list.HeaderBounds(FileListColumnMenu.Sort) ?? _status.FrameToScreen();
-        CommandPalette.ShowContext(_app, anchor, BrowserView.SortMenu(list));
+        CommandPalette.ShowContext(_app, anchor, FileListMenus.Sort(list));
     }
 
     // The menu of a column: the sort, or a format, beside the anchor, which is the column's header when it is right-clicked.
@@ -365,7 +365,7 @@ internal sealed partial class ArchiveView
     {
         IReadOnlyList<PaletteCommand> items = menu switch
         {
-            FileListColumnMenu.Sort when _list is { } list => BrowserView.SortMenu(list),
+            FileListColumnMenu.Sort when _list is { } list => FileListMenus.Sort(list),
             FileListColumnMenu.Size => BrowserView.SizeMenu(_formats, ApplyFormats),
             FileListColumnMenu.Modified => BrowserView.DateMenu(_formats, ApplyFormats, AskDate),
             FileListColumnMenu.Mode => BrowserView.ModeMenu(_formats, ApplyFormats),

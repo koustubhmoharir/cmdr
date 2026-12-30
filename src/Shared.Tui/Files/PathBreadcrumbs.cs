@@ -1,22 +1,32 @@
-using Shared.Tui;
 using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
 using Attribute = Terminal.Gui.Drawing.Attribute;
 
-namespace Termex;
+namespace Shared.Tui.Files;
 
 internal sealed record BreadcrumbPiece(int X, string Text, string? Path, bool Current);
 
-internal sealed class BrowserBreadcrumbs : View
+/// <summary>
+/// A path as its folders, one after another, each of which a click goes to. A path too long for the row drops its first folders. A click elsewhere on
+/// the row asks to type a path.
+/// </summary>
+public sealed class PathBreadcrumbs : View
 {
     private string _path = string.Empty;
     private string? _root;
     private bool _active;
-    internal event Action<string>? Navigate;
-    internal event Action? EditRequested;
+    /// <summary>Raised with the path of the folder clicked.</summary>
+    public event Action<string>? Navigate;
 
-    internal BrowserBreadcrumbs() => CanFocus = false;
+    /// <summary>Raised by a click on the row outside the folders.</summary>
+    public event Action? EditRequested;
+
+    /// <summary>Creates an empty row. It never takes the focus.</summary>
+    public PathBreadcrumbs() => CanFocus = false;
+
+    /// <summary>Whether the row is drawn on the background of its view, as in a dialog, instead of the terminal's default one.</summary>
+    public bool OnViewBackground { get; init; }
 
     /// <summary>
     /// Shows a path. With a root, the path is below it, and the root is the first crumb, named by its file name: an archive's file, whose folders are
@@ -25,7 +35,7 @@ internal sealed class BrowserBreadcrumbs : View
     /// <param name="path">The path shown.</param>
     /// <param name="active">Whether the pane is the active one.</param>
     /// <param name="root">The path of the first crumb, or null for the path's own root.</param>
-    internal void ShowPath(string path, bool active, string? root = null)
+    public void ShowPath(string path, bool active, string? root = null)
     {
         ArgumentNullException.ThrowIfNull(path);
         _path = path;
@@ -100,8 +110,9 @@ internal sealed class BrowserBreadcrumbs : View
         int width = Viewport.Width;
         if (width <= 0) return true;
         var defaults = App?.Driver?.DefaultAttribute;
-        var normal = new Attribute(_active ? PickerColors.Name(Color.None, defaults) : PickerColors.Directory, Color.None);
-        var accent = new Attribute(_active ? PickerColors.FolderName(Color.None, defaults) : PickerColors.Directory, Color.None);
+        Color background = OnViewBackground ? GetAttributeForRole(VisualRole.Normal).Background : Color.None;
+        var normal = new Attribute(_active ? PickerColors.Name(background, defaults) : PickerColors.Directory, background);
+        var accent = new Attribute(_active ? PickerColors.FolderName(background, defaults) : PickerColors.Directory, background);
         Move(0, 0);
         SetAttribute(normal);
         AddStr(new string(' ', width));

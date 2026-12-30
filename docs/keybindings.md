@@ -29,13 +29,13 @@ How to read the tables:
 | Ctrl+C | Stop (run mode) | preview with cursor: copy | Copy text | Copy | Copy | | | Copy; catalog: copy line; activity: stop session; designer: copy cells | | Stop | | | value viewer: copy all |
 | Ctrl+D | | browser find: hide folder | | | Duplicate rows | | | | | | | | file list find: hide folder |
 | Ctrl+E | | | | | | | | | | | | | |
-| Ctrl+F | Find | browser, archive: find; document, preview: find; conflict review: filter | Find | | Find | Find | Find | Find; management lists: filter | | Find | Find | | |
+| Ctrl+F | Find | browser, archive: find; document, preview: find; conflict review: filter | Find | | Find | Find | Find | Find; management lists: filter | | Find | Find | | Open file dialog: find |
 | Ctrl+G | New group (edit mode) | document, preview: go to line | Go to line | | Go to | | | activity: go to tab | | | | | |
 | Ctrl+H | | | read mode: back | | Replace (alias of Ctrl+R) | | | | | | | | |
 | Ctrl+I | | | Italic | Italic | | | | | | | | | |
 | Ctrl+J | | | Follow link; read mode: scroll down; fragment editor: apply | | | | | | | | | | |
 | Ctrl+K | | | read mode: scroll up | | | Pick schema | | query editor: toggle comment | | | | | |
-| Ctrl+L | Toggle log (run mode) | browser: go to path | read mode: forward | | | | | | | Logs | | | |
+| Ctrl+L | Toggle log (run mode) | browser: go to path | read mode: forward | | | | | | | Logs | | | Open file dialog: go to path |
 | Ctrl+M | | | | | | | | | | | | | |
 | Ctrl+N | New command (edit mode) | browser: new file or folder | | | | | | New query; connections: add | | | | | |
 | Ctrl+O | Browse files | anywhere: show or hide the temporary browser | Browse files | Browse files | Browse files | Browse files | Browse files | Connections | | | | | |
@@ -89,7 +89,7 @@ How to read the tables:
 | Alt+A | | | | | | | | | | | | | |
 | Alt+B | | | AsciiDoc: text color | Text color | | | | | | | | | |
 | Alt+C | | browser: copy; archive: copy out; find in files: match case | Copy source | | Copy as CSV | | | catalog: column search | | | | | search bar: match case |
-| Alt+D | | browser: go to path | | | | | | Connection menu | | | | | |
+| Alt+D | | browser: go to path | | | | | | Connection menu | | | | | Open file dialog: go to path |
 | Alt+E | Run or edit mode | | Edit source or view | Show source of the text | | Text or tree mode | | | | | | | search bar: passes to the window |
 | Alt+F | | browser: find in files | | | Formula area | | | Freeze columns (results) | | | | | |
 | Alt+G | | | | | | | | | | | | | |
@@ -104,7 +104,7 @@ How to read the tables:
 | Alt+P | | | | | | | | activity: pause refresh | | | | | |
 | Alt+Q | | | | | | | | | | | | | |
 | Alt+R | | find in files: regex | Read mode | | Replace dialog: regex | | | Refresh schema, catalog, lists | | | | | search bar: regex |
-| Alt+S | | browser, archive: sort menu | | | | | | Save as | | | Sort menu | | |
+| Alt+S | | browser, archive: sort menu | | | | | | Save as | | | Sort menu | | Open file dialog: sort menu |
 | Alt+T | | anywhere: workspace menu | | | | | | Open saved query | tab menu | | | | |
 | Alt+U | | | | | | | | | | | | | |
 | Alt+V | | | | | | | | | | | View menu | | |
@@ -127,7 +127,7 @@ Of Ctrl+digit only the one that is taken is listed.
 
 | Key | cmdr | termex | mdedit | scratchpad | csvedit | cfgedit | logvu | dbx | smgr | services | processes | cleanup | shared |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Alt+0 | Toggle all folds | browser find, references, conflict review, code: toggle all folds | Toggle all folds | | | Toggle all folds | detail: toggle all folds | | | | Collapse or expand all | Expand or collapse all | |
+| Alt+0 | Toggle all folds | browser find, references, conflict review, code: toggle all folds | Toggle all folds | | | Toggle all folds | detail: toggle all folds | | | | Collapse or expand all | Expand or collapse all | Open file dialog find: toggle all folds |
 | Alt+1 | | | Show headings to level 1 | | | | | Query tab 1 | | | | | |
 | Alt+2 | | | Show headings to level 2 | | | | | Query tab 2 | | | | | |
 | Alt+3 | | | Show headings to level 3 | | | | | Query tab 3 | | | | | |
@@ -147,7 +147,7 @@ Of Ctrl+digit only the one that is taken is listed.
 | F2 | Edit | browser: rename | Edit table cell | Edit caption | Edit cell; formula: point mode | Edit; multi-line editor: apply | | query list, connections: rename or edit; designer: edit cell | | | | | grid cell field: multi-line |
 | F3 | Find next | document, preview: find next | Find next | | Find next | Find next | Find next older | Find next | | | | | search bar: next match |
 | F4 | Edit config | | | | formula: cycle reference | Embedded: back; field: multi-line | Edit config | Edit config | | | | Edit config | |
-| F5 | Run environment scripts again (run mode) | browser: refresh; archive: read again; preview: reload | | | | Text mode: parse | journal: load older | Run; designer: create table | | Refresh | Read again | Check again | dialogs: passes to the application |
+| F5 | Run environment scripts again (run mode) | browser: refresh; archive: read again; preview: reload | | | | Text mode: parse | journal: load older | Run; designer: create table | | Refresh | Read again | Check again | dialogs: passes to the application; Open file dialog: refresh |
 | F6 | | browser: split or close side; temporary browser, references: switch to and from the document | | | | | | Switch pane; designer: preview SQL | | | | | dialogs: passes to the application |
 | F7 | | | | | | | | | | | | | |
 | F8 | | | | | | Next problem | | table designer: next problem | | | | | |

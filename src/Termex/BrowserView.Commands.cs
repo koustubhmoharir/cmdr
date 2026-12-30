@@ -344,18 +344,10 @@ internal sealed partial class BrowserView
         FileTypeFilter? current = _active.FileType;
         PaletteCommand[] choices =
         [
-            .. FileTypes.Select(type => Choice(type.Name, string.Empty, (current ?? FileTypes[0]) == type, () => _active.SetFileType(type))),
+            .. FileTypes.Select(type => FileListMenus.Choice(type.Name, string.Empty, (current ?? FileTypes[0]) == type, () => _active.SetFileType(type))),
         ];
         ShowMenu(_active.StatusLabel.FrameToScreen(), [choices]);
     }
-
-    // One item of a menu of choices: its name with a dot when it is the current choice, its key text, and what choosing it does. The file types and
-    // the formats are made of these.
-    private static PaletteCommand Choice(string name, string keyText, bool current, Action choose) =>
-        new(Marked(name, current), choose, keyText);
-
-    // The name of a choice, with the dot of the current one, or a blank in its place, so that the names line up.
-    private static string Marked(string name, bool current) => $"{(current ? "●" : " ")} {name}";
 
     // The palette's entries of the format menus: Size and Date, and Mode where the Mode column is shown. They open the menu of the column.
     private IReadOnlyList<PaletteCommand> FormatCommands(string suffix = " format…")
@@ -395,28 +387,7 @@ internal sealed partial class BrowserView
         ShowMenu(anchor, [items]);
     }
 
-    // The columns the list can be sorted by, in the order of the sort menu. The name is the first, as the list's own header is.
-    private static readonly (FolderSortColumn Column, string Name)[] SortChoices =
-    [
-        (FolderSortColumn.Name, "Name"),
-        (FolderSortColumn.Type, "Type"),
-        (FolderSortColumn.Size, "Size"),
-        (FolderSortColumn.Modified, "Modified"),
-    ];
-
-    // The sort menu of a list, shared with the archive tab: a dot at the column the list is sorted by, and the arrow of its direction as that column's key
-    // text. Choosing another column sorts by it ascending, and choosing the current one reverses it, as a click on its header does.
-    internal static IReadOnlyList<PaletteCommand> SortMenu(FileListView list)
-    {
-        string arrow = list.SortAscending ? "▲" : "▼";
-        return SortChoices.Select(choice =>
-        {
-            bool current = choice.Column == list.SortColumn;
-            return Choice(choice.Name, current ? arrow : string.Empty, current, () => list.SortBy(choice.Column));
-        }).ToArray();
-    }
-
-    private IReadOnlyList<PaletteCommand> SortItems() => SortMenu(_active.List);
+    private IReadOnlyList<PaletteCommand> SortItems() => FileListMenus.Sort(_active.List);
 
     private static readonly (SizeFormat Format, string Name)[] SizeChoices =
     [
@@ -432,7 +403,7 @@ internal sealed partial class BrowserView
     {
         SizeFormat current = formats.Size;
         return SizeChoices
-            .Select(choice => Choice(choice.Name, string.Empty, choice.Format == current, () => apply(formats with { Size = choice.Format })))
+            .Select(choice => FileListMenus.Choice(choice.Name, string.Empty, choice.Format == current, () => apply(formats with { Size = choice.Format })))
             .ToArray();
     }
 
@@ -444,8 +415,8 @@ internal sealed partial class BrowserView
         ModeFormat current = formats.Mode;
         return
         [
-            Choice("Text", "- rw- r-- r--", current == ModeFormat.Text, () => apply(formats with { Mode = ModeFormat.Text })),
-            Choice("Numeric", "644", current == ModeFormat.Numeric, () => apply(formats with { Mode = ModeFormat.Numeric })),
+            FileListMenus.Choice("Text", "- rw- r-- r--", current == ModeFormat.Text, () => apply(formats with { Mode = ModeFormat.Text })),
+            FileListMenus.Choice("Numeric", "644", current == ModeFormat.Numeric, () => apply(formats with { Mode = ModeFormat.Numeric })),
         ];
     }
 
@@ -462,15 +433,15 @@ internal sealed partial class BrowserView
         void Apply(string? format) => apply(formats with { Modified = format });
         var items = new List<PaletteCommand>
         {
-            Choice($"Automatic ({ModifiedText.Pattern(null, culture)})", Sample(null), current is null, () => Apply(null)),
+            FileListMenus.Choice($"Automatic ({ModifiedText.Pattern(null, culture)})", Sample(null), current is null, () => Apply(null)),
         };
-        items.AddRange(ModifiedText.Presets.Select(preset => Choice(preset, Sample(preset), preset == current, () => Apply(preset))));
+        items.AddRange(ModifiedText.Presets.Select(preset => FileListMenus.Choice(preset, Sample(preset), preset == current, () => Apply(preset))));
         if (current is not null && !ModifiedText.Presets.Contains(current))
         {
-            items.Add(Choice(current, Sample(current), current: true, () => Apply(current)));
+            items.Add(FileListMenus.Choice(current, Sample(current), current: true, () => Apply(current)));
         }
 
-        items.Add(new PaletteCommand(Marked("Custom…", false), custom));
+        items.Add(new PaletteCommand(FileListMenus.Marked("Custom…", false), custom));
         return items;
     }
 
@@ -556,11 +527,11 @@ internal sealed partial class BrowserView
             bool isFolder = !IsTemporary && given.Button == FolderButton;
             string typed = given.Text;
             if (string.IsNullOrWhiteSpace(typed)) return "The name is empty.";
-            if (!isFolder && IsSeparator(typed[^1])) return "A file name cannot end with a folder separator.";
+            if (!isFolder && TypedPath.IsSeparator(typed[^1])) return "A file name cannot end with a folder separator.";
             string trimmed = isFolder ? typed.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) : typed;
             string? problem = FileOperations.CheckName(Path.GetFileName(trimmed));
             if (problem is not null) return problem;
-            string? path = ResolvePath(typed, folder, trimText: false);
+            string? path = TypedPath.Resolve(typed, folder, trimText: false);
             if (path is null) return "The path is not valid.";
             string created;
             try { created = FileOperations.CreateItem(path, isFolder, given.CreateParents); }

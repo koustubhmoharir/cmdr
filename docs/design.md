@@ -510,7 +510,7 @@ acting, or captures a snapshot and acts only on that.
 - Terminal.Gui **2.x**, built from the fork in the `Terminal.Gui` submodule (`develop` plus the `cmdr-perf` fixes, and file-dialog
   navigation keys in the file list: Left / Alt+Up parent, Right enters a folder, Alt+Left / Alt+Right back / forward; Up now
   records the folder it leaves, so Back returns to it; FileDialogStyle.KeyHints shows an optional hint line above
-  the buttons, which the shared Open file dialog uses; the file dialog's headers keep their colours when the list has
+  the buttons; the file dialog's headers keep their colours when the list has
   focus, a click on a header sorts by it and a double click on a header does nothing; opt-in FileDialogStyle options
   ShowNavigationButtons, ShowParentEntry, ShowTreeToggle (off puts the type filter at the left of the button row) and
   AlternateRowBackground, SelectionGutter, ColorTypeOnly, FilenameForeground and SelectedFilenameAttribute). cmdr builds it with
@@ -519,16 +519,17 @@ acting, or captures a snapshot and acts only on that.
   -p:DisableGitVersionTask=true -p:Version=2.6.0 -p:GeneratePackageOnBuild=false`. Without the version the assembly is
   1.0.0.0 and UICatalog's `Terminal.Gui.Editor` package (built against 2.4.8) fails to load; without the last flag a
   Release build packs and pushes into `~/.nuget/packages`. Instance API: `Application.Create()`, `app.Init()`, `app.Run(win)`.
-- The shared Open file dialog (`OpenFileDialog.Ask`) turns those options on (no navigation buttons, no `..` row, no tree
-  button, striped rows), shows the Modified column in the Automatic date format (`ModifiedText`: `yyyy-MM-dd HH:mm`
-  without a locale, else the culture's short date and time), with the column sized to the widest value, and draws Nerd Font icons when `NerdFontDetector.Detect` says the font has them (`CMDR_NERD_FONT`
+- The shared Open file dialog (`OpenFileDialog.Ask`, which cfgedit uses to pick a schema) is not the fork's file dialog. It
+  is made of the parts of termex's browser in `Shared.Tui/Files`: the path row (`PathBreadcrumbs`, and `PathField` with
+  `PathListAutocomplete`), the `FileListView` with the browser's columns, and the name find below the folder (`ListFindRow`).
+  It picks one file, so nothing can be marked (`FileListView.CanMark`). A button at the left of the button row names the file
+  type and opens a menu of the types, which ends with All files; a type hides files, never folders, and a typed path opens a
+  file that the type hides. The list's columns are in their default formats, and only the sort has a header menu. The dialog is
+  at most 110 by 32, and it has no recent files, find in files, preview or file operations.
+  Icons are Nerd Font glyphs when `NerdFontDetector.Detect` says the font has them (`CMDR_NERD_FONT`
   overrides; Windows Terminal's profile font is read from its settings.json, through the Windows drive mount (`/mnt/c/Users`, or
   `[automount] root` in /etc/wsl.conf) when the app runs in WSL without LOCALAPPDATA, taking the newest user's file; WezTerm, Ghostty and kitty ship the
-  symbols). The dialog colours every file and folder name pale yellow (`PickerColors.Name`, `FileDialogStyle.FilenameForeground`).
-  The file type colour is only in the Type column (`ColorTypeOnly`); Modified keeps its recent-file yellow. With the gutter on,
-  the `> ` mark is drawn in the row's normal colours (on the stripe when there is one), and while the list has focus the selected
-  name (with its icon) is a block of that yellow with contrasting text (`SelectedFilenameAttribute`); unfocused it is yellow and bold.
-  Folders differ from files by the leading `/` in the name and the `<Directory>` type.
+  symbols).
   `AppLook.Apply`, called after every `app.Init()`, sets the dark neutral "Dialog" scheme. No dialog has a shadow: a module
   initializer in Shared.Tui (`AppLook.RemoveShadows`) sets the dialog and button default shadow to none when the assembly loads,
   so the apps and their tests have the same geometry, and no dialog reserves a margin row or column for one. A dialog that

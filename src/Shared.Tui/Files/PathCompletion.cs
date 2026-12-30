@@ -1,16 +1,16 @@
 using Shared.Core;
 using Terminal.Gui.Views;
 
-namespace Termex;
+namespace Shared.Tui.Files;
 
 /// <summary>A name in a folder, and whether it is a folder.</summary>
-internal readonly record struct FolderName(string Name, bool IsFolder);
+public readonly record struct FolderName(string Name, bool IsFolder);
 
 /// <summary>
 /// The names of the folder that the path completion last asked about. A folder is read on the thread pool, and the UI thread waits for it at
 /// most <see cref="MaxWait"/>. A read that is slower gives no names this time; its result is kept for the next request. Used on the UI thread only.
 /// </summary>
-internal sealed class FolderNameCache
+public sealed class FolderNameCache
 {
     /// <summary>The longest the UI thread waits for a folder to be read.</summary>
     internal static readonly TimeSpan MaxWait = TimeSpan.FromMilliseconds(50);
@@ -96,7 +96,7 @@ internal sealed class PathCompletion(Func<string> folder, FolderNameCache folder
         string namePart = typed[(separator + 1)..];
         if (typed.Length == 0) return [];
 
-        string? parent = directoryPart.Length == 0 ? folder() : BrowserView.ResolvePath(directoryPart, folder());
+        string? parent = directoryPart.Length == 0 ? folder() : TypedPath.Resolve(directoryPart, folder());
         if (parent is null) return [];
         IReadOnlyList<FolderName>? names = folderNames.Names(parent, out var pending);
         Pending = pending;

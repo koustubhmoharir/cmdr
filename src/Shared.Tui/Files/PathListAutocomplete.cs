@@ -1,15 +1,22 @@
-using Shared.Tui;
 using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
 using Terminal.Gui.Views;
 
-namespace Termex;
+namespace Shared.Tui.Files;
 
-internal enum PathCompletionMode { Locator, Dialog }
+/// <summary>Where a path field with completion is, which decides what it suggests and what Enter does.</summary>
+public enum PathCompletionMode
+{
+    /// <summary>A path row that goes to what is typed: files and folders, and Enter on a suggestion takes it and goes on.</summary>
+    Locator,
+
+    /// <summary>A field of a dialog that names a folder: folders only, and Enter takes the suggestion and no more.</summary>
+    Dialog,
+}
 
 /// <summary>Path suggestions share the field’s container and leave keyboard focus in the field.</summary>
-internal sealed class PathListAutocomplete : AppendAutocomplete
+public sealed class PathListAutocomplete : AppendAutocomplete
 {
     private readonly TextField _field;
     private readonly View _container;
@@ -19,9 +26,16 @@ internal sealed class PathListAutocomplete : AppendAutocomplete
     private string? _prefix;
     private int _first;
     private object? _retry;
-    internal CompletionPopup Popup { get; } = new();
+    /// <summary>The list of suggestions, below the field.</summary>
+    public CompletionPopup Popup { get; } = new();
 
-    internal PathListAutocomplete(TextField field, View container, Func<string> folder, FolderNameCache names, PathCompletionMode mode) : base(field)
+    /// <summary>Completes the path typed in a field. The owner sets it as the field's autocomplete and calls <see cref="AddPopup"/>.</summary>
+    /// <param name="field">The field that the path is typed in.</param>
+    /// <param name="container">The view that holds the field, which the popup is added to.</param>
+    /// <param name="folder">Gives the folder that relative text is resolved against.</param>
+    /// <param name="names">Reads the names of the folders.</param>
+    /// <param name="mode">Where the field is.</param>
+    public PathListAutocomplete(TextField field, View container, Func<string> folder, FolderNameCache names, PathCompletionMode mode) : base(field)
     {
         _field = field;
         _container = container;
@@ -37,15 +51,18 @@ internal sealed class PathListAutocomplete : AppendAutocomplete
         field.ViewportChanged += (_, _) => Layout();
     }
 
-    internal void AddPopup()
+    /// <summary>Adds the popup to the container. Call it after the container's other views are added, so that it draws over them.</summary>
+    public void AddPopup()
     {
         _container.Add(Popup);
         _container.Add(_border);
     }
 
     // The popup is a sibling of the field. There is no inline suffix to draw.
+    /// <inheritdoc/>
     public override void RenderOverlay(System.Drawing.Point renderAt) { }
 
+    /// <inheritdoc/>
     public override void GenerateSuggestions(AutocompleteContext context)
     {
         if (!_field.HasFocus || _field.SelectedLength > 0 || context.CursorPosition != context.CurrentLine.Count)
@@ -75,6 +92,7 @@ internal sealed class PathListAutocomplete : AppendAutocomplete
         }
     }
 
+    /// <inheritdoc/>
     public override void ClearSuggestions()
     {
         if (_retry != null) _field.App?.RemoveTimeout(_retry);
@@ -88,6 +106,7 @@ internal sealed class PathListAutocomplete : AppendAutocomplete
         base.ClearSuggestions();
     }
 
+    /// <inheritdoc/>
     public override bool ProcessKey(Key key)
     {
         if (key == Key.Enter || (_mode == PathCompletionMode.Locator && key == Key.Tab.WithShift))

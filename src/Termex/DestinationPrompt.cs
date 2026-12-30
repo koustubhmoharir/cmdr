@@ -1,3 +1,5 @@
+using Shared.Tui.Files;
+
 namespace Termex;
 
 /// <summary>The path question of the browser: its title, folder, buttons, the answer it starts with, and the answer that the user gives, or null when cancelled.</summary>
@@ -21,7 +23,7 @@ internal static class DestinationPrompt
     internal static void Ask(PathQuestion ask, Action<string, Action> showError, string title, string folder, Action<string, bool> chosen) =>
         AskUntil(ask, showError, title, folder, ["_OK"], new BrowserPathDialog.Answer(folder, 0), given =>
         {
-            string? resolved = string.IsNullOrWhiteSpace(given.Text) ? null : BrowserView.ResolvePath(given.Text, folder);
+            string? resolved = string.IsNullOrWhiteSpace(given.Text) ? null : TypedPath.Resolve(given.Text, folder);
             if (resolved is null || File.Exists(resolved) || (!given.CreateParents && !Directory.Exists(resolved)))
                 return $"'{given.Text}' is not an existing folder.";
             chosen(resolved, given.CreateParents);

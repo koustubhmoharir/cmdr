@@ -7,7 +7,6 @@ using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
 using Terminal.Gui.Views;
-using Attribute = Terminal.Gui.Drawing.Attribute;
 
 namespace Termex;
 
@@ -55,7 +54,7 @@ internal sealed class BrowserPane : View
 {
     private readonly FileListView _list;
     private readonly TextField _path;
-    private readonly BrowserBreadcrumbs _crumbs = new() { Height = 1 };
+    private readonly PathBreadcrumbs _crumbs = new() { Height = 1 };
     private readonly PathListAutocomplete _completion;
     internal CompletionPopup PathPopup => _completion.Popup;
     private readonly Label _status;
@@ -830,19 +829,5 @@ internal sealed class BrowserPane : View
     {
         public static ListState Of(FileListView list) => new(
             list.Current?.FullPath, list.Folder, list.MarkedCount, list.SortColumn, list.SortAscending, list.IsSearching, list.IsLoading);
-    }
-
-    private sealed class PathField : TextField
-    {
-        // TextField paints both the path and its trailing spaces with Editable. Keep the selection's own background.
-        protected override bool OnGettingAttributeForRole(in VisualRole role, ref Attribute currentAttribute)
-        {
-            if (role == VisualRole.Editable)
-            {
-                currentAttribute = currentAttribute with { Background = Color.None };
-            }
-
-            return base.OnGettingAttributeForRole(role, ref currentAttribute);
-        }
     }
 }

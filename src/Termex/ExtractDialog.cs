@@ -5,6 +5,7 @@ using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
 using Terminal.Gui.Views;
+using Shared.Tui.Files;
 using Attribute = Terminal.Gui.Drawing.Attribute;
 
 namespace Termex;
@@ -230,7 +231,7 @@ internal sealed class ExtractDialog : Dialog<ExtractDialog.Answer?>, IScopedDial
 
         _problem = null;
         string typed = _target.Text;
-        string? resolved = string.IsNullOrWhiteSpace(typed) ? null : BrowserView.ResolvePath(typed, _folder);
+        string? resolved = string.IsNullOrWhiteSpace(typed) ? null : TypedPath.Resolve(typed, _folder);
         if (resolved is null || File.Exists(resolved) || (!_parents.Checked && !Directory.Exists(resolved)))
         {
             Problem($"'{typed}' is not an existing folder.", _target);

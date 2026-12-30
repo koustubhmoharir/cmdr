@@ -33,7 +33,7 @@ Building blocks already in the repository, used unchanged:
 | Markdig 1.4.2 (the version the fork uses) | Parsing, with block and inline source spans |
 | Terminal.Gui fork `TextMateSyntaxHighlighter` (public `ISyntaxHighlighter`) | Colouring fenced code blocks in view mode |
 | `Terminal.Gui.Editor` (via Shared.Tui `TextArea`) | Edit mode. Its built-in `MarkDown-Mode.xshd` highlighting definition colours the source; `WordWrap` is available |
-| Shared.Tui | `RecentPicker` (with the Open file dialog and its key hints), `Confirm`, `HintsLine`/`KeyHints`, `SearchBar`, `Osc52`, `DisplayWidthSetup`, `BarColors` |
+| Shared.Tui | `RecentPicker` (with the Open file dialog), `Confirm`, `HintsLine`/`KeyHints`, `SearchBar`, `Osc52`, `DisplayWidthSetup`, `BarColors` |
 | Shared.Core | `AtomicFile.WriteExact`, `FileIdentity`, `RecentFiles` (store `mdedit/recent.json`), `SearchPattern`/`SearchHistory` |
 
 ### Sharing the file layer with cfgedit

@@ -3,6 +3,7 @@ using Terminal.Gui.App;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
 using Terminal.Gui.Views;
+using Shared.Tui.Files;
 
 namespace Termex;
 

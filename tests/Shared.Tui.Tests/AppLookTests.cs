@@ -37,12 +37,6 @@ public sealed class AppLookTests
     }
 
     [Fact]
-    public void The_stripe_background_is_the_dark_grey_of_the_odd_rows()
-    {
-        Assert.Equal(new Color(0x26, 0x26, 0x26), AppLook.StripeBackground);
-    }
-
-    [Fact]
     public void A_dialog_has_no_shadow_and_no_margin_without_AppLook_Apply()
     {
         using var dialog = new Dialog();

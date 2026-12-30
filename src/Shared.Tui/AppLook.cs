@@ -10,7 +10,7 @@ using Attribute = Terminal.Gui.Drawing.Attribute;
 namespace Shared.Tui;
 
 /// <summary>
-/// The look shared by the config apps' dialogs: a dark neutral scheme for every dialog (message boxes, confirmations, the file dialog) and no
+/// The look shared by the config apps' dialogs: a dark neutral scheme for every dialog (message boxes, confirmations, the Open file dialog) and no
 /// shadow under dialogs or buttons. <see cref="Apply"/> runs once, right after the application is initialised, so the look is the same in
 /// every app. The shadows are removed when the assembly loads (see <see cref="RemoveShadows"/>).
 /// </summary>
@@ -23,20 +23,8 @@ public static class AppLook
     public static Color ColumnHeader(Color background, Attribute? terminalDefaults = null) =>
         ColorContrast.Pick(HeaderGold, HeaderGoldDark, background.A != 0 ? background : terminalDefaults?.Background ?? background);
 
-    /// <summary>The background of the odd rows of the file dialog's table (see <see cref="Terminal.Gui.Views.FileDialogStyle.AlternateRowBackground"/>).</summary>
-    public static readonly Color StripeBackground = new(0x26, 0x26, 0x26);
-
-    /// <summary>
-    /// The background of the file dialog's column headers (see <see cref="Terminal.Gui.Views.FileDialogStyle.HeaderBackground"/>): gray, so the
-    /// headers never look like the selected row.
-    /// </summary>
+    /// <summary>The background of the column headers of the file lists: gray, so the headers never look like the selected row.</summary>
     public static readonly Color HeaderBackground = new(0x3A, 0x3A, 0x3A);
-
-    /// <summary>
-    /// The colour of the file dialog's Modified column for files written within the last day (see
-    /// <see cref="Terminal.Gui.Views.FileDialogStyle.RecentlyModifiedForeground"/>). Yellow, so new files stand out in the list.
-    /// </summary>
-    public static readonly Color RecentlyModified = new(0xFF, 0xFF, 0x00);
 
     /// <summary>
     /// The scheme named "Dialog": a dark neutral background, a light foreground, and a blue focus. Built once, so it can be read without

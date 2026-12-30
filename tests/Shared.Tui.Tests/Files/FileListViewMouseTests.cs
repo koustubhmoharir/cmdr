@@ -145,6 +145,36 @@ public sealed class FileListViewMouseTests
     }
 
     [Fact]
+    public void A_list_that_cannot_mark_moves_the_cursor_and_marks_nothing_by_click_or_key()
+    {
+        using var temp = new TempFolder();
+        foreach (string name in new[] { "a.txt", "b.txt", "c.txt", "d.txt" })
+        {
+            temp.AddFile(name);
+        }
+
+        using IApplication app = Host.Start(80, 12);
+        var view = new FileListView(app) { CanMark = false };
+
+        Host.Run(
+            app,
+            80,
+            12,
+            [view],
+            () => view.Open(temp.Root),
+            () => Host.Mouse(app, MouseFlags.LeftButtonClicked | MouseFlags.Ctrl, 5, 2),
+            () => Assert.Equal("b.txt", view.Current!.Name),
+            () => Host.Mouse(app, MouseFlags.LeftButtonClicked | MouseFlags.Shift, 5, 4),
+            () => Assert.Equal("d.txt", view.Current!.Name),
+            () => Assert.False(Host.Key(view, Key.Space)),
+            () => Assert.False(Host.Key(view, Key.InsertChar)),
+            () => Assert.False(Host.Key(view, Key.A.WithCtrl)),
+            () => Host.Key(view, Key.Home.WithShift),
+            () => Assert.Equal("a.txt", view.Current!.Name),
+            () => Assert.Equal(0, view.MarkedCount));
+    }
+
+    [Fact]
     public void Right_click_on_a_row_moves_the_cursor_and_raises_ContextRequested_at_that_row()
     {
         using var temp = new TempFolder();

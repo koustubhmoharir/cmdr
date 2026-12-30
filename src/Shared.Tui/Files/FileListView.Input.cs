@@ -56,7 +56,7 @@ public sealed partial class FileListView
 
         if (MoveTarget(key) is { } row)
         {
-            if (key.IsShift && !IsLoading)
+            if (key.IsShift && !IsLoading && CanMark)
             {
                 ExtendRun(row);
             }
@@ -117,14 +117,14 @@ public sealed partial class FileListView
             return true;
         }
 
-        if (key == Key.Space)
+        if (key == Key.Space && CanMark)
         {
             _run = null;
             ToggleMarkAt(_cursor);
             return true;
         }
 
-        if (key == Key.InsertChar)
+        if (key == Key.InsertChar && CanMark)
         {
             _run = null;
             ToggleMarkAt(_cursor);
@@ -136,7 +136,7 @@ public sealed partial class FileListView
             return true;
         }
 
-        if (key == Key.A.WithCtrl)
+        if (key == Key.A.WithCtrl && CanMark)
         {
             MarkAll();
             return true;
@@ -230,12 +230,12 @@ public sealed partial class FileListView
             }
 
             _run = null;
-            if (mouse.Flags.HasFlag(MouseFlags.Ctrl))
+            if (mouse.Flags.HasFlag(MouseFlags.Ctrl) && CanMark)
             {
                 MoveCursorTo(row);
                 ToggleMarkAt(row);
             }
-            else if (mouse.Flags.HasFlag(MouseFlags.Shift))
+            else if (mouse.Flags.HasFlag(MouseFlags.Shift) && CanMark)
             {
                 if (!IsLoading)
                 {

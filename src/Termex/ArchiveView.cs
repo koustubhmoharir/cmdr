@@ -23,7 +23,7 @@ internal sealed partial class ArchiveView : View
 {
     private readonly IApplication _app;
     private readonly string _archive;
-    private readonly BrowserBreadcrumbs _crumbs = new() { Height = 1 };
+    private readonly PathBreadcrumbs _crumbs = new() { Height = 1 };
     private readonly ArchiveTextRow _status = new() { X = 0, Y = 0, Width = 0, Height = 1 };
     private readonly ArchiveTextRow _notice = new() { X = 0, Y = 2, Width = Dim.Fill(), Height = 1, Visible = false };
     private readonly PreviewHeader _previewHeader;

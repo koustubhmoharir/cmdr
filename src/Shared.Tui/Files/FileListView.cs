@@ -312,6 +312,12 @@ public sealed partial class FileListView : View
         }
     }
 
+    /// <summary>
+    /// Whether entries can be marked, by key or by click. False for a list that picks one entry: the marking keys are left unused, and Shift only
+    /// moves the cursor.
+    /// </summary>
+    public bool CanMark { get; init; } = true;
+
     /// <summary>The number of marked entries.</summary>
     public int MarkedCount => _marks.Count;
 
