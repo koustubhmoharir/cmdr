@@ -98,7 +98,7 @@ internal sealed class LogEditorSession : IEditorSession, IEditorViewState
         _path = config.ConfigPath;
         _view = new View { Width = Dim.Fill(), Height = Dim.Fill(), CanFocus = true };
         _editor = new TabConfigEditor(host, _view);
-        _editor.Changed += RaiseChanged;
+        _editor.Changed += () => Changed?.Invoke();
         _store = new LogStore(config);
         _controller = Create(config, carried: null);
         _view.Add(_controller.Window);
@@ -119,7 +119,7 @@ internal sealed class LogEditorSession : IEditorSession, IEditorViewState
     public string SavePath => _editor.Session?.Path ?? _path;
     public bool IsDirty => _editor.Session?.IsDirty ?? false;
     public bool IsBusy => _editor.Session?.IsBusy ?? false;
-    public long Revision => _revision;
+    public long Revision => _revision + _editor.Revision;
     public string? LossWarning => null;
     public event Action? Changed;
     public bool PrepareToLeave() => _editor.Session?.PrepareToLeave() ?? true;
@@ -224,7 +224,7 @@ internal sealed class LogEditorSession : IEditorSession, IEditorViewState
         RaiseChanged();
     }
 
-    // One counter for the changes of the timeline and of the editor shown over it: it only grows, so the host sees every change.
+    // Counts the changes of the timeline. Those of the editor shown over it are counted by the editor.
     private void RaiseChanged()
     {
         _revision++;

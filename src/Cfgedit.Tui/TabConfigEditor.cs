@@ -41,6 +41,15 @@ public sealed class TabConfigEditor : IDisposable
     public event Action? Changed;
 
     /// <summary>
+    /// Changes when a document in the editor changes, and when the editor opens and closes. It only grows. A change of the dirty state alone, as after
+    /// a save, leaves it, so a host that saves on closing does not take the save for a later edit (see <see cref="IEditorSession.Revision"/>).
+    /// </summary>
+    public long Revision { get; private set; }
+
+    // The revision of the shown session when it last raised its change.
+    private long _sessionRevision;
+
+    /// <summary>
     /// Loads the file, and shows the editor in place of <paramref name="covered"/>, which stays in the container and is hidden. The editor gets the
     /// focus. Nothing is shown when the file cannot be loaded.
     /// </summary>
@@ -101,8 +110,10 @@ public sealed class TabConfigEditor : IDisposable
         _editor = session;
         _covered = covered;
         _closed = closed;
+        _sessionRevision = session.Revision;
         session.Activate();
         window.SetFocus();
+        Revision++;
         Changed?.Invoke();
     }
 
@@ -185,11 +196,21 @@ public sealed class TabConfigEditor : IDisposable
         covered.Visible = true;
         covered.SetFocus();
         _host.App.Invoke(editor.Dispose);
+        Revision++;
         Changed?.Invoke();
         closed(saved);
     }
 
-    private void OnSessionChanged() => Changed?.Invoke();
+    private void OnSessionChanged()
+    {
+        if (_editor is { } editor && editor.Revision != _sessionRevision)
+        {
+            _sessionRevision = editor.Revision;
+            Revision++;
+        }
+
+        Changed?.Invoke();
+    }
 
     // The host the window is given: everything goes to the tab's host, except the close of the embedded session, which closes the editor.
     private sealed class EmbeddedHost(TabConfigEditor owner, IEditorHost host) : IEditorHost, IEditorHostFilePath

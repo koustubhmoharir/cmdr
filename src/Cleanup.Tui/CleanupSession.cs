@@ -64,7 +64,6 @@ public sealed class CleanupSession : IEditorSession, IEditorRunningWork
     private DeletionRun? _deletion;
     private object? _pollTimer;
     private long _revision;
-    private long _editorRevision;
     private bool _disposed;
 
     /// <param name="host">The host the tab is in. Its application runs the questions and receives the check's and the deletion's results.</param>
@@ -110,7 +109,7 @@ public sealed class CleanupSession : IEditorSession, IEditorRunningWork
         _view = new View { Width = Dim.Fill(), Height = Dim.Fill(), CanFocus = true };
         _view.Add(_tab);
         _editor = new TabConfigEditor(host, _view);
-        _editor.Changed += OnEditorChanged;
+        _editor.Changed += () => Changed?.Invoke();
     }
 
     /// <summary>Runs a function on the UI thread. The application's <c>Invoke</c> by default; tests queue the calls and run them themselves.</summary>
@@ -157,7 +156,7 @@ public sealed class CleanupSession : IEditorSession, IEditorRunningWork
     /// asked for rather than waited for.
     /// </summary>
     public bool IsBusy => false;
-    public long Revision => _revision;
+    public long Revision => _revision + _editor.Revision;
     public string? LossWarning => null;
     public event Action? Changed;
     public bool PrepareToLeave() => _editor.Session?.PrepareToLeave() ?? true;
@@ -272,24 +271,10 @@ public sealed class CleanupSession : IEditorSession, IEditorRunningWork
         _view.Dispose();
     }
 
-    // One counter for the changes of the tab and of the editor shown over it: it only grows, so the host sees every change.
+    // Counts the changes of the tab. Those of the editor shown over it are counted by the editor.
     private void RaiseChanged()
     {
         _revision++;
-        Changed?.Invoke();
-    }
-
-    // The editor also reports a change of its dirty state alone, as after a save. That is no change of a document, so the counter stays, and a host
-    // that saves on closing does not take the save for a later edit.
-    private void OnEditorChanged()
-    {
-        long revision = _editor.Session?.Revision ?? 0;
-        if (revision != _editorRevision)
-        {
-            _editorRevision = revision;
-            _revision++;
-        }
-
         Changed?.Invoke();
     }
 

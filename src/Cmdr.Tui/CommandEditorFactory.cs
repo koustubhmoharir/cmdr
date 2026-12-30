@@ -67,6 +67,7 @@ internal sealed class CommandEditorSession : IEditorSession, IEditorRunningWork,
     private Session _session;
     private MainController _controller;
     private long _revision;
+    private bool _saving;
 
     internal CommandEditorSession(IEditorHost host, Session session)
     {
@@ -74,7 +75,7 @@ internal sealed class CommandEditorSession : IEditorSession, IEditorRunningWork,
         _session = session;
         _view = new View { Width = Dim.Fill(), Height = Dim.Fill(), CanFocus = true };
         _editor = new TabConfigEditor(host, _view);
-        _editor.Changed += RaiseChanged;
+        _editor.Changed += () => Changed?.Invoke();
         _controller = CreateController(session);
         _view.Add(_controller.Window);
         _controller.Start();
@@ -95,7 +96,7 @@ internal sealed class CommandEditorSession : IEditorSession, IEditorRunningWork,
     public string SavePath => _editor.Session?.Path ?? Path;
     public bool IsDirty => _editor.Session?.IsDirty ?? _session.IsDirty;
     public bool IsBusy => _editor.Session?.IsBusy ?? false;
-    public long Revision => _revision;
+    public long Revision => _revision + _editor.Revision;
     public string? LossWarning => null;
     public event Action? Changed;
     public bool PrepareToLeave() => _editor.Session?.PrepareToLeave() ?? true;
@@ -148,12 +149,14 @@ internal sealed class CommandEditorSession : IEditorSession, IEditorRunningWork,
         }
 
         bool saved = false;
+        _saving = true;
         try
         {
             saved = _controller.Save();
         }
         finally
         {
+            _saving = false;
             completed(saved);
         }
     }
@@ -228,10 +231,15 @@ internal sealed class CommandEditorSession : IEditorSession, IEditorRunningWork,
         RaiseChanged();
     }
 
-    // A change of the configuration: an edit, a save or a reload. Edits and saves also change the dirty flag, which the host reads with it.
-    private void OnStructureChanged() => RaiseChanged();
+    // A change of the configuration: an edit, a save or a reload. Edits and saves also change the dirty flag, which the host reads with it. The host's
+    // save changes that flag alone, so it is not counted: a host that saves on closing would take it for a later edit.
+    private void OnStructureChanged()
+    {
+        if (_saving) Changed?.Invoke();
+        else RaiseChanged();
+    }
 
-    // One counter for the changes of the window and of the editor shown in its place: it only grows, so the host sees every change.
+    // Counts the changes of the window. Those of the editor shown in its place are counted by the editor.
     private void RaiseChanged()
     {
         _revision++;

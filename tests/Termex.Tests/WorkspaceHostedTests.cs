@@ -267,6 +267,43 @@ public sealed class WorkspaceHostedTests
         }
     }
 
+    // The editor over the tab's window has the changes, or the window of cmdr itself.
+    [Theory]
+    [InlineData("commands.json", true)]
+    [InlineData("commands.json", false)]
+    [InlineData("logs.json", true)]
+    public void Saving_on_the_close_of_a_dirty_configuration_saves_and_closes_the_tab(string name, bool inEditor)
+    {
+        using var folder = new TempFolder();
+        string path = folder.Write(name, name == "logs.json" ? LogvuText() : CmdrText);
+        string before = File.ReadAllText(path);
+        Run(folder.Root, Steps);
+
+        IEnumerable<bool> Steps(Context c)
+        {
+            Assert.True(c.Workspace.Open(path));
+            IEditorSession tab = c.Workspace.Active!;
+            if (inEditor)
+            {
+                Assert.True(OpenEditorInTab(tab));
+                ChangeSchema(tab.View.SubViews.Last());
+            }
+            else
+            {
+                Assert.Null(ModelOf(tab).SwitchToEdit());
+                ModelOf(tab).AddGroup(null, new Cmdr.Core.Session.GroupSettings("New group", null, GroupMode.Parallel, null, null));
+            }
+
+            Assert.True(tab.IsDirty);
+            c.Workspace.ClosePrompt = _ => 0;
+            c.Workspace.Close(tab);
+
+            Assert.NotEqual(before, File.ReadAllText(path));
+            Assert.Empty(c.Workspace.Sessions);
+            yield break;
+        }
+    }
+
     // Edits the first member of the config in its editor, the schema's reference, which makes the document dirty.
     private static void ChangeSchema(View editor)
     {
