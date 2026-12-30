@@ -35,6 +35,15 @@ public sealed partial class SmgrWindow
         init => _processEnder = value;
     }
 
+    private IDesktopShell? _desktopShell;
+
+    // The Explorer of the desktop, which is restarted rather than ended. Null on other systems.
+    internal IDesktopShell? DesktopShell
+    {
+        get => _desktopShell ??= OperatingSystem.IsWindows() ? new WindowsDesktopShell() : null;
+        init => _desktopShell = value;
+    }
+
     // One request to an elevated copy of smgr on Windows: its verb and processes, and the bytes of its answer.
     internal Func<string, IReadOnlyList<ProcessKey>, CancellationToken, Task<byte[]>> ProcessAdministrator { get; init; } = ProcessElevation.RunAsync;
 

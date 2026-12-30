@@ -7,9 +7,11 @@ using Terminal.Gui.ViewBase;
 
 namespace Smgr;
 
-internal sealed class ProcessesSession : ElevatingSession
+internal sealed class ProcessesSession : ElevatingSession, IEditorRunningWork
 {
     private const int ShownNames = 8;
+    // Longer than a restart of the shell can take.
+    private static readonly TimeSpan RestartWait = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan PoliteWait = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan PoliteCheck = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(2);
@@ -25,6 +27,8 @@ internal sealed class ProcessesSession : ElevatingSession
     private bool _again;
     private readonly CancellationTokenSource _life = new();
     private bool _pending;
+    // The restart of the shell that runs or ran last, which smgr does not quit during.
+    private Task<ShellRestart>? _restart;
 
     // Processes that were asked to end politely, to be looked at again after the wait.
     private sealed record Reminder(IReadOnlySet<ProcessKey> Keys, long At);
@@ -301,9 +305,18 @@ internal sealed class ProcessesSession : ElevatingSession
         }
 
         var rows = _list.Rows;
-        var targets = ProcessList.Descendants(rows, keys, windows);
+        // The Explorer of the desktop is restarted when it is chosen, and is never ended, also not as something started.
+        ProcessKey? shell = Host.DesktopShell?.Pid() is { } pid
+            ? rows.FirstOrDefault(row => !row.Ended && row.Key.System.Length == 0 && row.Key.Pid == pid)?.Key
+            : null;
+        ProcessKey? restarted = shell is { } found && keys.Remove(found) ? found : null;
+        var targets = ProcessList.Descendants(rows, keys, windows, shell);
         var picked = targets.Where(row => keys.Contains(row.Key)).ToList();
-        if (picked.Count == 0) return;
+        if (picked.Count == 0)
+        {
+            if (restarted is { } alone) AskToRestart(alone);
+            return;
+        }
         // The user does something else about them, so there is nothing to remind of.
         if (_reminder is { } reminder && targets.Any(row => reminder.Keys.Contains(row.Key))) DropReminder();
 
@@ -345,6 +358,8 @@ internal sealed class ProcessesSession : ElevatingSession
             if (picked.Count > ShownNames) fields.Add(new("", $"and {picked.Count - ShownNames} more"));
         }
 
+        if (restarted != null) fields.Add(new("", "Explorer is restarted, not ended."));
+
         var owners = targets.Select(row => row.Info.User).OfType<string>().Where(user => !Own(user))
             .Distinct(StringComparer.Ordinal).Select(TextWidth.Clean).ToList();
         if (owners.Count > 0) fields.Add(new("", $"Owner: {string.Join(", ", owners)}"));
@@ -372,8 +387,68 @@ internal sealed class ProcessesSession : ElevatingSession
         Confirm.Choose(Host.App, View, verb, fields, choices, choice =>
         {
             if (choice is null || choice == choices.Length - 1) return;
-            End(others == 0 || choice == (chosenFirst ? 1 : 0) ? all : only, keys, titles, force);
+            End(others == 0 || choice == (chosenFirst ? 1 : 0) ? all : only, new(keys, titles, force, restarted));
         });
+    }
+
+    private void AskToRestart(ProcessKey shell) =>
+        Confirm.Choose(Host.App, View, "Restart",
+            [
+                new("", $"Restart Explorer (PID {shell.Pid})?"),
+                new("", "The desktop and the taskbar go away for a moment, and its folder windows close."),
+            ],
+            ["_Restart", "_Cancel"], choice =>
+            {
+                if (choice != 0 || Disposed || _pending || Host.Active != this) return;
+                _pending = true;
+                RestartShell(shell, "", null, failed: false, () => Read(everything: true));
+            });
+
+    // Restarts the shell and reports it behind what became of the other processes of the request.
+    private void RestartShell(ProcessKey key, string counts, string? note, bool failed, Action then)
+    {
+        var shell = Host.DesktopShell!;
+        var ct = _life.Token;
+        var restart = _restart = Task.Run(() => shell.RestartAsync(key, ct));
+        Background(() => restart, result =>
+        {
+            Report(counts, note, result.Outcome == ShellOutcome.Restarted ? "Explorer was restarted." : result.Message,
+                failed || result.Outcome != ShellOutcome.Restarted);
+            then();
+        }, message =>
+        {
+            Report(counts, note, $"Cannot restart Explorer · {message}", failed: true);
+            then();
+        });
+    }
+
+    // Ends the request.
+    private void Report(string counts, string? note, string? restart, bool failed)
+    {
+        _pending = false;
+        _list.Status(TextWidth.Clean(string.Join(" · ", new[] { counts, note, restart }.Where(part => !string.IsNullOrEmpty(part)))), failed);
+    }
+
+    public bool AskToClose(string title) => true;
+
+    // A restart is not cancelled: smgr waits for it, so that the desktop is there when it has gone.
+    public bool FinishClose()
+    {
+        try
+        {
+            if (_restart?.Wait(RestartWait) != false) return true;
+        }
+        catch (AggregateException)
+        {
+            return true;
+        }
+
+        _list.Status("Explorer is still being restarted.", true);
+        return false;
+    }
+
+    public void CancelClose()
+    {
     }
 
     // Windows compares names without case, and shows a user as domain and name where the domain is not this computer.
@@ -409,16 +484,16 @@ internal sealed class ProcessesSession : ElevatingSession
     }
 
     // What one request was for, which its outcome needs: the chosen among the processes, and how they are named.
-    private sealed record Ending(IReadOnlySet<ProcessKey> Chosen, IReadOnlyDictionary<ProcessKey, string> Titles, bool Force);
+    // Shell is the one to restart after the others have been ended.
+    private sealed record Ending(IReadOnlySet<ProcessKey> Chosen, IReadOnlyDictionary<ProcessKey, string> Titles, bool Force, ProcessKey? Shell);
 
-    private void End(IReadOnlyList<ProcessKey> keys, IReadOnlySet<ProcessKey> chosen, IReadOnlyDictionary<ProcessKey, string> titles, bool force)
+    private void End(IReadOnlyList<ProcessKey> keys, Ending request)
     {
         if (Disposed || _pending || Host.Active != this) return;
         _pending = true;
         var ender = Host.ProcessEnder;
         var ct = _life.Token;
-        var request = new Ending(chosen, titles, force);
-        Background(() => ender.EndAsync(keys, force, ct), results => Ended(results, request), Failed);
+        Background(() => ender.EndAsync(keys, request.Force, ct), results => Ended(results, request), message => Failed(message, request));
     }
 
     // Runs work off the UI thread and gives its outcome back on it.
@@ -440,11 +515,15 @@ internal sealed class ProcessesSession : ElevatingSession
         });
     }
 
-    private void Failed(string message)
+    private void Failed(string message, Ending request)
     {
-        _pending = false;
-        _list.Status($"Cannot end the processes · {message}", true);
-        Read(everything: true);
+        string text = $"Cannot end the processes · {message}";
+        if (request.Shell is { } shell) RestartShell(shell, "", text, failed: true, () => Read(everything: true));
+        else
+        {
+            Report("", text, null, failed: true);
+            Read(everything: true);
+        }
     }
 
     // One question for all that were refused, then sudo without a password, and only then the terminal for one.
@@ -520,7 +599,6 @@ internal sealed class ProcessesSession : ElevatingSession
 
     private void Finish(IReadOnlyList<EndResult> results, Ending request, string? note = null)
     {
-        _pending = false;
         int ended = results.Count(result => result.Outcome is EndOutcome.Signalled or EndOutcome.Gone);
         note ??= results.FirstOrDefault(result => result.Outcome == EndOutcome.Failed)?.Message;
         var rest = new (EndOutcome Outcome, string Words)[]
@@ -532,9 +610,18 @@ internal sealed class ProcessesSession : ElevatingSession
             .Where(kind => kind.Count > 0).Select(kind => $"{kind.Count} {kind.Words}").ToList();
         string counts = rest.Count > 0 ? string.Join(", ", rest.Prepend($"{ended} ended"))
             : ended > 0 ? $"Ended {Count(ended)}" : "";
-        _list.Status(TextWidth.Clean(string.Join(" · ", new[] { counts, note }.Where(part => !string.IsNullOrEmpty(part)))),
-            rest.Count > 0 || note != null);
+        bool failed = rest.Count > 0 || note != null;
+        if (request.Shell is { } shell) RestartShell(shell, counts, note, failed, () => Watch(results, request));
+        else
+        {
+            Report(counts, note, null, failed);
+            Watch(results, request);
+        }
+    }
 
+    // Looks again at what was asked to end, and reads the list.
+    private void Watch(IReadOnlyList<EndResult> results, Ending request)
+    {
         var signalled = results.Where(result => result.Outcome == EndOutcome.Signalled).Select(result => result.Key).ToHashSet();
         if (!request.Force && signalled.Count > 0)
         {

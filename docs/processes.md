@@ -124,6 +124,12 @@ how many are not asked. What a process started is not asked without a window eit
 process still runs after three seconds, the message offers Shift+Del. A process that Windows marks as critical is never ended,
 since that would crash the machine. The message counts those, and those without a window.
 
+The Explorer that runs the desktop and the taskbar is not ended. **Del** and **Shift+Del** on it ask to **restart** it, as Task Manager
+does: the desktop and the taskbar go away for a moment, and its folder windows close. What it started keeps running. Among several marked
+processes, the others are ended first and then Explorer is restarted. When it is below a process that is ended, it is left out, with what
+is below it. Smgr run as administrator starts the new Explorer with your normal rights. Smgr waits for a restart to finish before it quits.
+Another Explorer, which only shows folder windows, is ended like any program.
+
 When Windows refuses, one question asks for an administrator for all the refused processes. It follows the Ask, Auto and Off
 setting of [Services](services.md).
 

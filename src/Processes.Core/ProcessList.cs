@@ -30,9 +30,11 @@ public static class ProcessList
     /// <summary>
     /// The live processes of the keys and all below them, by their true parents as the tree has them: parents before children,
     /// each once. The process the system cannot do without by its number, PID 1 on Linux and PID 4 on Windows, is never among
-    /// them, and a key of it stands for nothing.
+    /// them, and a key of it stands for nothing. The process of <paramref name="except"/> is not reached from above: it and what is
+    /// below it are left out, but for what the keys themselves lead to.
     /// </summary>
-    public static IReadOnlyList<ProcessRow> Descendants(IReadOnlyList<ProcessRow> rows, IReadOnlyCollection<ProcessKey> keys, bool windows = false)
+    public static IReadOnlyList<ProcessRow> Descendants(IReadOnlyList<ProcessRow> rows, IReadOnlyCollection<ProcessKey> keys, bool windows = false,
+        ProcessKey? except = null)
     {
         int spared = windows ? 4 : 1;
         var parents = Parents(rows);
@@ -54,7 +56,7 @@ public static class ProcessList
 
         while (pending.TryDequeue(out int row))
         {
-            if (included[row])
+            if (included[row] || rows[row].Key == except)
                 continue;
             included[row] = true;
             foreach (int child in children[row] ?? [])

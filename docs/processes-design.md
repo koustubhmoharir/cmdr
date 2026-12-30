@@ -119,6 +119,15 @@ When something was withheld, there is a button: **Show all as administrator** on
   says so. When a process is still there after a few seconds, the message offers Shift+Del.
 - **Explorer and the like** (`services`, `svchost`, `winlogon`) started nearly everything on Windows. For them *Only this one* is the first choice, and they are launchers in the
   Apps view.
+- **The Explorer of the desktop is only restarted** (decided on 2026-12-30), as in Task Manager, since Windows is hardly usable without it. It is the process
+  that owns the shell window, or the taskbar, and nothing is decided by its name: another Explorer is ended like any program. Del and Shift+Del ask
+  *Restart* or *Cancel*. It is never ended as something that a chosen process started. Among several chosen, the others are ended first, elevation
+  included.
+  - It is checked and ended through one handle. An elevated smgr takes Explorer's token before the end, so that the new one has the user's normal
+    rights, and ends nothing when that fails. It gets the variables of a new logon and not those of smgr, which it would pass on to every program. Refused means that Explorer has higher rights than smgr, and no elevation is offered.
+  - Windows often starts it again by itself, so smgr waits three seconds for a new taskbar before it starts one. A second one would only open a
+    folder window.
+  - Once it is ended, nothing cancels the restart, and smgr does not quit before it is over.
 - **The desktop and the taskbar** are never asked to close: they would show the dialog that shuts Windows down.
 - **The right process.** The start time is compared immediately before each process is ended, in the elevated step too: a password can take a minute to
   type, and the PID may have a new owner by then. On Windows the check and the end use one handle. On Linux they use a pidfd where the step is our own

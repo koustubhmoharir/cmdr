@@ -34,6 +34,7 @@ public partial class ProcessesTabTests
         public readonly ConcurrentQueue<(int[] Pids, bool Force)> Requests = new();
         public HashSet<int> Windowed = [];
         public Dictionary<int, EndOutcome> Outcomes = [];
+        public string? Error;
 
         public IReadOnlySet<ProcessKey> WithWindow(IReadOnlyCollection<ProcessKey> keys) =>
             keys.Where(key => Windowed.Contains(key.Pid)).ToHashSet();
@@ -41,6 +42,7 @@ public partial class ProcessesTabTests
         public Task<IReadOnlyList<EndResult>> EndAsync(IReadOnlyList<ProcessKey> keys, bool force, CancellationToken ct)
         {
             Requests.Enqueue((keys.Select(key => key.Pid).ToArray(), force));
+            if (Error != null) throw new IOException(Error);
             var results = keys.Select(key => new EndResult(key,
                 Outcomes.TryGetValue(key.Pid, out var outcome) ? outcome
                 : force || Windowed.Contains(key.Pid) ? EndOutcome.Signalled : EndOutcome.NoWindow, "")).ToList();
@@ -60,6 +62,7 @@ public partial class ProcessesTabTests
         public readonly ConcurrentQueue<(string Verb, int[] Pids)> Requests = new();
         public Func<string, IReadOnlyList<ProcessKey>, byte[]> Answer = (_, _) => throw new ElevationCancelledException();
         public SudoMode Sudo = SudoMode.Ask;
+        public FakeShell? Shell;
     }
 
     private static ProcessInfo Win(int pid, int parent, string name, string? user = @"CORP\joe", bool withheld = false) => new()
@@ -98,6 +101,7 @@ public partial class ProcessesTabTests
             ProcessClock = rig.Clock,
             ProcessesOnWindows = true,
             ProcessUser = @"CORP\joe",
+            DesktopShell = rig.Shell,
             Sudo = rig.Sudo,
             ProcessAdministrator = (verb, keys, _) =>
             {
