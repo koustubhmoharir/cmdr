@@ -10,7 +10,16 @@ internal static class ProcFile
     internal const int MaxCommandLine = 32768;
 
     /// <summary>What is used of /proc/PID/stat. The times are in clock ticks.</summary>
-    internal readonly record struct Stat(string Name, char State, int ParentPid, long Flags, long CpuTicks, int Threads, long StartTicks);
+    internal readonly record struct Stat(string Name, char State, int ParentPid, long Flags, long CpuTicks, int Threads, long StartTicks)
+    {
+        public long UserTicks { get; init; }
+        public long SystemTicks { get; init; }
+        public int Session { get; init; }
+        public int Nice { get; init; }
+
+        /// <summary>The page faults, those that needed the disk and those that did not.</summary>
+        public long Faults { get; init; }
+    }
 
     /// <summary>
     /// Parses /proc/PID/stat, or returns null when it is not one. The name is between the first '(' and the last ')', as it can
@@ -25,7 +34,7 @@ internal static class ProcFile
 
         var rest = text[(close + 1)..];
         char state = ' ';
-        long parent = 0, flags = 0, user = 0, system = 0, threads = 0, start = 0;
+        long parent = 0, session = 0, flags = 0, minor = 0, major = 0, user = 0, system = 0, nice = 0, threads = 0, start = 0;
 
         // The state is field 3, and the last one needed is the start time, field 22.
         for (int field = 3; field <= 22; field++)
@@ -37,9 +46,13 @@ internal static class ProcFile
             bool valid = field switch
             {
                 4 => TryNumber(token, out parent),
+                6 => TryNumber(token, out session),
                 9 => TryNumber(token, out flags),
+                10 => TryNumber(token, out minor),
+                12 => TryNumber(token, out major),
                 14 => TryNumber(token, out user),
                 15 => TryNumber(token, out system),
+                19 => TryNumber(token, out nice),
                 20 => TryNumber(token, out threads),
                 22 => TryNumber(token, out start),
                 _ => true,
@@ -51,7 +64,14 @@ internal static class ProcFile
         }
 
         string name = Encoding.UTF8.GetString(text[(open + 1)..close]);
-        return new Stat(name, state, (int)parent, flags, user + system, (int)threads, start);
+        return new Stat(name, state, (int)parent, flags, user + system, (int)threads, start)
+        {
+            UserTicks = user,
+            SystemTicks = system,
+            Session = (int)session,
+            Nice = (int)nice,
+            Faults = minor + major,
+        };
     }
 
     /// <summary>The bytes of resident memory that is not shared, from /proc/PID/statm, never below 0.</summary>
@@ -63,6 +83,19 @@ internal static class ProcFile
 
         return Math.Max(0, resident - shared) * pageSize;
     }
+
+    /// <summary>The bytes of address space and of resident memory, from /proc/PID/statm, or null.</summary>
+    internal static (long Virtual, long Resident)? ParseSizes(ReadOnlySpan<byte> text, long pageSize) =>
+        TryNumber(NextToken(ref text), out long size) && TryNumber(NextToken(ref text), out long resident)
+            ? (size * pageSize, resident * pageSize)
+            : null;
+
+    /// <summary>
+    /// The swap and the largest resident memory of /proc/PID/status. A process with memory of its own and no swap line has none in
+    /// swap.
+    /// </summary>
+    internal static (long? Swap, long? PeakResident) ParseStatusMemory(ReadOnlySpan<byte> text) =>
+        (FindMemory(text, "VmSwap:"u8) ?? (FindMemory(text, "VmRSS:"u8) is null ? null : 0), FindMemory(text, "VmHWM:"u8));
 
     /// <summary>
     /// The arguments in /proc/PID/cmdline, or null when there are none. Trailing NULs are dropped, and at most
@@ -115,19 +148,48 @@ internal static class ProcFile
             && (mask & (1UL << (ignored - 1))) != 0 && (mask & (1UL << (heard - 1))) == 0;
     }
 
-    /// <summary>The bytes read plus written, from /proc/PID/io, or null when either line is missing.</summary>
-    internal static long? ParseIo(ReadOnlySpan<byte> text)
+    /// <summary>The bytes read and written, from /proc/PID/io, or null when either line is missing.</summary>
+    internal static (long Read, long Written)? ParseIo(ReadOnlySpan<byte> text)
     {
         var read = FindLine(text, "read_bytes:"u8);
         var written = FindLine(text, "write_bytes:"u8);
-        return TryNumber(NextToken(ref read), out long r) && TryNumber(NextToken(ref written), out long w) ? r + w : null;
+        return TryNumber(NextToken(ref read), out long r) && TryNumber(NextToken(ref written), out long w) ? (r, w) : null;
     }
 
     /// <summary>A value of /proc/meminfo in bytes, or 0. The name includes the colon.</summary>
-    internal static long ParseMemory(ReadOnlySpan<byte> text, ReadOnlySpan<byte> name)
+    internal static long ParseMemory(ReadOnlySpan<byte> text, ReadOnlySpan<byte> name) => FindMemory(text, name) ?? 0;
+
+    /// <summary>A value in kilobytes of a line "name value kB", in bytes, or null when the line is not there.</summary>
+    internal static long? FindMemory(ReadOnlySpan<byte> text, ReadOnlySpan<byte> name)
     {
         var line = FindLine(text, name);
-        return TryNumber(NextToken(ref line), out long kilobytes) ? kilobytes * 1024 : 0;
+        return TryNumber(NextToken(ref line), out long kilobytes) ? kilobytes * 1024 : null;
+    }
+
+    /// <summary>How often the kernel ended a process for want of memory, from /proc/vmstat, or null.</summary>
+    internal static long? ParseOutOfMemoryEnds(ReadOnlySpan<byte> text)
+    {
+        var line = FindLine(text, "oom_kill "u8);
+        return TryNumber(NextToken(ref line), out long count) ? count : null;
+    }
+
+    /// <summary>The waiting for memory, from /proc/pressure/memory, or null when either line is not as expected.</summary>
+    internal static MemoryPressure? ParsePressure(ReadOnlySpan<byte> text) =>
+        ParseShares(FindLine(text, "some "u8)) is { } some && ParseShares(FindLine(text, "full "u8)) is { } full
+            ? new MemoryPressure(some, full)
+            : null;
+
+    private static PressureShares? ParseShares(ReadOnlySpan<byte> line) =>
+        TryShare(NextToken(ref line), "avg10="u8, out double ten) && TryShare(NextToken(ref line), "avg60="u8, out double minute)
+        && TryShare(NextToken(ref line), "avg300="u8, out double five) && NextToken(ref line) is var total
+        && total.StartsWith("total="u8) && TryNumber(total["total=".Length..], out long microseconds)
+            ? new PressureShares(ten, minute, five, TimeSpan.FromMicroseconds(microseconds))
+            : null;
+
+    private static bool TryShare(ReadOnlySpan<byte> token, ReadOnlySpan<byte> name, out double value)
+    {
+        value = 0;
+        return token.StartsWith(name) && Utf8Parser.TryParse(token[name.Length..], out value, out int used) && used == token.Length - name.Length;
     }
 
     /// <summary>The boot time, in seconds since 1970, and the number of "cpuN" lines of /proc/stat.</summary>

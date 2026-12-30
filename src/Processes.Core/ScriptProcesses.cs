@@ -84,7 +84,7 @@ public sealed class ScriptProcesses(Func<ProcessStartInfo> command) : IProcessSo
           esac
           case $what in
             fast)
-              grep -Hs $a '' stat meminfo
+              grep -Hs $a '' stat meminfo pressure/memory vmstat
               grep -Hs $a '' [0-9]*/stat
               grep -Hs $a '' [0-9]*/io
               grep -Hs $a '' [0-9]*/statm ;;
@@ -94,7 +94,7 @@ public sealed class ScriptProcesses(Func<ProcessStartInfo> command) : IProcessSo
               of exe links
               of fd below 'socket:*'
               of ns/net links
-              of status grep -Hs $a '^Uid:' ;;
+              of status grep -Hs $a -E '^(Uid|VmHWM|VmRSS|VmSwap):' ;;
             net)
               of net/tcp grep -Hs $a ''
               of net/tcp6 grep -Hs $a '' ;;
@@ -157,29 +157,33 @@ public sealed class ScriptProcesses(Func<ProcessStartInfo> command) : IProcessSo
 
         var (boot, processors) = ProcFile.ParseSystemStat(fast.SystemStat);
         var (used, total) = ProcessReading.Memory(fast.Meminfo);
+        var system = ProcessReading.Figures(fast.Meminfo, fast.Pressure, fast.Vmstat);
 
-        var listed = new List<(ProcessKey Key, ProcFile.Stat Stat, long Memory, long? Disk, ProcessReading.Slow? Kept)>();
+        var listed = new List<(ProcessKey Key, ProcFile.Stat Stat, ProcessReading.Measured Measured, ProcessReading.Slow? Kept)>();
         foreach (var (pid, files) in fast.Processes.OrderBy(entry => entry.Key))
         {
+            if (files.Stat is null || ProcFile.ParseStat(files.Stat) is not { } stat)
+                continue;
+            pass.CountThreads(stat);
+
             // Without statm the process ended while it was read.
-            if (files.Stat is null || files.Statm is null || ProcFile.ParseStat(files.Stat) is not { } stat
-                || (stat.Flags & ProcessReading.KernelThread) != 0)
+            if (files.Statm is null || (stat.Flags & ProcessReading.KernelThread) != 0)
                 continue;
 
             var key = new ProcessKey("", pid, stat.StartTicks);
-            listed.Add((key, stat, ProcFile.ParseStatm(files.Statm, reader.PageSize),
-                files.Io is { } io ? ProcFile.ParseIo(io) : null, pass.Kept(key, stat.Name)));
+            var measured = ProcessReading.Measured.Of(files.Statm, reader.PageSize, files.Io is { } io ? ProcFile.ParseIo(io) : null);
+            listed.Add((key, stat, measured, pass.Kept(key, stat.Name)));
         }
 
         var needed = listed.Where(process => process.Kept is null).Select(process => process.Key.Pid).ToList();
         var slow = needed.Count == 0 ? null : reader.Ask(pass.All ? "slow all" : $"slow {Pids(needed)}", ct);
 
         var namespaces = new Dictionary<string, List<int>>(StringComparer.Ordinal);
-        foreach (var (key, stat, memory, disk, kept) in listed)
+        foreach (var (key, stat, measured, kept) in listed)
         {
             if (kept is not null)
             {
-                pass.Add(stat, key, memory, disk, kept, boot, reader.TicksPerSecond);
+                pass.Add(stat, key, measured, kept, boot, reader.TicksPerSecond);
                 continue;
             }
 
@@ -187,7 +191,7 @@ public sealed class ScriptProcesses(Func<ProcessStartInfo> command) : IProcessSo
             if (slow is null || !slow.Processes.TryGetValue(key.Pid, out var files) || files.Status is null)
                 continue;
 
-            pass.Add(stat, key, memory, disk, SlowOf(stat.Name, files), boot, reader.TicksPerSecond);
+            pass.Add(stat, key, measured, SlowOf(stat.Name, files), boot, reader.TicksPerSecond);
             if (files.Space is { } space)
             {
                 if (!namespaces.TryGetValue(space, out var members))
@@ -212,7 +216,7 @@ public sealed class ScriptProcesses(Func<ProcessStartInfo> command) : IProcessSo
             }
         }
 
-        return pass.Finish(listening, processors, used, total);
+        return pass.Finish(listening, processors, used, total, system);
     }, ct);
 
     public ProcessDetails? ReadDetails(ProcessKey key, CancellationToken ct)
@@ -247,6 +251,8 @@ public sealed class ScriptProcesses(Func<ProcessStartInfo> command) : IProcessSo
                 Arguments = details.State == 'Z' ? null : read.Arguments ?? known.Arguments,
                 Program = read.Program ?? known.Program,
                 User = read.User ?? known.User,
+                Swap = read.Swap ?? known.Swap,
+                PeakResident = read.PeakResident ?? known.PeakResident,
                 Service = read.Service ?? known.Service,
             }, details.Details);
         }, ct);
@@ -275,8 +281,12 @@ public sealed class ScriptProcesses(Func<ProcessStartInfo> command) : IProcessSo
         var slow = new ProcessReading.Slow { Name = name };
         if (files.Cmdline is { } cmdline)
             slow.Arguments = ProcFile.ParseCmdline(cmdline);
-        if (files.Status is { } status && ProcFile.ParseUid(status) is { } uid)
-            slow.User = _reading.UserName(uid);
+        if (files.Status is { } status)
+        {
+            (slow.Swap, slow.PeakResident) = ProcFile.ParseStatusMemory(status);
+            if (ProcFile.ParseUid(status) is { } uid)
+                slow.User = _reading.UserName(uid);
+        }
         if (files.Cgroup is { } cgroup)
             slow.Service = ProcFile.ParseService(cgroup);
         slow.SetProgram(files.Program);
@@ -393,7 +403,7 @@ public sealed class ScriptProcesses(Func<ProcessStartInfo> command) : IProcessSo
 
     private sealed class Answer
     {
-        public byte[]? SystemStat, Meminfo;
+        public byte[]? SystemStat, Meminfo, Pressure, Vmstat;
         public readonly Dictionary<int, Files> Processes = [];
 
         /// <summary>Takes the lines of an answer apart, or returns false when a line has no name that is expected.</summary>
@@ -442,6 +452,18 @@ public sealed class ScriptProcesses(Func<ProcessStartInfo> command) : IProcessSo
             if (name == "meminfo")
             {
                 Meminfo = content;
+                return true;
+            }
+
+            if (name == "pressure/memory")
+            {
+                Pressure = content;
+                return true;
+            }
+
+            if (name == "vmstat")
+            {
+                Vmstat = content;
                 return true;
             }
 

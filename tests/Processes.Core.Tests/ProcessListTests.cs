@@ -337,4 +337,64 @@ public class ProcessListTests
         Assert.Equal("", Below(1));
         Assert.Equal("30", Below(1, 30));
     }
+
+    [Theory]
+    [InlineData(ProcessSort.Resident)]
+    [InlineData(ProcessSort.Commit)]
+    [InlineData(ProcessSort.Swap)]
+    [InlineData(ProcessSort.Read)]
+    [InlineData(ProcessSort.Written)]
+    [InlineData(ProcessSort.User)]
+    [InlineData(ProcessSort.CpuTime)]
+    [InlineData(ProcessSort.Threads)]
+    [InlineData(ProcessSort.Handles)]
+    [InlineData(ProcessSort.Started)]
+    public void The_new_values_are_sorted_both_ways_with_unknown_ones_last(ProcessSort sort)
+    {
+        ProcessRow With(int pid, int? value)
+        {
+            var row = Make.Row(pid);
+            var info = row.Info with
+            {
+                Resident = value, Commit = value, Swap = value, Handles = value, User = value?.ToString(),
+                StartTime = value is { } s ? DateTimeOffset.FromUnixTimeSeconds(s) : null,
+                Cpu = TimeSpan.FromSeconds(value ?? 0), Threads = value ?? 0,
+            };
+            return row with { Info = info, ReadRate = value, WriteRate = value };
+        }
+
+        ProcessRow[] rows = [With(1, 5), With(2, null), With(3, 2), With(4, 8)];
+        // Processor time and threads are always known, and here are 0 for the one without a value.
+        bool known = sort is ProcessSort.CpuTime or ProcessSort.Threads;
+
+        Assert.Equal(known ? "2 3 1 4" : "3 1 4 2", Shape(Build(rows, sort: sort)));
+        Assert.Equal(known ? "4 1 3 2" : "4 1 3 2", Shape(Build(rows, sort: sort, descending: true)));
+    }
+
+    [Fact]
+    public void Totals_sum_what_is_known_and_are_unknown_when_nothing_is()
+    {
+        ProcessRow With(int pid, int parent, long? value, bool ended = false)
+        {
+            var row = Make.Row(pid, parent, ended: ended);
+            return row with { Info = row.Info with { Resident = value, Commit = value * 2 }, ReadRate = value, WriteRate = null };
+        }
+
+        ProcessRow[] rows = [With(10, 0, null), With(11, 10, 3), With(12, 10, 4), With(13, 10, 100, ended: true)];
+
+        foreach (var view in (ProcessView[])[ProcessView.Tree, ProcessView.Apps])
+        {
+            var top = Build(rows, view, toggled: view == ProcessView.Tree ? [10] : null)[0];
+            Assert.Equal((7L, 14L, null, 7d, null), (top.Resident, top.Commit, top.Swap, top.ReadRate, top.WriteRate));
+        }
+    }
+
+    [Fact]
+    public void Find_looks_in_the_exact_command_line()
+    {
+        var row = Make.Row(1, args: ["a b"]);
+        row = row with { Info = row.Info with { CommandLine = "\"a b\"" } };
+
+        Assert.True(ProcessList.Matches(row, "\"a"));
+    }
 }

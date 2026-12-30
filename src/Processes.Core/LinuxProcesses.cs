@@ -27,7 +27,9 @@ public sealed class LinuxProcesses(string root = "/proc") : IProcessSource
     {
         var pass = _reading.Start(everything, Clock);
         var (boot, processors) = ProcFile.ParseSystemStat(ReadRequired("stat"));
-        var (used, total) = ProcessReading.Memory(ReadRequired("meminfo"));
+        var meminfo = ReadRequired("meminfo");
+        var (used, total) = ProcessReading.Memory(meminfo);
+        var system = ProcessReading.Figures(meminfo, ReadOptional("pressure/memory"), ReadOptional("vmstat"));
 
         var namespaces = new Dictionary<string, List<int>>(StringComparer.Ordinal);
 
@@ -52,7 +54,7 @@ public sealed class LinuxProcesses(string root = "/proc") : IProcessSource
         }
 
         var listening = pass.HasSockets ? Listening(namespaces.Values) : [];
-        return pass.Finish(listening, processors, used, total);
+        return pass.Finish(listening, processors, used, total, system);
     }
 
     public ProcessDetails? ReadDetails(ProcessKey key, CancellationToken ct)
@@ -94,14 +96,18 @@ public sealed class LinuxProcesses(string root = "/proc") : IProcessSource
     {
         refreshed = false;
         if (TryRead(Path.Combine(folder, "stat"), ref _buffer, out int length) != Outcome.Read
-            || ProcFile.ParseStat(_buffer.AsSpan(0, length)) is not { } stat
-            || (stat.Flags & ProcessReading.KernelThread) != 0)
+            || ProcFile.ParseStat(_buffer.AsSpan(0, length)) is not { } stat)
+            return false;
+        pass.CountThreads(stat);
+        if ((stat.Flags & ProcessReading.KernelThread) != 0)
             return false;
 
         var outcome = TryRead(Path.Combine(folder, "statm"), ref _buffer, out length);
         if (outcome == Outcome.Missing)
             return false;
-        long memory = outcome == Outcome.Read ? ProcFile.ParseStatm(_buffer.AsSpan(0, length), Environment.SystemPageSize) : 0;
+        var measured = outcome == Outcome.Read
+            ? ProcessReading.Measured.Of(_buffer.AsSpan(0, length), Environment.SystemPageSize, null)
+            : default;
 
         var key = new ProcessKey("", pid, stat.StartTicks);
         var slow = pass.Kept(key, stat.Name);
@@ -111,19 +117,18 @@ public sealed class LinuxProcesses(string root = "/proc") : IProcessSource
             return false;
 
         // A kernel without task accounting has no io file, so a missing one alone does not say that the process ended.
-        long? disk = null;
         if (!slow.IoRefused)
         {
             outcome = TryRead(Path.Combine(folder, "io"), ref _buffer, out length);
             if (outcome == Outcome.Read)
-                disk = ProcFile.ParseIo(_buffer.AsSpan(0, length));
+                measured = measured with { Io = ProcFile.ParseIo(_buffer.AsSpan(0, length)) };
             else if (outcome == Outcome.Refused)
                 slow.IoRefused = true;
             else if (!File.Exists(Path.Combine(folder, "stat")))
                 return false;
         }
 
-        pass.Add(stat, key, memory, disk, slow, boot, _ticksPerSecond);
+        pass.Add(stat, key, measured, slow, boot, _ticksPerSecond);
         return true;
     }
 
@@ -141,8 +146,12 @@ public sealed class LinuxProcesses(string root = "/proc") : IProcessSource
         outcome = TryRead(Path.Combine(folder, "status"), ref _buffer, out length);
         if (outcome == Outcome.Missing)
             return null;
-        if (outcome == Outcome.Read && ProcFile.ParseUid(_buffer.AsSpan(0, length)) is { } uid)
-            slow.User = _reading.UserName(uid);
+        if (outcome == Outcome.Read)
+        {
+            (slow.Swap, slow.PeakResident) = ProcFile.ParseStatusMemory(_buffer.AsSpan(0, length));
+            if (ProcFile.ParseUid(_buffer.AsSpan(0, length)) is { } uid)
+                slow.User = _reading.UserName(uid);
+        }
 
         outcome = TryRead(Path.Combine(folder, "cgroup"), ref _buffer, out length);
         if (outcome == Outcome.Read)
@@ -215,6 +224,10 @@ public sealed class LinuxProcesses(string root = "/proc") : IProcessSource
 
         return ports;
     }
+
+    // Empty when it is not there or is refused.
+    private byte[] ReadOptional(string name) =>
+        TryRead(Path.Combine(root, name), ref _buffer, out int length) == Outcome.Read ? _buffer.AsSpan(0, length).ToArray() : [];
 
     private ReadOnlySpan<byte> ReadRequired(string name)
     {

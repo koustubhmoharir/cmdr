@@ -34,8 +34,48 @@ public sealed record ProcessInfo
     /// <summary>The bytes of memory that ending the process would free.</summary>
     public required long Memory { get; init; }
 
-    /// <summary>The bytes read from and written to disks since the start.</summary>
+    /// <summary>The bytes of all its pages in memory, the shared ones too.</summary>
+    public long? Resident { get; init; }
+
+    public long? PeakResident { get; init; }
+
+    /// <summary>The bytes the system has promised it, in memory or the page file.</summary>
+    public long? Commit { get; init; }
+
+    public long? PeakCommit { get; init; }
+
+    public long? Swap { get; init; }
+
+    /// <summary>The bytes of address space in use.</summary>
+    public long? Virtual { get; init; }
+
+    public long? PagedPool { get; init; }
+
+    public long? NonpagedPool { get; init; }
+
+    public long? PageFaults { get; init; }
+
+    public int? Handles { get; init; }
+
+    public TimeSpan? KernelTime { get; init; }
+
+    public TimeSpan? UserTime { get; init; }
+
+    /// <summary>The base priority on Windows, the nice value on Linux.</summary>
+    public int? Priority { get; init; }
+
+    public int? Session { get; init; }
+
+    /// <summary>The bytes read since the start, see <see cref="ProcessSnapshot.DiskIsAllIo"/>.</summary>
+    public long? Read { get; init; }
+
+    public long? Written { get; init; }
+
+    /// <summary><see cref="Read"/> and <see cref="Written"/> together.</summary>
     public long? Disk { get; init; }
+
+    /// <summary>The command line as one text, exactly as Windows has it. <see cref="Arguments"/> are its parts.</summary>
+    public string? CommandLine { get; init; }
 
     public int Threads { get; init; }
 
@@ -56,6 +96,11 @@ public sealed record ProcessInfo
 /// <param name="MemoryUsed">The bytes of memory in use, without what the system would give back at once.</param>
 public sealed record ProcessSnapshot(TimeSpan At, IReadOnlyList<ProcessInfo> Processes, int Processors, long MemoryUsed, long MemoryTotal)
 {
+    public SystemFigures System { get; init; } = new();
+
+    /// <summary>What was read and written counts all input and output, the network and pipes too.</summary>
+    public bool DiskIsAllIo { get; init; }
+
     /// <summary>
     /// This read, with what it has withheld taken from another read of the same system. Root in a container can be refused what the owner of a
     /// process may read.
@@ -70,7 +115,12 @@ public sealed record ProcessSnapshot(TimeSpan At, IReadOnlyList<ProcessInfo> Pro
                 Arguments = info.Arguments ?? more.Arguments,
                 Program = info.Program ?? more.Program,
                 User = info.User ?? more.User,
+                Read = info.Read ?? more.Read,
+                Written = info.Written ?? more.Written,
                 Disk = info.Disk ?? more.Disk,
+                Swap = info.Swap ?? more.Swap,
+                PeakResident = info.PeakResident ?? more.PeakResident,
+                CommandLine = info.CommandLine ?? more.CommandLine,
                 Service = info.Service ?? more.Service,
                 Ports = info.Ports.Count > 0 ? info.Ports : more.Ports,
             })],
@@ -78,13 +128,70 @@ public sealed record ProcessSnapshot(TimeSpan At, IReadOnlyList<ProcessInfo> Pro
     }
 }
 
+/// <summary>The figures of a whole system. Sizes are in bytes. A null value is one that was not read or that the system does not have.</summary>
+public sealed record SystemFigures
+{
+    public long? CommitUsed { get; init; }
+
+    public long? CommitLimit { get; init; }
+
+    public long? CommitPeak { get; init; }
+
+    public long? Cache { get; init; }
+
+    public long? Buffers { get; init; }
+
+    /// <summary>The kernel memory that it gives back when it is wanted.</summary>
+    public long? Reclaimable { get; init; }
+
+    public long? KernelPaged { get; init; }
+
+    public long? KernelNonpaged { get; init; }
+
+    public long? SwapUsed { get; init; }
+
+    public long? SwapTotal { get; init; }
+
+    public IReadOnlyList<PageFile>? PageFiles { get; init; }
+
+    public int? Handles { get; init; }
+
+    public int? Threads { get; init; }
+
+    /// <summary>How often the kernel ended a process for want of memory, since boot.</summary>
+    public long? OutOfMemoryEnds { get; init; }
+
+    public MemoryPressure? Pressure { get; init; }
+}
+
+public sealed record PageFile(string Path, long Size, long Used, long Peak);
+
+/// <summary>The time programs waited for memory.</summary>
+/// <param name="Some">When at least one waited.</param>
+/// <param name="Full">When all that wanted to run waited.</param>
+public sealed record MemoryPressure(PressureShares Some, PressureShares Full);
+
+/// <summary>The percentage of the last 10, 60 and 300 seconds, and the time since boot.</summary>
+public sealed record PressureShares(double Last10, double Last60, double Last300, TimeSpan Total);
+
 /// <summary>What is read for one process only, when its details are shown.</summary>
 /// <param name="Folder">Its working folder, or null when withheld.</param>
 /// <param name="Files">The files, sockets and pipes it has open, or null when withheld.</param>
 public sealed record ProcessDetails(string? Folder, IReadOnlyList<string>? Files)
 {
+    /// <summary>The open files are not read on this system, so none are missing for want of rights.</summary>
+    public bool FilesUnsupported { get; init; }
+
+    /// <summary>The titles of its visible top-level windows.</summary>
+    public IReadOnlyList<string> Windows { get; init; } = [];
+
     /// <summary>These details, with what they have withheld taken from others of the same process.</summary>
-    public ProcessDetails FilledFrom(ProcessDetails? other) => new(Folder ?? other?.Folder, Files ?? other?.Files);
+    public ProcessDetails FilledFrom(ProcessDetails? other) => this with
+    {
+        Folder = Folder ?? other?.Folder,
+        Files = Files ?? other?.Files,
+        Windows = Windows.Count > 0 ? Windows : other?.Windows ?? [],
+    };
 }
 
 /// <summary>Reads the processes of one system.</summary>
@@ -105,12 +212,16 @@ public interface IProcessSource
 /// <param name="Ended">It was not in the last read. It is shown a little longer, and counts in no total.</param>
 public sealed record ProcessRow(ProcessInfo Info, string Title, double CpuShare, double? DiskRate, bool Ended)
 {
+    public double? ReadRate { get; init; }
+
+    public double? WriteRate { get; init; }
+
     public ProcessKey Key => Info.Key;
 }
 
 public enum ProcessView { Apps, Tree, Flat }
 
-public enum ProcessSort { Cpu, Memory, Disk, Name, Pid, Command }
+public enum ProcessSort { Cpu, Memory, Disk, Name, Pid, Command, Resident, Commit, Swap, Read, Written, User, CpuTime, Threads, Handles, Started }
 
 /// <summary>A line of the list.</summary>
 /// <param name="Process">The process. For an app it is the app's first process.</param>
@@ -125,4 +236,18 @@ public sealed record ProcessLine(ProcessRow Process, int Depth, bool IsApp, int 
     /// children those of all live processes it stands for.
     /// </summary>
     public IReadOnlyList<int> Ports { get; init; } = Process.Info.Ports;
+
+    /// <summary>
+    /// A total as <see cref="Memory"/> is, or null when no process of it has one. Shared pages count in each process, so a total
+    /// is more than what is in memory.
+    /// </summary>
+    public long? Resident { get; init; } = Process.Info.Resident;
+
+    public long? Commit { get; init; } = Process.Info.Commit;
+
+    public long? Swap { get; init; } = Process.Info.Swap;
+
+    public double? ReadRate { get; init; } = Process.ReadRate;
+
+    public double? WriteRate { get; init; } = Process.WriteRate;
 }

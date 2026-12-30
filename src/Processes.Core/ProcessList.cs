@@ -91,7 +91,7 @@ public static class ProcessList
                 continue;
             }
 
-            command ??= info.Arguments is null ? "" : string.Join(' ', info.Arguments);
+            command ??= CommandText(info) ?? "";
             if (!(Has(row.Title, word) || Has(info.Name, word) || Has(command, word) || Has(info.Program, word)
                   || Has(info.User, word) || Has(info.Service, word)
                   || (IsDigits(word) && int.TryParse(word, out int pid) && pid == info.Key.Pid)))
@@ -100,6 +100,13 @@ public static class ProcessList
 
         return true;
     }
+
+    private static string? CommandText(ProcessInfo info) =>
+        info.CommandLine ?? (info.Arguments is { } arguments ? string.Join(' ', arguments) : null);
+
+    private static long? Sum(long? a, long? b) => a is null ? b : a + (b ?? 0);
+
+    private static double? Sum(double? a, double? b) => a is null ? b : a + (b ?? 0);
 
     private static bool Has(string? text, string word) => text?.Contains(word, StringComparison.OrdinalIgnoreCase) == true;
 
@@ -110,44 +117,63 @@ public static class ProcessList
     {
         public double Cpu;
         public long Memory;
-        public double? Disk;
-        public int Live;
+        public long? Resident, Commit, Swap;
+        public double? Disk, Read, Written;
 
         public void Add(ProcessRow row)
         {
             if (row.Ended)
                 return;
 
-            Cpu += row.CpuShare;
-            Memory += row.Info.Memory;
-            if (row.DiskRate is { } rate)
-                Disk = (Disk ?? 0) + rate;
-            Live++;
+            Add(Of(row));
         }
 
         public void Add(in Total other)
         {
             Cpu += other.Cpu;
             Memory += other.Memory;
-            if (other.Disk is { } rate)
-                Disk = (Disk ?? 0) + rate;
-            Live += other.Live;
+            Resident = Sum(Resident, other.Resident);
+            Commit = Sum(Commit, other.Commit);
+            Swap = Sum(Swap, other.Swap);
+            Disk = Sum(Disk, other.Disk);
+            Read = Sum(Read, other.Read);
+            Written = Sum(Written, other.Written);
         }
+
+        public static Total Of(ProcessRow row) => new()
+        {
+            Cpu = row.CpuShare,
+            Memory = row.Info.Memory,
+            Resident = row.Info.Resident,
+            Commit = row.Info.Commit,
+            Swap = row.Info.Swap,
+            Disk = row.DiskRate,
+            Read = row.ReadRate,
+            Written = row.WriteRate,
+        };
     }
 
     // What a line is ordered by.
     private sealed class Item
     {
         public required ProcessRow Row;
-        public required double Cpu;
-        public required long Memory;
-        public required double? Disk;
+        public required Total Values;
         public bool IsApp;
         public string? Command;
 
-        public static Item Own(ProcessRow row) => new() { Row = row, Cpu = row.CpuShare, Memory = row.Info.Memory, Disk = row.DiskRate };
+        public static Item Own(ProcessRow row) => new() { Row = row, Values = Total.Of(row) };
 
-        public static Item Of(ProcessRow row, in Total total) => new() { Row = row, Cpu = total.Cpu, Memory = total.Memory, Disk = total.Disk };
+        public static Item Of(ProcessRow row, in Total total) => new() { Row = row, Values = total };
+
+        public ProcessLine Line(int depth, bool isApp, int children, bool? expanded) =>
+            new(Row, depth, isApp, children, expanded, Values.Cpu, Values.Memory, Values.Disk)
+            {
+                Resident = Values.Resident,
+                Commit = Values.Commit,
+                Swap = Values.Swap,
+                ReadRate = Values.Read,
+                WriteRate = Values.Written,
+            };
     }
 
     private sealed class Order(ProcessListOptions options)
@@ -187,7 +213,7 @@ public static class ProcessList
             if (options.Sort == ProcessSort.Command)
             {
                 foreach (var item in siblings)
-                    item.Command ??= item.Row.Info.Arguments is { } arguments ? string.Join(' ', arguments) : null;
+                    item.Command ??= CommandText(item.Row.Info);
             }
 
             siblings.Sort((a, b) =>
@@ -206,17 +232,29 @@ public static class ProcessList
 
         private int Compare(Item a, Item b)
         {
+            var (v, w) = (a.Values, b.Values);
+            var (i, j) = (a.Row.Info, b.Row.Info);
             int result = options.Sort switch
             {
-                ProcessSort.Cpu => Directed(Math.Round(a.Cpu, 1).CompareTo(Math.Round(b.Cpu, 1))),
-                ProcessSort.Memory => Directed(a.Memory.CompareTo(b.Memory)),
-                ProcessSort.Disk => a.Disk is { } x && b.Disk is { } y ? Directed(x.CompareTo(y)) : (a.Disk is null).CompareTo(b.Disk is null),
+                ProcessSort.Cpu => Directed(Math.Round(v.Cpu, 1).CompareTo(Math.Round(w.Cpu, 1))),
+                ProcessSort.Memory => Directed(v.Memory.CompareTo(w.Memory)),
+                ProcessSort.Disk => Known(v.Disk, w.Disk),
+                ProcessSort.Resident => Known(v.Resident, w.Resident),
+                ProcessSort.Commit => Known(v.Commit, w.Commit),
+                ProcessSort.Swap => Known(v.Swap, w.Swap),
+                ProcessSort.Read => Known(v.Read, w.Read),
+                ProcessSort.Written => Known(v.Written, w.Written),
+                ProcessSort.User => i.User is { } u && j.User is { } t ? Directed(CompareText(u, t)) : (i.User is null).CompareTo(j.User is null),
+                ProcessSort.CpuTime => Directed(i.Cpu.CompareTo(j.Cpu)),
+                ProcessSort.Threads => Directed(i.Threads.CompareTo(j.Threads)),
+                ProcessSort.Handles => Known(i.Handles, j.Handles),
+                ProcessSort.Started => Known(i.StartTime, j.StartTime),
                 ProcessSort.Name => Directed(CompareText(a.Row.Title, b.Row.Title)),
                 ProcessSort.Pid => Directed(a.Row.Key.Pid.CompareTo(b.Row.Key.Pid)),
                 _ => a.Command is { } c && b.Command is { } d ? Directed(CompareText(c, d)) : (a.Command is null).CompareTo(b.Command is null),
             };
             if (result == 0 && options.Sort == ProcessSort.Cpu)
-                result = b.Memory.CompareTo(a.Memory);
+                result = w.Memory.CompareTo(v.Memory);
             if (result == 0)
                 result = CompareText(a.Row.Title, b.Row.Title);
             if (result == 0)
@@ -225,6 +263,10 @@ public static class ProcessList
                 result = string.CompareOrdinal(a.Row.Key.System, b.Row.Key.System);
             return result != 0 ? result : a.Row.Key.Started.CompareTo(b.Row.Key.Started);
         }
+
+        // Unknown values are last in both directions.
+        private int Known<T>(T? a, T? b) where T : struct, IComparable<T> =>
+            a is { } x && b is { } y ? Directed(x.CompareTo(y)) : (a is null).CompareTo(b is null);
 
         private int Directed(int result) => options.Descending ? -result : result;
 
@@ -238,8 +280,7 @@ public static class ProcessList
         return items.ConvertAll(item => Plain(item, 0));
     }
 
-    private static ProcessLine Plain(Item item, int depth) =>
-        new(item.Row, depth, IsApp: false, Children: 0, Expanded: null, item.Cpu, item.Memory, item.Disk);
+    private static ProcessLine Plain(Item item, int depth) => item.Line(depth, isApp: false, children: 0, expanded: null);
 
     // The index of each row's parent, or -1. There are no cycles in the result.
     private static int[] Parents(IReadOnlyList<ProcessRow> rows)
@@ -348,7 +389,7 @@ public static class ProcessList
             var below = children[index];
             bool? expanded = below is null ? null : !options.Toggled.Contains(row.Key);
             var shown = expanded == false ? item : Item.Own(row);
-            var line = new ProcessLine(row, depth, IsApp: false, descendants[index], expanded, shown.Cpu, shown.Memory, shown.Disk);
+            var line = shown.Line(depth, isApp: false, descendants[index], expanded);
             lines.Add(expanded == false ? line with { Ports = Ports(rows, Subtree(children, index)) } : line);
             if (expanded == true)
                 Push(below!, depth + 1);
@@ -463,7 +504,7 @@ public static class ProcessList
             var (top, members) = app;
             bool expanded = options.Toggled.Contains(item.Row.Key);
             int others = members.Count(member => member != top && !rows[member].Ended);
-            lines.Add(new ProcessLine(item.Row, 0, IsApp: true, others, expanded, item.Cpu, item.Memory, item.Disk) { Ports = Ports(rows, members) });
+            lines.Add(item.Line(0, isApp: true, others, expanded) with { Ports = Ports(rows, members) });
             if (!expanded)
                 continue;
 

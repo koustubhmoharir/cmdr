@@ -127,4 +127,21 @@ public class ProcessTrackerTests
         };
         Assert.NotEqual(first, _tracker.Update(Make.Snapshot(2, next))[0].Title);
     }
+
+    [Fact]
+    public void Reading_and_writing_have_rates_of_their_own()
+    {
+        ProcessInfo Of(long? read, long? written) => Make.Info(1) with { Read = read, Written = written };
+        var first = Assert.Single(_tracker.Update(Make.Snapshot(0, Of(100, null))));
+        Assert.Equal((0d, null), (first.ReadRate, first.WriteRate));
+
+        var second = Assert.Single(_tracker.Update(Make.Snapshot(2, Of(300, 50))));
+        Assert.Equal((100d, null), (second.ReadRate, second.WriteRate));
+
+        var third = Assert.Single(_tracker.Update(Make.Snapshot(4, Of(300, 70))));
+        Assert.Equal((0d, 10d), (third.ReadRate, third.WriteRate));
+
+        var ended = Assert.Single(_tracker.Update(Make.Snapshot(5)));
+        Assert.Equal((0d, 0d, true), (ended.ReadRate, ended.WriteRate, ended.Ended));
+    }
 }

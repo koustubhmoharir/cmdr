@@ -15,7 +15,7 @@ internal sealed partial class ProcessReading
     private static readonly TimeSpan SlowInterval = TimeSpan.FromSeconds(10);
 
     // One clock for all sources, so that rates stay right when the list changes from one to another.
-    private static readonly long Origin = TimeProvider.System.GetTimestamp();
+    internal static readonly long Origin = TimeProvider.System.GetTimestamp();
 
     private readonly Dictionary<uint, string> _users = [];
     private Dictionary<ProcessKey, Slow> _slow = [];
@@ -31,6 +31,8 @@ internal sealed partial class ProcessReading
         public string? User;
         public string? Service;
         public IReadOnlyList<int> Ports = [];
+        public long? Swap;
+        public long? PeakResident;
 
         /// <summary>The io file is not opened again before the next slow read: a refusal costs an exception.</summary>
         public bool IoRefused;
@@ -39,12 +41,41 @@ internal sealed partial class ProcessReading
             Program = target?.EndsWith(" (deleted)", StringComparison.Ordinal) == true ? target[..^" (deleted)".Length] : target;
     }
 
+    /// <summary>What is read about a process each time. A null value was withheld.</summary>
+    /// <param name="Memory">The resident memory that is not shared, 0 when withheld.</param>
+    internal readonly record struct Measured(long Memory, long? Resident, long? Virtual, (long Read, long Written)? Io)
+    {
+        public static Measured Of(ReadOnlySpan<byte> statm, long pageSize, (long Read, long Written)? io) =>
+            ProcFile.ParseSizes(statm, pageSize) is { } sizes
+                ? new(ProcFile.ParseStatm(statm, pageSize), sizes.Resident, sizes.Virtual, io)
+                : new(0, null, null, io);
+    }
+
     /// <summary>Begins a read. It changes nothing until it is finished, so a cancelled one leaves no trace.</summary>
     public Pass Start(bool everything, TimeProvider clock)
     {
         long now = clock.GetTimestamp();
         bool all = everything || _slowReadAt is not { } last || clock.GetElapsedTime(last, now) >= SlowInterval;
         return new Pass(this, now, clock.GetElapsedTime(Origin, now), all);
+    }
+
+    /// <summary>What /proc says about the whole system. A file that was not read, and a line it does not have, give null.</summary>
+    internal static SystemFigures Figures(ReadOnlySpan<byte> meminfo, ReadOnlySpan<byte> pressure, ReadOnlySpan<byte> vmstat)
+    {
+        long? swapTotal = ProcFile.FindMemory(meminfo, "SwapTotal:"u8);
+        long? swapFree = ProcFile.FindMemory(meminfo, "SwapFree:"u8);
+        return new SystemFigures
+        {
+            Cache = ProcFile.FindMemory(meminfo, "Cached:"u8),
+            Buffers = ProcFile.FindMemory(meminfo, "Buffers:"u8),
+            Reclaimable = ProcFile.FindMemory(meminfo, "SReclaimable:"u8),
+            SwapTotal = swapTotal,
+            SwapUsed = swapTotal - swapFree,
+            CommitUsed = ProcFile.FindMemory(meminfo, "Committed_AS:"u8),
+            CommitLimit = ProcFile.FindMemory(meminfo, "CommitLimit:"u8),
+            Pressure = ProcFile.ParsePressure(pressure),
+            OutOfMemoryEnds = ProcFile.ParseOutOfMemoryEnds(vmstat),
+        };
     }
 
     /// <summary>The memory in use and in total, in bytes, of /proc/meminfo.</summary>
@@ -60,6 +91,11 @@ internal sealed partial class ProcessReading
         private readonly Dictionary<ProcessKey, Slow> _slow = [];
         private readonly List<(int Index, List<long> Inodes)> _sockets = [];
 
+        private int _threads;
+
+        /// <summary>For each process there is, the kernel's threads too.</summary>
+        public void CountThreads(in ProcFile.Stat stat) => _threads += stat.Threads;
+
         /// <summary>Every process has its slow values read again.</summary>
         public bool All => all;
 
@@ -70,7 +106,7 @@ internal sealed partial class ProcessReading
         public Slow? Kept(ProcessKey key, string name) =>
             !all && reading._slow.TryGetValue(key, out var known) && known.Name == name ? known : null;
 
-        public void Add(in ProcFile.Stat stat, ProcessKey key, long memory, long? disk, Slow slow, long? boot, long ticksPerSecond)
+        public void Add(in ProcFile.Stat stat, ProcessKey key, in Measured measured, Slow slow, long? boot, long ticksPerSecond)
         {
             _slow[key] = slow;
             _processes.Add(new ProcessInfo
@@ -85,8 +121,19 @@ internal sealed partial class ProcessReading
                     ? DateTimeOffset.FromUnixTimeSeconds(seconds) + Ticks(stat.StartTicks, ticksPerSecond)
                     : null,
                 Cpu = Ticks(stat.CpuTicks, ticksPerSecond),
-                Memory = memory,
-                Disk = disk,
+                Memory = measured.Memory,
+                Resident = measured.Resident,
+                PeakResident = slow.PeakResident,
+                Virtual = measured.Virtual,
+                Swap = slow.Swap,
+                PageFaults = stat.Faults,
+                KernelTime = Ticks(stat.SystemTicks, ticksPerSecond),
+                UserTime = Ticks(stat.UserTicks, ticksPerSecond),
+                Priority = stat.Nice,
+                Session = stat.Session,
+                Read = measured.Io?.Read,
+                Written = measured.Io?.Written,
+                Disk = measured.Io is { } io ? io.Read + io.Written : null,
                 Threads = stat.Threads,
                 Exited = stat.State is 'Z' or 'X',
                 Service = slow.Service,
@@ -102,7 +149,7 @@ internal sealed partial class ProcessReading
         }
 
         /// <param name="listening">The listening sockets, as inode and port.</param>
-        public ProcessSnapshot Finish(IReadOnlyDictionary<long, int> listening, int processors, long used, long total)
+        public ProcessSnapshot Finish(IReadOnlyDictionary<long, int> listening, int processors, long used, long total, SystemFigures system)
         {
             foreach (var (index, inodes) in _sockets)
             {
@@ -126,7 +173,7 @@ internal sealed partial class ProcessReading
                 reading._slowReadAt = now;
 
             _processes.Sort(static (a, b) => a.Key.Pid.CompareTo(b.Key.Pid));
-            return new ProcessSnapshot(at, _processes, Math.Max(1, processors), used, total);
+            return new ProcessSnapshot(at, _processes, Math.Max(1, processors), used, total) { System = system with { Threads = _threads } };
         }
     }
 

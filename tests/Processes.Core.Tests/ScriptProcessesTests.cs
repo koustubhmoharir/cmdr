@@ -179,6 +179,10 @@ public sealed class ScriptProcessesTests(ITestOutputHelper output) : IDisposable
             }
 
             Assert.Equal(after.MemoryTotal, read.MemoryTotal);
+            Assert.Equal((after.System.SwapTotal, after.System.CommitLimit, after.System.Pressure is null, after.System.OutOfMemoryEnds),
+                (read.System.SwapTotal, read.System.CommitLimit, read.System.Pressure is null, read.System.OutOfMemoryEnds));
+            Assert.InRange(read.System.Threads!.Value, read.Processes.Sum(p => p.Threads), int.MaxValue);
+            Assert.NotNull(self.PeakResident);
             Assert.Equal(after.Processors, read.Processors);
             Assert.InRange((after.At - read.At).TotalSeconds, 0, 8);
 

@@ -22,7 +22,7 @@ Linux is built. Windows and WSL are not. The points under [To confirm on Windows
 ## The list
 
 ```
- CPU 23% · Memory 21.4 of 32 GB · Disk 4 MB/s                                                View: Apps
+ CPU 23% · Memory 21.4 of 32 GB · Committed 31 of 43.5 GB · I/O 4 MB/s                                           View: Apps
  Find:
   Name                                   CPU %   Memory     Disk     PID  Command line
   ▸ Visual Studio Code (14)                6.1   2.3 GB   1 MB/s    8120  Code.exe
@@ -36,8 +36,9 @@ Linux is built. Windows and WSL are not. The points under [To confirm on Windows
 
 - **Name.** What is running rather than its host: `node server.js`, `dotnet Termex.dll`, `svchost · Dnscache`. The listening ports follow it.
 - **CPU %** is the share of the whole machine. A process that uses a full core or more is coloured, since one core of 16 is only 6%.
-- **Memory** is what ending the process would free: the private working set on Windows, and the resident anonymous memory on Linux.
-- **Disk** is bytes read and written per second. Linux gives it for the user's own processes only, or to root.
+- **Memory is several columns**, see [the quantities](#the-quantities).
+- **Disk** is bytes read and written per second. Linux gives it for the user's own processes only, or to root. Windows counts all input and output there, with the network and
+  pipes, so the column is named **I/O** on Windows.
 - **Command line** takes the width that is left, and is dropped when that is under about 20 columns. A long one is cut at its end. An app's row has the
   command of its main process.
 - **`—`** is a value the system withholds. `–` is no activity.
@@ -51,6 +52,24 @@ or a question is open. The cursor and the marks follow the process (its system, 
 seconds.
 
 **Reading** happens only while the tab is shown, on a background thread. A failed read keeps the last list with a warning, as in Services.
+
+## The quantities
+
+Decided on 2026-12-30: this is a tool for technical people, so it shows more rather than less, and does not make one figure of several. Windows can end WSL because the *commit*
+is at its limit while memory is free, and one memory value hides that.
+
+| Column | Windows | Linux |
+|---|---|---|
+| Private | Private working set: what ending the process frees in RAM | Resident anonymous memory |
+| Working set / Resident | All of its pages in RAM, the shared ones too | The same (RSS) |
+| Commit | What Windows has promised it, in RAM or the page file. It counts against the limit | – (Linux has no limit by default) |
+| Swap | – (not known for one process) | Its pages in swap |
+
+- **The top line** has the memory in use and, on Windows, `Committed 22.8 of 43.5 GB`, coloured from 85% of the limit. Linux has the swap there.
+- **System details** has the rest: the commit with its limit and peak, each page file with its size, use and peak, the kernel's pools and cache, and how much of the commit the processes
+  account for. On Linux: cache, buffers, swap, commit, the time that programs waited for memory (`/proc/pressure/memory`), and how often the kernel ended a process for want of memory.
+- **Details of a process** has all that the read gives: peaks, pools, page faults, handles, kernel and user time, priority and session, and what was read and written.
+- **Columns** can be turned off and on in a menu. Those that do not fit are dropped from the least important, and the sort menu still has them.
 
 ## Keys
 
@@ -174,13 +193,21 @@ The first run of the probe, on Windows 11 (build 26300, 8 processors) from a nor
   `wsl.exe` was killed. The Windows list is therefore shown first, and the distros join it.
 - **The virtual machine** is `vmmemWSL`, a child of `vmwp.exe`. Its CPU is usable. Its disk counter is 0, so the disk value of the WSL row is the sum of the distros.
 
-**Open: the memory of the WSL row.** Windows reports 1.8 GB for `vmmemWSL` (13.8 GB committed), while the processes inside have 2.5 GB of their own and Linux has 11 GB
-in use, its cache included. The row cannot have the value of Windows with these processes below it. The probe now also prints the physical memory in use, which tells
-which of the two is held in fact.
+**The second run (2026-12-30)** read 298 processes in 6 ms, their command lines in 35 ms, and 89 processes of the distro in 27 ms. The containers in the distro were in use, so
+it does not tell whether an open reader keeps a distro awake, or whether the distro stops after it. The design assumes that a reader does.
+
+| The memory of WSL | First run | Second run |
+|---|---|---|
+| Working set of `vmmemWSL` | 1.8 GB | 5.3 GB |
+| Commit of `vmmemWSL` | 13.8 GB | 8.8 GB |
+| Used in Linux, with its cache | 11 GB | 7.4 GB |
+| Private memory of its processes | 2.5 GB | 2.1 GB |
+
+These are different things, and the row shows both values of Windows under their own names. *Linux cache and system* is what is left of the working set, and is not there when
+the processes have more than that.
 
 ## To confirm on Windows
 
-- The memory of the WSL row, see above.
 - Whether an open reader keeps a distro awake, and whether the distro stops after the reader ends (`--idle`).
 - Whether the reader works in a small distro such as `docker-desktop`.
 - Whether the pipe works when a different administrator account approves.

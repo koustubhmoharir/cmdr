@@ -56,21 +56,30 @@ public sealed class ProcessTracker
 
             double share = 0;
             double? rate = info.Disk is null ? null : 0;
+            double? read = info.Read is null ? null : 0;
+            double? written = info.Written is null ? null : 0;
             if (before is not null)
             {
                 if (before.Disk is null)
                     rate = null;
+                if (before.Read is null)
+                    read = null;
+                if (before.Written is null)
+                    written = null;
                 if (elapsed > 0)
                 {
                     share = 100 * (info.Cpu - before.Cpu).TotalSeconds / capacity;
-                    if (info.Disk is { } disk && before.Disk is { } old)
-                        rate = Math.Max(0, disk - old) / elapsed;
+                    rate = Rate(info.Disk, before.Disk, elapsed, rate);
+                    read = Rate(info.Read, before.Read, elapsed, read);
+                    written = Rate(info.Written, before.Written, elapsed, written);
                 }
             }
             else if (startedSince && elapsed > 0)
             {
                 share = 100 * info.Cpu.TotalSeconds / capacity;
                 rate = info.Disk / elapsed;
+                read = info.Read / elapsed;
+                written = info.Written / elapsed;
             }
 
             share = Math.Clamp(share, 0, 100);
@@ -97,7 +106,7 @@ public sealed class ProcessTracker
             entries[key] = entry;
             if (!latest.TryGetValue(key.System, out long most) || key.Started > most)
                 latest[key.System] = key.Started;
-            rows.Add(new ProcessRow(info, entry.Title, share, rate, Ended: false));
+            rows.Add(new ProcessRow(info, entry.Title, share, rate, Ended: false) { ReadRate = read, WriteRate = written });
         }
 
         foreach (var (key, entry) in _entries)
@@ -110,7 +119,11 @@ public sealed class ProcessTracker
                 continue;
 
             entries[key] = entry;
-            rows.Add(new ProcessRow(entry.Info, entry.Title, 0, entry.Info.Disk is null ? null : 0, Ended: true));
+            rows.Add(new ProcessRow(entry.Info, entry.Title, 0, entry.Info.Disk is null ? null : 0, Ended: true)
+            {
+                ReadRate = entry.Info.Read is null ? null : 0,
+                WriteRate = entry.Info.Written is null ? null : 0,
+            });
         }
 
         _entries = entries;
@@ -121,6 +134,9 @@ public sealed class ProcessTracker
         DiskRate = _reads < 2 ? null : diskSum;
         return rows;
     }
+
+    private static double? Rate(long? now, long? before, double elapsed, double? otherwise) =>
+        now is { } a && before is { } b ? Math.Max(0, a - b) / elapsed : otherwise;
 
     private static bool SameTitle(ProcessInfo a, ProcessInfo b) =>
         a.Name == b.Name && a.Program == b.Program && a.Service == b.Service && a.Exited == b.Exited

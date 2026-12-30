@@ -19,7 +19,7 @@ public class ProcFileTests
     {
         var stat = ProcFile.ParseStat(Bytes(StatLine(7, name, 'R', 5, 30, 12, 4, 999)));
 
-        Assert.Equal(new ProcFile.Stat(name, 'R', 5, 4194560, 42, 4, 999), stat);
+        Assert.Equal(new ProcFile.Stat(name, 'R', 5, 4194560, 42, 4, 999) { UserTicks = 30, SystemTicks = 12, Session = 1, Faults = 4 }, stat);
     }
 
     [Theory]
@@ -78,7 +78,8 @@ public class ProcFileTests
     [Theory]
     [InlineData("rchar: 9\nwchar: 9\nread_bytes: 100\nwrite_bytes: 20\ncancelled_write_bytes: 5\n", 120L)]
     [InlineData("rchar: 9\n", null)]
-    public void Disk_is_read_plus_written_bytes(string io, long? expected) => Assert.Equal(expected, ProcFile.ParseIo(Bytes(io)));
+    public void Disk_is_read_plus_written_bytes(string io, long? expected) =>
+        Assert.Equal(expected, ProcFile.ParseIo(Bytes(io)) is { } bytes ? bytes.Read + bytes.Written : null);
 
     [Fact]
     public void System_values_are_the_boot_time_the_processors_and_memory_in_bytes()
@@ -133,5 +134,32 @@ public class ProcFileTests
         Assert.True(LinuxProcesses.IsRefused(new IOException("x", 13)));
         Assert.True(LinuxProcesses.IsRefused(new IOException("x", 1)));
         Assert.False(LinuxProcesses.IsRefused(new IOException("x", 3)));
+    }
+
+    [Theory]
+    [InlineData("VmHWM:\t 20 kB\nVmRSS:\t 10 kB\nVmSwap:\t 3 kB\n", 3072L, 20480L)]
+    [InlineData("VmRSS:\t 10 kB\n", 0L, null)]
+    [InlineData("Uid:\t1\t1\n", null, null)]
+    public void Swap_is_zero_without_its_line_only_for_a_process_with_memory(string status, long? swap, long? peak) =>
+        Assert.Equal((swap, peak), ProcFile.ParseStatusMemory(Bytes(status)));
+
+    [Fact]
+    public void Pressure_and_the_ends_for_want_of_memory_are_read_or_unknown()
+    {
+        var pressure = ProcFile.ParsePressure(Bytes("some avg10=1.50 avg60=0.25 avg300=0.00 total=2000000\nfull avg10=0.00 avg60=0.00 avg300=0.10 total=5\n"));
+
+        Assert.Equal(new MemoryPressure(new(1.5, 0.25, 0, TimeSpan.FromSeconds(2)), new(0, 0, 0.1, TimeSpan.FromMicroseconds(5))), pressure);
+        Assert.Null(ProcFile.ParsePressure(Bytes("some avg10=1.50 avg60=0.25 avg300=0.00 total=2000000\n")));
+        Assert.Null(ProcFile.ParsePressure(Bytes("some avg10=x avg60=0 avg300=0 total=1\nfull avg10=0 avg60=0 avg300=0 total=1\n")));
+        Assert.Null(ProcFile.ParsePressure([]));
+        Assert.Equal(3, ProcFile.ParseOutOfMemoryEnds(Bytes("pgfault 9\noom_kill 3\n")));
+        Assert.Null(ProcFile.ParseOutOfMemoryEnds(Bytes("pgfault 9\n")));
+    }
+
+    [Fact]
+    public void Sizes_are_in_bytes()
+    {
+        Assert.Equal((100 * 4096L, 50 * 4096L), ProcFile.ParseSizes(Bytes("100 50 20 1 0 30 0"), 4096));
+        Assert.Null(ProcFile.ParseSizes(Bytes("100"), 4096));
     }
 }

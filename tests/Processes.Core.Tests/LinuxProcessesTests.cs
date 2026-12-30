@@ -470,4 +470,85 @@ public sealed partial class LinuxProcessesTests : IDisposable
         Assert.DoesNotContain(Read(source).Processes, p => p.Key == key);
         Assert.Null(source.ReadDetails(key, CancellationToken.None));
     }
+
+    [Fact]
+    public void The_other_values_of_a_process_and_the_system_are_read()
+    {
+        if (Skip)
+            return;
+        Process(10);
+        Process(2, flags: 0x00200000);
+        Write("10/status", "Uid:\t1\t1\nVmHWM:\t 90 kB\nVmRSS:\t 80 kB\nVmSwap:\t 7 kB\n");
+        Write("meminfo", "MemTotal: 1000 kB\nMemAvailable: 400 kB\nBuffers: 1 kB\nCached: 2 kB\nSReclaimable: 3 kB\n"
+            + "SwapTotal: 10 kB\nSwapFree: 4 kB\nCommitted_AS: 5 kB\nCommitLimit: 6 kB\n");
+        Write("vmstat", "oom_kill 2\n");
+        Write("pressure/memory", "some avg10=1.00 avg60=2.00 avg300=3.00 total=4\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n");
+
+        var snapshot = Read();
+        var info = Assert.Single(snapshot.Processes);
+        long page = Environment.SystemPageSize;
+
+        Assert.Equal((30 * page, 100 * page), (info.Resident, info.Virtual));
+        Assert.Equal((90 * 1024L, 7 * 1024L), (info.PeakResident, info.Swap));
+        Assert.Equal((4L, 0, 1), (info.PageFaults, info.Priority, info.Session));
+        Assert.Equal((TimeSpan.FromSeconds(1.5), TimeSpan.FromSeconds(0.5)), (info.UserTime, info.KernelTime));
+        Assert.Equal((5L, 6L), (info.Read, info.Written));
+        Assert.False(snapshot.DiskIsAllIo);
+        Assert.Equal(new SystemFigures
+        {
+            Buffers = 1024, Cache = 2048, Reclaimable = 3072, SwapTotal = 10240, SwapUsed = 6144, CommitUsed = 5120, CommitLimit = 6144,
+            OutOfMemoryEnds = 2, Threads = 6, Pressure = new(new(1, 2, 3, TimeSpan.FromMicroseconds(4)), new(0, 0, 0, TimeSpan.Zero)),
+        }, snapshot.System);
+    }
+
+    [Fact]
+    public void What_the_system_does_not_say_is_unknown()
+    {
+        if (Skip)
+            return;
+        Process(10);
+        File.Delete(Full("10/io"));
+
+        var snapshot = Read();
+        var info = Assert.Single(snapshot.Processes);
+
+        Assert.Equal((null, null, null, null), (info.Swap, info.PeakResident, info.Read, info.Commit));
+        Assert.Equal(new SystemFigures { Threads = 3 }, snapshot.System);
+    }
+
+    [Fact]
+    public void A_started_process_has_the_values_of_its_files_in_proc()
+    {
+        if (Skip)
+            return;
+        using var child = System.Diagnostics.Process.Start(new ProcessStartInfo("sleep", "30"))!;
+        try
+        {
+            var clock = Stopwatch.StartNew();
+            while (!File.ReadAllText($"/proc/{child.Id}/stat").Contains("(sleep) S "))
+            {
+                Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), "sleep does not wait");
+                Thread.Sleep(10);
+            }
+
+            var info = Read(new LinuxProcesses()).Processes.Single(p => p.Key.Pid == child.Id);
+            string text = File.ReadAllText($"/proc/{child.Id}/stat");
+            string[] stat = text[(text.LastIndexOf(')') + 2)..].Split(' ');
+            var status = File.ReadAllLines($"/proc/{child.Id}/status").Select(line => line.Split(':', 2)).ToDictionary(p => p[0], p => p[1].Trim());
+            long Kilobytes(string name) => long.Parse(status[name].Split(' ')[0]) * 1024;
+
+            Assert.Equal(long.Parse(stat[20]), info.Virtual);
+            Assert.InRange(info.Resident!.Value, 1, info.PeakResident!.Value * 2);
+            Assert.Equal((Kilobytes("VmHWM"), Kilobytes("VmSwap")), (info.PeakResident, info.Swap));
+            Assert.Equal((int.Parse(stat[3]), int.Parse(stat[16])), (info.Session, info.Priority));
+            Assert.Equal(long.Parse(stat[7]) + long.Parse(stat[9]), info.PageFaults);
+            Assert.Equal(info.Cpu, info.UserTime + info.KernelTime);
+            Assert.Equal(info.Disk, info.Read + info.Written);
+        }
+        finally
+        {
+            child.Kill();
+            child.WaitForExit();
+        }
+    }
 }
