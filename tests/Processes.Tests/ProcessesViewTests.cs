@@ -254,7 +254,7 @@ public class ProcessesViewTests
         Assert.Equal((ProcessSort.Name, true), view.SortOrder);
         Screen.Click(view, columns[ProcessSort.Memory].X, 1);
         Assert.Equal((ProcessSort.Memory, true), view.SortOrder);
-        Assert.Contains("Memory ↓", Screen.Row(app, 1));
+        Assert.Contains("Private ↓", Screen.Row(app, 1));
     });
 
     [Fact]

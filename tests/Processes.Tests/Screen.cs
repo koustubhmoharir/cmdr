@@ -48,14 +48,14 @@ internal static class Sample
 /// <summary>A view in a running window of a given size.</summary>
 internal static class Screen
 {
-    public static void Run(int width, int height, Action<IApplication, ProcessesView, FakeClock> test)
+    public static void Run(int width, int height, Action<IApplication, ProcessesView, FakeClock> test, bool windows = false)
     {
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
         using var app = Application.Create();
         app.Init("ansi");
         app.Driver!.SetScreenSize(width, height);
         var clock = new FakeClock();
-        using var view = new ProcessesView(app, clock) { Width = Dim.Fill(), Height = Dim.Fill() };
+        using var view = new ProcessesView(app, clock, windows) { Width = Dim.Fill(), Height = Dim.Fill() };
         using var window = new Window { Width = width, Height = height, BorderStyle = LineStyle.None };
         window.Add(view);
         Exception? failure = null;

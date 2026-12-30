@@ -154,6 +154,8 @@ public class ProcFileTests
         Assert.Null(ProcFile.ParsePressure([]));
         Assert.Equal(3, ProcFile.ParseOutOfMemoryEnds(Bytes("pgfault 9\noom_kill 3\n")));
         Assert.Null(ProcFile.ParseOutOfMemoryEnds(Bytes("pgfault 9\n")));
+        Assert.Equal((true, false, null), (ProcFile.ParseCommitEnforced(Bytes("2\n")), ProcFile.ParseCommitEnforced(Bytes("0\n")),
+            ProcFile.ParseCommitEnforced([])));
     }
 
     [Fact]

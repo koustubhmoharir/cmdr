@@ -62,6 +62,40 @@ public class ProcessListTests
         Assert.Equal((false, 2, 3d, 7L, 5d), (line.Expanded, line.Children, line.CpuShare - 4, line.Memory, line.DiskRate));
     }
 
+    [Theory]
+    [InlineData(ProcessView.Tree)]
+    [InlineData(ProcessView.Apps)]
+    public void A_line_for_several_has_the_totals_of_cpu_time_threads_and_handles(ProcessView view)
+    {
+        ProcessRow Row(int pid, int parent, int threads, int? handles, string? user, bool ended = false) =>
+            new(Make.Info(pid, parent, user: user, cpu: threads) with { Threads = threads, Handles = handles }, "p" + pid, 0, 0, ended);
+        var rows = new[] { Row(10, 0, 1, null, "me"), Row(11, 10, 2, 5, "me"), Row(12, 11, 4, 7, "me"), Row(13, 10, 8, 100, "other", ended: true) };
+
+        // Apps are collapsed by default, and a tree line when it is toggled.
+        var line = Build(rows, view, toggled: view == ProcessView.Tree ? [10] : [])[0];
+
+        Assert.Equal((TimeSpan.FromSeconds(7), 7, 12, false), (line.CpuTime, line.Threads, line.Handles, line.UsersDiffer));
+        rows[2] = Row(12, 11, 4, null, null);
+        line = Build(rows, view, toggled: view == ProcessView.Tree ? [10] : [])[0];
+        Assert.Equal((5, true), (line.Handles, line.UsersDiffer));
+        rows = [Row(10, 0, 1, null, "me"), Row(11, 10, 1, null, "me")];
+        Assert.Null(Build(rows, view, toggled: view == ProcessView.Tree ? [10] : [])[0].Handles);
+    }
+
+    [Theory]
+    [InlineData(ProcessSort.CpuTime)]
+    [InlineData(ProcessSort.Threads)]
+    [InlineData(ProcessSort.Handles)]
+    public void Lines_are_sorted_by_their_totals(ProcessSort sort)
+    {
+        ProcessRow Row(int pid, int parent, int value) =>
+            new(Make.Info(pid, parent, cpu: value) with { Threads = value, Handles = value }, "p" + pid, 0, 0, false);
+
+        var lines = Build([Row(10, 0, 5), Row(11, 0, 3), Row(12, 11, 4)], ProcessView.Tree, sort, descending: true, toggled: [11]);
+
+        Assert.Equal([11, 10], lines.Select(line => line.Process.Key.Pid));
+    }
+
     [Fact]
     public void A_total_disk_rate_is_null_only_when_all_are()
     {

@@ -42,12 +42,15 @@ internal sealed class ProcessesSession : ToolSession
 
     public ProcessesSession(Workspace host) : base(host)
     {
-        _list = new(host.App, host.ProcessClock);
+        _list = new(host.App, host.ProcessClock, host.ProcessesOnWindows) { ColumnChoices = host.ProcessColumns };
+        _list.ColumnChosen += host.SetProcessColumn;
+        _list.SystemDetailsRequested += ShowSystemDetails;
         _list.EndRequested += RequestEnd;
         _list.RefreshRequested += () => Read(everything: true);
         _list.DetailsRequested += ShowDetails;
         _list.FolderRequested += host.ShowFolder;
-        _list.HostCommands = SudoCommands;
+        // Sudo is of Linux.
+        if (!host.ProcessesOnWindows) _list.HostCommands = SudoCommands;
     }
 
     public override View View => _list;
@@ -243,6 +246,7 @@ internal sealed class ProcessesSession : ToolSession
     private void RequestEnd(IReadOnlyList<ProcessRow> chosen, bool force)
     {
         if (Disposed || Host.Active != this) return;
+        if (Host.ProcessesOnWindows) { _list.Status("Ending processes on Windows is not there yet.", true); return; }
         if (_pending) { _list.Status("Wait for the current process request to finish."); return; }
         var keys = chosen.Select(row => row.Key).Where(key => key.Pid != 1).ToHashSet();
         if (keys.Count == 0) { _list.Status("The first process of the system cannot be ended here.", true); return; }
@@ -518,7 +522,8 @@ internal sealed class ProcessesSession : ToolSession
         };
         // The row may be older than the details, such as just after sudo was turned on.
         var info = _list.Rows.FirstOrDefault(other => other.Key == row.Key)?.Info ?? row.Info;
-        bool withheld = !info.Exited && (details.Folder == null || details.Files == null || info.Program == null || info.Arguments == null);
+        bool withheld = !Host.ProcessesOnWindows && !info.Exited && (details.Folder == null
+            || details.Files == null && !details.FilesUnsupported || info.Program == null || info.Arguments == null);
         CancellationTokenSource? full = null;
         if (withheld)
         {
@@ -596,6 +601,13 @@ internal sealed class ProcessesSession : ToolSession
                 });
             });
         }
+    }
+
+    // The values are those of the last read when it is opened.
+    private void ShowSystemDetails()
+    {
+        if (Disposed || Host.Active != this || _list.SystemDetails() is not { } text) return;
+        DialogScope.Show(Host.App, View, new ValueDialog(Host.App, "System details", text, Copy), _ => { });
     }
 
     private void HasEnded(ProcessRow row) => _list.Status($"The process {row.Key.Pid} has ended.", true);

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Processes.Core;
 using Shared.Tui;
 using Shared.Tui.Files;
@@ -11,6 +12,7 @@ namespace Processes.Tui;
 public sealed partial class ProcessesView
 {
     private const int ShownPorts = 3;
+    private const string Separator = " · ";
 
     private readonly HintsLine _hints = new() { Y = Pos.AnchorEnd(1), Height = 1, Width = Dim.Fill() };
     private readonly MessageLine _message = new() { Y = Pos.AnchorEnd(2), Height = 1, Width = Dim.Fill() };
@@ -47,50 +49,41 @@ public sealed partial class ProcessesView
             KeyHints.Bound(Key.F10, "F10 Item")), CommandPalette.Hint);
     }
 
-    // The same columns for drawing and hit testing. The less important ones go first as space runs out.
-    internal readonly record struct Column(ProcessSort Id, string Name, int X, int Width, bool Right = false);
+    private enum Level { Plain, Warning, Error }
 
-    internal IEnumerable<Column> Columns()
-    {
-        int width = Viewport.Width;
-        int name = Math.Clamp(width * 40 / 100, 20, 48);
-        yield return new(ProcessSort.Name, "Name", 2, name);
-        int x = name + 4;
-        yield return new(ProcessSort.Cpu, "CPU %", x, 7, true);
-        x += 9;
-        yield return new(ProcessSort.Memory, "Memory", x, 8, true);
-        x += 10;
-        if (width >= 70)
-        {
-            yield return new(ProcessSort.Disk, "Disk", x, 9, true);
-            x += 11;
-        }
-
-        if (width >= 56)
-        {
-            yield return new(ProcessSort.Pid, "PID", x, 7, true);
-            x += 9;
-        }
-
-        if (width - x >= 20) yield return new(ProcessSort.Command, "Command line", x, width - x);
-    }
+    // A part of the top line. Those with the lowest rank go first when the line does not fit.
+    private readonly record struct Part(string Text, int Rank, Level Level = Level.Plain);
 
     // The parts of the top line, without those that do not fit left of the button.
-    private string Summary(int columns)
+    private List<Part> Summary(int columns)
     {
-        if (_snapshot is not { } snapshot) return "";
-        var parts = new List<string>
+        var parts = new List<Part>();
+        if (_snapshot is not { } snapshot) return parts;
+        var system = snapshot.System;
+        parts.Add(new("CPU " + (_tracker.CpuShare is { } cpu ? cpu.ToString("0", CultureInfo.CurrentCulture) + "%" : "—"), 1));
+        parts.Add(new("Memory " + ProcessFormat.Memory(snapshot.MemoryUsed, snapshot.MemoryTotal), 3));
+        if (_windows && system is { CommitUsed: { } commit, CommitLimit: > 0 and { } limit })
         {
-            "CPU " + (_tracker.CpuShare is { } cpu ? cpu.ToString("0", System.Globalization.CultureInfo.CurrentCulture) + "%" : "—"),
-            "Memory " + ProcessFormat.Memory(snapshot.MemoryUsed, snapshot.MemoryTotal),
-            "Disk " + ProcessFormat.Rate(_tracker.DiskRate),
-        };
-        while (parts.Count > 0 && TextWidth.Columns(string.Join("  ·  ", parts)) > columns) parts.RemoveAt(parts.Count - 1);
-        return string.Join("  ·  ", parts);
+            double share = (double)commit / limit;
+            parts.Add(new("Committed " + ProcessFormat.Memory(commit, limit), 4,
+                share >= 0.95 ? Level.Error : share >= 0.85 ? Level.Warning : Level.Plain));
+        }
+
+        if (!_windows && system is { SwapUsed: { } swap, SwapTotal: > 0 and { } total })
+            parts.Add(new("Swap " + ProcessFormat.Swap(swap, total), 2));
+        parts.Add(new((_windows ? "I/O " : "Disk ") + ProcessFormat.Rate(_tracker.DiskRate), 0));
+        if (!_windows && system.Pressure is { } pressure && pressure.Some.Last10 >= 1)
+            parts.Add(new($"Waiting for memory {pressure.Some.Last10.ToString("0", CultureInfo.CurrentCulture)}%", 4, Level.Warning));
+
+        while (parts.Count > 0 && TextWidth.Columns(string.Join(Separator, parts.Select(part => part.Text))) > columns)
+            parts.Remove(parts.MinBy(part => part.Rank));
+        return parts;
     }
 
     private static string Ports(IReadOnlyList<int> ports) =>
         string.Concat(ports.Take(ShownPorts).Select(port => $" :{port}")) + (ports.Count > ShownPorts ? "…" : "");
+
+    private static Color Warning(Color background) => ColorContrast.Pick(new(0xff, 0xc2, 0x6b), new(0x80, 0x50, 0), background);
 
     protected override bool OnDrawingContent(DrawContext? context)
     {
@@ -115,7 +108,25 @@ public sealed partial class ProcessesView
         }
 
         Draw(0, 0, blank, normal);
-        Draw(1, 0, Summary(Math.Max(0, ViewButtonX - 3)), normal);
+        int at = 1;
+        foreach (var part in Summary(Math.Max(0, ViewButtonX - 3)))
+        {
+            if (at > 1)
+            {
+                Draw(at, 0, Separator, normal);
+                at += TextWidth.Columns(Separator);
+            }
+
+            var color = part.Level switch
+            {
+                Level.Warning => Warning(background),
+                Level.Error => ColorContrast.Pick(StatusColors.Error, new(0xa0, 0x1c, 0x1c), background),
+                _ => normal.Foreground,
+            };
+            Draw(at, 0, part.Text, new Attribute(color, normal.Background));
+            at += TextWidth.Columns(part.Text);
+        }
+
         if (ViewButtonX >= 0) Draw(ViewButtonX, 0, ViewButton, button);
         if (FindVisible)
         {
@@ -124,7 +135,7 @@ public sealed partial class ProcessesView
         }
 
         Draw(0, HeadingRow, blank, normal);
-        var columns = Columns().ToArray();
+        var columns = Columns();
         foreach (var column in columns)
         {
             string label = column.Name + (_sort != column.Id ? "" : _descending ? " ↓" : " ↑");
@@ -132,6 +143,7 @@ public sealed partial class ProcessesView
         }
 
         int processors = Math.Max(1, _snapshot?.Processors ?? 1);
+        var now = _clock.GetUtcNow();
         for (int y = 0; y < VisibleRows; ++y)
         {
             int index = _top + y;
@@ -156,6 +168,8 @@ public sealed partial class ProcessesView
             bool marked = _marked.Contains(row.Key);
             if (marked) Draw(1, y + FirstRow, "*", style);
 
+            (string, Color) Size(long? bytes) => (ProcessFormat.Column(bytes), bytes is > 0 and { } size ? SizeColors.Of(size) : style.Foreground);
+
             foreach (var column in columns)
             {
                 if (column.Id == ProcessSort.Name)
@@ -166,12 +180,24 @@ public sealed partial class ProcessesView
 
                 var (value, color) = column.Id switch
                 {
-                    ProcessSort.Cpu => (ProcessFormat.Percent(line.CpuShare), line.CpuShare >= 95.0 / processors
-                        ? ColorContrast.Pick(new(0xff, 0xc2, 0x6b), new(0x80, 0x50, 0), bg) : style.Foreground),
-                    ProcessSort.Memory => (ProcessFormat.Size(line.Memory), SizeColors.Of(line.Memory)),
+                    ProcessSort.Cpu => (ProcessFormat.Percent(line.CpuShare),
+                        line.CpuShare >= 95.0 / processors ? Warning(bg) : style.Foreground),
+                    ProcessSort.Memory => Size(line.Memory),
+                    ProcessSort.Resident => Size(line.Resident),
+                    ProcessSort.Commit => Size(line.Commit),
+                    ProcessSort.Swap => Size(line.Swap),
                     ProcessSort.Disk => (ProcessFormat.Rate(line.DiskRate), style.Foreground),
-                    ProcessSort.Pid => (info.Key.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture), style.Foreground),
-                    _ => (info.Arguments is { } arguments ? TextWidth.Clean(string.Join(' ', arguments)) : "—", PickerColors.Directory),
+                    ProcessSort.Read => (ProcessFormat.Rate(line.ReadRate), style.Foreground),
+                    ProcessSort.Written => (ProcessFormat.Rate(line.WriteRate), style.Foreground),
+                    ProcessSort.CpuTime => (line.CpuTime < TimeSpan.FromSeconds(1) ? "–" : ProcessFormat.Time(line.CpuTime), style.Foreground),
+                    ProcessSort.Threads => (ProcessFormat.Count(line.Threads), style.Foreground),
+                    ProcessSort.Handles => (ProcessFormat.Count(line.Handles), style.Foreground),
+                    ProcessSort.User => (User(line, column.Width), style.Foreground),
+                    ProcessSort.Started => (info.StartTime is { } started ? ProcessFormat.Started(started, now, _clock.LocalTimeZone) : "—",
+                        style.Foreground),
+                    ProcessSort.Pid => (info.Key.Pid.ToString(CultureInfo.InvariantCulture), style.Foreground),
+                    _ => ((info.CommandLine ?? (info.Arguments is { } arguments ? string.Join(' ', arguments) : null)) is { } command
+                        ? TextWidth.Clean(command) : "—", PickerColors.Directory),
                 };
                 Draw(column.X, y + FirstRow, column.Right ? TextWidth.FitRight(value, column.Width) : TextWidth.Truncate(value, column.Width),
                     new Attribute(color, band, style.Style));
@@ -179,6 +205,15 @@ public sealed partial class ProcessesView
         }
 
         return true;
+
+        // The user of the line's process, with an ellipsis when not all that the line stands for have it.
+        static string User(ProcessLine line, int width)
+        {
+            string user = line.Process.Info.User is { } name ? TextWidth.Clean(name) : "—";
+            if (!line.UsersDiffer) return TextWidth.Truncate(user, width);
+            string cut = TextWidth.Truncate(user, width - 1);
+            return cut.EndsWith('…') ? cut : cut + "…";
+        }
 
         void DrawName(Column column, int y, ProcessLine line, bool marked, Attribute style, Attribute normalStyle, Attribute? terminal)
         {
@@ -193,7 +228,7 @@ public sealed partial class ProcessesView
             var named = new Attribute(name, style.Background, style.Style);
 
             int x = column.X, end = column.X + column.Width;
-            void Part(string text, Attribute attribute)
+            void Piece(string text, Attribute attribute)
             {
                 if (x >= end || text.Length == 0) return;
                 string cut = TextWidth.Truncate(text, end - x);
@@ -201,10 +236,10 @@ public sealed partial class ProcessesView
                 x += TextWidth.Columns(cut);
             }
 
-            Part(prefix, style);
-            Part(TextWidth.Truncate(TextWidth.Clean(line.Process.Title), room), ListRowStyle.Name(false, marked, style.Background, style.Style, name));
-            Part(count, named);
-            Part(ports, new Attribute(PickerColors.Count(style.Background, terminal), style.Background, style.Style));
+            Piece(prefix, style);
+            Piece(TextWidth.Truncate(TextWidth.Clean(line.Process.Title), room), ListRowStyle.Name(false, marked, style.Background, style.Style, name));
+            Piece(count, named);
+            Piece(ports, new Attribute(PickerColors.Count(style.Background, terminal), style.Background, style.Style));
         }
     }
 }

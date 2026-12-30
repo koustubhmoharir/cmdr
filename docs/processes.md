@@ -1,24 +1,47 @@
 # Processes
 
-Choose **Processes** from the Alt+T workspace menu to see what is running. The tab is available on Linux.
+Choose **Processes** from the Alt+T workspace menu to see what is running. The tab is available on Linux and on 64-bit Windows.
 It lists the processes without the kernel's threads, and it has no file to save.
 The list is read every two seconds while the tab is shown. A failed read leaves the previous list on screen with a stale warning.
 
 ## The list
 
-The top line shows the CPU and disk use of all processes together and the memory in use.
+The top line shows the CPU use of all processes together, the memory in use, and:
+
+- on Windows, **Committed**: the memory that Windows has promised, of its limit. It is coloured from 85% of the limit, and in the
+  error colour from 95%. Then **I/O**.
+- on Linux, **Swap** used, when there is swap, and **Disk**. **Waiting for memory** is added, coloured, when programs waited for
+  memory for 1% or more of the last ten seconds.
+
+Click the line, or choose **System details…** in the Ctrl+P commands, for the figures of the whole system.
 
 | Column | Value |
 |---|---|
 | Name | What is running, such as `node server.js`, followed by the TCP ports it listens on |
 | CPU % | Its share of the whole machine. It is coloured when the process uses at least a whole processor |
-| Memory | What ending the process would free |
-| Disk | Bytes read and written per second. `–` is no activity |
+| Private | What ending the process would free |
+| Resident (Linux), Working set (Windows) | All its pages in memory, the shared ones too |
+| Commit (Windows) | What Windows has promised it, in memory or the page file |
+| Swap (Linux) | Its pages in swap |
+| Disk (Linux), I/O (Windows) | Bytes read and written per second. Windows counts all input and output, the network too |
+| Read, Written | The same, apart. They are off until you turn them on |
+| CPU time | The processor time since it started |
+| Threads, Handles (Windows) | Their numbers |
+| User | Its owner. An app line has that of its first process, with `…` when others have another |
+| Started | The time today, else the date |
 | PID | The process identifier |
 | Command line | The program and its arguments, when the window is wide enough |
 
-A dash `—` is a value the system withholds. Linux gives the disk use and some other values only for your own processes.
-A process that has ended stays for a few seconds, faint.
+A dash `—` is a value the system withholds, and `–` is zero or none. Linux gives the disk use and some other values only for your own
+processes. A process that has ended stays for a few seconds, faint. A collapsed line and an app line have totals. Pages that are
+shared count in each process, so a total of them is more than what is in memory.
+
+## Columns
+
+**Columns…** in the Ctrl+P commands, or a right click on the headings, turns a column on or off. A dot marks those that are on,
+and `no space` those of them that do not fit. The least important go first: Written, Read, Handles, Started, Threads, Swap,
+CPU time, Command line, User, Working set or Resident, Disk or I/O, Commit, PID. Name, CPU %, Private and the column that the list
+is sorted by stay. The choice is remembered. The sort menu also has the columns that are off or do not fit.
 
 ## Views
 
@@ -44,14 +67,22 @@ The menus, F5 and Ctrl+P work in Find too.
 
 ## Details
 
-Press **Enter** or double-click for the full command line, program, working folder, user, start time, threads, service, ports,
-parents, a short history of CPU and memory, and the open files. **Ctrl+C** copies all of it.
+Press **Enter** or double-click for all that is known of a process: what it is (command line, program, working folder, windows,
+user, service, session), its numbers (PID, parents, start time, threads, handles, priority), its memory with the highest values,
+its processor and disk use, ports, a short history of CPU and memory, and the open files. **Ctrl+C** copies all of it.
 
 When the folder, files, program or command line is withheld, the dialog has a button **Show all with sudo**. It reads that
 one process with sudo and shows the result in the same dialog. Nothing is asked for until you press it, and it is disabled
 when sudo is off.
 
+## Windows
+
+Ending processes is not there yet on Windows: Del, Shift+Del and **End…** only say so. There are no administrator rights to ask for
+either, so what Windows withholds stays `—`. Details does not list open files.
+
 ## Show all with sudo
+
+On Linux only.
 
 **Show all with sudo** in the Ctrl+P commands reads the whole list with sudo, so that nothing is withheld, and the tab is
 titled **Processes [sudo]**. **Stop showing all with sudo** goes back. Sudo reads only while the tab is shown, and starts
@@ -64,6 +95,8 @@ you cancel, or the reading fails, the normal list comes back and the message lin
 with sudo, and stops it at once. Showing all with sudo gives no right to end processes: a refused one is still asked about.
 
 ## Ending processes
+
+On Linux only.
 
 **Del** ends a process and everything it started. **Shift+Del** forces them to end, so that they get no chance to save their work.
 **Space** marks a process and moves down. Del and Shift+Del then act on the marked processes, wherever the cursor is. An app line stands for
@@ -95,6 +128,8 @@ When the system refuses, one question offers sudo for all the refused processes.
 | Typing or Ctrl+F | Find |
 | Enter or double-click | Details |
 | Alt+S, or click a heading | Sort by a column. Choose it again to reverse |
+| Right click on a heading | Turn columns on and off |
+| Click the top line | System details |
 | Alt+V, or click View | Choose the view |
 | F5 | Read everything again now |
 | F10 or right-click | Item menu: details, end, force to end, mark, copy the command line, name, PID or program path, open the program folder |

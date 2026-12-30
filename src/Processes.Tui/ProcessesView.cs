@@ -34,9 +34,13 @@ public sealed partial class ProcessesView : View
     // The line the cursor follows. Null until the user moves it, so that it stays at the top while the first reads reorder the list.
     private (ProcessKey Key, bool IsApp)? _cursor;
 
-    public ProcessesView(IApplication app, TimeProvider? clock = null)
+    // The processes are those of Windows, which has other names and figures for some things.
+    private readonly bool _windows;
+
+    public ProcessesView(IApplication app, TimeProvider? clock = null, bool windows = false)
     {
         _app = app;
+        _windows = windows;
         _clock = clock ?? TimeProvider.System;
         CanFocus = true;
         _findRow = CreateFindRow();
@@ -47,6 +51,7 @@ public sealed partial class ProcessesView : View
     public event Action? RefreshRequested;
     public event Action<ProcessRow>? DetailsRequested;
     public event Action<string>? FolderRequested;
+    public event Action? SystemDetailsRequested;
 
     /// <summary>Commands of the host for the whole list, for the palette.</summary>
     public Func<IEnumerable<PaletteCommand>>? HostCommands { get; set; }
@@ -64,6 +69,7 @@ public sealed partial class ProcessesView : View
         var live = _rows.Where(row => !row.Ended).ToList();
         _processes = live.Count;
         _apps = ProcessList.Build(live, Options(ProcessView.Apps, "", new HashSet<ProcessKey>(), null)).Count;
+        _present = Present(_rows);
 
         var keys = _rows.Select(row => row.Key).ToHashSet();
         _collapsed.IntersectWith(keys);
@@ -98,8 +104,11 @@ public sealed partial class ProcessesView : View
     /// <param name="info">What to show in place of the process as the list has it, when more was read about it.</param>
     public string? DetailsText(ProcessKey key, ProcessDetails details, ProcessInfo? info = null) => Find(key) is { Ended: false } row
         ? ProcessDetailsText.Build(info is null ? row : row with { Info = info }, _rows, details, _tracker.History(key),
-            _clock.GetUtcNow(), _clock.LocalTimeZone)
+            _clock.GetUtcNow(), _clock.LocalTimeZone, _windows)
         : null;
+
+    /// <summary>The text of the details of the system from the last read, or null before the first.</summary>
+    public string? SystemDetails() => _snapshot is { } snapshot ? SystemDetailsText.Build(snapshot, _rows, _windows) : null;
 
     private ProcessRow? Find(ProcessKey key) => _rows.FirstOrDefault(row => row.Key == key);
 
@@ -245,7 +254,7 @@ public sealed partial class ProcessesView : View
         else
         {
             _sort = column;
-            _descending = column is ProcessSort.Cpu or ProcessSort.Memory or ProcessSort.Disk;
+            _descending = ProcessColumns.DescendingFirst(column);
         }
 
         Rebuild(keep: false);
@@ -379,16 +388,6 @@ public sealed partial class ProcessesView : View
         return _findRow.EditFromList(key);
     }
 
-    internal IReadOnlyList<PaletteCommand> SortCommands() =>
-    [
-        .. new (ProcessSort Column, string Name)[]
-        {
-            (ProcessSort.Name, "Name"), (ProcessSort.Cpu, "CPU %"), (ProcessSort.Memory, "Memory"), (ProcessSort.Disk, "Disk"),
-            (ProcessSort.Pid, "PID"), (ProcessSort.Command, "Command line"),
-        }.Select(item => new PaletteCommand($"{(item.Column == _sort ? "●" : " ")} {item.Name}", () => Sort(item.Column),
-            item.Column != _sort ? "" : _descending ? "↓" : "↑")),
-    ];
-
     internal IReadOnlyList<PaletteCommand> ViewCommands() =>
     [
         .. Enum.GetValues<ProcessView>().Select(view => new PaletteCommand($"{(view == _view ? "●" : " ")} {view}", () => SetView(view))),
@@ -426,17 +425,21 @@ public sealed partial class ProcessesView : View
             int at = IndexOf(other => LineId(other) == id);
             if (at >= 0) { MoveTo(at); ToggleMark(); }
         }, "Space");
-        if (info.Arguments is not null)
-            Add("Copy command line", row => { if (row.Info.Arguments is { } arguments) Copy(ProcessFormat.Command(arguments)); });
+        if (info.Arguments is not null || info.CommandLine is not null)
+            Add("Copy command line", row =>
+            {
+                if (row.Info.CommandLine is { } command) Copy(TextWidth.Clean(command));
+                else if (row.Info.Arguments is { } arguments) Copy(ProcessFormat.Command(arguments));
+            });
         Add("Copy name", row => Copy(TextWidth.Clean(row.Title)));
         Add("Copy PID", row => Copy(row.Key.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         if (info.Program is { } program)
         {
             Add("Copy program path", row => { if (row.Info.Program is { } path) Copy(path); });
-            if (System.IO.Path.GetDirectoryName(program) is { Length: > 0 })
+            if (Folder(program) is not null)
                 Add("Open program folder", row =>
                 {
-                    if (System.IO.Path.GetDirectoryName(row.Info.Program) is { Length: > 0 } folder) FolderRequested?.Invoke(folder);
+                    if (row.Info.Program is { } path && Folder(path) is { } folder) FolderRequested?.Invoke(folder);
                 });
         }
 
@@ -449,6 +452,16 @@ public sealed partial class ProcessesView : View
         return commands;
     }
 
+    // The folder of a program. A path of Windows is taken apart as Windows does, on any system.
+    private string? Folder(string program)
+    {
+        if (!_windows) return System.IO.Path.GetDirectoryName(program) is { Length: > 0 } parent ? parent : null;
+        int end = program.LastIndexOfAny(['\\', '/']);
+        if (end <= 0) return null;
+        // The root of a drive keeps its backslash.
+        return program[..(end == 2 && program[1] == ':' ? 3 : end)];
+    }
+
     /// <summary>All commands, for the palette.</summary>
     internal IReadOnlyList<PaletteCommand> Commands()
     {
@@ -457,6 +470,8 @@ public sealed partial class ProcessesView : View
             new("Find", OpenFind, "^F"),
             new("Sort by…", ShowSortMenu, "Alt+S"),
             new("View…", ShowViewMenu, "Alt+V"),
+            new("Columns…", ShowColumnsMenu),
+            new("System details…", () => SystemDetailsRequested?.Invoke()),
         };
         if (_view != ProcessView.Flat && !Filtered) list.Add(new("Collapse or expand all", ToggleAll, "Alt+0"));
         list.Add(new("Refresh", Refresh, "F5"));
@@ -494,8 +509,8 @@ public sealed partial class ProcessesView : View
         bool click = mouse.Flags.HasFlag(MouseFlags.LeftButtonClicked);
         if (point.Y == 0 && click)
         {
-            if (ViewButtonX < 0 || point.X < ViewButtonX || point.X >= ViewButtonX + TextWidth.Columns(ViewButton)) return false;
-            ShowViewMenu();
+            if (ViewButtonX >= 0 && point.X >= ViewButtonX && point.X < ViewButtonX + TextWidth.Columns(ViewButton)) ShowViewMenu();
+            else SystemDetailsRequested?.Invoke();
             return true;
         }
 
@@ -503,6 +518,12 @@ public sealed partial class ProcessesView : View
         {
             if (point.X == Viewport.Width - 1) CloseFind();
             else OpenFind();
+            return true;
+        }
+
+        if (point.Y == HeadingRow && mouse.Flags.HasFlag(MouseFlags.RightButtonClicked))
+        {
+            CommandPalette.ShowContext(_app, new System.Drawing.Rectangle(mouse.ScreenPosition, new System.Drawing.Size(1, 1)), ColumnCommands());
             return true;
         }
 

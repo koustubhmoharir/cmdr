@@ -119,6 +119,9 @@ public static class ProcessList
         public long Memory;
         public long? Resident, Commit, Swap;
         public double? Disk, Read, Written;
+        public TimeSpan CpuTime;
+        public int Threads;
+        public int? Handles;
 
         public void Add(ProcessRow row)
         {
@@ -138,6 +141,9 @@ public static class ProcessList
             Disk = Sum(Disk, other.Disk);
             Read = Sum(Read, other.Read);
             Written = Sum(Written, other.Written);
+            CpuTime += other.CpuTime;
+            Threads += other.Threads;
+            Handles = Handles is null ? other.Handles : Handles + (other.Handles ?? 0);
         }
 
         public static Total Of(ProcessRow row) => new()
@@ -150,6 +156,9 @@ public static class ProcessList
             Disk = row.DiskRate,
             Read = row.ReadRate,
             Written = row.WriteRate,
+            CpuTime = row.Info.Cpu,
+            Threads = row.Info.Threads,
+            Handles = row.Info.Handles,
         };
     }
 
@@ -173,6 +182,9 @@ public static class ProcessList
                 Swap = Values.Swap,
                 ReadRate = Values.Read,
                 WriteRate = Values.Written,
+                CpuTime = Values.CpuTime,
+                Threads = Values.Threads,
+                Handles = Values.Handles,
             };
     }
 
@@ -245,9 +257,9 @@ public static class ProcessList
                 ProcessSort.Read => Known(v.Read, w.Read),
                 ProcessSort.Written => Known(v.Written, w.Written),
                 ProcessSort.User => i.User is { } u && j.User is { } t ? Directed(CompareText(u, t)) : (i.User is null).CompareTo(j.User is null),
-                ProcessSort.CpuTime => Directed(i.Cpu.CompareTo(j.Cpu)),
-                ProcessSort.Threads => Directed(i.Threads.CompareTo(j.Threads)),
-                ProcessSort.Handles => Known(i.Handles, j.Handles),
+                ProcessSort.CpuTime => Directed(v.CpuTime.CompareTo(w.CpuTime)),
+                ProcessSort.Threads => Directed(v.Threads.CompareTo(w.Threads)),
+                ProcessSort.Handles => Known(v.Handles, w.Handles),
                 ProcessSort.Started => Known(i.StartTime, j.StartTime),
                 ProcessSort.Name => Directed(CompareText(a.Row.Title, b.Row.Title)),
                 ProcessSort.Pid => Directed(a.Row.Key.Pid.CompareTo(b.Row.Key.Pid)),
@@ -390,7 +402,13 @@ public static class ProcessList
             bool? expanded = below is null ? null : !options.Toggled.Contains(row.Key);
             var shown = expanded == false ? item : Item.Own(row);
             var line = shown.Line(depth, isApp: false, descendants[index], expanded);
-            lines.Add(expanded == false ? line with { Ports = Ports(rows, Subtree(children, index)) } : line);
+            if (expanded == false)
+            {
+                var subtree = Subtree(children, index);
+                line = line with { Ports = Ports(rows, subtree), UsersDiffer = UsersDiffer(rows, subtree, index) };
+            }
+
+            lines.Add(line);
             if (expanded == true)
                 Push(below!, depth + 1);
         }
@@ -426,6 +444,9 @@ public static class ProcessList
 
         return result;
     }
+
+    private static bool UsersDiffer(IReadOnlyList<ProcessRow> rows, List<int> indexes, int first) =>
+        indexes.Any(index => !rows[index].Ended && rows[index].Info.User != rows[first].Info.User);
 
     // The ports of the live ones, sorted, each once.
     private static int[] Ports(IReadOnlyList<ProcessRow> rows, List<int> indexes)
@@ -504,7 +525,7 @@ public static class ProcessList
             var (top, members) = app;
             bool expanded = options.Toggled.Contains(item.Row.Key);
             int others = members.Count(member => member != top && !rows[member].Ended);
-            lines.Add(item.Line(0, isApp: true, others, expanded) with { Ports = Ports(rows, members) });
+            lines.Add(item.Line(0, isApp: true, others, expanded) with { Ports = Ports(rows, members), UsersDiffer = UsersDiffer(rows, members, top) });
             if (!expanded)
                 continue;
 

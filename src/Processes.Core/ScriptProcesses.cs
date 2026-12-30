@@ -64,6 +64,21 @@ public sealed class ScriptProcesses(Func<ProcessStartInfo> command) : IProcessSo
             done
           fi 2>/dev/null | exchange
         }
+        # sockets FOLDER...: the links to sockets in the folders. Without -printf one ls lists them all, as a readlink for each
+        # open file of the system takes seconds. With /dev/null it always names the folders.
+        sockets() {
+          if [ "$printing" ]; then
+            below 'socket:*' "$@"
+            return
+          fi
+          ls -l /dev/null "$@" 2>/dev/null | grep $a -E '^[0-9]+/fd:$| -> socket:\[[0-9]+\]$' | while read -r line; do
+            case $line in
+              [0-9]*/fd:) folder=${line%:} ;;
+              *) link=${line% -> *}
+                 printf '%s/%s:%s\0' "$folder" "${link##* }" "${line##* -> }" ;;
+            esac
+          done | exchange
+        }
         # of FILE COMMAND...: runs the command with this file of each process that was asked for.
         of() {
           name=$1
@@ -84,7 +99,7 @@ public sealed class ScriptProcesses(Func<ProcessStartInfo> command) : IProcessSo
           esac
           case $what in
             fast)
-              grep -Hs $a '' stat meminfo pressure/memory vmstat
+              grep -Hs $a '' stat meminfo pressure/memory vmstat sys/vm/overcommit_memory
               grep -Hs $a '' [0-9]*/stat
               grep -Hs $a '' [0-9]*/io
               grep -Hs $a '' [0-9]*/statm ;;
@@ -92,7 +107,7 @@ public sealed class ScriptProcesses(Func<ProcessStartInfo> command) : IProcessSo
               of cmdline grep -Hs $a ''
               of cgroup grep -Hs $a ''
               of exe links
-              of fd below 'socket:*'
+              of fd sockets
               of ns/net links
               of status grep -Hs $a -E '^(Uid|VmHWM|VmRSS|VmSwap):' ;;
             net)
@@ -157,7 +172,10 @@ public sealed class ScriptProcesses(Func<ProcessStartInfo> command) : IProcessSo
 
         var (boot, processors) = ProcFile.ParseSystemStat(fast.SystemStat);
         var (used, total) = ProcessReading.Memory(fast.Meminfo);
-        var system = ProcessReading.Figures(fast.Meminfo, fast.Pressure, fast.Vmstat);
+        var system = ProcessReading.Figures(fast.Meminfo, fast.Pressure, fast.Vmstat) with
+        {
+            CommitEnforced = ProcFile.ParseCommitEnforced(fast.Overcommit),
+        };
 
         var listed = new List<(ProcessKey Key, ProcFile.Stat Stat, ProcessReading.Measured Measured, ProcessReading.Slow? Kept)>();
         foreach (var (pid, files) in fast.Processes.OrderBy(entry => entry.Key))
@@ -403,7 +421,7 @@ public sealed class ScriptProcesses(Func<ProcessStartInfo> command) : IProcessSo
 
     private sealed class Answer
     {
-        public byte[]? SystemStat, Meminfo, Pressure, Vmstat;
+        public byte[]? SystemStat, Meminfo, Pressure, Vmstat, Overcommit;
         public readonly Dictionary<int, Files> Processes = [];
 
         /// <summary>Takes the lines of an answer apart, or returns false when a line has no name that is expected.</summary>
@@ -464,6 +482,12 @@ public sealed class ScriptProcesses(Func<ProcessStartInfo> command) : IProcessSo
             if (name == "vmstat")
             {
                 Vmstat = content;
+                return true;
+            }
+
+            if (name == "sys/vm/overcommit_memory")
+            {
+                Overcommit = content;
                 return true;
             }
 

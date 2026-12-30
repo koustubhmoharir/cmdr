@@ -482,6 +482,7 @@ public sealed partial class LinuxProcessesTests : IDisposable
         Write("meminfo", "MemTotal: 1000 kB\nMemAvailable: 400 kB\nBuffers: 1 kB\nCached: 2 kB\nSReclaimable: 3 kB\n"
             + "SwapTotal: 10 kB\nSwapFree: 4 kB\nCommitted_AS: 5 kB\nCommitLimit: 6 kB\n");
         Write("vmstat", "oom_kill 2\n");
+        Write("sys/vm/overcommit_memory", "2\n");
         Write("pressure/memory", "some avg10=1.00 avg60=2.00 avg300=3.00 total=4\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n");
 
         var snapshot = Read();
@@ -497,6 +498,7 @@ public sealed partial class LinuxProcessesTests : IDisposable
         Assert.Equal(new SystemFigures
         {
             Buffers = 1024, Cache = 2048, Reclaimable = 3072, SwapTotal = 10240, SwapUsed = 6144, CommitUsed = 5120, CommitLimit = 6144,
+            CommitEnforced = true,
             OutOfMemoryEnds = 2, Threads = 6, Pressure = new(new(1, 2, 3, TimeSpan.FromMicroseconds(4)), new(0, 0, 0, TimeSpan.Zero)),
         }, snapshot.System);
     }

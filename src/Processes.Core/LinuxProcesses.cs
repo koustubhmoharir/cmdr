@@ -15,6 +15,9 @@ public sealed class LinuxProcesses(string root = "/proc") : IProcessSource
     // Used by Read only, which is called one at a time. ReadDetails can run beside it and has a buffer of its own.
     private byte[] _buffer = new byte[16 * 1024];
 
+    // A setting of the system, read once. Null until it could be read.
+    private bool? _commitEnforced;
+
     /// <summary>The clock of <see cref="ProcessSnapshot.At"/> and of the values that are read less often.</summary>
     internal TimeProvider Clock { get; init; } = TimeProvider.System;
 
@@ -29,7 +32,8 @@ public sealed class LinuxProcesses(string root = "/proc") : IProcessSource
         var (boot, processors) = ProcFile.ParseSystemStat(ReadRequired("stat"));
         var meminfo = ReadRequired("meminfo");
         var (used, total) = ProcessReading.Memory(meminfo);
-        var system = ProcessReading.Figures(meminfo, ReadOptional("pressure/memory"), ReadOptional("vmstat"));
+        _commitEnforced ??= ProcFile.ParseCommitEnforced(ReadOptional("sys/vm/overcommit_memory"));
+        var system = ProcessReading.Figures(meminfo, ReadOptional("pressure/memory"), ReadOptional("vmstat")) with { CommitEnforced = _commitEnforced };
 
         var namespaces = new Dictionary<string, List<int>>(StringComparer.Ordinal);
 

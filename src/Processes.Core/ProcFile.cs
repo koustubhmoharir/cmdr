@@ -173,6 +173,15 @@ internal static class ProcFile
         return TryNumber(NextToken(ref line), out long count) ? count : null;
     }
 
+    /// <summary>
+    /// Whether the commit limit is enforced, from /proc/sys/vm/overcommit_memory, or null when it is not there. Only mode 2 enforces it.
+    /// </summary>
+    internal static bool? ParseCommitEnforced(ReadOnlySpan<byte> text)
+    {
+        var line = text;
+        return TryNumber(NextToken(ref line), out long mode) ? mode == 2 : null;
+    }
+
     /// <summary>The waiting for memory, from /proc/pressure/memory, or null when either line is not as expected.</summary>
     internal static MemoryPressure? ParsePressure(ReadOnlySpan<byte> text) =>
         ParseShares(FindLine(text, "some "u8)) is { } some && ParseShares(FindLine(text, "full "u8)) is { } full

@@ -3,7 +3,7 @@
 A termex tab that lists the running processes, finds one by any of its details, and ends it. On Windows it also shows the processes of the running
 WSL distros, in the same list. It is opened from the Alt+T menu, next to Services.
 
-Linux is built. Windows and WSL are not. The points under [To confirm on Windows](#to-confirm-on-windows) are checked first, with the probe in `tools/processes`.
+Linux is built, and Windows but for ending processes and the elevated step. WSL is not. The points under [To confirm on Windows](#to-confirm-on-windows) are checked first, with the probe in `tools/processes`.
 
 ## Decisions (2026-12-28)
 
@@ -24,7 +24,7 @@ Linux is built. Windows and WSL are not. The points under [To confirm on Windows
 ```
  CPU 23% · Memory 21.4 of 32 GB · Committed 31 of 43.5 GB · I/O 4 MB/s                                           View: Apps
  Find:
-  Name                                   CPU %   Memory     Disk     PID  Command line
+  Name                                   CPU %  Private     Disk     PID  Command line
   ▸ Visual Studio Code (14)                6.1   2.3 GB   1 MB/s    8120  Code.exe
 ► ▾ WSL                                    9.8   6.1 GB   3 MB/s   21904
     ▾ fedora                               9.2   3.4 GB   3 MB/s

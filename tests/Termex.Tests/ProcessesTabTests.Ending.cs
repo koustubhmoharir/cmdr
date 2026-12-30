@@ -227,6 +227,8 @@ public partial class ProcessesTabTests
             foreach (var tick in UiScenario.Until(() => !rig.Ender.Requests.IsEmpty, "the request")) yield return tick;
             Assert.Equal([1822, 2000, 3000], rig.Ender.Requests.Single().Pids.Order());
             foreach (var tick in Sees(app, "Ended 3 processes")) yield return tick;
+            // The message comes before the read that drops their marks.
+            foreach (var tick in UiScenario.Until(() => List(workspace).Rows.Any(row => row.Key.Pid == 3000 && row.Ended), "the read")) yield return tick;
 
             for (int i = 1; i <= 8; i++) Mark(app, $"job{i}x");
             Mark(app, "worker");

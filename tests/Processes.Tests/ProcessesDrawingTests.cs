@@ -13,8 +13,8 @@ public class ProcessesDrawingTests
     [InlineData(50, "Name,Cpu,Memory", 20)]
     [InlineData(60, "Name,Cpu,Memory,Pid", 24)]
     [InlineData(80, "Name,Cpu,Memory,Disk,Pid", 32)]
-    [InlineData(120, "Name,Cpu,Memory,Disk,Pid,Command", 48)]
-    [InlineData(160, "Name,Cpu,Memory,Disk,Pid,Command", 48)]
+    [InlineData(120, "Name,Cpu,Memory,Disk,User,Pid", 48)]
+    [InlineData(160, "Name,Cpu,Memory,Disk,CpuTime,Threads,User,Pid,Command", 48)]
     public void ColumnsGoAsTheViewNarrows(int width, string expected, int name) => Screen.Run(width, 10, (app, view, _) =>
     {
         view.Update(Snapshot(1, Process(10, "alpha")));
@@ -29,9 +29,10 @@ public class ProcessesDrawingTests
     });
 
     [Fact]
-    public void HeadingsAndValuesLineUp() => Screen.Run(120, 10, (app, view, _) =>
+    public void HeadingsAndValuesLineUp() => Screen.Run(140, 10, (app, view, _) =>
     {
-        view.Update(Snapshot(1, Process(4321, "alpha", memory: 410 * Mega, arguments: ["alpha", "--fast"], disk: null)));
+        view.Update(Snapshot(1, Process(4321, "alpha", memory: 410 * Mega, arguments: ["alpha", "--fast"], disk: null),
+            Process(4322, "beta")));
         string heading = Screen.Row(app, 1), data = Screen.Row(app, 2);
         foreach (var column in view.Columns())
         {
@@ -51,9 +52,9 @@ public class ProcessesDrawingTests
         Assert.Contains("—", data);
         Assert.Contains("alpha --fast", data);
         Assert.Contains("CPU % ↓", heading);
-        Assert.StartsWith(" CPU —  ·  Memory 8.0 of 32 GB  ·  Disk —", Screen.Row(app, 0));
+        Assert.StartsWith(" CPU — · Memory 8.0 of 32 GB · Disk —", Screen.Row(app, 0));
         Assert.EndsWith("View: Apps ", Screen.Row(app, 0));
-        Assert.Contains("1 processes · 1 apps", Screen.Row(app, 8));
+        Assert.Contains("2 processes · 2 apps", Screen.Row(app, 8));
         Assert.EndsWith("Updated 10:00:00", Screen.Row(app, 8));
     });
 
@@ -71,7 +72,8 @@ public class ProcessesDrawingTests
     {
         view.Update(Snapshot(1, Process(10, "alpha")));
         string top = Screen.Row(app, 0);
-        Assert.Contains("CPU —", top);
+        Assert.Contains("Memory 8.0 of 32 GB", top);
+        Assert.DoesNotContain("CPU —", top);
         Assert.DoesNotContain("Disk", top);
         Assert.Contains("View: Apps", top);
     });

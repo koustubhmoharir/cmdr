@@ -137,6 +137,9 @@ public sealed record SystemFigures
 
     public long? CommitPeak { get; init; }
 
+    /// <summary>Whether the system refuses memory beyond <see cref="CommitLimit"/>, or null when not known. Read on Linux only.</summary>
+    public bool? CommitEnforced { get; init; }
+
     public long? Cache { get; init; }
 
     public long? Buffers { get; init; }
@@ -250,4 +253,15 @@ public sealed record ProcessLine(ProcessRow Process, int Depth, bool IsApp, int 
     public double? ReadRate { get; init; } = Process.ReadRate;
 
     public double? WriteRate { get; init; } = Process.WriteRate;
+
+    /// <summary>A total as <see cref="Memory"/> is.</summary>
+    public TimeSpan CpuTime { get; init; } = Process.Info.Cpu;
+
+    public int Threads { get; init; } = Process.Info.Threads;
+
+    /// <summary>A total as <see cref="Resident"/> is.</summary>
+    public int? Handles { get; init; } = Process.Info.Handles;
+
+    /// <summary>The line stands for several processes, and not all have the user of <see cref="Process"/>, a withheld one too.</summary>
+    public bool UsersDiffer { get; init; }
 }
