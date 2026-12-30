@@ -119,6 +119,8 @@ internal sealed partial class MainWindow : Window, ISearchHost
     // The name of the place that F4 goes back to, and the file's name as the detail line shows it, when the window is embedded in a tab (see
     // TabConfigEditor), else null both. An embedded window has the forced schema of its host, and no schema picker.
     private readonly string? _backTo;
+    private readonly string? _browseName;
+    private readonly string? _browseHint;
     private readonly string? _fileLabel;
     private Action? _cancelExpiry;
     private string? _shownHints;
@@ -191,6 +193,8 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// <param name="fileLabel">
     /// The file's name as the detail line's right part shows it, before the information of the title. Used with <paramref name="backTo"/> only.
     /// </param>
+    /// <param name="browseName">The palette's name of Browse files (Ctrl+O), for a host where it shows something else, or null.</param>
+    /// <param name="browseHint">What the hint of that key says then, or null for Browse.</param>
     /// <exception cref="ArgumentNullException">The file is <c>null</c>.</exception>
     /// <exception cref="ArgumentException">
     /// Neither or both of <paramref name="host"/> and <paramref name="hostName"/> are set; <paramref name="hostName"/> and <paramref name="backTo"/> are
@@ -205,7 +209,9 @@ internal sealed partial class MainWindow : Window, ISearchHost
         SchemaCache? cache = null,
         string? hostName = null,
         string? backTo = null,
-        string? fileLabel = null)
+        string? fileLabel = null,
+        string? browseName = null,
+        string? browseHint = null)
     {
         ArgumentNullException.ThrowIfNull(file);
         if ((host is null) == (hostName is null))
@@ -229,6 +235,8 @@ internal sealed partial class MainWindow : Window, ISearchHost
         _hostName = hostName;
         _backTo = backTo;
         _fileLabel = fileLabel;
+        _browseName = browseName;
+        _browseHint = browseHint;
         _controller = new EditController(file.File);
         _schema = schema ?? new SchemaSession(new SchemaOptions(), CfgeditSettings.Defaults());
         if (fetcher is not null && cache is not null)
@@ -5131,7 +5139,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
             return CfgeditHints.Hosted(problems, help, table);
         }
 
-        return Embedded ? CfgeditHints.Embedded(problems, help, table) : CfgeditHints.Tree(problems, help, table);
+        return Embedded ? CfgeditHints.Embedded(problems, help, table, _browseHint) : CfgeditHints.Tree(problems, help, table);
     }
 
     /// <summary>
@@ -5154,16 +5162,16 @@ internal sealed partial class MainWindow : Window, ISearchHost
     {
         if (_controller.Mode == EditMode.Text)
         {
-            return CfgeditHints.TextCommands(_hostName, _backTo, CopyFilePath);
+            return CfgeditHints.TextCommands(_hostName, _backTo, CopyFilePath, _browseName);
         }
 
         if (InTable)
         {
-            return CfgeditHints.TableCommands(HelpAvailable(), _hostName, _backTo, CopyFilePath);
+            return CfgeditHints.TableCommands(HelpAvailable(), _hostName, _backTo, CopyFilePath, _browseName);
         }
 
         (bool problems, bool help, bool table) = TreeFlags();
-        return CfgeditHints.TreeCommands(_hostName, _backTo, problems, help, table, xml: _controller.Document.Format is XmlFormat, copyFilePath: CopyFilePath);
+        return CfgeditHints.TreeCommands(_hostName, _backTo, problems, help, table, xml: _controller.Document.Format is XmlFormat, copyFilePath: CopyFilePath, browseName: _browseName);
     }
 
     /// <summary>

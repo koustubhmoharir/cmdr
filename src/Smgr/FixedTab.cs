@@ -23,7 +23,7 @@ internal sealed record FixedTab(string Command, string Usage, Func<string[], Tab
     public static FixedTab Services { get; } = new("services", "", NoArguments, (window, _) => new ServicesSession(window));
 
     public static FixedTab Cleanup { get; } = new("cleanup", "[config.json]", CleanupArguments,
-        (window, config) => (config ?? window.DefaultCleanupConfig) is { } path ? window.NewCleanup(path) : null);
+        (window, config) => window.StartCleanup(config));
 
     public static IReadOnlyList<FixedTab> All { get; } = [Processes, Services, Cleanup];
 

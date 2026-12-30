@@ -18,7 +18,7 @@ namespace Smgr.Tests;
 /// deleted, and no settings folder, home or temporary folder of the user is read.
 /// </summary>
 [Collection("Terminal GUI")]
-public sealed class CleanupTabTests
+public sealed partial class CleanupTabTests
 {
     private sealed class Source : IProcessSource
     {
@@ -69,7 +69,7 @@ public sealed class CleanupTabTests
         public bool Shows(string text) => Enumerable.Range(0, App.Screen.Height).Any(row => UiScenario.Row(App, row).Contains(text));
     }
 
-    private static void Test(Func<Context, IEnumerable<bool>> steps, bool elevated = false, string? config = null)
+    private static void Test(Func<Context, IEnumerable<bool>> steps, bool elevated = false, string? config = null, Action<string>? arrange = null)
     {
         if (!OperatingSystem.IsLinux()) return;
         string root = Directory.CreateTempSubdirectory("smgr-cleanup-").FullName;
@@ -82,6 +82,8 @@ public sealed class CleanupTabTests
                 Directory.CreateDirectory(Path.Combine(root, "settings"));
                 File.WriteAllText(Path.Combine(root, "settings", CleanupConfig.FileName), config);
             }
+
+            arrange?.Invoke(root);
 
             // The clock is a day ahead, so that the files the test makes are idle.
             Func<DateTime> clock = () => DateTime.UtcNow.AddDays(1);

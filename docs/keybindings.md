@@ -38,7 +38,7 @@ How to read the tables:
 | Ctrl+L | Toggle log (run mode) | browser: go to path | read mode: forward | | | | | | | Logs | | | Open file dialog: go to path |
 | Ctrl+M | | | | | | | | | | | | | |
 | Ctrl+N | New command (edit mode) | browser: new file or folder | | | | | | New query; connections: add | | | | | |
-| Ctrl+O | Browse files | anywhere: show or hide the temporary browser | Browse files | Browse files | Browse files | Browse files | Browse files | Connections | | | | | |
+| Ctrl+O | Browse files | anywhere: show or hide the temporary browser | Browse files | Browse files | Browse files | Browse files | Browse files | Connections | | | | Cleanup configs | |
 | Ctrl+P | | | | | | | | | | | | | command palette, in every app |
 | Ctrl+Q | Quit | anywhere: quit | Quit | Quit | Quit | Quit (nested: back) | Quit | Quit | anywhere: quit | | | Quit | search bar: passes to the window |
 | Ctrl+R | Restart (run mode) | browser: rename; document: replace | Replace | | Replace | | | query list, connections: rename or edit | | Restart | | | |

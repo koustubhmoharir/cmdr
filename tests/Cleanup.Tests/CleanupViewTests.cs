@@ -158,18 +158,20 @@ public sealed class CleanupViewTests
     }
 
     [Fact]
-    public void Del_asks_through_the_event_and_F5_and_F4_raise_theirs()
+    public void Del_asks_through_the_event_and_F5_F4_and_Ctrl_O_raise_theirs()
     {
         var fixture = new Fixture();
 
         fixture.Run(100, 14,
             app => app.Keyboard.RaiseKeyDownEvent(Key.Delete),
             app => app.Keyboard.RaiseKeyDownEvent(Key.F5),
-            app => app.Keyboard.RaiseKeyDownEvent(Key.F4));
+            app => app.Keyboard.RaiseKeyDownEvent(Key.F4),
+            app => app.Keyboard.RaiseKeyDownEvent(Key.O.WithCtrl));
 
         Assert.Equal(1, fixture.Events.Deletes);
         Assert.Equal(1, fixture.Events.Checks);
         Assert.Equal(1, fixture.Events.Configs);
+        Assert.Equal(1, fixture.Events.ConfigLists);
     }
 
     [Fact]
@@ -295,7 +297,7 @@ public sealed class CleanupViewTests
 
         Assert.Equal(1, fixture.Events.Palettes);
         string[] names = fixture.Events.PaletteNames.ToArray();
-        foreach (string expected in new[] { "Open folder", "Tick", "Expand", "Collapse", "Delete ticked items", "Check again", "Edit config", "Stop" })
+        foreach (string expected in new[] { "Open folder", "Tick", "Expand", "Collapse", "Delete ticked items", "Check again", "Edit config", "Cleanup configs…", "Stop" })
         {
             Assert.Contains(expected, names);
         }
@@ -432,6 +434,7 @@ public sealed class CleanupViewTests
             View.DeleteRequested += () => Events.Deletes++;
             View.CheckRequested += () => Events.Checks++;
             View.ConfigRequested += () => Events.Configs++;
+            View.ConfigsRequested += () => Events.ConfigLists++;
             View.StopRequested += () => Events.Stops++;
             View.ShowMenu = (anchor, groups) => Events.Menus.Add(string.Join(",", groups.SelectMany(group => group).Select(command => command.Name)));
             View.ShowPalette = commands =>
@@ -479,6 +482,7 @@ public sealed class CleanupViewTests
         public int Deletes { get; set; }
         public int Checks { get; set; }
         public int Configs { get; set; }
+        public int ConfigLists { get; set; }
         public int Stops { get; set; }
         public int Palettes { get; set; }
         public List<string> PaletteNames { get; } = [];

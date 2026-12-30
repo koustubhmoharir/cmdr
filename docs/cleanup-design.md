@@ -28,6 +28,8 @@ Linux and Windows share `src/Cleanup.Core` and `src/Cleanup.Tui`. On 2026-12-19 
 - **It is a tab of [smgr](smgr.md)**, the third, and no longer of termex. termex opens a cleanup config in its config editor.
 - **Files open in termex are no longer known to it**, and so are no longer kept: it runs in another program.
 - **Enter opens termex** on the folder, in the same terminal, and returning does not check again.
+- **Several configs.** smgr lists cleanup configs in its settings and the tab switches between them with Ctrl+O. One config is loaded at a time:
+  switching replaces the tab's check, list and ticks, after the same questions as quitting. The command line has no option for this.
 
 ## Configuration
 
@@ -137,11 +139,12 @@ with warnings after Last used. Narrow screens show a warning marker and details 
 | Del | Delete the ticked items, after a question |
 | F5 | Check again. Only safe selections carry over |
 | F4 | The config, in the same tab. The check runs again when it was saved |
+| Ctrl+O | The menu of configs |
 | Esc | Stop the check or the deletion |
 | Ctrl+P, right-click | All commands |
 
 - Categories are ordered by size once the check has ended.
 - The two rows above the hints explain the row under the cursor: why it is safe and what it costs, or the path and the reason.
 - After a deletion its items leave the list, and the time of the check stays. What could not be deleted stays, with the reason.
-- It is a tab of smgr, which uses `cleanup.json` beside smgr's settings, or the file named by `smgr cleanup <file>`, whose `$schema`
-  names the schema. Without the default file all parameters have their defaults, and F4 offers to make it.
+- It is a tab of smgr, which uses `cleanup.json` beside smgr's settings, or another config that was chosen or named by `smgr cleanup <file>`,
+  whose `$schema` names the schema. Without the default file all parameters have their defaults, and F4 offers to make it.

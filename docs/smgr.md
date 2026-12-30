@@ -25,6 +25,7 @@ usage: smgr
 ```
 
 A config that is missing, is not a cleanup config or does not load is reported as `smgr: <message>` with exit code 1, before anything is shown.
+A config given this way is [listed](cleanup.md#several-configs) and becomes the one that Clean up disk starts with.
 
 ## Tabs
 
@@ -52,12 +53,16 @@ The keys of each tab are in [processes.md](processes.md#controls), [services.md]
 
 ## Settings
 
-The columns of the processes tab that you turn on or off are kept in `settings.json`, in the `smgr` folder of the local application data
-(`~/.local/share/smgr` on Linux, `%LOCALAPPDATA%\smgr` on Windows):
+The columns of the processes tab that you turn on or off, and the [configs of the cleanup](cleanup.md#several-configs), are kept in
+`settings.json`, in the `smgr` folder of the local application data (`~/.local/share/smgr` on Linux, `%LOCALAPPDATA%\smgr` on Windows):
 
 ```json
-{ "processes": { "columns": { "read": true } } }
+{
+  "processes": { "columns": { "read": true } },
+  "cleanup": { "configs": ["/srv/devshare/projects/devcontainer/cleanup.json"], "last": "/srv/devshare/projects/devcontainer/cleanup.json" }
+}
 ```
 
-A missing member is the default. A file that is not as expected gives the defaults and is never overwritten; the choice then lasts until smgr
-closes, and the list says so.
+`configs` are full paths, without the default config. `last` is the config loaded last, and is missing for the default one. A missing member is
+the default. A file that is not as expected gives the defaults and is never overwritten; a choice then lasts until smgr closes, and the list of
+columns or a message says so.

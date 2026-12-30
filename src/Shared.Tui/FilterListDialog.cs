@@ -280,6 +280,17 @@ public abstract class FilterListDialog : FilterDialogBase<int?>
                 return;
             }
 
+            // A row with a colour of its own keeps the selection's colours while it is selected.
+            if (row.Foreground is { } faint && !selected)
+            {
+                var plain = list.GetCurrentAttribute();
+                list.SetAttribute(plain with { Foreground = faint });
+                base.Render(list, selected, item, col, line, width - 1, viewportX);
+                list.AddStr(" ");
+                list.SetAttribute(plain);
+                return;
+            }
+
             if (row.Shortcut.Length == 0 || TextWidth.Columns(row.Label) != width - SidePadding)
             {
                 // The last column stays blank, also when the label is longer than the row.

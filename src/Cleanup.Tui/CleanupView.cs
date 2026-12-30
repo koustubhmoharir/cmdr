@@ -69,6 +69,9 @@ public sealed partial class CleanupView : View
     /// <summary>The colour of a check that is more than an hour old, in the header.</summary>
     internal static readonly Color Warning = new(0xEB, 0xCB, 0x8B);
 
+    /// <summary>The name of the command that shows the configs, in the palette of the tab and of its config editor.</summary>
+    internal const string ConfigsCommand = "Cleanup configs…";
+
     private const string DeletingBusy = "Deleting is running. Esc stops it.";
     private const string CheckingBusy = "The check is running. Esc stops it.";
 
@@ -134,6 +137,9 @@ public sealed partial class CleanupView : View
 
     /// <summary>Raised by F4. The owner opens the configuration in the tab.</summary>
     public event Action? ConfigRequested;
+
+    /// <summary>Raised by Ctrl+O. The owner shows the configs to choose from.</summary>
+    public event Action? ConfigsRequested;
 
     /// <summary>Raised by Esc while a check or a deletion runs. The owner stops it.</summary>
     public event Action? StopRequested;
@@ -354,6 +360,12 @@ public sealed partial class CleanupView : View
             return true;
         }
 
+        if (key == Key.O.WithCtrl)
+        {
+            ConfigsRequested?.Invoke();
+            return true;
+        }
+
         if (key == Key.Esc && (IsDeleting || _state is CheckingState))
         {
             StopRequested?.Invoke();
@@ -452,6 +464,7 @@ public sealed partial class CleanupView : View
             new PaletteCommand("Delete ticked items", () => HandleKey(Key.Delete), "Del"),
             new PaletteCommand("Check again", () => HandleKey(Key.F5), "F5"),
             new PaletteCommand("Edit config", () => HandleKey(Key.F4), "F4"),
+            new PaletteCommand(ConfigsCommand, () => HandleKey(Key.O.WithCtrl), "^O"),
             new PaletteCommand("Stop", () => HandleKey(Key.Esc), "Esc"),
         ];
     }
@@ -604,14 +617,16 @@ public sealed partial class CleanupView : View
             KeyHints.Bound(Key.Esc, "Esc Stop")),
         MessageState => KeyHints.Join(
             KeyHints.Bound(Key.F5, "F5 Check"),
-            KeyHints.Bound(Key.F4, "F4 Config")),
+            KeyHints.Bound(Key.F4, "F4 Config"),
+            KeyHints.Bound(Key.O.WithCtrl, "^O Configs")),
         _ => KeyHints.Join(
             KeyHints.Bound(Key.Space, "Space Tick"),
             KeyHints.Bound(Key.CursorRight, "→ Open"),
             KeyHints.Bound(Key.Enter, "Enter Open folder"),
             KeyHints.Bound(Key.Delete, "Del Delete"),
             KeyHints.Bound(Key.F5, "F5 Check"),
-            KeyHints.Bound(Key.F4, "F4 Config")),
+            KeyHints.Bound(Key.F4, "F4 Config"),
+            KeyHints.Bound(Key.O.WithCtrl, "^O Configs")),
     };
 
     private (string First, string Second) Explanation()

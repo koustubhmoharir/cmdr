@@ -36,6 +36,7 @@ internal static class CommandPaletteRows
                 return new FilterRow(pair.index, label)
                 {
                     Preview = pair.command.Preview,
+                    Foreground = pair.command.Faint ? PickerColors.Directory : null,
                     Shortcut = TextWidth.Columns(pair.command.KeyText) > width ? label : pair.command.KeyText,
                 };
             });

@@ -13,4 +13,14 @@ namespace Cfgedit.Tui;
 /// </param>
 /// <param name="BackTo">The place F4 goes back to, such as <c>commands</c> or <c>logs</c>. It is shown in the hints and the palette.</param>
 /// <param name="FileLabel">The file's name as the detail line shows it, before the window's own information.</param>
-public sealed record TabConfigEditorOptions(string HostName, Uri Schema, IReadOnlyList<IConfigCheck> Checks, string BackTo, string FileLabel);
+public sealed record TabConfigEditorOptions(string HostName, Uri Schema, IReadOnlyList<IConfigCheck> Checks, string BackTo, string FileLabel)
+{
+    /// <summary>
+    /// The palette's name of the command that asks the host to browse (Ctrl+O), for a host where it shows something else than files, or null for
+    /// <c>Browse files</c>.
+    /// </summary>
+    public string? BrowseName { get; init; }
+
+    /// <summary>What the hint of that key says, such as <c>Configs</c>, or null for <c>Browse</c>.</summary>
+    public string? BrowseHint { get; init; }
+}

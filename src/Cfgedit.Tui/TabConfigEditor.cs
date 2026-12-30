@@ -97,7 +97,9 @@ public sealed class TabConfigEditor : IDisposable
             host,
             schema: schema,
             backTo: options.BackTo,
-            fileLabel: options.FileLabel);
+            fileLabel: options.FileLabel,
+            browseName: options.BrowseName,
+            browseHint: options.BrowseHint);
         var session = new ConfigEditorSession(path, window, fetcher: null);
         window.BackRequested += Leave;
         session.Changed += OnSessionChanged;

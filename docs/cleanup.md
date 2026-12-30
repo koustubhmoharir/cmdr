@@ -29,6 +29,7 @@ the hints show the full path and warning for an item, or explain what deleting a
 | Del | Delete what is ticked, after a question |
 | F5 | Check again. Safe selections stay and unsafe selections reset |
 | F4 | Edit the config, in the same tab. Saving it checks again |
+| Ctrl+O | [Choose another config](#several-configs), also while the config is being edited |
 | Ctrl+S | Save the config that is being edited |
 | Esc | Stop the check or the deletion |
 | Ctrl+P, or right-click | All commands |
@@ -136,3 +137,23 @@ Every setting has a default, so no config is needed. The tab uses `cleanup.json`
 **Paths** are absolute, start with `~/`, or are relative to the folder of the config, with `/`. When the config is in a git
 repository, a relative path must stay in it; the other forms may point anywhere. One config can serve several computers, with
 Linux and Windows: a path that is not there, or is of the other system, is no error.
+
+### Several configs
+
+smgr keeps a list of cleanup configs, and Clean up disk shows one of them at a time. Ctrl+O opens the menu of configs, also while a config is
+being edited:
+
+- **Default**, which is `cleanup.json` beside smgr's settings, and the listed configs. A dot marks the loaded one. A config is shown as its folder
+  and file, such as `devcontainer/cleanup.json`, with more folders where two would look the same. One whose file is missing is faint, and choosing
+  it only says so.
+- **Open config file…** chooses a `.json` file, adds it to the list and loads it. A file that is not a cleanup config or does not load is refused.
+- **Remove from list…** takes a config out of the list. The file stays, and a loaded config stays loaded.
+
+Loading another config checks the disk again. Unsaved changes of the config being edited are asked about first, and then a deletion that is still
+running, which is stopped only if you say so.
+
+The tab is named `Clean up disk` with the default config. With another, the window title and the Alt+T menu name it, such as
+`Clean up disk: devcontainer/cleanup.json`, and the tab row has the short form `Cleanup: devcontainer`.
+
+smgr starts Clean up disk with the config loaded last. When that file is missing, the default is used and the tab says so, and the file is tried
+again the next time. `smgr cleanup <file>` adds the file to the list and loads it.

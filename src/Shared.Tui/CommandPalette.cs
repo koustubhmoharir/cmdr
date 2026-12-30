@@ -13,6 +13,9 @@ public sealed record PaletteCommand(string Name, Key Key, string KeyText)
     /// <summary>Optional label preview. Its colours survive focus and selection.</summary>
     public (Terminal.Gui.Drawing.Color Text, Terminal.Gui.Drawing.Color Background)? Preview { get; init; }
 
+    /// <summary>Draws the row in the muted colour, for a command whose target is not there. It can still be chosen.</summary>
+    public bool Faint { get; init; }
+
     /// <summary>Creates a command that invokes an action after the palette closes.</summary>
     public PaletteCommand(string name, Action execute, string keyText = "") : this(name, Key.Empty, keyText)
     {

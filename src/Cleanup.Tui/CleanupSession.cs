@@ -104,6 +104,8 @@ public sealed class CleanupSession : IEditorSession, IEditorRunningWork
         _tab.DeleteRequested += Delete;
         _tab.CheckRequested += StartCheck;
         _tab.ConfigRequested += EditConfig;
+        // The host shows the configs, as it does when the editor asks it to browse.
+        _tab.ConfigsRequested += () => _host.Browse();
         _tab.StopRequested += Stop;
 
         _view = new View { Width = Dim.Fill(), Height = Dim.Fill(), CanFocus = true };
@@ -214,8 +216,8 @@ public sealed class CleanupSession : IEditorSession, IEditorRunningWork
             return true;
         }
 
-        bool quit = title == "Quit";
-        int? choice = AskNow("Clean up disk", "Deleting is still running.", [quit ? "_Stop and quit" : "_Stop and close", "_Cancel"]);
+        string stop = title switch { "Quit" => "_Stop and quit", "Switch" => "_Stop and switch", _ => "_Stop and close" };
+        int? choice = AskNow("Clean up disk", "Deleting is still running.", [stop, "_Cancel"]);
         return choice == 0;
     }
 
@@ -436,6 +438,13 @@ public sealed class CleanupSession : IEditorSession, IEditorRunningWork
 
     /// <summary>Shows a message on the tab's message line, where the host says what it could not do.</summary>
     public void ShowMessage(string text, bool error) => Say(text, error);
+
+    /// <summary>Says what the host could not do: on the message line, or in an error box while the editor covers that line.</summary>
+    internal void Tell(string text)
+    {
+        if (_editor.Session is null) Say(text, error: true);
+        else Report(text);
+    }
 
     // Shows a message on the tab's message line, and keeps it for Message.
     private void Say(string text, bool error = false)
@@ -810,7 +819,11 @@ public sealed class CleanupSession : IEditorSession, IEditorRunningWork
             new Uri(CleanupConfig.SchemaUri),
             [new CleanupConfigCheck()],
             "cleanup",
-            System.IO.Path.GetFileName(_path));
+            System.IO.Path.GetFileName(_path))
+        {
+            BrowseName = CleanupView.ConfigsCommand,
+            BrowseHint = "Configs",
+        };
         try
         {
             _editor.Open(_path, options, _tab, saved =>

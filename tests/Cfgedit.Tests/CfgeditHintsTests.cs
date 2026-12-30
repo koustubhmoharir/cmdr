@@ -147,6 +147,24 @@ public sealed class CfgeditHintsTests
     }
 
     [Fact]
+    public void A_host_may_name_the_command_that_browses()
+    {
+        IReadOnlyList<PaletteCommand> tree = CfgeditHints.TreeCommands(null, "cleanup", problems: false, help: false, table: false, xml: false,
+            browseName: "Configs…");
+        IReadOnlyList<PaletteCommand> table = CfgeditHints.TableCommands(help: false, host: null, backTo: "cleanup", browseName: "Configs…");
+        IReadOnlyList<PaletteCommand> text = CfgeditHints.TextCommands(null, "cleanup", browseName: "Configs…");
+
+        foreach (IReadOnlyList<PaletteCommand> commands in new[] { tree, table, text })
+        {
+            Assert.Contains(new PaletteCommand("Configs…", Key.O.WithCtrl, "^O"), commands);
+            Assert.DoesNotContain(commands, command => command.Name == "Browse files");
+        }
+
+        Assert.Contains("^O Browse", CfgeditHints.Embedded(problems: false, help: false, table: false).Text, StringComparison.Ordinal);
+        Assert.Contains("^O Configs", CfgeditHints.Embedded(problems: false, help: false, table: false, browse: "Configs").Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Every_palette_key_of_a_single_character_is_the_character_the_window_reads_as_plain()
     {
         // The window's plain-character test: no Ctrl, no Alt, and the rune is the character. A raised (Key)'T' has the shift, which the test ignores.

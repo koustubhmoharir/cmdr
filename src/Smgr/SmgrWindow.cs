@@ -19,15 +19,15 @@ public sealed partial class SmgrWindow : Window, IEditorHost
     private const string AppTitle = "smgr";
     private const string CleanupTitle = "Clean up disk";
 
-    private sealed class Tab(IEditorSession session)
+    private sealed class Tab(IEditorSession session, Func<CleanupSession, string> cleanupLabel)
     {
         public IEditorSession Session { get; } = session;
         // The entry of a tab that is always there, else null.
         public FixedTab? Fixed;
         public View? Focus;
 
-        // The cleanup's path is that of its configuration, which is not what the tab is about.
-        public string Label => Session is CleanupSession ? CleanupTitle : Session.Path;
+        // The cleanup's path is that of its configuration, which the label names only when it is not the default.
+        public string Label => Session is CleanupSession cleanup ? cleanupLabel(cleanup) : Session.Path;
     }
 
     private readonly List<Tab> _tabs = [];
@@ -41,6 +41,10 @@ public sealed partial class SmgrWindow : Window, IEditorHost
     private bool _closing;
     // Set while a program has the terminal.
     private bool _running;
+    // Set while the overlay line shows a message that the next key or press takes away.
+    private bool _info;
+    // Sessions that another has taken the place of, until they are disposed.
+    private readonly List<IEditorSession> _retired = [];
 
     public new IApplication App { get; }
     internal IReadOnlyList<IEditorSession> Sessions => _tabs.Select(t => t.Session).ToArray();
@@ -62,6 +66,10 @@ public sealed partial class SmgrWindow : Window, IEditorHost
         _settings = SmgrSettings.Load(settingsPath);
         DefaultCleanupConfig = Path.GetDirectoryName(settingsPath) is { Length: > 0 } folder ? Path.Combine(folder, CleanupConfig.FileName) : null;
         Authenticate = RunInTerminal;
+        ShowMenu = (anchor, groups) => CommandPalette.ShowContext(App, anchor, groups);
+        AskConfigFile = (from, folder, done) =>
+            OpenFileDialog.Ask(App, from, [new AllowedType("Cleanup configs", ".json")], folder, done);
+        WriteRaw = sequence => App.Driver?.WriteRaw(sequence);
         X = 0;
         Y = 0;
         Width = Dim.Fill();
@@ -79,11 +87,32 @@ public sealed partial class SmgrWindow : Window, IEditorHost
         _bar.TabContextRequested += range => Context(_tabs[range.Tab], range);
         Add(_area, _overlay, _rule, _bar, _menu);
         App.Keyboard.KeyDown += GlobalKey;
+        App.Mouse.MouseEvent += GlobalMouse;
+    }
+
+    private void GlobalMouse(object? sender, Mouse mouse)
+    {
+        if (mouse.IsPressed && App.TopRunnableView == this) ClearInfo();
+    }
+
+    private void ShowInfo(string text)
+    {
+        _info = true;
+        _overlay.Show(text, message: true);
+        _overlay.Visible = true;
+    }
+
+    private void ClearInfo()
+    {
+        if (!_info || _closing) return;
+        _info = false;
+        _overlay.Visible = false;
     }
 
     private void GlobalKey(object? sender, Key key)
     {
         if (App.TopRunnableView != this || App.Popovers?.GetActivePopover() is { Visible: true } || key.Handled) return;
+        ClearInfo();
         if (_closing) { if (key == Key.Esc) _cancelClose?.Invoke(); key.Handled = true; return; }
         if (key == Key.Q.WithCtrl) Quit();
         else if (key == Key.F4.WithCtrl) CloseCurrent();
@@ -112,10 +141,10 @@ public sealed partial class SmgrWindow : Window, IEditorHost
         Select(_tabs.FirstOrDefault(t => t.Fixed == entry) ?? _tabs[0]);
     }
 
-    // Adds a tab, hidden.
-    private Tab Add(IEditorSession session)
+    // Adds a tab, hidden, at a place or after the others.
+    private Tab Add(IEditorSession session, int? at = null)
     {
-        var tab = new Tab(session);
+        var tab = new Tab(session, CleanupLabel);
         View view = session.View;
         view.Width = Dim.Fill();
         view.Height = Dim.Fill();
@@ -123,10 +152,40 @@ public sealed partial class SmgrWindow : Window, IEditorHost
 
         // The tab's dialogs are hosted in it, so the other tabs stay switchable while one is open.
         DialogScope.Mark(view);
-        _tabs.Add(tab);
+        _tabs.Insert(at ?? _tabs.Count, tab);
         _area.Add(view);
         session.Changed += Refresh;
         return tab;
+    }
+
+    // Puts another session in the place of a tab's, and shows it when the old one was shown.
+    private void Replace(Tab old, IEditorSession session)
+    {
+        bool shown = _active == old;
+        if (shown) HideActive();
+        int index = _tabs.IndexOf(old);
+        old.Session.Changed -= Refresh;
+        _area.Remove(old.Session.View);
+        _tabs.Remove(old);
+        Tab tab = Add(session, index);
+        tab.Fixed = old.Fixed;
+
+        // The key that asked may still be with the old session's editor, so it is disposed after that.
+        _retired.Add(old.Session);
+        App.AddTimeout(TimeSpan.Zero, () =>
+        {
+            DisposeRetired();
+            return false;
+        });
+        if (shown) Select(tab);
+        else Refresh();
+    }
+
+    private void DisposeRetired()
+    {
+        IEditorSession[] retired = _retired.ToArray();
+        _retired.Clear();
+        foreach (IEditorSession session in retired) session.Dispose();
     }
 
     // Shows a tab, leaving the shown one first and restoring its focus.
@@ -168,7 +227,7 @@ public sealed partial class SmgrWindow : Window, IEditorHost
 
     private void Refresh()
     {
-        _bar.Show(_tabs.Select(t => new TabBarItem(t.Label, t.Session.IsDirty)).ToList(), _active == null ? -1 : _tabs.IndexOf(_active));
+        _bar.Show(_tabs.Select(t => new TabBarItem(BarLabel(t), t.Session.IsDirty)).ToList(), _active == null ? -1 : _tabs.IndexOf(_active));
         Title = _active == null ? AppTitle : $"{_active.Label} — {AppTitle}";
     }
 
@@ -232,17 +291,24 @@ public sealed partial class SmgrWindow : Window, IEditorHost
         if (!session.IsBusy) session.Save(_ => Refresh());
     }
 
-    // Quits once nothing is in the way: the unsaved changes of each tab are settled first, then the running work of the tabs that have it is asked
-    // about and ended. A step that refuses abandons the quit with the tab of the refusal selected, and the tabs asked about are released.
-    public void Quit()
+    public void Quit() => Settle(_tabs.ToArray(), "Quit", () => App.RequestStop(this));
+
+    // Does something with some tabs once nothing is in the way: the unsaved changes of each are settled first, then the running work of the ones
+    // that have it is asked about and ended. A step that refuses abandons it with the tab of the refusal selected, and the tabs asked about are
+    // released. The verb is what the questions about running work say is done.
+    private void Settle(Tab[] targets, string verb, Action done, Action? abandoned = null)
     {
-        if (_closing) return;
+        if (_closing)
+        {
+            abandoned?.Invoke();
+            return;
+        }
+
         _closing = true;
         View? previousFocus = MostFocused;
-        Tab[] targets = _tabs.ToArray();
         var revisions = new Dictionary<Tab, long>();
 
-        // The tabs with running work that said yes to the quit, and are not finished or released yet.
+        // The tabs with running work that said yes, and are not finished or released yet.
         var asked = new List<(Tab Tab, IEditorRunningWork Work)>();
         void RestoreInput()
         {
@@ -263,6 +329,7 @@ public sealed partial class SmgrWindow : Window, IEditorHost
         void Abort(Tab? tab)
         {
             RestoreInput();
+            abandoned?.Invoke();
             if (tab != null) Select(tab);
         }
         int generation = 0;
@@ -291,11 +358,11 @@ public sealed partial class SmgrWindow : Window, IEditorHost
             foreach (Tab t in targets)
             {
                 if (t.Session is not IEditorRunningWork work) continue;
-                if (!work.AskToClose("Quit")) { Abort(t); return; }
+                if (!work.AskToClose(verb)) { Abort(t); return; }
                 asked.Add((t, work));
             }
 
-            // Each tab finishes its running work in turn. One that keeps its tab stops the quit, and the tabs not finished yet are released.
+            // Each tab finishes its running work in turn. One that keeps its tab stops it all, and the tabs not finished yet are released.
             while (asked.Count > 0)
             {
                 (Tab tab, IEditorRunningWork work) = asked[0];
@@ -304,7 +371,7 @@ public sealed partial class SmgrWindow : Window, IEditorHost
             }
 
             RestoreInput();
-            App.RequestStop(this);
+            done();
         }
 
         void Next(int index)
@@ -343,8 +410,9 @@ public sealed partial class SmgrWindow : Window, IEditorHost
         Next(0);
     }
 
-    // smgr has no browser, no files to navigate to and no history.
-    void IEditorHost.Browse() { }
+    // smgr has no file browser: in the cleanup tab, which is where an editor asks for one, its configs are what there is to open. It has no files to
+    // navigate to and no history.
+    void IEditorHost.Browse() => ShowCleanupConfigs();
     void IEditorHost.Navigate(string path, string? fragment) { }
     void IEditorHost.History(bool forward) { }
 
@@ -368,12 +436,22 @@ public sealed partial class SmgrWindow : Window, IEditorHost
         CommandPalette.ShowContext(App, new System.Drawing.Rectangle(anchor, new System.Drawing.Size(1, 1)), tabs, tabCommands, quit);
     }
 
+    // The screen area of a tab's header, which a menu for the tab opens under.
+    private System.Drawing.Rectangle Anchor(TabBarRange range) =>
+        new(_bar.ViewportToScreen(new System.Drawing.Point(range.Start, 0)), new System.Drawing.Size(range.End - range.Start, 1));
+
+    private System.Drawing.Rectangle TabAnchor(Tab tab)
+    {
+        int index = _tabs.IndexOf(tab);
+        var items = _tabs.Select(t => new TabBarItem(BarLabel(t), t.Session.IsDirty)).ToList();
+        return Anchor(TabBarLayout.Layout(items, _bar.Viewport.Width, index).Ranges.FirstOrDefault(r => r.Tab == index));
+    }
+
     // The right-click menu of a log tab's header.
     private void Context(Tab tab, TabBarRange range)
     {
         if (_closing || !Closable(tab)) return;
-        var anchor = new System.Drawing.Rectangle(_bar.ViewportToScreen(new System.Drawing.Point(range.Start, 0)), new System.Drawing.Size(range.End - range.Start, 1));
-        CommandPalette.ShowContext(App, anchor,
+        CommandPalette.ShowContext(App, Anchor(range),
             [
                 new PaletteCommand("Close", () => Close(tab.Session)),
                 new PaletteCommand("Close others", () => CloseSet(Logs().Where(t => t != tab).ToArray())),
@@ -417,6 +495,8 @@ public sealed partial class SmgrWindow : Window, IEditorHost
             // The open dialogs of the tabs are cancelled before their views go, so no deferred teardown runs on a disposed view.
             foreach (Tab tab in _tabs) DialogScope.Of(tab.Session.View)?.CancelAll();
             App.Keyboard.KeyDown -= GlobalKey;
+            App.Mouse.MouseEvent -= GlobalMouse;
+            DisposeRetired();
             foreach (Tab tab in _tabs.ToArray())
             {
                 tab.Session.Changed -= Refresh;

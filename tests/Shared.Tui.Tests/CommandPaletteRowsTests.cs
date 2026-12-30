@@ -35,6 +35,14 @@ public sealed class CommandPaletteRowsTests
     }
 
     [Fact]
+    public void Only_a_faint_command_has_a_colour_of_its_own()
+    {
+        IReadOnlyList<FilterRow> rows = CommandPaletteRows.Rows([Next, Save with { Faint = true }], string.Empty, 30);
+
+        Assert.Equal([null, PickerColors.Directory], rows.Select(row => row.Foreground));
+    }
+
+    [Fact]
     public void An_empty_filter_gives_every_command_in_order()
     {
         IReadOnlyList<FilterRow> rows = CommandPaletteRows.Rows(Commands, string.Empty, 30);
