@@ -90,29 +90,7 @@ public sealed class CleanupModel
         return order != 0 ? order : string.CompareOrdinal(a.Row.Title, b.Row.Title);
     }
 
-    internal sealed record VisualState(int Version, CleanupRowKey? Cursor, CleanupRowKey[]? Expanded, CleanupRowKey[]? CollapsedFolders, int Scroll);
-
-    internal VisualState CaptureVisualState(int scroll) => new(1, _wanted ?? _cursor,
-        _expanded.Where(k => k.Kind != CleanupRowKind.Directory).ToArray(), _collapsedFolders.ToArray(), scroll);
-
-    internal bool RestoreVisualState(VisualState state)
-    {
-        if (state.Version != 1 || state.Expanded is null || state.CollapsedFolders is null ||
-            state.Expanded.Any(k => k.Id is null || !Enum.IsDefined(k.Kind)) ||
-            state.CollapsedFolders.Any(k => k.Id is null || k.Kind != CleanupRowKind.Directory) ||
-            (state.Cursor is { } c && (c.Id is null || !Enum.IsDefined(c.Kind)))) return false;
-        _expanded.Clear();
-        _expanded.UnionWith(state.Expanded.Where(k => k.Kind is CleanupRowKind.Safe or CleanupRowKind.Kept or CleanupRowKind.Category or CleanupRowKind.KeptCategory or CleanupRowKind.PathsNotFound));
-        _collapsedFolders.Clear();
-        _collapsedFolders.UnionWith(state.CollapsedFolders);
-        _wanted = state.Cursor;
-        RebuildRows();
-        return true;
-    }
-
-    internal bool IsChecking => _checking;
-
-    internal void CancelPendingVisualCursor() => _wanted = null;
+    internal void CancelPendingCursor() => _wanted = null;
 
     public void BeginCheck()
     {
@@ -294,7 +272,7 @@ public sealed class CleanupModel
         RebuildRows();
     }
 
-    public CleanupDeletePlan PlanDelete(ISet<string>? leftOut = null)
+    public CleanupDeletePlan PlanDelete()
     {
         var items = new List<ScanItem>();
         var warnings = new List<RefusedItem>();
@@ -305,7 +283,7 @@ public sealed class CleanupModel
         {
             foreach (Node leaf in Leaves(category))
             {
-                if (leaf.Selected == 0 || leaf.Target is not { } item || leftOut?.Contains(item.Path) == true) continue;
+                if (leaf.Selected == 0 || leaf.Target is not { } item) continue;
                 items.Add(item);
                 bytes += item.Size;
                 if (leaf.Refusal != null) warnings.Add(leaf.Refusal);

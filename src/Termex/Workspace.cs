@@ -1,5 +1,4 @@
 using System.Globalization;
-using Cleanup.Core.Config;
 using Shared.Core;
 using Shared.Tui;
 using Shared.Tui.Files;
@@ -12,7 +11,7 @@ using Terminal.Gui.Views;
 namespace Termex;
 
 /// <summary>Owns the browser tab and the document sessions, and routes workspace actions on the UI thread.</summary>
-public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, IEditorHostFilePath, IEditorHostReopen, IBrowserHost
+public sealed partial class Workspace : Window, IEditorHost, IEditorHostFilePath, IEditorHostReopen, IBrowserHost
 {
     /// <summary>The title of the workspace with no document open, and of the directory browser, which has no frame to show it in: the terminal title is then the application's name.</summary>
     private const string AppTitle = "termex";
@@ -32,9 +31,6 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
     private readonly List<Tab> _tabs = [];
     private readonly IReadOnlyList<IEditorFactory> _factories;
 
-    // The id of the cleanup editor, and the cleanup tab that was shown last: Clean up disk selects it again while it is open.
-    private const string CleanupEditorId = "cleanup";
-    private Tab? _lastCleanup;
     private readonly TabBar _bar = new() { Y = 0, Width = Dim.Fill(), Height = 1 };
     private readonly TabRule _rule = new() { X = 0, Y = 1, Width = Dim.Fill(), Height = 1 };
     private readonly View _area = new() { X = 0, Y = 2, Width = Dim.Fill(), Height = Dim.Fill(), CanFocus = true };
@@ -351,7 +347,6 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
         HideBrowser();
         HideActiveDocument();
         _active = tab;
-        if (tab.Factory?.Id == CleanupEditorId) _lastCleanup = tab;
         tab.Session.View.Visible = true;
         tab.Session.Activate();
         if (tab.Focus?.SetFocus() != true) tab.Session.View.SetFocus();
@@ -920,36 +915,6 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
         return false;
     }
 
-    /// <summary>
-    /// Clean up disk: selects the cleanup tab that was shown last, else opens <c>cleanup.json</c> in the folder of the settings, with no question. A
-    /// missing file is not recorded as recent, and the folder is made when it is missing.
-    /// </summary>
-    internal void OpenCleanup()
-    {
-        if (_closing) return;
-        Tab? open = _lastCleanup is { } last && _tabs.Contains(last) ? last : _tabs.LastOrDefault(t => t.Factory?.Id == CleanupEditorId);
-        if (open != null)
-        {
-            Select(open);
-            return;
-        }
-
-        string? settings = TermexSettings.PathFor(_recent);
-        if (settings == null) return;
-        string path = Path.Combine(Path.GetDirectoryName(settings)!, CleanupConfig.FileName);
-        try
-        {
-            UnixOwnership.CreateDirectory(Path.GetDirectoryName(path)!);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            Error(ex.Message);
-            return;
-        }
-
-        Open(path, editor: CleanupEditorId, newFile: true);
-    }
-
     // The default editor of a path: the first factory that matches it, in registration order, else the text editor. Each factory is asked in turn,
     // and asking stops at the first that matches, so a file is read only as far as that takes. Null when there is none.
     private IEditorFactory? DefaultEditor(string path) =>
@@ -1040,14 +1005,6 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
     {
         if (_browserShown) _browser.Refresh();
         else { _active?.Session.Activate(); _temporaryBrowser?.Refresh(); }
-    }
-
-    IReadOnlyList<string> IEditorHostFiles.OpenFiles => _tabs.Where(tab => tab.Factory != null).Select(tab => tab.Session.Path).ToList();
-
-    void IEditorHostFiles.Reveal(string path)
-    {
-        if (_browserShown) GoToBrowser(_browser, browser => browser.Reveal(path));
-        else OpenTemporaryBrowser()?.Reveal(path);
     }
 
     internal string? GuardFileOperation(string operation, string path)
@@ -1156,7 +1113,6 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
         files.Add(new PaletteCommand("Find and recent files", () => ShowRecent()));
         files.Add(new PaletteCommand("Language servers", _languages.ShowServers, "^⇧L"));
         files.Add(new PaletteCommand("Manage trusted folders", _languages.ManageTrust));
-        if (TermexSettings.PathFor(_recent) is not null) files.Add(new PaletteCommand("Clean up disk", OpenCleanup));
         if (_jobs.Kind is { } running) files.Add(new PaletteCommand(CancelJobText(running), _jobs.Cancel));
         var tabCommands = new List<PaletteCommand>
         {

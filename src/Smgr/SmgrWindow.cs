@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using Cleanup.Core.Config;
+using Cleanup.Tui;
 using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Drawing;
@@ -9,17 +11,23 @@ using Terminal.Gui.Views;
 namespace Smgr;
 
 /// <summary>
-/// The window of smgr: the Processes and Services tabs, which are always there, then the log tabs in the order opened. The tabs are made when
+/// The window of smgr: the tabs that are always there (<see cref="FixedTab.All"/>), then the log tabs in the order opened. The tabs are made when
 /// one is first opened, so that what a caller sets on a new window is in place for them.
 /// </summary>
 public sealed partial class SmgrWindow : Window, IEditorHost
 {
     private const string AppTitle = "smgr";
+    private const string CleanupTitle = "Clean up disk";
 
-    private sealed class Tab(ToolSession session)
+    private sealed class Tab(IEditorSession session)
     {
-        public ToolSession Session { get; } = session;
+        public IEditorSession Session { get; } = session;
+        // The entry of a tab that is always there, else null.
+        public FixedTab? Fixed;
         public View? Focus;
+
+        // The cleanup's path is that of its configuration, which is not what the tab is about.
+        public string Label => Session is CleanupSession ? CleanupTitle : Session.Path;
     }
 
     private readonly List<Tab> _tabs = [];
@@ -27,6 +35,8 @@ public sealed partial class SmgrWindow : Window, IEditorHost
     private readonly TabRule _rule = new() { X = 0, Y = 1, Width = Dim.Fill(), Height = 1 };
     private readonly View _area = new() { X = 0, Y = 2, Width = Dim.Fill(), Height = Dim.Fill(), CanFocus = true };
     private readonly DropDownTitle _menu = new() { X = 0, Y = 0 };
+    private readonly HintsLine _overlay = new() { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1, Visible = false };
+    private Action? _cancelClose;
     private Tab? _active;
     private bool _closing;
     // Set while a program has the terminal.
@@ -50,6 +60,7 @@ public sealed partial class SmgrWindow : Window, IEditorHost
     {
         App = app;
         _settings = SmgrSettings.Load(settingsPath);
+        DefaultCleanupConfig = Path.GetDirectoryName(settingsPath) is { Length: > 0 } folder ? Path.Combine(folder, CleanupConfig.FileName) : null;
         Authenticate = RunInTerminal;
         X = 0;
         Y = 0;
@@ -66,33 +77,43 @@ public sealed partial class SmgrWindow : Window, IEditorHost
         _bar.TabSelected += index => Select(_tabs[index]);
         _bar.TabCloseRequested += index => Close(_tabs[index].Session);
         _bar.TabContextRequested += range => Context(_tabs[range.Tab], range);
-        Add(_area, _rule, _bar, _menu);
+        Add(_area, _overlay, _rule, _bar, _menu);
         App.Keyboard.KeyDown += GlobalKey;
     }
 
     private void GlobalKey(object? sender, Key key)
     {
         if (App.TopRunnableView != this || App.Popovers?.GetActivePopover() is { Visible: true } || key.Handled) return;
+        if (_closing) { if (key == Key.Esc) _cancelClose?.Invoke(); key.Handled = true; return; }
         if (key == Key.Q.WithCtrl) Quit();
         else if (key == Key.F4.WithCtrl) CloseCurrent();
         else if (key == Key.PageUp.WithCtrl) Shift(-1);
         else if (key == Key.PageDown.WithCtrl) Shift(1);
         else if (key == Key.T.WithAlt) Menu();
+        else if (key == Key.S.WithCtrl && _active?.Session is CleanupSession cleanup) Save(cleanup);
         else return;
         key.Handled = true;
     }
 
-    // Makes the tabs that are always there.
-    private void Start()
+    // Makes the tabs that are always there, one of them with what the command line gave for it.
+    private void Start(FixedTab? given = null, string? argument = null)
     {
         if (_tabs.Count > 0) return;
-        if (ProcessesAvailable) Add(new ProcessesSession(this));
-        Add(new ServicesSession(this));
+        foreach (FixedTab entry in FixedTab.All)
+            if (entry.Create(this, entry == given ? argument : null) is { } session) Add(session).Fixed = entry;
         Refresh();
     }
 
+    // Shows a tab that is always there. A window that cannot have it shows the first.
+    internal void Open(FixedTab entry, string? argument = null)
+    {
+        if (_closing) return;
+        Start(entry, argument);
+        Select(_tabs.FirstOrDefault(t => t.Fixed == entry) ?? _tabs[0]);
+    }
+
     // Adds a tab, hidden.
-    private Tab Add(ToolSession session)
+    private Tab Add(IEditorSession session)
     {
         var tab = new Tab(session);
         View view = session.View;
@@ -147,8 +168,8 @@ public sealed partial class SmgrWindow : Window, IEditorHost
 
     private void Refresh()
     {
-        _bar.Show(_tabs.Select(t => new TabBarItem(t.Session.Path, false)).ToList(), _active == null ? -1 : _tabs.IndexOf(_active));
-        Title = _active == null ? AppTitle : $"{_active.Session.Path} — {AppTitle}";
+        _bar.Show(_tabs.Select(t => new TabBarItem(t.Label, t.Session.IsDirty)).ToList(), _active == null ? -1 : _tabs.IndexOf(_active));
+        Title = _active == null ? AppTitle : $"{_active.Label} — {AppTitle}";
     }
 
     // Only the log tabs can be closed.
@@ -205,13 +226,121 @@ public sealed partial class SmgrWindow : Window, IEditorHost
         Refresh();
     }
 
+    // Saves what the shown tab has to save: the configuration that the cleanup edits, when it is open.
+    private void Save(IEditorSession session)
+    {
+        if (!session.IsBusy) session.Save(_ => Refresh());
+    }
+
+    // Quits once nothing is in the way: the unsaved changes of each tab are settled first, then the running work of the tabs that have it is asked
+    // about and ended. A step that refuses abandons the quit with the tab of the refusal selected, and the tabs asked about are released.
     public void Quit()
     {
         if (_closing) return;
         _closing = true;
-        if (!CancelDialogs(_tabs.ToArray())) return;
-        _closing = false;
-        App.RequestStop(this);
+        View? previousFocus = MostFocused;
+        Tab[] targets = _tabs.ToArray();
+        var revisions = new Dictionary<Tab, long>();
+
+        // The tabs with running work that said yes to the quit, and are not finished or released yet.
+        var asked = new List<(Tab Tab, IEditorRunningWork Work)>();
+        void RestoreInput()
+        {
+            _cancelClose = null;
+            _closing = false;
+            _area.Enabled = true;
+            _bar.Enabled = true;
+            _menu.Enabled = true;
+            _overlay.Visible = false;
+            previousFocus?.SetFocus();
+            Refresh();
+
+            // Last: a released tab goes on with what it held, which may open a dialog.
+            var pending = asked.ToArray();
+            asked.Clear();
+            foreach ((_, IEditorRunningWork work) in pending) work.CancelClose();
+        }
+        void Abort(Tab? tab)
+        {
+            RestoreInput();
+            if (tab != null) Select(tab);
+        }
+        int generation = 0;
+        _cancelClose = () => { generation++; Abort(null); };
+
+        // The open dialogs are cancelled first, as Esc would, so their answers are settled before the tabs are asked about. A callback that opens
+        // another dialog keeps its tab, which is then selected so the user sees the dialog.
+        foreach (Tab t in targets)
+        {
+            if (DialogScope.Of(t.Session.View)?.CancelAll() == false) { Abort(t); return; }
+        }
+        foreach (Tab t in targets)
+        {
+            if (!t.Session.PrepareToLeave()) { Abort(t); return; }
+        }
+        _area.Enabled = false;
+        _bar.Enabled = false;
+        _menu.Enabled = false;
+
+        void Finish()
+        {
+            Tab? changed = targets.FirstOrDefault(t => t.Session.IsBusy || t.Session.Revision != revisions[t]);
+            if (changed != null) { Abort(changed); return; }
+
+            // The running work is asked about first, before anything is stopped, so that a refusal of any tab stops nothing.
+            foreach (Tab t in targets)
+            {
+                if (t.Session is not IEditorRunningWork work) continue;
+                if (!work.AskToClose("Quit")) { Abort(t); return; }
+                asked.Add((t, work));
+            }
+
+            // Each tab finishes its running work in turn. One that keeps its tab stops the quit, and the tabs not finished yet are released.
+            while (asked.Count > 0)
+            {
+                (Tab tab, IEditorRunningWork work) = asked[0];
+                asked.RemoveAt(0);
+                if (!work.FinishClose()) { Abort(tab); return; }
+            }
+
+            RestoreInput();
+            App.RequestStop(this);
+        }
+
+        void Next(int index)
+        {
+            if (index == targets.Length) { Finish(); return; }
+            Tab tab = targets[index];
+            if (tab.Session.IsDirty)
+            {
+                int? decision = ClosePrompt != null
+                    ? ClosePrompt(tab.Session)
+                    : Confirm.Choose(App, "Close document", Confirm.FileQuestion(tab.Session.SavePath, "Save changes?", tab.Session.LossWarning ?? "Discard removes your unsaved edits."), "_Save", "_Discard", "_Cancel");
+                if (decision is null or 2) { Abort(tab); return; }
+                if (decision == 0)
+                {
+                    int saving = generation;
+                    long beforeSave = tab.Session.Revision;
+                    _overlay.Show($"Saving {tab.Session.Path} — Esc cancels close", message: true);
+                    _overlay.Visible = true;
+                    tab.Session.Save(ok =>
+                    {
+                        if (saving != generation || !_closing) return;
+                        if (!ok || tab.Session.Revision != beforeSave || tab.Session.IsDirty)
+                        {
+                            Abort(tab);
+                            return;
+                        }
+                        revisions[tab] = tab.Session.Revision;
+                        Next(index + 1);
+                    });
+                    return;
+                }
+            }
+            revisions[tab] = tab.Session.Revision;
+            Next(index + 1);
+        }
+        Next(0);
     }
 
     // smgr has no browser, no files to navigate to and no history.
@@ -226,7 +355,7 @@ public sealed partial class SmgrWindow : Window, IEditorHost
         if (_closing) return;
         _active?.Session.View.SetFocus();
         Tab? active = _active;
-        var tabs = _tabs.Select(t => new PaletteCommand($"{(t == active ? "●" : " ")} {t.Session.Path}", () => Select(t))).ToList();
+        var tabs = _tabs.Select(t => new PaletteCommand($"{(t == active ? "●" : " ")} {t.Label}", () => Select(t))).ToList();
         var tabCommands = new List<PaletteCommand>
         {
             new("Previous tab", () => Shift(-1), "^PgUp"),

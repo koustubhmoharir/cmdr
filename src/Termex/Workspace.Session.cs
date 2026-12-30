@@ -96,14 +96,18 @@ public sealed partial class Workspace
             foreach (SavedTab saved in state.Tabs.Where(t => t.Path != null))
             {
                 if (string.IsNullOrWhiteSpace(saved.Id) || string.IsNullOrWhiteSpace(saved.Path) || !Path.IsPathFullyQualified(saved.Path) || string.IsNullOrWhiteSpace(saved.Editor) || docs.ContainsKey(saved.Id) || browsers.ContainsKey(saved.Id)) { skipped++; continue; }
+                // Workspaces can name the editor of the cleanup, which is not one of termex's: the file opens in the editor that matches it, without
+                // the saved view. The default configuration may never have been written, and then there is nothing to open.
+                bool cleanup = saved.Editor.Equals("cleanup", StringComparison.OrdinalIgnoreCase);
+                if (cleanup && !File.Exists(saved.Path)) continue;
                 int count = _tabs.Count;
-                if (!Open(saved.Path, saved.Editor, select: false, existingOnly: true) || _tabs.Count == count)
+                if (!Open(saved.Path, cleanup ? null : saved.Editor, select: false, existingOnly: true) || _tabs.Count == count)
                 { skipped++; continue; }
                 Tab tab = _tabs[^1];
                 tab.WorkspaceId = saved.Id;
                 docs.Add(saved.Id, tab);
-                tab.SavedView = saved.State;
-                if (saved.State != null && tab.Session is IEditorViewState view) view.RestoreViewState(saved.State);
+                tab.SavedView = cleanup ? null : saved.State;
+                if (tab.SavedView != null && tab.Session is IEditorViewState view) view.RestoreViewState(tab.SavedView);
             }
             if (state.Active != null && browsers.TryGetValue(state.Active, out var activeBrowser)) ShowBrowser(activeBrowser);
             else if (state.Active != null && docs.TryGetValue(state.Active, out var activeDoc)) Select(activeDoc);

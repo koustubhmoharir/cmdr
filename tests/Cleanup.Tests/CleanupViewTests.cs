@@ -295,7 +295,7 @@ public sealed class CleanupViewTests
 
         Assert.Equal(1, fixture.Events.Palettes);
         string[] names = fixture.Events.PaletteNames.ToArray();
-        foreach (string expected in new[] { "Show", "Tick", "Expand", "Collapse", "Delete ticked items", "Check again", "Edit config", "Stop" })
+        foreach (string expected in new[] { "Open folder", "Tick", "Expand", "Collapse", "Delete ticked items", "Check again", "Edit config", "Stop" })
         {
             Assert.Contains(expected, names);
         }

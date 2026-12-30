@@ -26,9 +26,9 @@ public class DeletionTests
         var refused = new RefusedItem(path, 100, new CleanupRefusal(RefusalKind.TooRecent, "recent"), item);
         var scan = new CleanupScanResult(null, [new CategoryResult("testOutput", "Test output", null, [], [refused], "", "", true, true, [])]);
         var approved = new HashSet<string> { path };
-        Assert.Single(CleanupDeletion.Run([item], scan, [], new FileJobProgress(), CancellationToken.None).Left);
-        Assert.Single(CleanupDeletion.Run([item with { Size = 99 }], scan, [], new FileJobProgress(), CancellationToken.None, approved).Left);
-        Assert.Single(CleanupDeletion.Run([item], scan, [], new FileJobProgress(), CancellationToken.None, approved).Deleted);
+        Assert.Single(CleanupDeletion.Run([item], scan, new FileJobProgress(), CancellationToken.None).Left);
+        Assert.Single(CleanupDeletion.Run([item with { Size = 99 }], scan, new FileJobProgress(), CancellationToken.None, approved).Left);
+        Assert.Single(CleanupDeletion.Run([item], scan, new FileJobProgress(), CancellationToken.None, approved).Deleted);
     }
 
     [Fact]
@@ -40,7 +40,7 @@ public class DeletionTests
         CleanupScanResult scan = Scan(world);
         ScanItem item = Item(scan, results);
 
-        CleanupDeletionResult result = CleanupDeletion.Run([item], scan, [], new FileJobProgress(), CancellationToken.None);
+        CleanupDeletionResult result = CleanupDeletion.Run([item], scan, new FileJobProgress(), CancellationToken.None);
 
         Assert.False(Directory.Exists(results));
         Assert.Equal([item], result.Deleted);
@@ -59,7 +59,7 @@ public class DeletionTests
         File.CreateSymbolicLink(Path.Combine(results, "link"), outside);
         CleanupScanResult scan = Scan(world);
 
-        CleanupDeletionResult result = CleanupDeletion.Run([Item(scan, results)], scan, [], new FileJobProgress(), CancellationToken.None);
+        CleanupDeletionResult result = CleanupDeletion.Run([Item(scan, results)], scan, new FileJobProgress(), CancellationToken.None);
 
         Assert.Single(result.Deleted);
         Assert.False(Directory.Exists(results));
@@ -77,7 +77,7 @@ public class DeletionTests
         File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserExecute);
         CleanupScanResult scan = Scan(world);
 
-        CleanupDeletionResult result = CleanupDeletion.Run([Item(scan, results)], scan, [], new FileJobProgress(), CancellationToken.None);
+        CleanupDeletionResult result = CleanupDeletion.Run([Item(scan, results)], scan, new FileJobProgress(), CancellationToken.None);
 
         Assert.Empty(result.Deleted);
         Assert.Contains("x.trx", Assert.Single(result.Left).Reason); // the entry that failed, not only the item
@@ -95,26 +95,10 @@ public class DeletionTests
         ScanItem item = Item(scan, results);
         Directory.Delete(results, recursive: true);
 
-        CleanupDeletionResult result = CleanupDeletion.Run([item], scan, [], new FileJobProgress(), CancellationToken.None);
+        CleanupDeletionResult result = CleanupDeletion.Run([item], scan, new FileJobProgress(), CancellationToken.None);
 
         Assert.Equal([item], result.Deleted);
         Assert.Empty(result.Left);
-    }
-
-    [Fact]
-    public void An_item_that_holds_an_open_document_is_kept_with_the_reason()
-    {
-        using var world = new CleanupWorld();
-        string results = world.Make("projects/app/TestResults");
-        string document = world.File("projects/app/TestResults/r.trx", 5000);
-        CleanupScanResult scan = Scan(world);
-
-        CleanupDeletionResult result = CleanupDeletion.Run([Item(scan, results)], scan, [document], new FileJobProgress(), CancellationToken.None);
-
-        Assert.Empty(result.Deleted);
-        LeftItem left = Assert.Single(result.Left);
-        Assert.Contains("open document", left.Reason);
-        Assert.True(File.Exists(document));
     }
 
     [Fact]
@@ -125,7 +109,7 @@ public class DeletionTests
         CleanupScanResult scan = Scan(world);
         var notListed = new ScanItem(Path.GetDirectoryName(outside)!, "testOutput", 300, 1, null);
 
-        CleanupDeletionResult result = CleanupDeletion.Run([notListed], scan, [], new FileJobProgress(), CancellationToken.None);
+        CleanupDeletionResult result = CleanupDeletion.Run([notListed], scan, new FileJobProgress(), CancellationToken.None);
 
         Assert.Empty(result.Deleted);
         Assert.Single(result.Left);
@@ -142,7 +126,7 @@ public class DeletionTests
         using var cancelled = new CancellationTokenSource();
         cancelled.Cancel();
 
-        CleanupDeletionResult result = CleanupDeletion.Run([Item(scan, results)], scan, [], new FileJobProgress(), cancelled.Token);
+        CleanupDeletionResult result = CleanupDeletion.Run([Item(scan, results)], scan, new FileJobProgress(), cancelled.Token);
 
         Assert.True(result.Cancelled);
         Assert.Empty(result.Deleted);
@@ -159,7 +143,7 @@ public class DeletionTests
         CleanupScanResult scan = Scan(world);
 
         CleanupDeletionResult result = await CleanupDeletion.StartAsync(
-            [Item(scan, results)], scan, [], new FileJobProgress(), CancellationToken.None);
+            [Item(scan, results)], scan, new FileJobProgress(), CancellationToken.None);
 
         Assert.Single(result.Deleted);
         Assert.False(Directory.Exists(results));
@@ -182,7 +166,7 @@ public class DeletionTests
                 null,
                 [new CategoryResult("testOutput", "Test output", null, items, [], "", "", true, true, [])]);
             var stopwatch = Stopwatch.StartNew();
-            CleanupDeletionResult result = CleanupDeletion.Run(items, scan, [], new FileJobProgress(), CancellationToken.None);
+            CleanupDeletionResult result = CleanupDeletion.Run(items, scan, new FileJobProgress(), CancellationToken.None);
             stopwatch.Stop();
             Assert.Equal(count, result.Deleted.Count);
             return stopwatch.Elapsed;

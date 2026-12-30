@@ -80,19 +80,6 @@ public interface IEditorFactory
     IEditorSession? Open(IEditorHost host, string path, FileCreation creation);
 }
 
-/// <summary>
-/// Optional: workspace facts and actions for an editor that works on the workspace's files, such as the cleanup. The host passed to
-/// <see cref="IEditorFactory.Open"/> implements it when it has the files.
-/// </summary>
-public interface IEditorHostFiles
-{
-    /// <summary>The paths of the documents open in the workspace, the caller's own included.</summary>
-    IReadOnlyList<string> OpenFiles { get; }
-
-    /// <summary>Shows the path in the browser the document goes to. A question about an open find applies, as for Reveal.</summary>
-    void Reveal(string path);
-}
-
 /// <summary>Captures a position for workspace Back and Forward.</summary>
 public interface IEditorHistory
 {

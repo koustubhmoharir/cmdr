@@ -15,7 +15,7 @@ How to read the tables:
   taken before the editor in the tab sees them, so they are taken for every editor too. A termex cell names the place
   when the key does not work everywhere: browser, temporary browser, archive tab, preview, document (the text editor),
   code (a document with a language server), references, conflict review.
-- The services and processes columns are the tabs of smgr, and a service's log there is the logvu timeline. The keys of
+- The services, processes and cleanup columns are the tabs of smgr, and a service's log there is the logvu timeline. The keys of
   the smgr column are taken before the tab sees them.
 - A key that an editor lists in its hints or palette but leaves to termex is in that
   editor's column too.
@@ -42,7 +42,7 @@ How to read the tables:
 | Ctrl+P | | | | | | | | | | | | | command palette, in every app |
 | Ctrl+Q | Quit | anywhere: quit | Quit | Quit | Quit | Quit (nested: back) | Quit | Quit | anywhere: quit | | | Quit | search bar: passes to the window |
 | Ctrl+R | Restart (run mode) | browser: rename; document: replace | Replace | | Replace | | | query list, connections: rename or edit | | Restart | | | |
-| Ctrl+S | Save | anywhere outside the temporary browser: save | Save | Save | Save | Save | | Save query; designer: export CSV | | | | | search bar: passes to the window |
+| Ctrl+S | Save | anywhere outside the temporary browser: save | Save | Save | Save | Save | | Save query; designer: export CSV | Clean up disk: save the config being edited | | | | search bar: passes to the window |
 | Ctrl+T | | temporary browser, references: move to tab | Table menu | | | | | connections: test | | | | | |
 | Ctrl+U | | | | | | | | | | | | | |
 | Ctrl+V | | preview: ignored | Paste | Paste | Paste | | | table designer: paste | | | | | |

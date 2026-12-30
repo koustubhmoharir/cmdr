@@ -15,7 +15,7 @@ using Terminal.Gui.Views;
 namespace Cleanup.Tui;
 
 /// <summary>
-/// A cleanup tab of an editor host (termex): the <see cref="CleanupView"/>, the check that fills it, the deletion of what the user ticked, and the
+/// The cleanup tab of an editor host (smgr): the <see cref="CleanupView"/>, the check that fills it, the deletion of what the user ticked, and the
 /// configuration, which F4 edits in the same tab with <see cref="TabConfigEditor"/>.
 /// </summary>
 /// <remarks>
@@ -33,7 +33,7 @@ namespace Cleanup.Tui;
 /// follows the new setting, its own tick and the ticks of its items with it.
 /// </para>
 /// </remarks>
-internal sealed class CleanupSession : IEditorSession, IEditorRunningWork, IEditorViewState
+public sealed class CleanupSession : IEditorSession, IEditorRunningWork
 {
     /// <summary>How often the header's count of the deletion is read while it runs.</summary>
     internal static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(250);
@@ -43,6 +43,7 @@ internal sealed class CleanupSession : IEditorSession, IEditorRunningWork, IEdit
 
     private readonly IEditorHost _host;
     private readonly string _path;
+    private readonly Action<string> _show;
     private readonly Func<string?, CleanupEnvironment> _environmentFor;
     private readonly Func<DateTime> _utcNow;
     private readonly CleanupModel _model;
@@ -63,12 +64,14 @@ internal sealed class CleanupSession : IEditorSession, IEditorRunningWork, IEdit
     private DeletionRun? _deletion;
     private object? _pollTimer;
     private long _revision;
+    private long _editorRevision;
     private bool _disposed;
 
     /// <param name="host">The host the tab is in. Its application runs the questions and receives the check's and the deletion's results.</param>
     /// <param name="path">The full path of the configuration. The file may not exist (see <paramref name="exists"/>).</param>
     /// <param name="settings">The configuration as it loaded, or the defaults.</param>
     /// <param name="exists">Whether the file exists.</param>
+    /// <param name="show">Shows the path of a row, on Enter or a double-click.</param>
     /// <param name="environmentFor">The environment of a check, given the file's path or null without a file.</param>
     /// <param name="utcNow">The clock, in UTC: the age of the check and the stale warning are measured against it.</param>
     internal CleanupSession(
@@ -76,6 +79,7 @@ internal sealed class CleanupSession : IEditorSession, IEditorRunningWork, IEdit
         string path,
         CleanupSettings settings,
         bool exists,
+        Action<string> show,
         Func<string?, CleanupEnvironment> environmentFor,
         Func<DateTime>? utcNow = null)
     {
@@ -83,6 +87,7 @@ internal sealed class CleanupSession : IEditorSession, IEditorRunningWork, IEdit
         _path = path ?? throw new ArgumentNullException(nameof(path));
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _exists = exists;
+        _show = show ?? throw new ArgumentNullException(nameof(show));
         _environmentFor = environmentFor ?? throw new ArgumentNullException(nameof(environmentFor));
         _utcNow = utcNow ?? (() => DateTime.UtcNow);
         Dispatch = action => _host.App.Invoke(action);
@@ -96,7 +101,7 @@ internal sealed class CleanupSession : IEditorSession, IEditorRunningWork, IEdit
             Width = Dim.Fill(),
             Height = Dim.Fill(),
         };
-        _tab.ShowRequested += Show;
+        _tab.ShowRequested += path => _show(path);
         _tab.DeleteRequested += Delete;
         _tab.CheckRequested += StartCheck;
         _tab.ConfigRequested += EditConfig;
@@ -105,7 +110,7 @@ internal sealed class CleanupSession : IEditorSession, IEditorRunningWork, IEdit
         _view = new View { Width = Dim.Fill(), Height = Dim.Fill(), CanFocus = true };
         _view.Add(_tab);
         _editor = new TabConfigEditor(host, _view);
-        _editor.Changed += RaiseChanged;
+        _editor.Changed += OnEditorChanged;
     }
 
     /// <summary>Runs a function on the UI thread. The application's <c>Invoke</c> by default; tests queue the calls and run them themselves.</summary>
@@ -156,22 +161,6 @@ internal sealed class CleanupSession : IEditorSession, IEditorRunningWork, IEdit
     public string? LossWarning => null;
     public event Action? Changed;
     public bool PrepareToLeave() => _editor.Session?.PrepareToLeave() ?? true;
-
-    public string CaptureViewState() => System.Text.Json.JsonSerializer.Serialize(_model.CaptureVisualState(_tab.VisualScroll));
-
-    public void RestoreViewState(string state)
-    {
-        try
-        {
-            var saved = System.Text.Json.JsonSerializer.Deserialize<CleanupModel.VisualState>(state);
-            if (saved is not null)
-            {
-                if (_model.RestoreVisualState(saved)) _tab.RestoreVisualScroll(saved.Scroll);
-            }
-        }
-        catch (System.Text.Json.JsonException) { }
-        catch (ArgumentException) { }
-    }
 
     // The check starts the first time the tab is shown. The editor, when it is open, is the one that is shown and gets the focus.
     public void Activate()
@@ -290,6 +279,20 @@ internal sealed class CleanupSession : IEditorSession, IEditorRunningWork, IEdit
         Changed?.Invoke();
     }
 
+    // The editor also reports a change of its dirty state alone, as after a save. That is no change of a document, so the counter stays, and a host
+    // that saves on closing does not take the save for a later edit.
+    private void OnEditorChanged()
+    {
+        long revision = _editor.Session?.Revision ?? 0;
+        if (revision != _editorRevision)
+        {
+            _editorRevision = revision;
+            _revision++;
+        }
+
+        Changed?.Invoke();
+    }
+
     // The tab's state, with the view drawn from it.
     private void SetState(CleanupState state)
     {
@@ -297,9 +300,6 @@ internal sealed class CleanupSession : IEditorSession, IEditorRunningWork, IEdit
         _state = state;
         _tab.SetState(state);
     }
-
-    // The documents open in the host, which the deletion keeps. A host that does not have the files gives none.
-    private IReadOnlyList<string> OpenDocuments() => _host is IEditorHostFiles files ? files.OpenFiles : [];
 
     /// <summary>
     /// Starts a check: the configuration is read again, the user's ticks follow it, and the categories arrive as they finish. A check that runs is
@@ -329,7 +329,6 @@ internal sealed class CleanupSession : IEditorSession, IEditorRunningWork, IEdit
         SetState(new CheckingState(0, 0));
         CleanupSettings settings = _settings;
         string? configPath = _exists ? _path : null;
-        var documents = OpenDocuments().ToArray();
         StopPoll();
         _pollTimer = _host.App.AddTimeout(PollInterval, () =>
         {
@@ -337,7 +336,7 @@ internal sealed class CleanupSession : IEditorSession, IEditorRunningWork, IEdit
             _tab.SetNeedsDraw();
             return true;
         });
-        _ = Task.Run(() => RunCheck(id, settings, configPath, documents, cancel.Token));
+        _ = Task.Run(() => RunCheck(id, settings, configPath, cancel.Token));
     }
 
     // Reads the configuration. A file that does not load shows its message in the tab, empties the list and keeps the last configuration that loaded,
@@ -374,7 +373,7 @@ internal sealed class CleanupSession : IEditorSession, IEditorRunningWork, IEdit
     }
 
     // The check, on a thread of its own. Its results are posted to the UI thread, in order, under its id.
-    private void RunCheck(int id, CleanupSettings settings, string? configPath, string[] documents, CancellationToken cancellation)
+    private void RunCheck(int id, CleanupSettings settings, string? configPath, CancellationToken cancellation)
     {
         try
         {
@@ -393,19 +392,10 @@ internal sealed class CleanupSession : IEditorSession, IEditorRunningWork, IEdit
                 _tab.Update();
                 _tab.SetNeedsDraw();
             });
-            var open = new System.Collections.Concurrent.ConcurrentDictionary<string, byte>(PathComparison.Comparer);
-            progress.CategoryFinished += category =>
-            {
-                var targets = category.Items.Concat(category.Refused.Select(i => i.OverrideItem).OfType<ScanItem>());
-                foreach (var item in CleanupDeletion.HoldingOpenDocuments(targets, documents)) open.TryAdd(item.Path, 0);
-                var shown = ProtectOpen(category, open);
-                Post(id, () => AddCategory(shown));
-            };
+            progress.CategoryFinished += category => Post(id, () => AddCategory(category));
             CleanupScanResult result = CleanupScan.Run(settings, environment, progress, cancellation);
             cancellation.ThrowIfCancellationRequested(); // a stopped check shows nothing it found, even when the scan ended before it noticed
             IReadOnlyList<DiskSpaceInfo> mounts = DiskSpace.Mounts();
-            if (!open.IsEmpty)
-                result = result with { Categories = result.Categories.Select(c => ProtectOpen(c, open)).ToArray() };
             Post(id, () => FinishCheck(result, mounts));
         }
         catch (Exception) when (cancellation.IsCancellationRequested)
@@ -416,22 +406,6 @@ internal sealed class CleanupSession : IEditorSession, IEditorRunningWork, IEdit
         {
             Post(id, () => FailCheck(ex.GetBaseException().Message));
         }
-    }
-
-    private static CategoryResult ProtectOpen(CategoryResult category, IReadOnlyDictionary<string, byte> open)
-    {
-        if (open.Count == 0) return category;
-        var reason = new CleanupRefusal(RefusalKind.Protected, CleanupDeletion.HoldsOpenDocumentReason);
-        var refused = category.Refused.Select(item => open.ContainsKey(item.Path)
-            ? item with { OverrideItem = null, Refusal = reason } : item).ToList();
-        var items = new List<ScanItem>();
-        foreach (var item in category.Items)
-        {
-            if (open.ContainsKey(item.Path))
-                refused.Add(new RefusedItem(item.Path, item.Size, reason, LastUsedUtc: item.LastUsedUtc));
-            else items.Add(item);
-        }
-        return category with { Items = items, Refused = refused };
     }
 
     // The total is the number of categories this system runs, shown as the check goes: Checking… 8 of 14.
@@ -474,6 +448,9 @@ internal sealed class CleanupSession : IEditorSession, IEditorRunningWork, IEdit
 
     /// <summary>The message the tab shows on its message line now, or null when none is shown. For the tests.</summary>
     internal string? Message { get; private set; }
+
+    /// <summary>Shows a message on the tab's message line, where the host says what it could not do.</summary>
+    public void ShowMessage(string text, bool error) => Say(text, error);
 
     // Shows a message on the tab's message line, and keeps it for Message.
     private void Say(string text, bool error = false)
@@ -535,7 +512,7 @@ internal sealed class CleanupSession : IEditorSession, IEditorRunningWork, IEdit
 
     /// <summary>
     /// Del: asks the question about the ticked items that are not kept, when there are any. The plan is fixed when the question opens, and the deletion
-    /// gets exactly that list. Items that hold an open document are kept and counted in the question.
+    /// gets exactly that list.
     /// </summary>
     internal void Delete()
     {
@@ -551,32 +528,24 @@ internal sealed class CleanupSession : IEditorSession, IEditorRunningWork, IEdit
             return;
         }
 
-        IReadOnlyList<ScanItem> held = CleanupDeletion.HoldingOpenDocuments(plan.Items, OpenDocuments());
-        CleanupDeletePlan remaining = _model.PlanDelete(held.Select(item => item.Path).ToHashSet(PathComparison.Comparer));
-        if (remaining.Items.Count == 0)
+        if (plan.UnsafeItems.Count == 0)
         {
-            Say(CleanupTexts.NothingLeft(held.Count));
-            return;
-        }
-
-        if (remaining.UnsafeItems.Count == 0)
-        {
-            ConfirmDelete(remaining, held);
+            ConfirmDelete(plan);
             return;
         }
 
         _asking = true;
-        Ask(_tab, "Not safe to delete", CleanupTexts.UnsafeQuestion(remaining.UnsafeItems), ["_Cancel", "C_ontinue"], choice =>
+        Ask(_tab, "Not safe to delete", CleanupTexts.UnsafeQuestion(plan.UnsafeItems), ["_Cancel", "C_ontinue"], choice =>
         {
             _asking = false;
-            if (choice == 1 && !_disposed && _state is ReadyState) ConfirmDelete(remaining, held);
+            if (choice == 1 && !_disposed && _state is ReadyState) ConfirmDelete(plan);
         });
     }
 
-    private void ConfirmDelete(CleanupDeletePlan remaining, IReadOnlyList<ScanItem> held)
+    private void ConfirmDelete(CleanupDeletePlan plan)
     {
         TimeSpan? stale = StaleAge();
-        CleanupQuestionText question = CleanupTexts.DeleteQuestion(remaining, held.Count, stale);
+        CleanupQuestionText question = CleanupTexts.DeleteQuestion(plan, stale);
         string[] choices = stale is null ? ["_Delete", "_Cancel"] : ["_Delete", "_Check again", "_Cancel"];
         _asking = true;
         Ask(_tab, "Delete", CleanupTexts.QuestionMessage(question), choices, choice =>
@@ -589,7 +558,7 @@ internal sealed class CleanupSession : IEditorSession, IEditorRunningWork, IEdit
 
             if (choice == 0)
             {
-                StartDeletion(remaining, held);
+                StartDeletion(plan);
             }
             else if (choice == 1 && stale is not null)
             {
@@ -611,15 +580,14 @@ internal sealed class CleanupSession : IEditorSession, IEditorRunningWork, IEdit
     }
 
     // Starts the deletion of the plan's items, on a thread of its own. The list cannot change meanwhile, and the header counts the items as they go.
-    // The items that hold an open document are not in the plan: they are left with the reason, as the deletion leaves what it keeps.
-    private void StartDeletion(CleanupDeletePlan plan, IReadOnlyList<ScanItem> held)
+    private void StartDeletion(CleanupDeletePlan plan)
     {
         if (_result is null || _disposed)
         {
             return;
         }
 
-        var run = new DeletionRun(plan.Items, held.Select(item => new LeftItem(item, CleanupDeletion.HoldsOpenDocumentReason)).ToList());
+        var run = new DeletionRun(plan.Items);
         _deletion = run;
         SetState(new DeletingState(0, run.Items.Count));
         RaiseChanged();
@@ -636,7 +604,7 @@ internal sealed class CleanupSession : IEditorSession, IEditorRunningWork, IEdit
             _pollTimer = null;
         }
 
-        run.Task = CleanupDeletion.StartAsync(run.Items, _result, OpenDocuments(), run.Progress, run.Cancel.Token,
+        run.Task = CleanupDeletion.StartAsync(run.Items, _result, run.Progress, run.Cancel.Token,
             plan.UnsafeItems.Select(item => item.Path).ToHashSet(PathComparison.Comparer));
         _ = run.Task.ContinueWith(task => Outcome(run, task), TaskScheduler.Default);
     }
@@ -728,7 +696,7 @@ internal sealed class CleanupSession : IEditorSession, IEditorRunningWork, IEdit
         _deletion = null;
         StopPoll();
         var deletedPaths = result.Deleted.Select(item => item.Path).ToList();
-        List<LeftItem> left = [.. run.Held, .. result.Left];
+        IReadOnlyList<LeftItem> left = result.Left;
         _model.RemoveItems(deletedPaths);
         _model.SetLeft(left);
         _result = Without(_result, deletedPaths);
@@ -797,18 +765,6 @@ internal sealed class CleanupSession : IEditorSession, IEditorRunningWork, IEdit
         }
 
         _pollTimer = null;
-    }
-
-    /// <summary>Enter, or a double-click: shows the path in the host's browser. A host without the files cannot show it.</summary>
-    internal void Show(string path)
-    {
-        if (_host is IEditorHostFiles files)
-        {
-            files.Reveal(path);
-            return;
-        }
-
-        Say("This host cannot show a path.", error: true);
     }
 
     /// <summary>F4: edits the configuration in the tab. A missing file is created after the question.</summary>
@@ -892,10 +848,9 @@ internal sealed class CleanupSession : IEditorSession, IEditorRunningWork, IEdit
     /// </summary>
     private sealed class DeletionRun
     {
-        public DeletionRun(IReadOnlyList<ScanItem> items, IReadOnlyList<LeftItem> held)
+        public DeletionRun(IReadOnlyList<ScanItem> items)
         {
             Items = items;
-            Held = held;
             Index = new Dictionary<string, int>(PathComparison.Comparer);
             for (int i = 0; i < items.Count; i++)
             {
@@ -905,8 +860,6 @@ internal sealed class CleanupSession : IEditorSession, IEditorRunningWork, IEdit
 
         public IReadOnlyList<ScanItem> Items { get; }
 
-        /// <summary>The items that were kept before the deletion, because they hold an open document.</summary>
-        public IReadOnlyList<LeftItem> Held { get; }
 
         public Dictionary<string, int> Index { get; }
 

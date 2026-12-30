@@ -126,19 +126,6 @@ public sealed class CleanupSessionTests : IDisposable
     }
 
     [Fact]
-    public void A_document_open_during_the_scan_disables_its_folder()
-    {
-        Folder("go-build1", 100);
-        _fixture.Host.Open.Add(Path.Combine(_fixture.World.Temp, "go-build1", "data"));
-        var session = Checked();
-        session.Model.ExpandAll();
-        var row = Assert.Single(session.Model.Rows, r => r.Key.Kind == CleanupRowKind.Refused);
-        Assert.Equal(CleanupBox.None, session.Model.BoxOf(row));
-        Assert.Contains("open document", row.Reason);
-        Assert.Empty(session.Model.PlanDelete().Items);
-    }
-
-    [Fact]
     public void Recent_items_require_two_affirmative_answers_and_cancellation_preserves_the_selection()
     {
         Folder("go-build1", 100);
@@ -164,30 +151,6 @@ public sealed class CleanupSessionTests : IDisposable
         Assert.False(Directory.Exists(path));
         Assert.Empty(model.PlanDelete().UnsafeItems);
         Assert.DoesNotContain(session.LastResult!.Categories.SelectMany(c => c.Refused), i => i.Path == path);
-    }
-
-    [Fact]
-    public void An_item_that_holds_an_open_document_is_counted_in_the_question_and_kept()
-    {
-        Folder("go-build1", 100);
-        Folder("go-build2", 100);
-        string document = Path.Combine(_fixture.World.Temp, "go-build1", "data");
-        CleanupSession session = Checked();
-        _fixture.Host.Open.Add(document);
-        _fixture.AutoAnswer = choices => 0;
-
-        session.Tab.HandleKey(Key.Delete);
-        _fixture.WaitUntil(() => !session.IsDeleting && session.Message is not null, "the deletion to end");
-
-        (_, string message, _) = _fixture.Asked.Single();
-        Assert.StartsWith("Delete 1 item permanently? This frees ", message, StringComparison.Ordinal);
-        Assert.Contains("\n1 item holds an open document and is kept.", message, StringComparison.Ordinal);
-        Assert.True(Directory.Exists(Path.Combine(_fixture.World.Temp, "go-build1")));
-        Assert.False(Directory.Exists(Path.Combine(_fixture.World.Temp, "go-build2")));
-        Assert.StartsWith("Deleted 1 item, ", session.Message, StringComparison.Ordinal);
-        Assert.EndsWith(", 1 left.", session.Message, StringComparison.Ordinal);
-        Assert.Equal(1, session.Model.ItemCount);
-        Assert.Equal(0, session.Model.TickedCount);
     }
 
     [Fact]
@@ -273,7 +236,7 @@ public sealed class CleanupSessionTests : IDisposable
     public void F4_without_a_file_asks_to_create_it_and_Create_writes_the_minimal_config_and_opens_the_editor()
     {
         _fixture.AutoAnswer = choices => 0;
-        CleanupSession session = _fixture.Open(FileCreation.Ask);
+        CleanupSession session = _fixture.Open();
 
         session.Tab.HandleKey(Key.F4);
 
@@ -292,7 +255,7 @@ public sealed class CleanupSessionTests : IDisposable
     public void F4_without_a_file_and_Cancel_writes_nothing_and_opens_nothing()
     {
         _fixture.AutoAnswer = choices => 1;
-        CleanupSession session = _fixture.Open(FileCreation.Ask);
+        CleanupSession session = _fixture.Open();
 
         session.Tab.HandleKey(Key.F4);
 
@@ -427,29 +390,15 @@ public sealed class CleanupSessionTests : IDisposable
     }
 
     [Fact]
-    public void Enter_shows_the_folder_of_a_category_in_the_host_that_has_the_files()
+    public void Enter_shows_the_folder_of_a_category()
     {
         Folder("go-build1", 100);
         CleanupSession session = Checked();
 
         session.Tab.HandleKey(Key.Enter);
 
-        Assert.Single(_fixture.Host.Revealed);
-        Assert.EndsWith("tmp", _fixture.Host.Revealed[0], StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void Enter_in_a_host_without_the_files_says_it_cannot_show_the_path()
-    {
-        Folder("go-build1", 100);
-        CleanupSession session = _fixture.OpenWithPlainHost();
-        session.Activate();
-        Waited(session);
-
-        session.Tab.HandleKey(Key.Enter);
-
-        Assert.Equal("This host cannot show a path.", session.Message);
-        Assert.Empty(_fixture.Host.Revealed);
+        Assert.Single(_fixture.Revealed);
+        Assert.EndsWith("tmp", _fixture.Revealed[0], StringComparison.Ordinal);
     }
 
     // A file under the temporary folder of the world, which is a go-build folder: the category's items are the folders.

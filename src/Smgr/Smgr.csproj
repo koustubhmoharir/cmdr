@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <ProjectReference Include="..\Cleanup.Core\Cleanup.Core.csproj" />
+    <ProjectReference Include="..\Cleanup.Tui\Cleanup.Tui.csproj" />
     <ProjectReference Include="..\Processes.Tui\Processes.Tui.csproj" />
     <ProjectReference Include="..\Services.Tui\Services.Tui.csproj" />
     <ProjectReference Include="..\Logvu.Tui\Logvu.Tui.csproj" />

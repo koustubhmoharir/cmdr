@@ -12,47 +12,8 @@ using Terminal.Gui.Views;
 
 namespace Cleanup.Tests;
 
-/// <summary>
-/// A host of the tests: it counts nothing and stops nothing, and it has the files of its open documents, which the deletion keeps. It is an
-/// <see cref="IEditorHostFiles"/>, so the tab can show a path in it.
-/// </summary>
-internal sealed class FakeCleanupHost(IApplication app) : IEditorHost, IEditorHostFiles
-{
-    public IApplication App { get; } = app;
-
-    /// <summary>The paths of the documents the host has open.</summary>
-    public List<string> Open { get; } = [];
-
-    /// <summary>The paths the tab asked to show, in order.</summary>
-    public List<string> Revealed { get; } = [];
-
-    IReadOnlyList<string> IEditorHostFiles.OpenFiles => Open;
-
-    void IEditorHostFiles.Reveal(string path) => Revealed.Add(path);
-
-    public void Browse()
-    {
-    }
-
-    public void Quit()
-    {
-    }
-
-    public void Close(IEditorSession session)
-    {
-    }
-
-    public void Navigate(string path, string? fragment)
-    {
-    }
-
-    public void History(bool forward)
-    {
-    }
-}
-
-/// <summary>A host without the files: the tab cannot show a path in it.</summary>
-internal sealed class PlainCleanupHost(IApplication app) : IEditorHost
+/// <summary>A host of the tests: it counts nothing and stops nothing.</summary>
+internal sealed class FakeCleanupHost(IApplication app) : IEditorHost
 {
     public IApplication App { get; } = app;
 
@@ -117,7 +78,7 @@ internal sealed class GatedCleanupPlatform(ICleanupPlatform inner) : ICleanupPla
 }
 
 /// <summary>
-/// A cleanup tab over a temporary world, made by the factory the way termex makes it. The UI-thread work of the tab (the results of a check and of a
+/// A cleanup tab over a temporary world, made the way smgr makes it. The UI-thread work of the tab (the results of a check and of a
 /// deletion) is queued, and <see cref="Pump"/> runs it on the test's thread, so that a test decides when each result arrives. Questions are answered
 /// by the test: with <see cref="AutoAnswer"/> at once, else held in <see cref="Pending"/>.
 /// </summary>
@@ -130,14 +91,12 @@ internal sealed class CleanupSessionFixture : IDisposable
     private readonly ConcurrentQueue<Action> _queue = new();
     private readonly CleanupWorld _world = new();
     private readonly GatedCleanupPlatform _gated;
-    private readonly CleanupEditorFactory _factory;
 
     public CleanupSessionFixture()
     {
         _app = Application.Create();
         _app.Init("ansi");
         _gated = new GatedCleanupPlatform(_world.Platform);
-        _factory = new CleanupEditorFactory(EnvironmentFor, Now);
         Host = new FakeCleanupHost(_app);
     }
 
@@ -152,6 +111,9 @@ internal sealed class CleanupSessionFixture : IDisposable
 
     /// <summary>The host of the tab.</summary>
     public FakeCleanupHost Host { get; }
+
+    /// <summary>The paths the tabs asked to show, in order.</summary>
+    public List<string> Revealed { get; } = [];
 
     /// <summary>The platform of every check of the fixture. Its gate holds a check when reset.</summary>
     public GatedCleanupPlatform Gated => _gated;
@@ -182,35 +144,13 @@ internal sealed class CleanupSessionFixture : IDisposable
         "{\n  \"$schema\": \"" + CleanupConfig.SchemaUri + "\",\n  \"version\": 1,\n  \"categories\": { \"goBuildTemp\": { \"selected\": " +
         (selected ? "true" : "false") + " } }\n}\n";
 
-    /// <summary>
-    /// Opens the tab over the config of the world, with the fixture's hooks. A missing file gives the defaults, as the creation says (Ask by default),
-    /// and nothing is written.
-    /// </summary>
-    public CleanupSession Open(FileCreation creation = FileCreation.Ask)
-    {
-        var session = (CleanupSession)_factory.Open(Host, ConfigPath, creation)!;
-        Hook(session);
-        _sessions.Add(session);
-        return session;
-    }
+    /// <summary>Opens the tab over the config of the world, with the fixture's hooks. A missing file gives the defaults, and nothing is written.</summary>
+    public CleanupSession Open() => OpenAt(ConfigPath);
 
-    /// <summary>Opens the tab over a file of the world's folder, for the tests that need another path.</summary>
-    public CleanupSession OpenAt(string path, FileCreation creation = FileCreation.None)
+    /// <summary>Opens the tab over a file, for the tests that need another path.</summary>
+    public CleanupSession OpenAt(string path)
     {
-        var session = (CleanupSession)_factory.Open(Host, path, creation)!;
-        Hook(session);
-        _sessions.Add(session);
-        return session;
-    }
-
-    /// <summary>The factory the tabs are made by.</summary>
-    public CleanupEditorFactory Factory => _factory;
-
-    /// <summary>A tab over a host that has no files, for the tests of the path it cannot show.</summary>
-    public CleanupSession OpenWithPlainHost()
-    {
-        var plain = new PlainCleanupHost(_app);
-        var session = (CleanupSession)_factory.Open(plain, ConfigPath, FileCreation.Ask)!;
+        CleanupSession session = CleanupSessions.Open(Host, path, Revealed.Add, EnvironmentFor, Now);
         Hook(session);
         _sessions.Add(session);
         return session;

@@ -22,8 +22,8 @@ termex --version
 `--version` prints `termex` and the version, and exits. A plain launch starts a fresh workspace and does
 not save or restore it. With no arguments it shows the browser in the current directory. A directory must be
 the only operand. Files open in argument order and the first successful open is selected. Relative paths are
-resolved against the launch directory. `--as` takes `text`, `md`, `adoc`, `pad`, `cfg`, `csv`, `cmdr`, `logvu` or
-`cleanup` and exactly one file. A missing file in an existing directory offers to create a document in memory. Save writes it to disk.
+resolved against the launch directory. `--as` takes `text`, `md`, `adoc`, `pad`, `cfg`, `csv`, `cmdr` or `logvu`
+and exactly one file. A missing file in an existing directory offers to create a document in memory. Save writes it to disk.
 
 Use `--restore` to save and reopen the default workspace, independent of the current directory. Use
 `--restore .` or `--restore folder/` for a separate workspace keyed by the normalized physical starting folder.
@@ -73,7 +73,7 @@ undo history, running actions, or temporary tabs such as the text of an archive 
 | Alt+T or the `termex ▾` title on the tab row | Open the workspace menu and searchable tab list |
 | Ctrl+Q | Quit |
 
-The menu lists the browser and the open documents, then Open file, Find and recent files, [Clean up disk](cleanup.md), the tab commands (including Copy file path), the terminal actions and Quit. The terminal actions are left out while a
+The menu lists the browser and the open documents, then Open file, Find and recent files, the tab commands (including Copy file path), the terminal actions and Quit. The terminal actions are left out while a
 browser tab or the temporary browser has the focus, since its folder menu has them. The copy items are `Copy name`, `Copy relative path` (to the repository, or the current directory) and `Copy full path`. A copy goes to the terminal and to the clipboard, and the last row says what was copied until the next key or click. Tab labels
 show `*` for unsaved changes. Switching tabs keeps each document's state. Closing dirty documents asks
 whether to save, discard or cancel. CSV formula columns exist only for the session, so closing or

@@ -7,7 +7,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Cleanup.Core.Tests" />
     <InternalsVisibleTo Include="Cleanup.Tests" />
-    <InternalsVisibleTo Include="Termex.Tests" />
+    <InternalsVisibleTo Include="Smgr.Tests" />
   </ItemGroup>
 
   <PropertyGroup>

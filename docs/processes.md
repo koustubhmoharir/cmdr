@@ -149,7 +149,10 @@ On Linux, when the system refuses, one question offers sudo for all the refused 
 | Click the top line | System details |
 | Alt+V, or click View | Choose the view |
 | F5 | Read everything again now |
-| F10 or right-click | Item menu: details, end, force to end, mark, copy the command line, name, PID, program path or program folder |
+| F10 or right-click | Item menu: details, end, force to end, mark, copy the command line, name, PID, program path or program folder, open the program folder |
 | Ctrl+P | Search the available commands |
+
+**Open program folder** runs [termex](termex.md) on the folder in the same terminal: the termex beside smgr, or else the one on the `PATH`. Quit
+termex to come back.
 
 The command line, user, program, service and ports of a process are read every ten seconds. **F5** reads them at once.

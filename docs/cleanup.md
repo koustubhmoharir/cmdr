@@ -1,11 +1,11 @@
 # Clean up disk
 
-A tab of termex that shows what can be deleted to free disk space, and how much each part would free, and deletes what you
+A tab of [smgr](smgr.md) that shows what can be deleted to free disk space, and how much each part would free, and deletes what you
 tick. It works on Linux and Windows as a non-elevated user. The design is in
 [cleanup-design.md](cleanup-design.md).
 
-Open it with **Clean up disk** in the Alt+T menu, or by opening a [config](#config). Opening it only checks; nothing is deleted
-until you press Del and answer the question.
+It is the third tab of smgr. Run `smgr cleanup`, or `smgr cleanup <config.json>` to use a [config](#config) of your own, or choose the
+tab from smgr's Alt+T menu. Showing it only checks; nothing is deleted until you press Del and answer the question.
 
 ## Use
 
@@ -25,10 +25,11 @@ the hints show the full path and warning for an item, or explain what deleting a
 | Right / Left | Expand a row / collapse it, or go to its parent |
 | Alt+0 | Open or close all |
 | Space, or a click on the box | Tick or untick an item, folder group or whole category |
-| Enter, or double-click | Show the item, or the folder of the category, in a browser tab |
+| Enter, or double-click | Open [termex](termex.md) on the folder of the item or category, in the same terminal |
 | Del | Delete what is ticked, after a question |
 | F5 | Check again. Safe selections stay and unsafe selections reset |
 | F4 | Edit the config, in the same tab. Saving it checks again |
+| Ctrl+S | Save the config that is being edited |
 | Esc | Stop the check or the deletion |
 | Ctrl+P, or right-click | All commands |
 
@@ -41,7 +42,10 @@ the hints show the full path and warning for an item, or explain what deleting a
 
 **Deleting is permanent.** Nothing goes to the Trash, as that would free no space. The items are not checked again when you
 press Del, so look at the time of the check. When it is more than an hour old, the question says so and offers to check again.
-An item that is, or holds, a file open in a tab is kept. Links are deleted as links; what they point to is not touched.
+A file that is open in another program, such as termex, is not known to the cleanup. Links are deleted as links; what they point to is not touched.
+
+**Enter** runs the termex beside smgr, or else the one on the `PATH`, on the folder: the folder itself, or the one that holds a file. Quit termex to
+come back; the list is as you left it, without a new check.
 
 ## Windows
 
@@ -105,9 +109,9 @@ or of another container cannot be seen. A file that has another hard link elsewh
 
 ## Config
 
-Every setting has a default, so no config is needed. **Clean up disk** uses `cleanup.json` beside termex's settings
-(`~/.local/share/termex`), and F4 offers to make it. Any other `.json` file with this `$schema` opens in the tab too, so a
-config can be kept in a repository:
+Every setting has a default, so no config is needed. The tab uses `cleanup.json` beside smgr's settings
+(`~/.local/share/smgr` on Linux, `%LOCALAPPDATA%\smgr` on Windows), and F4 offers to make it. Any other `.json` file with this
+`$schema` can be given as `smgr cleanup <file>`, so a config can be kept in a repository. termex opens such a file in its config editor.
 
 ```jsonc
 {

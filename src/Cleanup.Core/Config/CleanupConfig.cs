@@ -9,6 +9,6 @@ public static class CleanupConfig
     /// </summary>
     public const string SchemaUri = "https://raw.githubusercontent.com/koustubhmoharir/cmdr/main/schemas/cleanup-config.schema.json";
 
-    /// <summary>The name of the configuration file that termex opens from its settings folder.</summary>
+    /// <summary>The name of the configuration file that smgr opens from its settings folder.</summary>
     public const string FileName = "cleanup.json";
 }

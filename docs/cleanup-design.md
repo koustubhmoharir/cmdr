@@ -1,6 +1,6 @@
 # Cleanup design
 
-A termex tab that shows what can be deleted to free disk space, how much each part would free, and deletes what the user
+A tab of smgr that shows what can be deleted to free disk space, how much each part would free, and deletes what the user
 chose. It replaces a shell script (`clean-disk.sh`), whose categories and conditions are the starting point.
 
 Linux and Windows share `src/Cleanup.Core` and `src/Cleanup.Tui`. On 2026-12-19 the Linux scanner listed the same
@@ -22,6 +22,12 @@ Linux and Windows share `src/Cleanup.Core` and `src/Cleanup.Tui`. On 2026-12-19 
   See the [Windows investigation](cleanup-windows-questions.md) for measurements and open questions.
 - **One config for both systems.** A category exists on some systems and is not shown on the others. A path of the other
   system is valid and ignored.
+
+## Decisions (2026-12-30)
+
+- **It is a tab of [smgr](smgr.md)**, the third, and no longer of termex. termex opens a cleanup config in its config editor.
+- **Files open in termex are no longer known to it**, and so are no longer kept: it runs in another program.
+- **Enter opens termex** on the folder, in the same terminal, and returning does not check again.
 
 ## Configuration
 
@@ -92,8 +98,7 @@ against them. Nothing is scanned or deleted as root.
 **Size** is the disk space that deleting the item gives back: allocated blocks, with a file that has more hard links than
 the item holds counted as nothing.
 
-The deletion takes only what the check listed and the user ticked. It leaves out an item that holds a document open in a tab,
-whose changes may be unsaved, and never follows a link.
+The deletion takes only what the check listed and the user ticked, and never follows a link.
 
 ## A config in a repository
 
@@ -128,7 +133,7 @@ with warnings after Last used. Narrow screens show a warning marker and details 
 | Right, Left | Expand; collapse, or go to the row above |
 | Alt+0 | Expand or collapse all, as in the browser |
 | Space, or a click on the box | Tick or untick an item, folder group or whole category |
-| Enter, double-click | Show the item, or the category's folder, in a browser tab |
+| Enter, double-click | Open termex on the folder of the item or category |
 | Del | Delete the ticked items, after a question |
 | F5 | Check again. Only safe selections carry over |
 | F4 | The config, in the same tab. The check runs again when it was saved |
@@ -138,5 +143,5 @@ with warnings after Last used. Narrow screens show a warning marker and details 
 - Categories are ordered by size once the check has ended.
 - The two rows above the hints explain the row under the cursor: why it is safe and what it costs, or the path and the reason.
 - After a deletion its items leave the list, and the time of the check stays. What could not be deleted stays, with the reason.
-- The tab opens from a file whose `$schema` names the schema, or from **Clean up disk** in the Alt+T menu, which uses
-  `cleanup.json` beside termex's settings. Without that file all parameters have their defaults, and F4 offers to make it.
+- It is a tab of smgr, which uses `cleanup.json` beside smgr's settings, or the file named by `smgr cleanup <file>`, whose `$schema`
+  names the schema. Without the default file all parameters have their defaults, and F4 offers to make it.

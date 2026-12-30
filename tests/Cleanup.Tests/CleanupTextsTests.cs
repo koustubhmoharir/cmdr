@@ -117,14 +117,13 @@ public sealed class CleanupTextsTests
             CannotBeRebuilt: 1,
             CannotBeRebuiltTitles: ["Claude scratch"]);
 
-        CleanupQuestionText question = CleanupTexts.DeleteQuestion(plan, holdingOpen: 1, staleAge: TimeSpan.FromHours(2));
+        CleanupQuestionText question = CleanupTexts.DeleteQuestion(plan, staleAge: TimeSpan.FromHours(2));
 
         Assert.Equal("Delete 2 items permanently? This frees 1.5 MB.", question.Message);
         Assert.Equal(
             new[]
             {
                 "1 of them cannot be rebuilt: Claude scratch.",
-                "1 item holds an open document and is kept.",
                 "The check is 2 hours old. Files may have been used or changed since.",
             },
             question.Lines.ToArray());
@@ -135,21 +134,20 @@ public sealed class CleanupTextsTests
     {
         var plan = new CleanupDeletePlan([new ScanItem("/work/a", "goBuildTemp", 2048, 1, null)], 2048, 0, []);
 
-        CleanupQuestionText question = CleanupTexts.DeleteQuestion(plan, holdingOpen: 0, staleAge: null);
+        CleanupQuestionText question = CleanupTexts.DeleteQuestion(plan, staleAge: null);
 
         Assert.Equal("Delete 1 item permanently? This frees 2.0 KB.", question.Message);
         Assert.Empty(question.Lines);
     }
 
     [Fact]
-    public void The_stale_line_says_one_hour_in_the_singular_and_the_count_of_held_items_in_the_plural()
+    public void The_stale_line_says_one_hour_in_the_singular()
     {
         var plan = new CleanupDeletePlan([new ScanItem("/work/a", "goBuildTemp", 1, 1, null)], 1, 0, []);
 
-        CleanupQuestionText question = CleanupTexts.DeleteQuestion(plan, holdingOpen: 3, staleAge: TimeSpan.FromMinutes(75));
+        CleanupQuestionText question = CleanupTexts.DeleteQuestion(plan, staleAge: TimeSpan.FromMinutes(75));
 
-        Assert.Equal("3 items hold open documents and are kept.", question.Lines[0]);
-        Assert.Equal("The check is 1 hour old. Files may have been used or changed since.", question.Lines[1]);
+        Assert.Equal("The check is 1 hour old. Files may have been used or changed since.", Assert.Single(question.Lines));
     }
 
     [Fact]

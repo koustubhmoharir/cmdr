@@ -61,11 +61,5 @@ public sealed partial class SmgrWindow
         return (process.ExitCode, await output, await error);
     }
 
-    internal void OpenProcesses()
-    {
-        if (_closing) return;
-        Start();
-        // Without a Processes tab, Services is the first.
-        Select(_tabs[0]);
-    }
+    internal void OpenProcesses() => Open(FixedTab.Processes);
 }

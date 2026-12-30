@@ -132,8 +132,7 @@ public class WindowsPlatformTests
             Assert.Contains(scan.Categories.SelectMany(c => c.Items), item => item.Path == download);
             ScanItem item = Assert.Single(scan.Categories.Single(c => c.Id == "goBuildTemp").Items);
             Assert.Equal(folder, item.Path);
-            Assert.Single(CleanupDeletion.Run([item], scan, [child], new FileJobProgress(), CancellationToken.None).Left);
-            Assert.Single(CleanupDeletion.Run([item], scan, [], new FileJobProgress(), CancellationToken.None).Deleted);
+            Assert.Single(CleanupDeletion.Run([item], scan, new FileJobProgress(), CancellationToken.None).Deleted);
             Assert.False(Directory.Exists(folder));
             Assert.Equal("cache", File.ReadAllText(download));
         }

@@ -11,12 +11,7 @@ public sealed partial class SmgrWindow
     internal Func<ServiceScope, string, bool, ProcessStartInfo> JournalCommand { get; init; } = LinuxCommands.Journal;
     internal SudoMode Sudo { get; set; }
 
-    internal void OpenServices()
-    {
-        if (_closing) return;
-        Start();
-        Select(_tabs.First(t => t.Session is ServicesSession));
-    }
+    internal void OpenServices() => Open(FixedTab.Services);
 
     internal void OpenJournal(ServiceScope scope, string unit, bool sudo)
     {

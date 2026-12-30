@@ -50,6 +50,7 @@ internal sealed class ProcessesSession : ElevatingSession
         };
         _list.SystemDetailsRequested += ShowSystemDetails;
         _list.EndRequested += RequestEnd;
+        _list.FolderRequested += folder => host.ShowInTermex(folder, _list, message => _list.Status(message, true));
         _list.RefreshRequested += () => Read(everything: true);
         _list.DetailsRequested += ShowDetails;
         _list.HostCommands = host.ProcessesOnWindows ? AdministratorCommands : SudoCommands;

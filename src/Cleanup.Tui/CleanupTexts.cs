@@ -174,25 +174,17 @@ public static class CleanupTexts
 
     /// <summary>
     /// The delete question: <c>Delete N items permanently? This frees X.</c>, and the lines that apply. The lines say how many of the items cannot be
-    /// rebuilt and in which categories, how many hold open documents and are kept, and, when the check is stale, how old it is.
+    /// rebuilt and in which categories, and, when the check is stale, how old it is.
     /// </summary>
     /// <param name="plan">The items to delete.</param>
-    /// <param name="holdingOpen">The ticked items that hold an open document, which the deletion keeps.</param>
     /// <param name="staleAge">The age of the check when it is stale, or null when it is not.</param>
-    public static CleanupQuestionText DeleteQuestion(CleanupDeletePlan plan, int holdingOpen, TimeSpan? staleAge)
+    public static CleanupQuestionText DeleteQuestion(CleanupDeletePlan plan, TimeSpan? staleAge)
     {
         ArgumentNullException.ThrowIfNull(plan);
         var lines = new List<string>();
         if (plan.CannotBeRebuilt > 0)
         {
             lines.Add($"{Count(plan.CannotBeRebuilt)} of them cannot be rebuilt: {string.Join(", ", plan.CannotBeRebuiltTitles)}.");
-        }
-
-        if (holdingOpen > 0)
-        {
-            lines.Add(holdingOpen == 1
-                ? "1 item holds an open document and is kept."
-                : $"{Count(holdingOpen)} items hold open documents and are kept.");
         }
 
         if (staleAge is { } age)
@@ -216,11 +208,6 @@ public static class CleanupTexts
 
     /// <summary>The message of Del when nothing is ticked.</summary>
     public const string NothingTicked = "Nothing is ticked, so there is nothing to delete.";
-
-    /// <summary>The message of Del when every ticked item holds an open document, which the deletion keeps: <c>1 item holds an open document and is kept.</c></summary>
-    public static string NothingLeft(int held) => held == 1
-        ? "Nothing is left to delete. 1 item holds an open document and is kept."
-        : $"Nothing is left to delete. {Count(held)} items hold open documents and are kept.";
 
     /// <summary>The message after a check that Esc stopped, with the last result shown when there is one.</summary>
     public const string CheckStopped = "The check was stopped. F5 starts it again.";

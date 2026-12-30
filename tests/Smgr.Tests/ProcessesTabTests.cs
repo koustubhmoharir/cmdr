@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Processes.Core;
 using Processes.Tui;
 using Services.Core;
@@ -212,5 +213,40 @@ public partial class ProcessesTabTests
         Choose(app, "Copy program folder");
         app.Keyboard.RaiseKeyDownEvent(Key.F10);
         foreach (var tick in UiScenario.Until(() => Shows(app, $"Copied {folder}"), "the copy")) yield return tick;
+    }
+
+    [Fact]
+    public void TheProgramFolderOpensInTermex() => Test(OpenFolderSteps);
+
+    private static IEnumerable<bool> OpenFolderSteps(IApplication app, SmgrWindow workspace, FakeSource source, string folder)
+    {
+        workspace.OpenProcesses();
+        var list = List(workspace);
+        foreach (var tick in UiScenario.Until(() => list.Selected != null)) yield return tick;
+        string termex = Path.Combine(folder, "termex");
+        File.WriteAllText(termex, "");
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(termex, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        workspace.Termex = new TermexLauncher(null, folder, windows: false);
+        var started = new List<ProcessStartInfo>();
+        workspace.Authenticate = (start, view) =>
+        {
+            Assert.Same(list, view);
+            started.Add(start);
+            return 0;
+        };
+
+        Choose(app, "Open program folder");
+        app.Keyboard.RaiseKeyDownEvent(Key.F10);
+        foreach (var tick in UiScenario.Until(() => started.Count == 1, "termex")) yield return tick;
+
+        Assert.Equal(termex, started[0].FileName);
+        Assert.Equal([folder], started[0].ArgumentList);
+        Assert.Equal(folder, started[0].WorkingDirectory);
+
+        workspace.Termex = new TermexLauncher(null, null, windows: false);
+        Choose(app, "Open program folder");
+        app.Keyboard.RaiseKeyDownEvent(Key.F10);
+        foreach (var tick in UiScenario.Until(() => Shows(app, "termex was not found, so the folder cannot be opened."), "the message")) yield return tick;
+        Assert.Single(started);
     }
 }

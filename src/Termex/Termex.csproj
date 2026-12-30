@@ -16,7 +16,7 @@
     <ProjectReference Include="../Csvedit.Tui/Csvedit.Tui.csproj" />
     <ProjectReference Include="../Cmdr.Tui/Cmdr.Tui.csproj" />
     <ProjectReference Include="../Logvu.Tui/Logvu.Tui.csproj" />
-    <ProjectReference Include="../Cleanup.Tui/Cleanup.Tui.csproj" />
+    <ProjectReference Include="../Cleanup.Core/Cleanup.Core.csproj" />
     <ProjectReference Include="../Shared.Core/Shared.Core.csproj" />
     <ProjectReference Include="../Shared.Processes/Shared.Processes.csproj" />
     <ProjectReference Include="../Shared.Tui/Shared.Tui.csproj" />
