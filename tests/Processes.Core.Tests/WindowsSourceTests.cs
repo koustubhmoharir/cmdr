@@ -329,4 +329,70 @@ public sealed class WindowsSourceTests
         Assert.Null(Source().ReadDetails(new ProcessKey("", 1, 100), default));
         Assert.Equal(0, _system.Open_);
     }
+
+    [Fact]
+    public void What_another_has_read_is_kept_and_never_replaces_what_is_known()
+    {
+        _system.Processes[1] = new Fake { Refused = true };
+        _system.DevicePath = null;
+        _system.Processes[2] = new Fake();
+        var source = Source();
+        var first = Read(source).Processes;
+        Assert.Null(first[0].CommandLine);
+
+        source.Learn([.. first.Select(info => new LearnedProcess(info.Key, "learned.exe -y", @"WORK\ann", @"D:\learned.exe", null))]);
+        var learned = Read(source).Processes;
+
+        Assert.Equal(("learned.exe -y", @"WORK\ann", @"D:\learned.exe"), (learned[0].CommandLine, learned[0].User, learned[0].Program));
+        Assert.Equal(["learned.exe", "-y"], learned[0].Arguments);
+        Assert.Equal(("app.exe -x", "S-1-5-18", @"C:\app.exe"), (learned[1].CommandLine, learned[1].User, learned[1].Program));
+
+        // Still there after a read of everything, and a later answer does not replace it either.
+        source.Learn([new LearnedProcess(first[0].Key, "other", "other", "other", null)]);
+        Assert.Equal("learned.exe -y", Read(source, everything: true).Processes[0].CommandLine);
+
+        // The PID's next owner has nothing of it.
+        _system.Processes[1] = new Fake { Refused = true, Created = 200 };
+        Assert.Null(Read(source).Processes[0].CommandLine);
+        _system.Processes[1] = new Fake { Refused = true };
+        Assert.Null(Read(source).Processes[0].CommandLine);
+    }
+
+    private IReadOnlyList<LearnedProcess> Elevated(params ProcessKey[] keys) =>
+        ElevatedFormat.ReadProcesses(WindowsElevated.Answer("read", keys, () => throw new InvalidOperationException(), () => _system), keys);
+
+    [Fact]
+    public void The_elevated_copy_reads_the_named_processes_each_checked_by_its_start_time()
+    {
+        _system.Processes[1] = new Fake();
+        _system.Processes[2] = new Fake { Created = 101 };
+        _system.Processes[3] = new Fake { Refused = true };
+        _system.Processes[5] = new Fake { Ended = true };
+        ProcessKey[] keys = [new("", 1, 100), new("", 2, 100), new("", 3, 100), new("", 4, 100), new("", 5, 100)];
+
+        var read = Elevated(keys);
+
+        Assert.Equal([
+            new LearnedProcess(keys[0], "app.exe -x", @"WORK\joe", @"C:\app.exe", @"C:\work"),
+            new LearnedProcess(keys[2], null, null, null, null),
+        ], read);
+        Assert.Equal(0, _system.Open_);
+    }
+
+    [Fact]
+    public void The_elevated_copy_reads_all_processes_without_their_folders()
+    {
+        _system.Processes[1] = new Fake();
+        _system.Processes[2] = new Fake { Program = null };
+        _system.Name = ("home", "joe");
+
+        var answer = WindowsElevated.Answer("read-all", [], () => throw new InvalidOperationException(), () => _system);
+        var read = ElevatedFormat.ReadProcesses(answer, [new("", 1, 100), new("", 2, 100)]);
+
+        Assert.Equal([("joe", @"C:\app.exe", null), ("joe", @"E:\other.exe", null)], read.Select(p => (p.User, p.Program, p.Folder)));
+        Assert.DoesNotContain(_system.Calls, call => call.EndsWith("memory", StringComparison.Ordinal));
+        // One lookup for the SID they share.
+        Assert.Equal(1, Count("account"));
+        Assert.Equal(0, _system.Open_);
+    }
 }

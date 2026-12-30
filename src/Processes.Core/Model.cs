@@ -208,6 +208,13 @@ public interface IProcessSource
     ProcessDetails? ReadDetails(ProcessKey key, CancellationToken ct);
 }
 
+/// <summary>A source that keeps what another has read of its processes.</summary>
+public interface ILearningSource : IProcessSource
+{
+    /// <summary>Keeps what was read until the process ends. It never replaces what is known.</summary>
+    void Learn(IReadOnlyList<LearnedProcess> learned);
+}
+
 /// <summary>A process as the list has it: its last read, and what follows from the reads before.</summary>
 /// <param name="Title">What is running, see ProcessNames.</param>
 /// <param name="CpuShare">Its share of the whole machine's processor time since the read before, from 0 to 100.</param>

@@ -29,10 +29,12 @@ public static class ProcessList
 
     /// <summary>
     /// The live processes of the keys and all below them, by their true parents as the tree has them: parents before children,
-    /// each once. The first process of the system is never among them, and a key of it stands for nothing.
+    /// each once. The process the system cannot do without by its number, PID 1 on Linux and PID 4 on Windows, is never among
+    /// them, and a key of it stands for nothing.
     /// </summary>
-    public static IReadOnlyList<ProcessRow> Descendants(IReadOnlyList<ProcessRow> rows, IReadOnlyCollection<ProcessKey> keys)
+    public static IReadOnlyList<ProcessRow> Descendants(IReadOnlyList<ProcessRow> rows, IReadOnlyCollection<ProcessKey> keys, bool windows = false)
     {
+        int spared = windows ? 4 : 1;
         var parents = Parents(rows);
         var children = new List<int>?[rows.Count];
         for (int i = 0; i < rows.Count; i++)
@@ -46,7 +48,7 @@ public static class ProcessList
         var pending = new Queue<int>();
         for (int i = 0; i < rows.Count; i++)
         {
-            if (chosen.Contains(rows[i].Key) && !rows[i].Ended && rows[i].Key.Pid != 1)
+            if (chosen.Contains(rows[i].Key) && !rows[i].Ended && rows[i].Key.Pid != spared)
                 pending.Enqueue(i);
         }
 
@@ -63,7 +65,7 @@ public static class ProcessList
         var order = new List<int>(Enumerable.Range(0, rows.Count).Where(i => included[i] && (parents[i] < 0 || !included[parents[i]])));
         for (int i = 0; i < order.Count; i++)
             order.AddRange((children[order[i]] ?? []).Where(child => included[child]));
-        return [.. order.Select(i => rows[i]).Where(row => !row.Ended && row.Key.Pid != 1)];
+        return [.. order.Select(i => rows[i]).Where(row => !row.Ended && row.Key.Pid != spared)];
     }
 
     /// <summary>

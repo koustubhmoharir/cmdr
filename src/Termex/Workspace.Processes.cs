@@ -27,7 +27,19 @@ public sealed partial class Workspace
 
     // The reader of "Show all with sudo", which gets a script on its input.
     internal Func<ProcessStartInfo> ProcessReaderCommand { get; init; } = ScriptProcesses.Sudo;
-    internal IProcessEnder ProcessEnder { get; init; } = new LinuxProcessEnder();
+    private IProcessEnder? _processEnder;
+
+    internal IProcessEnder ProcessEnder
+    {
+        get => _processEnder ??= OperatingSystem.IsWindows() ? new WindowsProcessEnder() : new LinuxProcessEnder();
+        init => _processEnder = value;
+    }
+
+    // One request to an elevated copy of termex on Windows: its verb and processes, and the bytes of its answer.
+    internal Func<string, IReadOnlyList<ProcessKey>, CancellationToken, Task<byte[]>> ProcessAdministrator { get; init; } = ProcessElevation.RunAsync;
+
+    // The current user as the list of Windows shows it.
+    internal string ProcessUser { get; init; } = WindowsProcesses.UserName(Environment.MachineName, Environment.UserDomainName, Environment.UserName);
     internal TimeProvider ProcessClock { get; init; } = TimeProvider.System;
 
     // Runs sudo where it asks nothing, and gives its exit code, output and errors.

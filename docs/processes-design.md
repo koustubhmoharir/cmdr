@@ -3,7 +3,7 @@
 A termex tab that lists the running processes, finds one by any of its details, and ends it. On Windows it also shows the processes of the running
 WSL distros, in the same list. It is opened from the Alt+T menu, next to Services.
 
-Linux is built, and Windows but for ending processes and the elevated step. WSL is not. The points under [To confirm on Windows](#to-confirm-on-windows) are checked first, with the probe in `tools/processes`.
+Linux and Windows are built. WSL is not. The points under [To confirm on Windows](#to-confirm-on-windows) are checked first, with the probe in `tools/processes`.
 
 ## Decisions (2026-12-28)
 
@@ -113,6 +113,9 @@ When something was withheld, there is a button: **Show all as administrator** on
   and the distro for a WSL process.
 - **Politely.** Linux sends SIGTERM, or SIGHUP to a process that ignores SIGTERM and not SIGHUP, as an interactive shell does. A Windows program with a window is asked to close it. Another Windows program can only be forced, and the question
   says so. When a process is still there after a few seconds, the message offers Shift+Del.
+- **Explorer and the like** (`services`, `svchost`, `winlogon`) started nearly everything on Windows. For them *Only this one* is the first choice, and they are launchers in the
+  Apps view.
+- **The desktop and the taskbar** are never asked to close: they would show the dialog that shuts Windows down.
 - **The right process.** The start time is compared immediately before each process is ended, in the elevated step too: a password can take a minute to
   type, and the PID may have a new owner by then. On Windows the check and the end use one handle. On Linux they use a pidfd where the step is our own
   code; the shell script used for sudo and WSL has a gap of microseconds.

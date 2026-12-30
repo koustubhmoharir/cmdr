@@ -42,7 +42,7 @@ public partial class ProcessesTabTests
     }
 
     [Fact]
-    public void OnWindowsNothingIsEndedAndSudoIsNotOffered() => TestWindows(OnWindowsSteps);
+    public void OnWindowsSudoIsNotOffered() => TestWindows(OnWindowsSteps);
 
     private static IEnumerable<bool> OnWindowsSteps(IApplication app, Workspace workspace)
     {
@@ -51,21 +51,6 @@ public partial class ProcessesTabTests
         foreach (var tick in UiScenario.Until(() => list.Selected != null, "the first read")) yield return tick;
         Assert.True(Shows(app, "Committed 2.0 of 6 GB"));
         Assert.True(Shows(app, "I/O"));
-
-        const string refusal = "Ending processes on Windows is not there yet.";
-        foreach (var key in new[] { Key.Delete, Key.Delete.WithShift })
-        {
-            list.Status("");
-            app.Keyboard.RaiseKeyDownEvent(key);
-            yield return true;
-            Assert.True(Shows(app, refusal));
-            Assert.NotEqual(true, DialogScope.Of(list)?.HasOpenDialog);
-        }
-
-        list.Status("");
-        Choose(app, "End…");
-        app.Keyboard.RaiseKeyDownEvent(Key.F10);
-        foreach (var tick in UiScenario.Until(() => Shows(app, refusal), "the refusal of the menu")) yield return tick;
 
         var rows = new List<string>();
         ReadMenu(app, rows);

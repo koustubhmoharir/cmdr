@@ -46,6 +46,16 @@ internal static class ServiceElevation
     {
         if (!Path.IsPathFullyQualified(path) || !WindowsServices.ValidName(unit) || !Enum.IsDefined(action))
             throw new ArgumentException("Invalid service request.");
+        var start = Copy(path, assembly);
+        start.ArgumentList.Add(Flag);
+        start.ArgumentList.Add(action.ToString());
+        start.ArgumentList.Add(unit);
+        return start;
+    }
+
+    /// <summary>The start of an elevated copy of termex, without the arguments of its request.</summary>
+    internal static ProcessStartInfo Copy(string path, string? assembly)
+    {
         var start = new ProcessStartInfo(path)
         {
             UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden,
@@ -57,9 +67,6 @@ internal static class ServiceElevation
                 throw new InvalidOperationException("Cannot resolve Termex assembly.");
             start.ArgumentList.Add(assembly);
         }
-        start.ArgumentList.Add(Flag);
-        start.ArgumentList.Add(action.ToString());
-        start.ArgumentList.Add(unit);
         return start;
     }
 

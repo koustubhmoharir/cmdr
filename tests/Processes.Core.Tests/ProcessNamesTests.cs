@@ -177,6 +177,10 @@ public class ProcessNamesTests
     [InlineData("bash")]
     [InlineData("-zsh")]
     [InlineData("bash|--login|-i")]
+    [InlineData(@"C:\Windows\explorer.exe")]
+    [InlineData(@"C:\WINDOWS\system32\svchost.exe|-k|netsvcs")]
+    [InlineData(@"C:\Windows\System32\cmd.exe")]
+    [InlineData(@"C:\Program Files\WindowsApps\WindowsTerminal.exe")]
     public void Launchers_start_other_programs(string commandLine) =>
         Assert.True(ProcessNames.IsLauncher(Make.Info(5, args: commandLine.Split('|'))));
 
@@ -185,8 +189,26 @@ public class ProcessNamesTests
     [InlineData("bash|build.sh")]
     [InlineData("sh|-c|make")]
     [InlineData("node")]
+    [InlineData("explorer")]
+    [InlineData(@"C:\Windows\System32\cmd.exe|/d|/s|/c|npm run dev")]
     public void Apps_are_not_launchers(string commandLine) =>
         Assert.False(ProcessNames.IsLauncher(Make.Info(5, args: commandLine.Split('|'))));
+
+    [Theory]
+    [InlineData(@"C:\Windows\System32\cmd.exe|/d|/s|/c|npm run dev", "cmd /c npm")]
+    [InlineData(@"C:\Windows\System32\cmd.exe|/K|C:\a\setup.cmd", "cmd /K setup.cmd")]
+    [InlineData(@"C:\Windows\System32\cmd.exe|/cdir", "cmd /c dir")]
+    [InlineData(@"C:\Windows\System32\cmd.exe|/c", "cmd")]
+    public void Cmd_is_named_by_its_command(string commandLine, string title) =>
+        Assert.Equal(title, ProcessNames.Title(Make.Info(5, args: commandLine.Split('|'))));
+
+    [Fact]
+    public void What_starts_all_of_Windows_is_told_also_when_its_command_is_withheld()
+    {
+        Assert.True(ProcessNames.StartsAllOfWindows(Make.Info(700, name: "services.exe")));
+        Assert.True(ProcessNames.StartsAllOfWindows(Make.Info(4, name: "System")));
+        Assert.False(ProcessNames.StartsAllOfWindows(Make.Info(700, name: "services")));
+    }
 
     [Fact]
     public void Pid_1_and_a_rewritten_sshd_without_program_are_launchers()

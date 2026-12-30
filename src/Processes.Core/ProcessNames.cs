@@ -6,7 +6,7 @@ namespace Processes.Core;
 public static class ProcessNames
 {
     private static readonly FrozenSet<string> Shells =
-        FrozenSet.Create(StringComparer.OrdinalIgnoreCase, "sh", "bash", "dash", "zsh", "ksh", "fish", "ash", "pwsh", "powershell");
+        FrozenSet.Create(StringComparer.OrdinalIgnoreCase, "sh", "bash", "dash", "zsh", "ksh", "fish", "ash", "pwsh", "powershell", "cmd");
 
     private static readonly FrozenSet<string> Hosts =
         FrozenSet.Create(StringComparer.OrdinalIgnoreCase, "node", "bun", "deno", "python", "ruby", "perl", "php", "dotnet", "java");
@@ -14,7 +14,12 @@ public static class ProcessNames
     private static readonly FrozenSet<string> Launchers = FrozenSet.Create(StringComparer.OrdinalIgnoreCase,
         "systemd", "init", "podman-init", "docker-init", "tini", "dumb-init", "catatonit", "conmon", "sshd", "login", "su", "sudo", "doas",
         "runuser", "cron", "crond", "tmux", "zellij", "screen", "dbus-daemon", "gnome-shell", "plasmashell", "gnome-session-binary",
-        "kitty", "konsole", "alacritty", "foot", "wezterm-gui", "xterm", "gnome-terminal-server", "ptyxis", "xdg-desktop-portal");
+        "kitty", "konsole", "alacritty", "foot", "wezterm-gui", "xterm", "gnome-terminal-server", "ptyxis", "xdg-desktop-portal",
+        "WindowsTerminal", "wt", "OpenConsole", "conhost");
+
+    // What Windows starts its services and the programs of the user with.
+    private static readonly FrozenSet<string> WindowsStarters = FrozenSet.Create(StringComparer.OrdinalIgnoreCase,
+        "explorer", "services", "svchost", "wininit", "winlogon", "userinit", "sihost", "smss", "taskhostw", "System");
 
     // Without -File and -f: what follows them is the script.
     private static readonly string[] PowerShellValueOptions =
@@ -73,10 +78,20 @@ public static class ProcessNames
         return OneLine(Shells.Contains(host) ? title : WithService(title, info, program));
     }
 
+    /// <summary>
+    /// A process of Windows that starts the programs of the user or the services. What it started has nothing else to do with it.
+    /// </summary>
+    public static bool StartsAllOfWindows(ProcessInfo info)
+    {
+        // The name is all there is when the rest is withheld, as for services.exe. System has no file.
+        bool windows = IsWindows(info) || info.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
+        return (windows || info.Key is { System: "", Pid: 4 }) && WindowsStarters.Contains(ProgramName(info, windows));
+    }
+
     /// <summary>A process that starts other programs without being an app itself.</summary>
     internal static bool IsLauncher(ProcessInfo info)
     {
-        if (info.Key.Pid == 1)
+        if (info.Key.Pid == 1 || StartsAllOfWindows(info))
             return true;
 
         bool windows = IsWindows(info);
@@ -175,6 +190,9 @@ public static class ProcessNames
     // What a host or a shell runs, as the text that follows its name in the title.
     private static (Kind Kind, string? Text) Run(string host, IReadOnlyList<string> arguments, bool windows)
     {
+        if (Is(host, "cmd"))
+            return CmdCommand(arguments, windows);
+
         bool shell = Shells.Contains(host);
         bool powerShell = host.Equals("pwsh", StringComparison.OrdinalIgnoreCase) || host.Equals("powershell", StringComparison.OrdinalIgnoreCase);
         string[] valued = ValueOptions.GetValueOrDefault(host, []);
@@ -236,6 +254,22 @@ public static class ProcessNames
                 return (Kind.Script, argument[(argument.LastIndexOf('.') + 1)..]);
 
             return (Kind.Script, ScriptName(argument, windows));
+        }
+
+        return (Kind.Nothing, null);
+    }
+
+    // cmd /d /s /c "npm run dev", also as /cnpm. With /k it stays open afterwards, but the command is what it was started for.
+    private static (Kind Kind, string? Text) CmdCommand(IReadOnlyList<string> arguments, bool windows)
+    {
+        for (int i = 1; i < arguments.Count && arguments[i].StartsWith('/'); i++)
+        {
+            if (arguments[i].Length < 2 || char.ToLowerInvariant(arguments[i][1]) is not ('c' or 'k'))
+                continue;
+
+            string text = (arguments[i][2..] + " " + string.Join(' ', arguments.Skip(i + 1))).Trim().TrimStart('"');
+            string first = text.Split([' ', '\t', '"'], 2)[0];
+            return first.Length == 0 ? (Kind.Nothing, null) : (Kind.Code, arguments[i][..2] + " " + FileName(first, windows));
         }
 
         return (Kind.Nothing, null);

@@ -49,13 +49,12 @@ internal sealed class ProcessesSession : ToolSession
         _list.RefreshRequested += () => Read(everything: true);
         _list.DetailsRequested += ShowDetails;
         _list.FolderRequested += host.ShowFolder;
-        // Sudo is of Linux.
-        if (!host.ProcessesOnWindows) _list.HostCommands = SudoCommands;
+        _list.HostCommands = host.ProcessesOnWindows ? AdministratorCommands : SudoCommands;
     }
 
     public override View View => _list;
     public override string Path => _sudo ? "Processes [sudo]" : "Processes";
-    protected override bool ElevatesByUac => false;
+    protected override bool ElevatesByUac => Host.ProcessesOnWindows;
 
     public override void Activate()
     {
@@ -90,6 +89,46 @@ internal sealed class ProcessesSession : ToolSession
             if (mode == SudoMode.Off && _sudo) StopSudo("Sudo is off.");
         })),
     ];
+
+    private IEnumerable<PaletteCommand> AdministratorCommands()
+    {
+        if (_list.Rows.Any(row => !row.Ended && Withheld(row.Info))) yield return new("Fill in withheld details", FillIn);
+        yield return new("UAC mode", () => ChooseSudoMode(_ => { }));
+    }
+
+    private static bool Withheld(ProcessInfo info) => info.CommandLine == null || info.User == null || info.Program == null;
+
+    // Windows asks the user, so no question comes first.
+    private void FillIn()
+    {
+        if (Disposed || Host.Active != this) return;
+        if (Host.Sudo == SudoMode.Off) { _list.Status("UAC is off. Change the UAC setting first.", true); return; }
+        if (_pending) { _list.Status("Wait for the current process request to finish."); return; }
+        var live = _list.Rows.Where(row => !row.Ended).ToList();
+        var withheld = live.Where(row => Withheld(row.Info)).Select(row => row.Info).ToList();
+        if (withheld.Count == 0) return;
+        var asked = live.Select(row => row.Key).ToList();
+        var run = Host.ProcessAdministrator;
+        var source = Host.ProcessSource;
+        var ct = _life.Token;
+        _pending = true;
+        Background(async () => ElevatedFormat.ReadProcesses(await run("read-all", asked, ct), asked), learned =>
+        {
+            _pending = false;
+            (source as ILearningSource)?.Learn(learned);
+            var byKey = learned.ToDictionary(process => process.Key);
+            int filled = withheld.Count(info => byKey.TryGetValue(info.Key, out var got)
+                && (info.CommandLine == null && got.CommandLine != null || info.User == null && got.User != null
+                    || info.Program == null && got.Program != null));
+            _list.Status($"Filled in {filled} of {Count(withheld.Count)}.");
+            Read(everything: false);
+        }, message =>
+        {
+            _pending = false;
+            _list.Status(TextWidth.Clean(message == ElevationCancelledException.Text
+                ? message : $"Cannot fill in the details · {message}"), true);
+        });
+    }
 
     // The user asked for it, so no question comes first.
     private void ShowAll()
@@ -246,19 +285,38 @@ internal sealed class ProcessesSession : ToolSession
     private void RequestEnd(IReadOnlyList<ProcessRow> chosen, bool force)
     {
         if (Disposed || Host.Active != this) return;
-        if (Host.ProcessesOnWindows) { _list.Status("Ending processes on Windows is not there yet.", true); return; }
         if (_pending) { _list.Status("Wait for the current process request to finish."); return; }
-        var keys = chosen.Select(row => row.Key).Where(key => key.Pid != 1).ToHashSet();
-        if (keys.Count == 0) { _list.Status("The first process of the system cannot be ended here.", true); return; }
+        bool windows = Host.ProcessesOnWindows;
+        // The process the system cannot do without has a number of its own in each.
+        int spared = windows ? 4 : 1;
+        var keys = chosen.Select(row => row.Key).Where(key => key.Pid != spared).ToHashSet();
+        if (keys.Count == 0)
+        {
+            _list.Status(windows ? "Windows itself cannot be ended." : "The first process of the system cannot be ended here.", true);
+            return;
+        }
+
         var rows = _list.Rows;
-        var targets = ProcessList.Descendants(rows, keys);
+        var targets = ProcessList.Descendants(rows, keys, windows);
         var picked = targets.Where(row => keys.Contains(row.Key)).ToList();
         if (picked.Count == 0) return;
         // The user does something else about them, so there is nothing to remind of.
         if (_reminder is { } reminder && targets.Any(row => reminder.Keys.Contains(row.Key))) DropReminder();
 
+        // A program of Windows without a window cannot be asked to end.
+        int unasked = 0;
+        if (windows && !force && Host.ProcessEnder is IWindowProcessEnder asker)
+        {
+            var windowed = asker.WithWindow([.. picked.Select(row => row.Key)]);
+            unasked = picked.Count(row => !windowed.Contains(row.Key));
+        }
+
+        bool onlyForced = unasked == picked.Count;
+        string verb = force ? "Force to end" : "End";
+        force |= onlyForced;
+        string button = force ? "_Force" : "_End";
+
         int others = targets.Count - picked.Count;
-        string verb = force ? "Force to end" : "End", button = force ? "_Force" : "_End";
         var fields = new List<DialogField>();
         if (picked.Count == 1)
         {
@@ -283,15 +341,25 @@ internal sealed class ProcessesSession : ToolSession
             if (picked.Count > ShownNames) fields.Add(new("", $"and {picked.Count - ShownNames} more"));
         }
 
-        var owners = targets.Select(row => row.Info.User).OfType<string>().Where(user => user != Environment.UserName)
+        var owners = targets.Select(row => row.Info.User).OfType<string>().Where(user => !Own(user))
             .Distinct(StringComparer.Ordinal).Select(TextWidth.Clean).ToList();
         if (owners.Count > 0) fields.Add(new("", $"Owner: {string.Join(", ", owners)}"));
+        if (onlyForced)
+            fields.Add(new("", picked.Count == 1
+                ? "It has no window that could be asked to close, so it is forced to end."
+                : "They have no window that could be asked to close, so they are forced to end."));
         if (force) fields.Add(new("", $"{(targets.Count == 1 ? "It gets" : "They get")} no chance to save {(targets.Count == 1 ? "its" : "their")} work."));
+        else if (unasked > 0)
+            fields.Add(new("", unasked == 1
+                ? "1 of them has no window and is not asked. Shift+Del forces it to end."
+                : $"{unasked} of them have no window and are not asked. Shift+Del forces them to end."));
         if (TermexWarning(rows, targets) is { } warning) fields.Add(new("", warning, FieldKind.Warning));
 
-        string[] choices = others == 0
-            ? [button, "_Cancel"]
-            : [$"{button} all {targets.Count}", picked.Count == 1 ? "_Only this one" : $"_Only the {picked.Count} chosen", "_Cancel"];
+        string everything = $"{button} all {targets.Count}", chosenOnly = picked.Count == 1 ? "_Only this one" : $"_Only the {picked.Count} chosen";
+        // Explorer started most of what the user runs, so all of that is not the first choice.
+        bool chosenFirst = picked.Any(row => ProcessNames.StartsAllOfWindows(row.Info));
+        string[] choices = others == 0 ? [button, "_Cancel"]
+            : chosenFirst ? [chosenOnly, everything, "_Cancel"] : [everything, chosenOnly, "_Cancel"];
         // What termex runs in goes last, and termex after it, or it would not get to the others.
         var chain = TermexChain(rows);
         var all = targets.OrderBy(row => row.Key.Pid == Environment.ProcessId ? 2 : chain.Contains(row.Key) ? 1 : 0).Select(row => row.Key).ToList();
@@ -299,10 +367,15 @@ internal sealed class ProcessesSession : ToolSession
         var titles = targets.ToDictionary(row => row.Key, row => TextWidth.Clean(row.Title));
         Confirm.Choose(Host.App, View, verb, fields, choices, choice =>
         {
-            if (choice == 0) End(all, titles, force);
-            else if (choice == 1 && others > 0) End(only, titles, force);
+            if (choice is null || choice == choices.Length - 1) return;
+            End(others == 0 || choice == (chosenFirst ? 1 : 0) ? all : only, keys, titles, force);
         });
     }
+
+    // Windows compares names without case, and shows a user as domain and name where the domain is not this computer.
+    private bool Own(string user) => Host.ProcessesOnWindows
+        ? user.Equals(Host.ProcessUser, StringComparison.OrdinalIgnoreCase)
+        : user == Environment.UserName;
 
     private static string Named(ProcessRow row) => $"{TextWidth.Clean(row.Title)} (PID {row.Key.Pid})";
 
@@ -331,13 +404,17 @@ internal sealed class ProcessesSession : ToolSession
             : $"Termex runs inside {Named(hit)} and ends with it.";
     }
 
-    private void End(IReadOnlyList<ProcessKey> keys, IReadOnlyDictionary<ProcessKey, string> titles, bool force)
+    // What one request was for, which its outcome needs: the chosen among the processes, and how they are named.
+    private sealed record Ending(IReadOnlySet<ProcessKey> Chosen, IReadOnlyDictionary<ProcessKey, string> Titles, bool Force);
+
+    private void End(IReadOnlyList<ProcessKey> keys, IReadOnlySet<ProcessKey> chosen, IReadOnlyDictionary<ProcessKey, string> titles, bool force)
     {
         if (Disposed || _pending || Host.Active != this) return;
         _pending = true;
         var ender = Host.ProcessEnder;
         var ct = _life.Token;
-        Background(() => ender.EndAsync(keys, force, ct), results => Ended(results, titles, force), Failed);
+        var request = new Ending(chosen, titles, force);
+        Background(() => ender.EndAsync(keys, force, ct), results => Ended(results, request), Failed);
     }
 
     // Runs work off the UI thread and gives its outcome back on it.
@@ -367,22 +444,37 @@ internal sealed class ProcessesSession : ToolSession
     }
 
     // One question for all that were refused, then sudo without a password, and only then the terminal for one.
-    private void Ended(IReadOnlyList<EndResult> results, IReadOnlyDictionary<ProcessKey, string> titles, bool force)
+    private void Ended(IReadOnlyList<EndResult> results, Ending request)
     {
+        bool force = request.Force;
         var denied = results.Where(result => result.Outcome == EndOutcome.Denied).Select(result => result.Key).ToList();
         if (denied.Count == 0)
         {
-            Finish(results, titles, force);
+            Finish(results, request);
             return;
         }
 
-        OfferElevation($"End {Count(denied.Count)}", RunElevated);
+        OfferElevation($"End {Count(denied.Count)}", Host.ProcessesOnWindows ? RunAsAdministrator : RunElevated);
+
+        void RunAsAdministrator(bool yes)
+        {
+            if (!yes)
+            {
+                Finish(results, request);
+                return;
+            }
+
+            var run = Host.ProcessAdministrator;
+            var ct = _life.Token;
+            Background(async () => ElevatedFormat.ReadEnds(await run(force ? "force" : "end", denied, ct), denied),
+                answers => Finish(Merge(answers), request), message => Finish(results, request, message));
+        }
 
         void RunElevated(bool yes)
         {
             if (!yes)
             {
-                Finish(results, titles, force);
+                Finish(results, request);
                 return;
             }
 
@@ -390,7 +482,7 @@ internal sealed class ProcessesSession : ToolSession
             var ct = _life.Token;
             var command = LinuxProcessEnder.Elevated(denied, force, interactive: false);
             Background(() => run(command, ct), result => Elevated(result.Code, result.Output, result.Error), message =>
-                Finish(results, titles, force, message));
+                Finish(results, request, message));
         }
 
         void Elevated(int code, string output, string error)
@@ -400,17 +492,17 @@ internal sealed class ProcessesSession : ToolSession
             {
                 // Only the exit code comes back from the terminal. The list tells the rest.
                 int? exit = Prompt(LinuxProcessEnder.Elevated(denied, force, interactive: true));
-                if (exit == 0) Finish(Merge(denied.Select(key => new EndResult(key, EndOutcome.Signalled, ""))), titles, force);
-                else if (exit == null) Finish(results, titles, force, "Authentication unavailable. Retry in the Processes tab.");
-                else Finish([.. results.Where(result => !denied.Contains(result.Key))], titles, force,
+                if (exit == 0) Finish(Merge(denied.Select(key => new EndResult(key, EndOutcome.Signalled, ""))), request);
+                else if (exit == null) Finish(results, request, "Authentication unavailable. Retry in the Processes tab.");
+                else Finish([.. results.Where(result => !denied.Contains(result.Key))], request,
                     $"Sudo was cancelled, or not all were ended (exit {exit}).");
                 return;
             }
 
             var answers = LinuxProcessEnder.ParseElevated(output, denied);
             // Without any answer the script did not run, and sudo says why.
-            if (code != 0 && answers.All(answer => answer.Outcome == EndOutcome.Failed)) Finish(results, titles, force, failure.Message);
-            else Finish(Merge(answers), titles, force);
+            if (code != 0 && answers.All(answer => answer.Outcome == EndOutcome.Failed)) Finish(results, request, failure.Message);
+            else Finish(Merge(answers), request);
         }
 
         IReadOnlyList<EndResult> Merge(IEnumerable<EndResult> answers)
@@ -422,31 +514,32 @@ internal sealed class ProcessesSession : ToolSession
 
     private static string Count(int processes) => processes == 1 ? "1 process" : $"{processes} processes";
 
-    private void Finish(IReadOnlyList<EndResult> results, IReadOnlyDictionary<ProcessKey, string> titles, bool force, string? note = null)
+    private void Finish(IReadOnlyList<EndResult> results, Ending request, string? note = null)
     {
         _pending = false;
         int ended = results.Count(result => result.Outcome is EndOutcome.Signalled or EndOutcome.Gone);
-        int refused = results.Count(result => result.Outcome == EndOutcome.Denied);
-        int failed = results.Count(result => result.Outcome == EndOutcome.Failed);
         note ??= results.FirstOrDefault(result => result.Outcome == EndOutcome.Failed)?.Message;
-        var parts = new List<string>();
-        if (refused == 0 && failed == 0)
-        {
-            if (ended > 0) parts.Add($"Ended {Count(ended)}");
-        }
-        else
-        {
-            parts.Add($"{ended} ended");
-            if (refused > 0) parts.Add($"{refused} refused");
-            if (failed > 0) parts.Add($"{failed} failed");
-        }
-
-        string counts = string.Join(", ", parts);
-        _list.Status(string.Join(" · ", new[] { counts, note }.Where(part => !string.IsNullOrEmpty(part))),
-            refused > 0 || failed > 0 || note != null);
+        var rest = new (EndOutcome Outcome, string Words)[]
+            {
+                (EndOutcome.Denied, "refused"), (EndOutcome.Protected, "protected by Windows"),
+                (EndOutcome.NoWindow, "without a window"), (EndOutcome.Failed, "failed"),
+            }
+            .Select(kind => (Count: results.Count(result => result.Outcome == kind.Outcome), kind.Words))
+            .Where(kind => kind.Count > 0).Select(kind => $"{kind.Count} {kind.Words}").ToList();
+        string counts = rest.Count > 0 ? string.Join(", ", rest.Prepend($"{ended} ended"))
+            : ended > 0 ? $"Ended {Count(ended)}" : "";
+        _list.Status(TextWidth.Clean(string.Join(" · ", new[] { counts, note }.Where(part => !string.IsNullOrEmpty(part)))),
+            rest.Count > 0 || note != null);
 
         var signalled = results.Where(result => result.Outcome == EndOutcome.Signalled).Select(result => result.Key).ToHashSet();
-        if (!force && signalled.Count > 0) Await(signalled, titles);
+        if (!request.Force && signalled.Count > 0)
+        {
+            // What was started is not asked without a window, as a program usually ends its own. It is looked at again too.
+            signalled.UnionWith(results.Where(result => result.Outcome == EndOutcome.NoWindow && !request.Chosen.Contains(result.Key))
+                .Select(result => result.Key));
+            Await(signalled, request.Titles);
+        }
+
         Read(everything: true);
     }
 
@@ -522,14 +615,17 @@ internal sealed class ProcessesSession : ToolSession
         };
         // The row may be older than the details, such as just after sudo was turned on.
         var info = _list.Rows.FirstOrDefault(other => other.Key == row.Key)?.Info ?? row.Info;
-        bool withheld = !Host.ProcessesOnWindows && !info.Exited && (details.Folder == null
-            || details.Files == null && !details.FilesUnsupported || info.Program == null || info.Arguments == null);
+        bool windows = Host.ProcessesOnWindows;
+        bool withheld = !info.Exited && (windows
+            ? details.Folder == null || Withheld(info)
+            : details.Folder == null || details.Files == null && !details.FilesUnsupported || info.Program == null || info.Arguments == null);
+        string how = windows ? "as administrator" : "with sudo", offNote = windows ? "UAC is off" : "Sudo is off";
         CancellationTokenSource? full = null;
         if (withheld)
         {
             bool off = Host.Sudo == SudoMode.Off;
-            dialog.AddAction("Show all with sudo", !off, () => ReadFull(dialog, info, attempt: 1));
-            if (off) dialog.Note = "Sudo is off";
+            dialog.AddAction($"Show all {how}", !off, () => ReadFull(dialog, info, attempt: 1));
+            if (off) dialog.Note = offNote;
         }
 
         DialogScope.Show(Host.App, View, dialog, _ => Stop());
@@ -545,26 +641,23 @@ internal sealed class ProcessesSession : ToolSession
         {
             // One at a time, also over two dialogs.
             if (Disposed || full != null || _stopFull != null) return;
-            if (Host.Sudo == SudoMode.Off) { shown.Note = "Sudo is off"; return; }
+            if (Host.Sudo == SudoMode.Off) { shown.Note = offNote; return; }
             var read = full = new CancellationTokenSource();
             var ct = read.Token;
-            // While the whole list is read with sudo, its reader does it. Otherwise one reads this process and ends.
-            var own = _sudo ? null : new ScriptProcesses(Host.ProcessReaderCommand);
-            var reader = own ?? Reader();
+            var work = windows ? AsAdministrator(known, ct) : WithSudo(known, ct);
             _stopFull = () =>
             {
                 Stop();
                 shown.Note = "";
             };
             shown.Note = "Reading…";
-            _ = Task.Run(() =>
+            _ = Task.Run(async () =>
             {
                 (ProcessInfo Info, ProcessDetails Details)? result = null;
                 Exception? error = null;
-                try { result = reader.ReadFull(known, ct); }
+                try { result = await work(); }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
                 catch (Exception ex) { error = ex; }
-                finally { own?.Dispose(); }
                 if (ct.IsCancellationRequested) return;
                 Host.App.Invoke(() =>
                 {
@@ -593,7 +686,7 @@ internal sealed class ProcessesSession : ToolSession
 
                         message = $"The process {known.Key.Pid} has ended.";
                     }
-                    else message = $"Cannot show all with sudo · {message}";
+                    else message = error is ElevationCancelledException ? error.Message : $"Cannot show all {how} · {message}";
 
                     // The list's status line is behind the dialog, so the dialog says it too.
                     _list.Status(message, true);
@@ -601,6 +694,34 @@ internal sealed class ProcessesSession : ToolSession
                 });
             });
         }
+    }
+
+    // While the whole list is read with sudo, its reader does it. Otherwise one reads this process and ends.
+    private Func<Task<(ProcessInfo Info, ProcessDetails Details)?>> WithSudo(ProcessInfo known, CancellationToken ct)
+    {
+        var own = _sudo ? null : new ScriptProcesses(Host.ProcessReaderCommand);
+        var reader = own ?? Reader();
+        return () =>
+        {
+            try { return Task.FromResult(reader.ReadFull(known, ct)); }
+            finally { own?.Dispose(); }
+        };
+    }
+
+    // What the elevated copy reads is also kept for the row. No entry is a process that has ended.
+    private Func<Task<(ProcessInfo Info, ProcessDetails Details)?>> AsAdministrator(ProcessInfo known, CancellationToken ct)
+    {
+        var run = Host.ProcessAdministrator;
+        var source = Host.ProcessSource;
+        ProcessKey[] asked = [known.Key];
+        return async () =>
+        {
+            var learned = ElevatedFormat.ReadProcesses(await run("read", asked, ct), asked);
+            if (learned.Count == 0) return null;
+            ct.ThrowIfCancellationRequested();
+            (source as ILearningSource)?.Learn(learned);
+            return (learned[0].Fill(known), new ProcessDetails(learned[0].Folder, null) { FilesUnsupported = true });
+        };
     }
 
     // The values are those of the last read when it is opened.

@@ -13,6 +13,12 @@ public enum EndOutcome
     Denied,
 
     Failed,
+
+    /// <summary>The system depends on it, or could not say that it does not. Nothing was done.</summary>
+    Protected,
+
+    /// <summary>It was to be asked to end, and has no window that could be asked. Nothing was sent.</summary>
+    NoWindow,
 }
 
 public sealed record EndResult(ProcessKey Key, EndOutcome Outcome, string Message);

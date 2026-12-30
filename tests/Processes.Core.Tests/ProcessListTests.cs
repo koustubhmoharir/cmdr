@@ -372,6 +372,18 @@ public class ProcessListTests
         Assert.Equal("30", Below(1, 30));
     }
 
+    [Fact]
+    public void OnWindowsItIsPid4ThatIsNeverAmongTheDescendants()
+    {
+        ProcessRow[] rows = [Make.Row(4, parent: 0), Make.Row(100, parent: 4), Make.Row(1, parent: 0)];
+        string Below(params int[] pids) => string.Join(" ",
+            ProcessList.Descendants(rows, [.. pids.Select(pid => rows.Single(row => row.Key.Pid == pid).Key)], windows: true)
+                .Select(row => row.Key.Pid));
+
+        Assert.Equal("", Below(4));
+        Assert.Equal("100 1", Below(4, 100, 1));
+    }
+
     [Theory]
     [InlineData(ProcessSort.Resident)]
     [InlineData(ProcessSort.Commit)]

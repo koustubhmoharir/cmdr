@@ -67,7 +67,7 @@ internal interface IWindowsProcess : IDisposable
 /// Reads the processes of Windows, for 64-bit termex only. The idle process is left out. Command line, user and program are read
 /// once for each process, as they do not change, and a refusal is kept too until a read of everything.
 /// </summary>
-public sealed class WindowsProcesses : IProcessSource
+public sealed class WindowsProcesses : ILearningSource
 {
     private static readonly TimeSpan SlowInterval = TimeSpan.FromSeconds(10);
 
@@ -75,6 +75,9 @@ public sealed class WindowsProcesses : IProcessSource
 
     // What a SID is shown as: the name once it is known, else the SID.
     private readonly ConcurrentDictionary<string, string> _users = new();
+
+    // What another has read of processes. Added to by any thread, and dropped by Read when a process has ended.
+    private readonly ConcurrentDictionary<ProcessKey, LearnedProcess> _learned = new();
 
     // Used by Read only, which is called one at a time.
     private Dictionary<ProcessKey, Kept> _kept = [];
@@ -105,6 +108,23 @@ public sealed class WindowsProcesses : IProcessSource
         public string? Program;
 
         public Kept Copy() => (Kept)MemberwiseClone();
+    }
+
+    /// <summary>The name of a user as the list shows it.</summary>
+    public static string UserName(string computer, string domain, string name) =>
+        domain.Length == 0 || domain.Equals(computer, StringComparison.OrdinalIgnoreCase) ? name : $@"{domain}\{name}";
+
+    public void Learn(IReadOnlyList<LearnedProcess> learned)
+    {
+        foreach (var process in learned)
+        {
+            _learned.AddOrUpdate(process.Key, process, (_, known) => known with
+            {
+                CommandLine = known.CommandLine ?? process.CommandLine,
+                User = known.User ?? process.User,
+                Program = known.Program ?? process.Program,
+            });
+        }
     }
 
     public ProcessSnapshot Read(bool everything, CancellationToken ct)
@@ -149,7 +169,7 @@ public sealed class WindowsProcesses : IProcessSource
         {
             var key = new ProcessKey("", row.Pid, row.Created);
             var own = kept[key];
-            processes.Add(new ProcessInfo
+            var info = new ProcessInfo
             {
                 Key = key,
                 ParentPid = row.ParentPid,
@@ -180,7 +200,8 @@ public sealed class WindowsProcesses : IProcessSource
                 Threads = row.Threads,
                 Service = services.GetValueOrDefault(row.Pid),
                 Ports = ports.TryGetValue(row.Pid, out var listening) ? [.. listening] : [],
-            });
+            };
+            processes.Add(_learned.TryGetValue(key, out var learned) ? learned.Fill(info) : info);
         }
 
         processes.Sort(static (a, b) => a.Key.Pid.CompareTo(b.Key.Pid));
@@ -190,6 +211,12 @@ public sealed class WindowsProcesses : IProcessSource
         ct.ThrowIfCancellationRequested();
 
         _kept = kept;
+        foreach (var key in _learned.Keys)
+        {
+            if (!kept.ContainsKey(key))
+                _learned.TryRemove(key, out _);
+        }
+
         _drives = drives;
         _services = services;
         _ports = ports;
@@ -271,7 +298,7 @@ public sealed class WindowsProcesses : IProcessSource
         Background(() =>
         {
             if (_system.Account(bytes) is var (domain, name) && name.Length > 0)
-                _users[sid] = domain.Length == 0 || domain.Equals(computer, StringComparison.OrdinalIgnoreCase) ? name : $@"{domain}\{name}";
+                _users[sid] = UserName(computer, domain, name);
         });
     }
 

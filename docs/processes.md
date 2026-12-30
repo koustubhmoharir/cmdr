@@ -77,8 +77,18 @@ when sudo is off.
 
 ## Windows
 
-Ending processes is not there yet on Windows: Del, Shift+Del and **End…** only say so. There are no administrator rights to ask for
-either, so what Windows withholds stays `—`. Details does not list open files.
+Details does not list open files. What Windows withholds shows `—`, and can be read as administrator.
+
+Windows may ask through UAC for each such step. Termex starts a short-lived copy of itself for it, which does that one thing
+and exits. **UAC mode** in the Ctrl+P commands is the Ask, Auto and Off setting of [Services](services.md).
+
+- **Show all as administrator** in Details reads the command line, user, program and working folder of that one process. It is
+  there when one of them is withheld, and disabled when UAC is off. Nothing is asked for until you press it.
+- **Fill in withheld details** in the Ctrl+P commands reads the command line, user and program of every process that lacks them,
+  with one prompt. It is offered when something is withheld.
+
+What was read this way is kept for the list, Find and the name until the process ends. The working folder is shown in the dialog only.
+Some values are withheld from an administrator too.
 
 ## Show all with sudo
 
@@ -96,8 +106,6 @@ with sudo, and stops it at once. Showing all with sudo gives no right to end pro
 
 ## Ending processes
 
-On Linux only.
-
 **Del** ends a process and everything it started. **Shift+Del** forces them to end, so that they get no chance to save their work.
 **Space** marks a process and moves down. Del and Shift+Del then act on the marked processes, wherever the cursor is. An app line stands for
 its first process. **Esc** clears an open find first, and then the marks. In the field of Find, Space, Del and Shift+Del edit the text.
@@ -105,12 +113,21 @@ its first process. **Esc** clears an open find first, and then the marks. In the
 A question comes first. It names the process and says how many it started: **End all** ends them all, and **Only this one** leaves those
 it started. With several marked processes it lists up to eight of them. It also names an owner who is not you, and warns when termex runs
 inside one of the processes. Only the processes that there were when the question was asked are ended. The first process of the system
-cannot be ended here.
+on Linux, and Windows itself (PID 4) on Windows, cannot be ended here.
 
-**End** asks a process to stop (SIGTERM, or SIGHUP for a shell in a terminal, which ignores SIGTERM), and **Force to end** stops it (SIGKILL). When a process that was asked still runs after three
+On Linux, **End** asks a process to stop (SIGTERM, or SIGHUP for a shell in a terminal, which ignores SIGTERM), and **Force to end** stops it (SIGKILL). When a process that was asked still runs after three
 seconds, a message offers Shift+Del.
 
-When the system refuses, one question offers sudo for all the refused processes. It follows the Ask, Auto and Off setting of
+On Windows, **End** asks a program to close its windows, and **Force to end** terminates it. A program without a window cannot be
+asked. When none of the chosen processes has one, the question is the one of forcing and says so, and when some have none, it says
+how many are not asked. What a process started is not asked without a window either, as a program usually ends its own; when such a
+process still runs after three seconds, the message offers Shift+Del. A process that Windows marks as critical is never ended,
+since that would crash the machine. The message counts those, and those without a window.
+
+When Windows refuses, one question asks for an administrator for all the refused processes. It follows the Ask, Auto and Off
+setting of [Services](services.md).
+
+On Linux, when the system refuses, one question offers sudo for all the refused processes. It follows the Ask, Auto and Off setting of
 [Services](services.md). Sudo is first tried without a password. When it needs one, it gets the terminal, and termex never sees the password.
 
 ## Controls
