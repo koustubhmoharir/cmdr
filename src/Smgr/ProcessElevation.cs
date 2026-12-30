@@ -121,8 +121,9 @@ internal static class ProcessElevation
         time.CancelAfter(limit);
         try
         {
-            if (await Task.WhenAny(connected, exit) != connected && !connected.IsCompleted)
-                throw new IOException($"The administrator process ended with code {await exit} before it answered.");
+            // Code 0 is that of a copy that has answered, so its connection is only not noticed yet.
+            if (await Task.WhenAny(connected, exit) != connected && !connected.IsCompleted && await exit is not 0 and var code)
+                throw new IOException($"The administrator process ended with code {code} before it answered.");
             await connected;
             if (clientId(pipe.SafePipeHandle) != id)
                 throw new IOException("Another process answered in place of the administrator process.");
