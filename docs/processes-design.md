@@ -183,7 +183,7 @@ Each distro has [a process list of its own](https://wsl.dev/technical-documentat
   counted from the times of its own reads.
 - **A slow or failed distro** has the message on its own row and is tried again after 30 seconds, or on F5. The last processes are not kept, as they would look current.
 - **A distro may go to sleep.** An open reader can keep it awake, so it ends when the tab is hidden, and when nothing but the distro's own system
-  processes is left in it: WSL's `/init`, systemd and its programs, and the usual small services. The row then says *idle, not read*. WSL
+  processes is left in it: WSL's `/init`, systemd and its programs, the usual small services, and the unused login shell that WSL keeps open with systemd. The row then says *idle, not read*. WSL
   stops an idle distro within a minute, so one that still runs after 60 seconds is read again. F5 reads it at once.
 
 ### The rows
@@ -201,8 +201,8 @@ Each distro has [a process list of its own](https://wsl.dev/technical-documentat
 
 ### Ending
 
-- **Always as root and without a question about rights**, by the script that sudo gets on Linux, sent on the input of `/bin/sh -s` in the distro. The PIDs and start times are its
-  only arguments.
+- **Always as root and without a question about rights**, by the script that sudo gets on Linux, sent on the input of `/bin/sh -s` in the distro. The signal, the PIDs and the start times are
+  its only arguments.
 - **The question** names the distro and the owners there. A process of a distro is asked to end by a signal, so the rule about windows is for those of Windows only. Processes of
   Windows and of several distros can be ended together. PID 1 of a distro is never ended.
 - **Del on the WSL row, a distro or the cache row** changes nothing and points to the F10 menu, which has *Shut down fedora…* (`wsl --terminate`) and *Shut down WSL…*

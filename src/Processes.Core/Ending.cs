@@ -23,7 +23,7 @@ public enum EndOutcome
 
 public sealed record EndResult(ProcessKey Key, EndOutcome Outcome, string Message);
 
-/// <summary>Ends the processes of one system.</summary>
+/// <summary>Ends processes, those of one system unless it says otherwise.</summary>
 public interface IProcessEnder
 {
     /// <summary>Ends the processes in the given order, politely or by force. A failure does not stop the others.</summary>

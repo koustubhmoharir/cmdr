@@ -18,11 +18,11 @@ public sealed partial class LinuxProcessEnder(string root = "/proc") : IProcessE
     private const int PidfdSendSignal = 424, PidfdOpen = 434;
 
     /// <summary>
-    /// Run by /bin/sh under sudo. It is a constant: the signal and the processes, as PID:start, are its arguments only.
+    /// Run by /bin/sh under sudo, and in a WSL distro. It is a constant: the signal and the processes, as PID:start, are its arguments only.
     /// It reads the whole stat file, as the name can hold line breaks, spaces and parentheses, and takes the fields after
     /// the last ")". The start time is the 20th of those. With "quiet" first it prints nothing, for sudo that has the terminal.
     /// </summary>
-    private const string Script = """
+    internal const string Script = """
         if [ "$1" = quiet ]; then
             exec >/dev/null
             shift

@@ -129,6 +129,34 @@ public class ProcessTrackerTests
     }
 
     [Fact]
+    public void Shares_are_of_the_processors_that_the_caller_gives()
+    {
+        // A distro has 2 processors, and its shares are of the 8 of the machine.
+        _tracker.Update(Make.Snapshot(0, Make.Info(1, system: "fedora")), processors: 8);
+
+        var rows = _tracker.Update(Make.Snapshot(1, Make.Info(1, cpu: 2, system: "fedora"), Make.Info(2, cpu: 1, system: "fedora")), processors: 8);
+
+        Assert.Equal([25, 12.5], rows.Select(r => r.CpuShare));
+        Assert.Equal(37.5, _tracker.CpuShare);
+    }
+
+    [Fact]
+    public void The_same_read_given_again_changes_nothing()
+    {
+        var key = Make.Info(1).Key;
+        _tracker.Update(Make.Snapshot(0, Make.Info(1, disk: 0)));
+        var snapshot = Make.Snapshot(2, Make.Info(1, cpu: 1, disk: 100));
+        var rows = _tracker.Update(snapshot);
+
+        var again = _tracker.Update(snapshot);
+
+        Assert.Same(rows, again);
+        Assert.Equal((25d, 50d), (again[0].CpuShare, again[0].DiskRate!.Value));
+        Assert.Equal((25d, 50d), (_tracker.CpuShare!.Value, _tracker.DiskRate!.Value));
+        Assert.Equal(2, _tracker.History(key).Count);
+    }
+
+    [Fact]
     public void Reading_and_writing_have_rates_of_their_own()
     {
         ProcessInfo Of(long? read, long? written) => Make.Info(1) with { Read = read, Written = written };

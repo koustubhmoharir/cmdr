@@ -54,7 +54,7 @@ public sealed class ScriptProcessesTests(ITestOutputHelper output) : IDisposable
     {
         string path = Path.Combine(_folder, $"stand-in-{Guid.NewGuid():N}.sh");
         File.WriteAllText(path, "while IFS= read -r line; do [ \"$line\" = exit ] && break; done\nread -r brace\n"
-            + (greet ? "echo 'cmdr-processes hz 100 page 4096'\n" : "") + body + "\n");
+            + (greet ? "echo 'cmdr-processes hz 100 page 4096 shell 0'\n" : "") + body + "\n");
         return () => Command("/bin/sh", path);
     }
 

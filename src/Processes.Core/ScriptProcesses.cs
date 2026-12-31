@@ -15,13 +15,17 @@ public sealed class ProcessReaderException(string message, int? exitCode, string
 }
 
 /// <summary>
-/// Reads the processes of a Linux system through a shell that runs elsewhere, such as under sudo. One /bin/sh gets a constant
-/// script on its input and then requests, one at a time. It answers with the text of the files of /proc, which is parsed here as
+/// Reads the processes of a Linux system through a shell that runs elsewhere, such as under sudo or in a WSL distro. One
+/// /bin/sh gets a constant script on its input and then requests, one at a time. It answers with the text of the files of /proc, which is parsed here as
 /// <see cref="LinuxProcesses"/> parses it. A reader that failed or whose read was cancelled is ended, and the next call starts
 /// another. The reader ends when its input closes.
 /// </summary>
 /// <param name="command">How the reader is started, with its input, output and errors redirected.</param>
-public sealed class ScriptProcesses(Func<ProcessStartInfo> command) : IProcessSource, IDisposable
+/// <param name="system">
+/// The <see cref="ProcessKey.System"/> of the keys: empty for this system under other rights, else the name of a WSL distro. For
+/// a distro the names of users are those of its /etc/passwd, and the reader's own processes are not listed.
+/// </param>
+public sealed class ScriptProcesses(Func<ProcessStartInfo> command, string system = "") : IProcessSource, IDisposable
 {
     private const int MaxError = 4096;
 
@@ -91,7 +95,7 @@ public sealed class ScriptProcesses(Func<ProcessStartInfo> command) : IProcessSo
           for p in $pids; do set -- "$@" "$p/$name"; done
           "$@"
         }
-        printf 'cmdr-processes hz %s page %s\n' "$(getconf CLK_TCK 2>/dev/null)" "$(getconf PAGESIZE 2>/dev/null)"
+        printf 'cmdr-processes hz %s page %s shell %s\n' "$(getconf CLK_TCK 2>/dev/null)" "$(getconf PAGESIZE 2>/dev/null)" "$$"
         while read -r what token pids; do
           case $pids in
             all) ;;
@@ -113,6 +117,8 @@ public sealed class ScriptProcesses(Func<ProcessStartInfo> command) : IProcessSo
             net)
               of net/tcp grep -Hs $a ''
               of net/tcp6 grep -Hs $a '' ;;
+            users)
+              grep -Hs $a '' /etc/passwd ;;
             details)
               grep -Hs $a '' "$pids/stat"
               links "$pids/cwd"
@@ -132,6 +138,10 @@ public sealed class ScriptProcesses(Func<ProcessStartInfo> command) : IProcessSo
 
     private readonly ProcessReading _reading = new();
 
+    // The users of a distro, by uid. Used by one request at a time, as the reader is.
+    private Dictionary<uint, string> _passwd = [];
+    private bool _passwdAsked;
+
     // One request at a time goes to the one reader.
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Lock _state = new();
@@ -143,6 +153,9 @@ public sealed class ScriptProcesses(Func<ProcessStartInfo> command) : IProcessSo
 
     /// <summary>How long an answer may take.</summary>
     internal TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>How long the first line of a new reader may take, or null for <see cref="Timeout"/>.</summary>
+    internal TimeSpan? GreetingTimeout { get; init; }
 
     /// <summary>The most bytes of one answer.</summary>
     internal int Limit { get; init; } = 64 * 1024 * 1024;
@@ -172,15 +185,23 @@ public sealed class ScriptProcesses(Func<ProcessStartInfo> command) : IProcessSo
 
         var (boot, processors) = ProcFile.ParseSystemStat(fast.SystemStat);
         var (used, total) = ProcessReading.Memory(fast.Meminfo);
-        var system = ProcessReading.Figures(fast.Meminfo, fast.Pressure, fast.Vmstat) with
+        var figures = ProcessReading.Figures(fast.Meminfo, fast.Pressure, fast.Vmstat) with
         {
             CommitEnforced = ProcFile.ParseCommitEnforced(fast.Overcommit),
         };
 
-        var listed = new List<(ProcessKey Key, ProcFile.Stat Stat, ProcessReading.Measured Measured, ProcessReading.Slow? Kept)>();
+        var stats = new List<(int Pid, ProcFile.Stat Stat, Files Files)>();
         foreach (var (pid, files) in fast.Processes.OrderBy(entry => entry.Key))
         {
-            if (files.Stat is null || ProcFile.ParseStat(files.Stat) is not { } stat)
+            if (files.Stat is { } text && ProcFile.ParseStat(text) is { } parsed)
+                stats.Add((pid, parsed, files));
+        }
+
+        var own = system.Length > 0 ? Below(reader.ShellPid, stats) : [];
+        var listed = new List<(ProcessKey Key, ProcFile.Stat Stat, ProcessReading.Measured Measured, ProcessReading.Slow? Kept)>();
+        foreach (var (pid, stat, files) in stats)
+        {
+            if (own.Contains(pid))
                 continue;
             pass.CountThreads(stat);
 
@@ -188,13 +209,18 @@ public sealed class ScriptProcesses(Func<ProcessStartInfo> command) : IProcessSo
             if (files.Statm is null || (stat.Flags & ProcessReading.KernelThread) != 0)
                 continue;
 
-            var key = new ProcessKey("", pid, stat.StartTicks);
+            var key = new ProcessKey(system, pid, stat.StartTicks);
             var measured = ProcessReading.Measured.Of(files.Statm, reader.PageSize, files.Io is { } io ? ProcFile.ParseIo(io) : null);
             listed.Add((key, stat, measured, pass.Kept(key, stat.Name)));
         }
 
         var needed = listed.Where(process => process.Kept is null).Select(process => process.Key.Pid).ToList();
         var slow = needed.Count == 0 ? null : reader.Ask(pass.All ? "slow all" : $"slow {Pids(needed)}", ct);
+
+        if (pass.All)
+            _passwdAsked = false;
+        if (slow is not null)
+            ReadUsers(reader, needed.Select(pid => slow.Processes.GetValueOrDefault(pid)), ct);
 
         var namespaces = new Dictionary<string, List<int>>(StringComparer.Ordinal);
         foreach (var (key, stat, measured, kept) in listed)
@@ -234,7 +260,7 @@ public sealed class ScriptProcesses(Func<ProcessStartInfo> command) : IProcessSo
             }
         }
 
-        return pass.Finish(listening, processors, used, total, system);
+        return pass.Finish(listening, processors, used, total, figures);
     }, ct);
 
     public ProcessDetails? ReadDetails(ProcessKey key, CancellationToken ct)
@@ -263,6 +289,7 @@ public sealed class ScriptProcesses(Func<ProcessStartInfo> command) : IProcessSo
             if (!slow.Processes.TryGetValue(key.Pid, out var files) || files.Status is null)
                 return null;
 
+            ReadUsers(reader, [files], ct);
             var read = SlowOf(known.Name, files);
             return (known with
             {
@@ -276,7 +303,40 @@ public sealed class ScriptProcesses(Func<ProcessStartInfo> command) : IProcessSo
         }, ct);
     }
 
-    private static bool Valid(ProcessKey key) => key.System.Length == 0 && key.Pid > 0;
+    private bool Valid(ProcessKey key) => key.System == system && key.Pid > 0;
+
+    // A process and all that it started.
+    private static HashSet<int> Below(int top, List<(int Pid, ProcFile.Stat Stat, Files Files)> stats)
+    {
+        var children = stats.ToLookup(process => process.Stat.ParentPid, process => process.Pid);
+        var below = new HashSet<int>();
+        var next = new Stack<int>([top]);
+        while (next.TryPop(out int pid))
+        {
+            if (pid > 0 && below.Add(pid))
+            {
+                foreach (int child in children[pid])
+                    next.Push(child);
+            }
+        }
+
+        return below;
+    }
+
+    // The names of a distro's users are asked for when one is missing.
+    private void ReadUsers(Connection reader, IEnumerable<Files?> processes, CancellationToken ct)
+    {
+        if (system.Length == 0 || _passwdAsked
+            || !processes.Any(files => files?.Status is { } status && ProcFile.ParseUid(status) is { } uid && !_passwd.ContainsKey(uid)))
+            return;
+
+        _passwd = ProcFile.ParsePasswd(reader.Ask("users", ct).Passwd);
+        _passwdAsked = true;
+    }
+
+    private string UserName(uint uid) =>
+        system.Length == 0 ? _reading.UserName(uid)
+        : _passwd.TryGetValue(uid, out string? name) ? name : uid.ToString(CultureInfo.InvariantCulture);
 
     private static string Pids(IEnumerable<int> pids) => string.Join(' ', pids.Select(pid => pid.ToString(CultureInfo.InvariantCulture)));
 
@@ -303,7 +363,7 @@ public sealed class ScriptProcesses(Func<ProcessStartInfo> command) : IProcessSo
         {
             (slow.Swap, slow.PeakResident) = ProcFile.ParseStatusMemory(status);
             if (ProcFile.ParseUid(status) is { } uid)
-                slow.User = _reading.UserName(uid);
+                slow.User = UserName(uid);
         }
         if (files.Cgroup is { } cgroup)
             slow.Service = ProcFile.ParseService(cgroup);
@@ -421,7 +481,7 @@ public sealed class ScriptProcesses(Func<ProcessStartInfo> command) : IProcessSo
 
     private sealed class Answer
     {
-        public byte[]? SystemStat, Meminfo, Pressure, Vmstat, Overcommit;
+        public byte[]? SystemStat, Meminfo, Pressure, Vmstat, Overcommit, Passwd;
         public readonly Dictionary<int, Files> Processes = [];
 
         /// <summary>Takes the lines of an answer apart, or returns false when a line has no name that is expected.</summary>
@@ -491,6 +551,12 @@ public sealed class ScriptProcesses(Func<ProcessStartInfo> command) : IProcessSo
                 return true;
             }
 
+            if (name == "/etc/passwd")
+            {
+                Passwd = content;
+                return true;
+            }
+
             bool again = name.StartsWith("./", StringComparison.Ordinal);
             if (again)
                 name = name[2..];
@@ -553,6 +619,8 @@ public sealed class ScriptProcesses(Func<ProcessStartInfo> command) : IProcessSo
 
         public long PageSize { get; private set; }
 
+        public int ShellPid { get; private set; }
+
         public Connection(Process process, ScriptProcesses owner)
         {
             _process = process;
@@ -579,10 +647,13 @@ public sealed class ScriptProcesses(Func<ProcessStartInfo> command) : IProcessSo
         public void Greet(CancellationToken ct)
         {
             var script = Encoding.UTF8.GetBytes(Script.Replace("\r\n", "\n"));
-            string hello = Encoding.ASCII.GetString(Exchange(script, static answer => answer.IndexOf((byte)'\n') >= 0, ct));
+            string hello = Encoding.ASCII.GetString(Exchange(script, static answer => answer.IndexOf((byte)'\n') >= 0,
+                _owner.GreetingTimeout ?? _owner.Timeout, ct));
             var parts = hello.TrimEnd('\n').Split(' ');
-            if (parts is not ["cmdr-processes", "hz", var ticks, "page", var page] || hello.IndexOf('\n') != hello.Length - 1)
+            if (parts is not ["cmdr-processes", "hz", var ticks, "page", var page, "shell", var shell] || hello.IndexOf('\n') != hello.Length - 1
+                || !int.TryParse(shell, NumberStyles.None, CultureInfo.InvariantCulture, out int pid))
                 throw Fail("The reader started with something unexpected.");
+            ShellPid = pid;
 
             // Without getconf these are taken from the system smgr runs on.
             TicksPerSecond = long.TryParse(ticks, NumberStyles.None, CultureInfo.InvariantCulture, out long hz) && hz > 0
@@ -598,7 +669,7 @@ public sealed class ScriptProcesses(Func<ProcessStartInfo> command) : IProcessSo
             string line = space < 0 ? $"{request} {token}\n" : $"{request[..space]} {token}{request[space..]}\n";
             byte[] end = Encoding.ASCII.GetBytes($"={token}\n");
             byte[] bytes = Exchange(Encoding.ASCII.GetBytes(line),
-                answer => answer.EndsWith(end) && (answer.Length == end.Length || answer[^(end.Length + 1)] == '\n'), ct);
+                answer => answer.EndsWith(end) && (answer.Length == end.Length || answer[^(end.Length + 1)] == '\n'), _owner.Timeout, ct);
 
             var parsed = new Answer();
             return parsed.Parse(bytes.AsSpan(0, bytes.Length - end.Length)) ? parsed : throw Fail("The answer of the reader is not understood.");
@@ -607,10 +678,10 @@ public sealed class ScriptProcesses(Func<ProcessStartInfo> command) : IProcessSo
         private delegate bool Complete(ReadOnlySpan<byte> answer);
 
         // Sends and reads until the answer is complete, all within the time limit.
-        private byte[] Exchange(byte[] send, Complete complete, CancellationToken ct)
+        private byte[] Exchange(byte[] send, Complete complete, TimeSpan timeout, CancellationToken ct)
         {
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            limit.CancelAfter(_owner.Timeout);
+            limit.CancelAfter(timeout);
             try
             {
                 var input = _process.StandardInput.BaseStream;
@@ -638,7 +709,7 @@ public sealed class ScriptProcesses(Func<ProcessStartInfo> command) : IProcessSo
             catch (OperationCanceledException)
             {
                 ct.ThrowIfCancellationRequested();
-                throw Fail($"The reader did not answer within {_owner.Timeout.TotalSeconds:0.#} seconds.");
+                throw Fail($"The reader did not answer within {timeout.TotalSeconds:0.#} seconds.");
             }
             catch (Exception ex) when (ex is IOException and not ProcessReaderException or ObjectDisposedException or InvalidOperationException)
             {

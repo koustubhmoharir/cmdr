@@ -137,6 +137,30 @@ internal static class ProcFile
         return TryNumber(NextToken(ref line), out long uid) && uid is >= 0 and <= uint.MaxValue ? (uint)uid : null;
     }
 
+    /// <summary>The names of the users of /etc/passwd by uid. The first of a uid counts, as for the system.</summary>
+    internal static Dictionary<uint, string> ParsePasswd(ReadOnlySpan<byte> text)
+    {
+        var users = new Dictionary<uint, string>();
+        while (!text.IsEmpty)
+        {
+            // name:password:uid:...
+            var line = NextLine(ref text);
+            int name = line.IndexOf((byte)':');
+            if (name <= 0 || line[0] is (byte)'#' or (byte)'+' or (byte)'-')
+                continue;
+            var rest = line[(name + 1)..];
+            int password = rest.IndexOf((byte)':');
+            if (password < 0)
+                continue;
+            rest = rest[(password + 1)..];
+            int end = rest.IndexOf((byte)':');
+            if (end > 0 && TryNumber(rest[..end], out long uid) && uid is >= 0 and <= uint.MaxValue)
+                users.TryAdd((uint)uid, Encoding.UTF8.GetString(line[..name]));
+        }
+
+        return users;
+    }
+
     /// <summary>
     /// Whether the process ignores the first signal and not the second, from the "SigIgn:" mask of /proc/PID/status.
     /// </summary>

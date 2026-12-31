@@ -13,6 +13,8 @@ public sealed class ProcessTracker
     private Dictionary<string, long> _latestStart = [];
     private TimeSpan? _at;
     private int _reads;
+    private ProcessSnapshot? _last;
+    private IReadOnlyList<ProcessRow> _rows = [];
 
     private sealed class Entry
     {
@@ -34,11 +36,20 @@ public sealed class ProcessTracker
     public IReadOnlyList<(double Cpu, long Memory)> History(ProcessKey key) =>
         _entries.TryGetValue(key, out var entry) ? [.. entry.History] : [];
 
-    /// <summary>The rows of a new read, followed by those of the processes that ended in the last 5 seconds.</summary>
-    public IReadOnlyList<ProcessRow> Update(ProcessSnapshot snapshot)
+    /// <summary>
+    /// The rows of a new read, followed by those of the processes that ended in the last 5 seconds. The read that was given last,
+    /// given again, is no new one and has the same rows, as when a slower system has not been read since.
+    /// </summary>
+    /// <param name="processors">
+    /// The processors the CPU shares are of, or null for those of the read: a WSL distro's shares are of the machine's.
+    /// </param>
+    public IReadOnlyList<ProcessRow> Update(ProcessSnapshot snapshot, int? processors = null)
     {
+        if (ReferenceEquals(snapshot, _last))
+            return _rows;
+
         double elapsed = _at is { } last ? (snapshot.At - last).TotalSeconds : 0;
-        double capacity = elapsed * Math.Max(1, snapshot.Processors);
+        double capacity = elapsed * Math.Max(1, processors ?? snapshot.Processors);
         var entries = new Dictionary<ProcessKey, Entry>(snapshot.Processes.Count);
         var latest = new Dictionary<string, long>();
         var rows = new List<ProcessRow>(snapshot.Processes.Count);
@@ -132,6 +143,8 @@ public sealed class ProcessTracker
         _reads = Math.Min(2, _reads + 1);
         CpuShare = _reads < 2 ? null : Math.Min(100, cpuSum);
         DiskRate = _reads < 2 ? null : diskSum;
+        _last = snapshot;
+        _rows = rows;
         return rows;
     }
 
