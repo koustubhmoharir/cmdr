@@ -27,8 +27,10 @@ public sealed partial class ProcessesView
         if (Filtered)
         {
             var live = _lines.Where(line => !line.Process.Ended).ToList();
-            counts = $"{live.Count} {(live.Count == 1 ? "match" : "matches")} · {ProcessFormat.Percent(live.Sum(line => line.CpuShare))}%"
-                + $" · {ProcessFormat.Size(live.Sum(line => line.Memory))}";
+            // The figures of the virtual machine hold those of the processes of the distros.
+            var summed = live.Exists(line => line.Kind == LineKind.Wsl) ? live.Where(line => line.Process.Key.System.Length == 0).ToList() : live;
+            counts = $"{live.Count} {(live.Count == 1 ? "match" : "matches")} · {ProcessFormat.Percent(summed.Sum(line => line.CpuShare))}%"
+                + $" · {ProcessFormat.Size(summed.Sum(line => line.Memory))}";
         }
 
         _message.SetStatus(_marked.Count == 0 ? counts : $"{_marked.Count} marked · {counts}");
@@ -168,6 +170,11 @@ public sealed partial class ProcessesView
             bool marked = _marked.Contains(row.Key);
             if (marked) Draw(1, y + FirstRow, "*", style);
 
+            // A distro that is not read has no figures, and a line that is no process has no PID and no command.
+            bool unread = line.Distro is { State: not WslState.Current };
+            bool noProcess = line.Kind is LineKind.Distro or LineKind.Cache;
+            bool uncounted = unread || line.Kind == LineKind.Cache;
+
             (string, Color) Size(long? bytes) => (ProcessFormat.Column(bytes), bytes is > 0 and { } size ? SizeColors.Of(size) : style.Foreground);
 
             foreach (var column in columns)
@@ -180,6 +187,9 @@ public sealed partial class ProcessesView
 
                 var (value, color) = column.Id switch
                 {
+                    ProcessSort.Cpu or ProcessSort.Memory when unread => ("—", style.Foreground),
+                    ProcessSort.CpuTime or ProcessSort.Threads when uncounted => ("—", style.Foreground),
+                    ProcessSort.Pid or ProcessSort.Command when noProcess => ("", style.Foreground),
                     ProcessSort.Cpu => (ProcessFormat.Percent(line.CpuShare),
                         line.CpuShare >= 95.0 / processors ? Warning(bg) : style.Foreground),
                     ProcessSort.Memory => Size(line.Memory),
@@ -220,11 +230,21 @@ public sealed partial class ProcessesView
             bool tree = _view != ProcessView.Flat && !Filtered;
             string mark = line.Expanded switch { true => "▾ ", false => "▸ ", _ => tree ? "  " : "" };
             string prefix = new string(' ', 2 * line.Depth) + mark;
-            string count = line.IsApp || line.Expanded == false ? $" ({line.Children + 1})" : "";
+            string count = line.Kind switch
+            {
+                LineKind.Process => line.IsApp || line.Expanded == false ? $" ({line.Children + 1})" : "",
+                LineKind.Wsl => line.Expanded == false && line.Children > 0 ? $" ({line.Children + 1})" : "",
+                _ => line.Expanded == false ? $" ({line.Children})" : "",
+            };
             string ports = Ports(line.Ports);
-            // The title gives way, so that the count and the ports stay in sight.
-            int room = Math.Max(1, column.Width - TextWidth.Columns(prefix) - TextWidth.Columns(count) - TextWidth.Columns(ports));
-            var name = line.IsApp ? PickerColors.FolderName(normalStyle.Background, terminal) : PickerColors.Name(normalStyle.Background, terminal);
+            // Without the lines of the distros, a process of one says where it runs.
+            string system = tree || line.Process.Key.System.Length == 0 ? "" : $" [{line.Process.Key.System}]";
+            string state = line.Distro is { State: not WslState.Current } distro ? Separator + State(distro) : "";
+            // The title gives way, so that what follows it stays in sight.
+            int room = Math.Max(1, column.Width - TextWidth.Columns(prefix) - TextWidth.Columns(system) - TextWidth.Columns(count)
+                - TextWidth.Columns(ports));
+            bool group = line.IsApp || line.Kind == LineKind.Distro || line.Kind == LineKind.Wsl && line.Expanded is not null;
+            var name = group ? PickerColors.FolderName(normalStyle.Background, terminal) : PickerColors.Name(normalStyle.Background, terminal);
             var named = new Attribute(name, style.Background, style.Style);
 
             int x = column.X, end = column.X + column.Width;
@@ -238,6 +258,8 @@ public sealed partial class ProcessesView
 
             Piece(prefix, style);
             Piece(TextWidth.Truncate(TextWidth.Clean(line.Process.Title), room), ListRowStyle.Name(false, marked, style.Background, style.Style, name));
+            Piece(system, style);
+            Piece(state, style);
             Piece(count, named);
             Piece(ports, new Attribute(PickerColors.Count(style.Background, terminal), style.Background, style.Style));
         }

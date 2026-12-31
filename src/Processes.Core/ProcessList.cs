@@ -4,39 +4,82 @@ namespace Processes.Core;
 /// <param name="Toggled">The lines that are not as they are by default: collapsed in the tree, expanded among the apps.</param>
 /// <param name="KeepOrder">The lines shown before, top to bottom, to keep their order instead of sorting; or null.</param>
 public sealed record ProcessListOptions(
-    ProcessView View, ProcessSort Sort, bool Descending, string Filter, IReadOnlySet<ProcessKey> Toggled, IReadOnlyList<ProcessLine>? KeepOrder);
+    ProcessView View, ProcessSort Sort, bool Descending, string Filter, IReadOnlySet<ProcessKey> Toggled, IReadOnlyList<ProcessLine>? KeepOrder)
+{
+    /// <summary>
+    /// The running WSL distros, when the rows are those of Windows, followed by those of the distros. Null when there is no WSL to
+    /// show: then the rows are all of one system.
+    /// </summary>
+    public IReadOnlyList<WslDistro>? Distros { get; init; }
+}
 
 /// <summary>Makes the lines of the list from the rows: filtering, grouping and order.</summary>
 public static class ProcessList
 {
-    /// <summary>The lines, top to bottom. With a filter it is a flat list of the matches in all views.</summary>
+    /// <summary>The name of the line of the virtual machine of WSL.</summary>
+    public const string WslTitle = "WSL";
+
+    /// <summary>The name of the line of <see cref="LineKind.Cache"/>.</summary>
+    public const string CacheTitle = "Linux cache and system";
+
+    /// <summary>The key of the line of <see cref="LineKind.Cache"/>. No process has a negative PID.</summary>
+    public static ProcessKey CacheKey { get; } = new("", -2, 0);
+
+    /// <summary>The key of the line of a distro.</summary>
+    public static ProcessKey DistroKey(string distro) => new(distro, -1, 0);
+
+    /// <summary>Whether a line that has lines below it is expanded unless it is in <see cref="ProcessListOptions.Toggled"/>.</summary>
+    public static bool ExpandedByDefault(ProcessView view, LineKind kind) => kind switch
+    {
+        LineKind.Wsl => false,
+        LineKind.Distro => true,
+        _ => view == ProcessView.Tree,
+    };
+
+    /// <summary>
+    /// The lines, top to bottom. With a filter it is a flat list of the matches in all views. With distros, the process of the
+    /// virtual machine is the line of WSL, at the top level, and the distros are below it. Without a virtual machine the distros and
+    /// their rows are left out.
+    /// </summary>
     public static IReadOnlyList<ProcessLine> Build(IReadOnlyList<ProcessRow> rows, ProcessListOptions options)
     {
         var order = new Order(options);
+        WslPart? wsl = null;
+        if (options.Distros is { } distros)
+        {
+            wsl = WslPart.Of(rows, distros);
+            rows = wsl?.Windows ?? rows.Where(row => row.Key.System.Length == 0).ToList();
+        }
+
         if (!string.IsNullOrWhiteSpace(options.Filter))
         {
             var words = Words(options.Filter);
-            return Flat(rows.Where(row => Matches(row, words)), order);
+            return Flat(All().Where(row => Matches(row, words)), order, wsl);
         }
 
         return options.View switch
         {
-            ProcessView.Tree => Tree(rows, options, order),
-            ProcessView.Apps => Apps(rows, options, order),
-            _ => Flat(rows, order),
+            ProcessView.Tree => Tree(rows, options, order, 0, wsl),
+            ProcessView.Apps => Apps(rows, options, order, 0, wsl),
+            _ => Flat(All(), order, wsl),
         };
+
+        IEnumerable<ProcessRow> All() => wsl is null ? rows : rows.Concat(wsl.Guests);
     }
+
+    /// <summary>Whether a key is of the process that its system cannot do without: PID 4 of Windows, and else PID 1.</summary>
+    /// <param name="windows">The system smgr runs on is Windows. A distro is a Linux.</param>
+    public static bool IsSpared(ProcessKey key, bool windows) => key.Pid == (windows && key.System.Length == 0 ? 4 : 1);
 
     /// <summary>
     /// The live processes of the keys and all below them, by their true parents as the tree has them: parents before children,
-    /// each once. The process the system cannot do without by its number, PID 1 on Linux and PID 4 on Windows, is never among
-    /// them, and a key of it stands for nothing. The process of <paramref name="except"/> is not reached from above: it and what is
-    /// below it are left out, but for what the keys themselves lead to.
+    /// each once. The process a system cannot do without, see <see cref="IsSpared"/>, is never among them, and a key of it stands
+    /// for nothing. The process of <paramref name="except"/> is not reached from above: it and what is below it are left out, but for
+    /// what the keys themselves lead to. The process of <paramref name="never"/> is left out however it is reached.
     /// </summary>
     public static IReadOnlyList<ProcessRow> Descendants(IReadOnlyList<ProcessRow> rows, IReadOnlyCollection<ProcessKey> keys, bool windows = false,
-        ProcessKey? except = null)
+        ProcessKey? except = null, ProcessKey? never = null)
     {
-        int spared = windows ? 4 : 1;
         var parents = Parents(rows);
         var children = new List<int>?[rows.Count];
         for (int i = 0; i < rows.Count; i++)
@@ -45,18 +88,18 @@ public static class ProcessList
                 (children[parents[i]] ??= []).Add(i);
         }
 
-        var chosen = keys.ToHashSet();
+        var chosen = keys.Where(key => key != never).ToHashSet();
         var included = new bool[rows.Count];
         var pending = new Queue<int>();
         for (int i = 0; i < rows.Count; i++)
         {
-            if (chosen.Contains(rows[i].Key) && !rows[i].Ended && rows[i].Key.Pid != spared)
+            if (chosen.Contains(rows[i].Key) && !rows[i].Ended && !IsSpared(rows[i].Key, windows))
                 pending.Enqueue(i);
         }
 
         while (pending.TryDequeue(out int row))
         {
-            if (included[row] || rows[row].Key == except)
+            if (included[row] || rows[row].Key == except || rows[row].Key == never)
                 continue;
             included[row] = true;
             foreach (int child in children[row] ?? [])
@@ -67,11 +110,12 @@ public static class ProcessList
         var order = new List<int>(Enumerable.Range(0, rows.Count).Where(i => included[i] && (parents[i] < 0 || !included[parents[i]])));
         for (int i = 0; i < order.Count; i++)
             order.AddRange((children[order[i]] ?? []).Where(child => included[child]));
-        return [.. order.Select(i => rows[i]).Where(row => !row.Ended && row.Key.Pid != spared)];
+        return [.. order.Select(i => rows[i]).Where(row => !row.Ended && !IsSpared(row.Key, windows))];
     }
 
     /// <summary>
-    /// Whether every word of the filter is in the title, name, command line, program, user or service, ignoring case, or is the PID.
+    /// Whether every word of the filter is in the title, name, command line, program, user, service or distro, ignoring case, or is
+    /// the PID.
     /// A word <c>:N</c> matches only a listening port whose number starts with N, and <c>:</c> alone any port.
     /// </summary>
     public static bool Matches(ProcessRow row, string filter) => Matches(row, Words(filter));
@@ -97,7 +141,7 @@ public static class ProcessList
 
             command ??= CommandText(info) ?? "";
             if (!(Has(row.Title, word) || Has(info.Name, word) || Has(command, word) || Has(info.Program, word)
-                  || Has(info.User, word) || Has(info.Service, word)
+                  || Has(info.User, word) || Has(info.Service, word) || Has(info.Key.System, word)
                   || (IsDigits(word) && int.TryParse(word, out int pid) && pid == info.Key.Pid)))
                 return false;
         }
@@ -173,6 +217,7 @@ public static class ProcessList
         public required Total Values;
         public bool IsApp;
         public string? Command;
+        public LineKind Kind;
 
         public static Item Own(ProcessRow row) => new() { Row = row, Values = Total.Of(row) };
 
@@ -189,6 +234,7 @@ public static class ProcessList
                 CpuTime = Values.CpuTime,
                 Threads = Values.Threads,
                 Handles = Values.Handles,
+                Kind = Kind,
             };
     }
 
@@ -217,14 +263,16 @@ public static class ProcessList
             var positions = new Dictionary<ProcessKey, int>(lines.Count);
             for (int i = 0; i < lines.Count; i++)
             {
-                if (lines[i].Depth == 0)
+                // The apps of a distro are two lines below that of WSL.
+                if (lines[i].Depth == 0 || lines[i] is { Depth: 2, Kind: LineKind.Process, Process.Key.System.Length: > 0 })
                     positions.TryAdd(lines[i].Process.Key, i);
             }
 
             return positions;
         }
 
-        public void Sort(List<Item> siblings, int depth)
+        /// <param name="top">The siblings are apps or processes on their own, in the Apps view.</param>
+        public void Sort(List<Item> siblings, bool top)
         {
             if (options.Sort == ProcessSort.Command)
             {
@@ -234,14 +282,14 @@ public static class ProcessList
 
             siblings.Sort((a, b) =>
             {
-                int left = Position(a, depth), right = Position(b, depth);
+                int left = Position(a, top), right = Position(b, top);
                 return left != right ? left.CompareTo(right) : Compare(a, b);
             });
         }
 
-        private int Position(Item item, int depth)
+        private int Position(Item item, bool top)
         {
-            if (depth == 0 && _top is not null)
+            if (top && _top is not null)
                 return _top.GetValueOrDefault(item.Row.Key, int.MaxValue);
             return _lines?.GetValueOrDefault((item.Row.Key, item.IsApp), int.MaxValue) ?? int.MaxValue;
         }
@@ -289,17 +337,23 @@ public static class ProcessList
         private static int CompareText(string a, string b) => string.Compare(a, b, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static List<ProcessLine> Flat(IEnumerable<ProcessRow> rows, Order order)
+    private static List<ProcessLine> Flat(IEnumerable<ProcessRow> rows, Order order, WslPart? wsl)
     {
         var items = rows.Select(Item.Own).ToList();
-        order.Sort(items, 0);
+        foreach (var item in items)
+        {
+            if (item.Row.Key == wsl?.Key)
+                item.Kind = LineKind.Wsl;
+        }
+
+        order.Sort(items, top: false);
         return items.ConvertAll(item => Plain(item, 0));
     }
 
     private static ProcessLine Plain(Item item, int depth) => item.Line(depth, isApp: false, children: 0, expanded: null);
 
-    // The index of each row's parent, or -1. There are no cycles in the result.
-    private static int[] Parents(IReadOnlyList<ProcessRow> rows)
+    // The index of each row's parent, or -1. There are no cycles in the result. The process of "apart" has no parent and no child.
+    private static int[] Parents(IReadOnlyList<ProcessRow> rows, ProcessKey? apart = null)
     {
         // A PID can stand twice: a process that ended and is still shown, and the one that has its PID now.
         var byPid = new Dictionary<(string, int), List<int>>(rows.Count);
@@ -327,7 +381,7 @@ public static class ProcessList
                 }
             }
 
-            parents[i] = parent;
+            parents[i] = info.Key == apart || (parent >= 0 && rows[parent].Key == apart) ? -1 : parent;
         }
 
         Cut(rows, parents);
@@ -361,9 +415,9 @@ public static class ProcessList
         }
     }
 
-    private static List<ProcessLine> Tree(IReadOnlyList<ProcessRow> rows, ProcessListOptions options, Order order)
+    private static List<ProcessLine> Tree(IReadOnlyList<ProcessRow> rows, ProcessListOptions options, Order order, int top, WslPart? wsl)
     {
-        var parents = Parents(rows);
+        var parents = Parents(rows, wsl?.Key);
         var children = new List<int>?[rows.Count];
         var roots = new List<int>();
         for (int i = 0; i < rows.Count; i++)
@@ -397,11 +451,17 @@ public static class ProcessList
 
         var lines = new List<ProcessLine>(rows.Count);
         var pending = new Stack<(Item Item, int Index, int Depth)>();
-        Push(roots, 0);
+        Push(roots, top);
         while (pending.TryPop(out var next))
         {
             var (item, index, depth) = next;
             var row = item.Row;
+            if (row.Key == wsl?.Key)
+            {
+                wsl.Add(lines, item, options, order);
+                continue;
+            }
+
             var below = children[index];
             bool? expanded = below is null ? null : !options.Toggled.Contains(row.Key);
             var shown = expanded == false ? item : Item.Own(row);
@@ -431,7 +491,7 @@ public static class ProcessList
                 items.Add(item);
             }
 
-            order.Sort(items, depth);
+            order.Sort(items, top: false);
             for (int i = items.Count - 1; i >= 0; i--)
                 pending.Push((items[i], indexes[items[i]], depth));
         }
@@ -465,9 +525,9 @@ public static class ProcessList
         return [.. ports];
     }
 
-    private static List<ProcessLine> Apps(IReadOnlyList<ProcessRow> rows, ProcessListOptions options, Order order)
+    private static List<ProcessLine> Apps(IReadOnlyList<ProcessRow> rows, ProcessListOptions options, Order order, int depth, WslPart? wsl)
     {
-        var parents = Parents(rows);
+        var parents = Parents(rows, wsl?.Key);
         var launcher = new bool[rows.Count];
         for (int i = 0; i < rows.Count; i++)
             launcher[i] = ProcessNames.IsLauncher(rows[i].Info);
@@ -516,29 +576,143 @@ public static class ProcessList
             items.Add(item);
         }
 
-        order.Sort(items, 0);
+        order.Sort(items, top: true);
         var lines = new List<ProcessLine>(rows.Count);
         foreach (var item in items)
         {
+            if (item.Row.Key == wsl?.Key)
+            {
+                wsl.Add(lines, item, options, order);
+                continue;
+            }
+
             if (!membersOf.TryGetValue(item, out var app))
             {
-                lines.Add(Plain(item, 0));
+                lines.Add(Plain(item, depth));
                 continue;
             }
 
             var (top, members) = app;
             bool expanded = options.Toggled.Contains(item.Row.Key);
             int others = members.Count(member => member != top && !rows[member].Ended);
-            lines.Add(item.Line(0, isApp: true, others, expanded) with { Ports = Ports(rows, members), UsersDiffer = UsersDiffer(rows, members, top) });
+            lines.Add(item.Line(depth, isApp: true, others, expanded) with { Ports = Ports(rows, members), UsersDiffer = UsersDiffer(rows, members, top) });
             if (!expanded)
                 continue;
 
             var own = members.ConvertAll(member => Item.Own(rows[member]));
-            order.Sort(own, 1);
+            order.Sort(own, top: false);
             foreach (var process in own)
-                lines.Add(Plain(process, 1));
+                lines.Add(Plain(process, depth + 1));
         }
 
         return lines;
+    }
+
+    // What of the rows is of WSL, when there is a virtual machine.
+    private sealed class WslPart
+    {
+        /// <summary>The key of the virtual machine's process.</summary>
+        public required ProcessKey Key;
+
+        /// <summary>The rows of Windows, with that of the virtual machine as the line of WSL shows it.</summary>
+        public required IReadOnlyList<ProcessRow> Windows;
+
+        /// <summary>The rows of the distros that are read.</summary>
+        public required IReadOnlyList<ProcessRow> Guests;
+
+        public required IReadOnlyList<WslDistro> Distros;
+        public required ProcessRow Machine;
+
+        public static WslPart? Of(IReadOnlyList<ProcessRow> rows, IReadOnlyList<WslDistro> distros)
+        {
+            var windows = rows.Where(row => row.Key.System.Length == 0).ToList();
+            var live = windows.Where(row => !row.Ended).Select(row => row.Info).ToList();
+            if (WslRules.VirtualMachine(live, distros.Count > 0) is not { } vm)
+                return null;
+
+            var read = distros.Where(distro => distro.State == WslState.Current).Select(distro => distro.Name).ToHashSet();
+            var guests = rows.Where(row => read.Contains(row.Key.System)).ToList();
+            var alive = guests.Where(row => !row.Ended).ToList();
+            int at = windows.FindIndex(row => row.Key == vm.Key && !row.Ended);
+            var machine = windows[at];
+            // All of its working set is free once WSL is shut down, and Windows counts no disk use of it.
+            windows[at] = machine with
+            {
+                Title = WslTitle,
+                Info = machine.Info with { Memory = machine.Info.Resident ?? machine.Info.Memory },
+                DiskRate = alive.Aggregate((double?)null, (sum, row) => Sum(sum, row.DiskRate)),
+                ReadRate = alive.Aggregate((double?)null, (sum, row) => Sum(sum, row.ReadRate)),
+                WriteRate = alive.Aggregate((double?)null, (sum, row) => Sum(sum, row.WriteRate)),
+            };
+            return new() { Key = vm.Key, Windows = windows, Guests = guests, Distros = distros, Machine = machine };
+        }
+
+        // The line of WSL, and when it is expanded the distros with theirs, and the cache.
+        public void Add(List<ProcessLine> lines, Item item, ProcessListOptions options, Order order)
+        {
+            item.Kind = LineKind.Wsl;
+            if (Distros.Count == 0)
+            {
+                lines.Add(Plain(item, 0));
+                return;
+            }
+
+            bool expanded = options.Toggled.Contains(Key);
+            var line = item.Line(0, isApp: false, Guests.Count(row => !row.Ended), expanded);
+            lines.Add(expanded ? line : line with { Ports = Ports(Guests, [.. Enumerable.Range(0, Guests.Count)]) });
+            if (!expanded)
+                return;
+
+            var bySystem = Guests.ToLookup(row => row.Key.System);
+            var distros = new Dictionary<Item, WslDistro>(Distros.Count);
+            foreach (var distro in Distros)
+            {
+                var total = new Total();
+                foreach (var row in bySystem[distro.Name])
+                    total.Add(row);
+                var entry = Item.Of(StandIn(DistroKey(distro.Name), distro.Name, total.Memory, total.Resident), total);
+                entry.Kind = LineKind.Distro;
+                distros[entry] = distro;
+            }
+
+            var sorted = distros.Keys.ToList();
+            order.Sort(sorted, top: false);
+            foreach (var entry in sorted)
+            {
+                var distro = distros[entry];
+                var own = bySystem[distro.Name].ToList();
+                bool? open = own.Count == 0 ? null : !options.Toggled.Contains(entry.Row.Key);
+                lines.Add(entry.Line(1, isApp: false, own.Count(row => !row.Ended), open) with
+                {
+                    Distro = distro,
+                    Ports = open == false ? Ports(own, [.. Enumerable.Range(0, own.Count)]) : [],
+                });
+                if (open == true)
+                    lines.AddRange(options.View == ProcessView.Tree ? Tree(own, options, order, 2, null) : Apps(own, options, order, 2, null));
+            }
+
+            AddCache(lines);
+        }
+
+        // Only when all distros are read is the rest known to be no process's.
+        private void AddCache(List<ProcessLine> lines)
+        {
+            if (Machine.Info.Resident is not { } resident || Distros.Any(distro => distro.State != WslState.Current))
+                return;
+
+            var alive = Guests.Where(row => !row.Ended).ToList();
+            long left = resident - alive.Sum(row => row.Info.Memory);
+            if (left <= 0)
+                return;
+
+            var total = new Total { Cpu = Math.Max(0, Machine.CpuShare - alive.Sum(row => row.CpuShare)), Memory = left, Resident = left };
+            var entry = Item.Of(StandIn(CacheKey, CacheTitle, left, left), total);
+            entry.Kind = LineKind.Cache;
+            lines.Add(Plain(entry, 1));
+        }
+
+        private static ProcessRow StandIn(ProcessKey key, string title, long memory, long? resident) =>
+            new(new ProcessInfo { Key = key, ParentPid = 0, Name = title, Cpu = TimeSpan.Zero, Memory = memory, Resident = resident },
+                title, 0, null, Ended: false);
     }
 }

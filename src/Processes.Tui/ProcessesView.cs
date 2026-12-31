@@ -16,8 +16,11 @@ public sealed partial class ProcessesView : View
     private readonly IApplication _app;
     private readonly TimeProvider _clock;
     private readonly ProcessTracker _tracker = new();
-    private readonly HashSet<ProcessKey> _collapsed = [];
-    private readonly HashSet<ProcessKey> _expanded = [];
+    // The lines that are not as they are by default, see ProcessList.ExpandedByDefault.
+    private readonly HashSet<ProcessKey> _toggledTree = [];
+    private readonly HashSet<ProcessKey> _toggledApps = [];
+    // The rows of this system, and all rows: those of the distros follow them.
+    private IReadOnlyList<ProcessRow> _own = [];
     private IReadOnlyList<ProcessRow> _rows = [];
     private IReadOnlyList<ProcessLine> _lines = [];
     private ProcessSnapshot? _snapshot;
@@ -64,19 +67,13 @@ public sealed partial class ProcessesView : View
     internal ProcessView ShownView => _view;
     internal (ProcessSort Column, bool Descending) SortOrder => (_sort, _descending);
 
-    public void Update(ProcessSnapshot snapshot)
+    /// <summary>Shows a new read of this system, beside the distros as they are now.</summary>
+    /// <param name="distros">The running WSL distros, or null where there is no WSL to show.</param>
+    public void Update(ProcessSnapshot snapshot, IReadOnlyList<WslDistro>? distros = null)
     {
         _snapshot = snapshot;
-        _rows = _tracker.Update(snapshot);
-        var live = _rows.Where(row => !row.Ended).ToList();
-        _processes = live.Count;
-        _apps = ProcessList.Build(live, Options(ProcessView.Apps, "", new HashSet<ProcessKey>(), null)).Count;
-        _present = Present(_rows);
-
-        var keys = _rows.Select(row => row.Key).ToHashSet();
-        _collapsed.IntersectWith(keys);
-        _expanded.IntersectWith(keys);
-        DropEndedMarks();
+        _distros = distros;
+        _own = _tracker.Update(snapshot);
 
         _updated = $"Updated {_clock.GetLocalNow():HH:mm:ss}";
         if (_status.StartsWith(StaleStatus, StringComparison.Ordinal))
@@ -87,6 +84,24 @@ public sealed partial class ProcessesView : View
 
         bool keep = !_sortAnew && Held;
         _sortAnew = false;
+        Show(keep);
+    }
+
+    private void Show(bool keep)
+    {
+        Combine();
+        var live = _rows.Where(row => !row.Ended).ToList();
+        _processes = live.Count;
+        _apps = CountApps(live);
+        _present = Present(_rows);
+
+        // A line of a distro stays as it is while the distro is listed, and so do its processes while they are not read.
+        var keys = _rows.Select(row => row.Key).ToHashSet();
+        bool Gone(ProcessKey key) => !keys.Contains(key) && !Waiting(key) && !(key.Pid < 0 && Distro(key.System) is not null);
+        _toggledTree.RemoveWhere(Gone);
+        _toggledApps.RemoveWhere(Gone);
+        DropEndedMarks();
+
         int top = _top;
         Rebuild(keep);
         // The list does not scroll after a process that a new order moves out of sight: what is looked at stays, such as the top of the list.
@@ -104,13 +119,17 @@ public sealed partial class ProcessesView : View
 
     /// <summary>The text of the details of a process from the last read, or null when it has ended.</summary>
     /// <param name="info">What to show in place of the process as the list has it, when more was read about it.</param>
-    public string? DetailsText(ProcessKey key, ProcessDetails details, ProcessInfo? info = null) => Find(key) is { Ended: false } row
-        ? ProcessDetailsText.Build(info is null ? row : row with { Info = info }, _rows, details, _tracker.History(key),
-            _clock.GetUtcNow(), _clock.LocalTimeZone, _windows)
-        : null;
+    public string? DetailsText(ProcessKey key, ProcessDetails details, ProcessInfo? info = null)
+    {
+        if (Find(key) is not { Ended: false } row) return null;
+        var tracker = key.System.Length == 0 ? _tracker : _trackers.GetValueOrDefault(key.System);
+        string text = ProcessDetailsText.Build(info is null ? row : row with { Info = info }, _rows, details, tracker?.History(key) ?? [],
+            _clock.GetUtcNow(), _clock.LocalTimeZone, _windows && key.System.Length == 0);
+        return key == VirtualMachine ? text + DistroLines() : text;
+    }
 
     /// <summary>The text of the details of the system from the last read, or null before the first.</summary>
-    public string? SystemDetails() => _snapshot is { } snapshot ? SystemDetailsText.Build(snapshot, _rows, _windows) : null;
+    public string? SystemDetails() => _snapshot is { } snapshot ? SystemDetailsText.Build(snapshot, _own, _windows) : null;
 
     private ProcessRow? Find(ProcessKey key) => _rows.FirstOrDefault(row => row.Key == key);
 
@@ -137,9 +156,9 @@ public sealed partial class ProcessesView : View
     }
 
     private ProcessListOptions Options(ProcessView view, string filter, IReadOnlySet<ProcessKey> toggled, IReadOnlyList<ProcessLine>? keep) =>
-        new(view, _sort, _descending, filter, toggled, keep);
+        new(view, _sort, _descending, filter, toggled, keep) { Distros = _distros };
 
-    private HashSet<ProcessKey> Toggled => _view == ProcessView.Apps ? _expanded : _collapsed;
+    private HashSet<ProcessKey> Toggled => _view == ProcessView.Apps ? _toggledApps : _toggledTree;
 
     private bool Filtered => !string.IsNullOrWhiteSpace(Filter);
 
@@ -162,8 +181,17 @@ public sealed partial class ProcessesView : View
         {
             int found = IndexOf(line => LineId(line) == cursor);
             if (found < 0) found = IndexOf(line => line.Process.Key == cursor.Key);
-            _index = found >= 0 ? found : Math.Clamp(_index, 0, Math.Max(0, _lines.Count - 1));
-            if (_lines.Count > 0) _cursor = LineId(_lines[_index]);
+            if (found < 0 && Waiting(cursor.Key))
+            {
+                // The process can come back with the next read of its distro, so the cursor waits for it on the distro's line.
+                int distro = IndexOf(line => line.Process.Key == ProcessList.DistroKey(cursor.Key.System));
+                _index = distro >= 0 ? distro : Math.Clamp(_index, 0, Math.Max(0, _lines.Count - 1));
+            }
+            else
+            {
+                _index = found >= 0 ? found : Math.Clamp(_index, 0, Math.Max(0, _lines.Count - 1));
+                if (_lines.Count > 0) _cursor = LineId(_lines[_index]);
+            }
         }
         else _index = 0;
 
@@ -189,8 +217,13 @@ public sealed partial class ProcessesView : View
     }
 
     // The list of the view with everything expanded, to know what stands above a process.
-    private IReadOnlyList<ProcessLine> FullList() => ProcessList.Build(_rows,
-        Options(_view, "", _view == ProcessView.Apps ? _rows.Select(row => row.Key).ToHashSet() : new HashSet<ProcessKey>(), null));
+    private IReadOnlyList<ProcessLine> FullList()
+    {
+        // All apps are collapsed by default, and in the tree only WSL.
+        var toggled = _view == ProcessView.Apps ? _rows.Select(row => row.Key).ToHashSet()
+            : VirtualMachine is { } machine ? [machine] : new HashSet<ProcessKey>();
+        return ProcessList.Build(_rows, Options(_view, "", toggled, null));
+    }
 
     // The lines above a process, the nearest first.
     private static IEnumerable<ProcessLine> Ancestors(IReadOnlyList<ProcessLine> lines, ProcessKey key)
@@ -218,20 +251,22 @@ public sealed partial class ProcessesView : View
     {
         if (_view == ProcessView.Flat || ProcessList.Build(_rows, Options(_view, "", Toggled, null)).Any(line => line.Process.Key == key)) return;
         foreach (var line in Ancestors(FullList(), key))
-            SetExpanded(line.Process.Key, true);
+            SetExpanded(line, true);
     }
 
-    private void SetExpanded(ProcessKey key, bool expanded)
+    private bool IsExpanded(ProcessLine line) =>
+        ProcessList.ExpandedByDefault(_view, line.Kind) != Toggled.Contains(line.Process.Key);
+
+    private void SetExpanded(ProcessLine line, bool expanded)
     {
-        // Apps are collapsed by default and the tree is expanded, so each keeps what differs from that.
-        if (expanded == (_view == ProcessView.Apps)) Toggled.Add(key);
-        else Toggled.Remove(key);
+        if (expanded == ProcessList.ExpandedByDefault(_view, line.Kind)) Toggled.Remove(line.Process.Key);
+        else Toggled.Add(line.Process.Key);
     }
 
     private void Toggle(ProcessLine line)
     {
         if (line.Expanded is not { } expanded) return;
-        SetExpanded(line.Process.Key, !expanded);
+        SetExpanded(line, !expanded);
         Rebuild(keep: true);
         EnsureVisible();
     }
@@ -240,12 +275,21 @@ public sealed partial class ProcessesView : View
     {
         if (_view == ProcessView.Flat || Filtered) return;
         var full = FullList();
-        var expandable = full.Where(line => line.Expanded is not null).Select(line => line.Process.Key).ToList();
+        var expandable = full.Where(line => line.Expanded is not null).ToList();
         if (expandable.Count == 0) return;
-        bool open = expandable.All(key => _view == ProcessView.Apps ? !_expanded.Contains(key) : _collapsed.Contains(key));
+        // A cursor that waits for a distro is from now on where it is shown, as what is shown is what the key is meant for.
+        if (_cursor is { } waits && Waiting(waits.Key) && SelectedLine is { } shown) _cursor = LineId(shown);
+        // What is below a collapsed WSL is not seen, so it does not tell whether all is collapsed.
+        bool hidden = false, open = true;
+        foreach (var line in full)
+        {
+            bool below = hidden && line.Depth > 0;
+            if (line.Depth == 0) hidden = line.Kind == LineKind.Wsl && !IsExpanded(line);
+            if (!below && line.Expanded is not null && IsExpanded(line)) open = false;
+        }
         // A process that is hidden leaves the cursor on the line that stands for it.
         if (!open && _cursor is { } cursor && Ancestors(full, cursor.Key).LastOrDefault() is { } top) _cursor = LineId(top);
-        foreach (var key in expandable) SetExpanded(key, open);
+        foreach (var line in expandable) SetExpanded(line, open);
         Rebuild(keep: true);
         EnsureVisible();
     }
@@ -297,7 +341,9 @@ public sealed partial class ProcessesView : View
 
     private void RequestDetails()
     {
-        if (Selected is { } row) DetailsRequested?.Invoke(row);
+        if (SelectedLine is not { } line) return;
+        if (line.Kind is LineKind.Distro or LineKind.Cache) RequestFigures(line);
+        else DetailsRequested?.Invoke(line.Process);
     }
 
     internal bool HandleKey(Key key)
@@ -408,6 +454,8 @@ public sealed partial class ProcessesView : View
     internal IReadOnlyList<PaletteCommand> ItemCommands()
     {
         if (SelectedLine is not { } line) return [];
+        if (line.Kind is LineKind.Distro or LineKind.Cache) return GroupCommands(line);
+        bool wsl = line.Kind == LineKind.Wsl;
         var key = line.Process.Key;
         var info = line.Process.Info;
         var id = LineId(line);
@@ -415,18 +463,22 @@ public sealed partial class ProcessesView : View
 
         void Add(string name, Action<ProcessRow> act, string keyText = "") => commands.Add(new(name, () =>
         {
-            if (Find(key) is { Ended: false } row) act(row);
+            if (Find(key) is { Ended: false } row) act(Named(row));
             else Status($"The process {key.Pid} has ended.", true);
         }, keyText));
 
         Add("Details", row => DetailsRequested?.Invoke(row), "Enter");
-        commands.Add(new("End…", () => RequestEnd(key, force: false), "Del"));
-        commands.Add(new("Force to end…", () => RequestEnd(key, force: true), "⇧Del"));
-        Add("Mark", _ =>
+        // The virtual machine is not ended or marked: WSL is shut down instead.
+        if (!wsl)
         {
-            int at = IndexOf(other => LineId(other) == id);
-            if (at >= 0) { MoveTo(at); ToggleMark(); }
-        }, "Space");
+            commands.Add(new("End…", () => RequestEnd(key, force: false), "Del"));
+            commands.Add(new("Force to end…", () => RequestEnd(key, force: true), "⇧Del"));
+            Add("Mark", _ =>
+            {
+                int at = IndexOf(other => LineId(other) == id);
+                if (at >= 0) { MoveTo(at); ToggleMark(); }
+            }, "Space");
+        }
         if (info.Arguments is not null || info.CommandLine is not null)
             Add("Copy command line", row =>
             {
@@ -438,31 +490,31 @@ public sealed partial class ProcessesView : View
         if (info.Program is { } program)
         {
             Add("Copy program path", row => { if (row.Info.Program is { } path) Copy(path); });
-            if (Folder(program) is not null)
+            if (Folder(program, key.System) is not null)
             {
                 Add("Open program folder", row =>
                 {
-                    if (row.Info.Program is { } path && Folder(path) is { } folder) FolderRequested?.Invoke(folder);
+                    if (row.Info.Program is not { } path || Folder(path, key.System) is not { } folder) return;
+                    // Windows shows the files of a distro as a network share.
+                    FolderRequested?.Invoke(key.System.Length == 0 ? folder : $@"\\wsl.localhost\{key.System}{folder.Replace('/', '\\')}");
                 });
                 Add("Copy program folder", row =>
                 {
-                    if (row.Info.Program is { } path && Folder(path) is { } folder) Copy(folder);
+                    if (row.Info.Program is { } path && Folder(path, key.System) is { } folder) Copy(folder);
                 });
             }
         }
 
-        if (line.Expanded is { } expanded)
-            Add(expanded ? "Collapse" : "Expand", _ =>
-            {
-                int at = IndexOf(other => LineId(other) == id);
-                if (at >= 0) { MoveTo(at); Toggle(_lines[at]); }
-            }, expanded ? "←" : "→");
+        if (line.Expanded is { } expanded) commands.Add(ExpandCommand(id, expanded));
+        if (wsl) commands.Add(new($"Shut down {ProcessList.WslTitle}…", () => ShutDownRequested?.Invoke(null)));
         return commands;
     }
 
     // The folder of a program. A path of Windows is taken apart as Windows does, on any system.
-    private string? Folder(string program)
+    private string? Folder(string program, string distro)
     {
+        if (distro.Length > 0)
+            return program.StartsWith('/') ? program[..Math.Max(1, program.LastIndexOf('/'))] : null;
         if (!_windows) return System.IO.Path.GetDirectoryName(program) is { Length: > 0 } parent ? parent : null;
         int end = program.LastIndexOfAny(['\\', '/']);
         if (end <= 0) return null;

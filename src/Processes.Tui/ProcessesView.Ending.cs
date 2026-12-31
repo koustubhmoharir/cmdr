@@ -15,12 +15,22 @@ public sealed partial class ProcessesView
 
     internal IReadOnlySet<ProcessKey> Marked => _marked;
 
-    // An ended process loses its mark.
-    private void DropEndedMarks() => _marked.IntersectWith(_rows.Where(row => !row.Ended).Select(row => row.Key));
+    // An ended process loses its mark. One of a distro that is not read keeps it.
+    private void DropEndedMarks()
+    {
+        var live = _rows.Where(row => !row.Ended).Select(row => row.Key).ToHashSet();
+        _marked.RemoveWhere(key => key == VirtualMachine || !live.Contains(key) && !Waiting(key));
+    }
 
     private void ToggleMark()
     {
         if (Selected is not { } row) return;
+        if (NotAProcess(row.Key) is { } refusal)
+        {
+            Status(refusal);
+            return;
+        }
+
         if (!row.Ended && !_marked.Remove(row.Key)) _marked.Add(row.Key);
         MoveTo(_index + 1);
     }
@@ -37,7 +47,20 @@ public sealed partial class ProcessesView
         var chosen = _rows.Where(row => !row.Ended && _marked.Contains(row.Key)).ToList();
         if (chosen.Count == 0)
         {
+            // Another process is not ended in place of the marked ones.
+            if (_marked.Count > 0)
+            {
+                Status("The marked processes are in a distro that is not read at the moment.");
+                return;
+            }
+
             if (current is not { } key) return;
+            if (NotAProcess(key) is { } refusal)
+            {
+                Status(refusal);
+                return;
+            }
+
             if (Find(key) is not { Ended: false } row)
             {
                 Status($"The process {key.Pid} has ended.", true);

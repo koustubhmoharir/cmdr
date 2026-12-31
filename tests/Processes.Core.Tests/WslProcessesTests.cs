@@ -65,6 +65,22 @@ public sealed class WslProcessesTests : IDisposable
     }
 
     [Fact]
+    public void TheTimeNowIsThatOfWhenTheReadsOfTheDistrosStarted()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        Add("fedora");
+        Poll(0);
+        var before = Of("fedora").Snapshot!;
+
+        _clock.Seconds = 5;
+        var now = _wsl.Now;
+        Poll(8);
+
+        Assert.True(before.At < now);
+        Assert.Equal(3, (Of("fedora").Snapshot!.At - now).TotalSeconds, 3);
+    }
+
+    [Fact]
     public void TheFirstPollListsAndReadsEachDistro()
     {
         if (!OperatingSystem.IsLinux()) return;

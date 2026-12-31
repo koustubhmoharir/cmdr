@@ -3,7 +3,8 @@
 A tab of [smgr](smgr.md) that lists the running processes, finds one by any of its details, and ends it. On Windows it also shows the processes of the running
 WSL distros, in the same list. It is the tab that smgr starts with, next to Services.
 
-Linux and Windows are built. WSL is not. The points under [To confirm on Windows](#to-confirm-on-windows) are checked first, with the probe in `tools/processes`.
+Linux, Windows and WSL are built. WSL has not been run on Windows yet. The points under [To confirm on Windows](#to-confirm-on-windows) are checked with the
+probe in `tools/processes`.
 
 ## Decisions (2026-12-28)
 
@@ -190,12 +191,13 @@ Each distro has [a process list of its own](https://wsl.dev/technical-documentat
 
 - **The WSL row is the process of the virtual machine** under the name WSL, at the top level of Apps and of Tree. `vmmemWSL` is taken, or else a single
   `vmmem` while a distro of WSL 2 runs. Its CPU, working set and commit are those of Windows. Its private memory is its working set, since all of it is
-  free once WSL is shut down. Its disk value is the sum of the distros, as Windows counts none.
+  free once WSL is shut down. Its disk value is the sum of the distros, as Windows counts none. Its menu keeps the copy commands of a process.
 - **Below it are the distros**, each with the totals of its processes, and below a distro its apps or its tree. WSL is collapsed at first, as every app is,
   and a distro is expanded.
 - **Linux cache and system** is what the working set and CPU of the virtual machine have beyond the private memory and CPU of all processes read. It is there
-  when all running distros of WSL 2 were read and something is left.
+  when all running distros of WSL 2 were read and something is left. The memory left is both its private memory and its working set.
 - **Nothing counts twice.** The totals of the top line are those of Windows, which include the virtual machine.
+- **A message of a distro** is cut at the end of the name column, and Enter shows it in whole.
 - **In Flat and in the results of Find** the processes of a distro have its name behind theirs, as `node server.js [fedora]`. Find also matches the name of the distro.
 - **Enter** on a distro shows the figures of its Linux system, and on the WSL row the details of the virtual machine.
 
@@ -206,7 +208,8 @@ Each distro has [a process list of its own](https://wsl.dev/technical-documentat
 - **The question** names the distro and the owners there. A process of a distro is asked to end by a signal, so the rule about windows is for those of Windows only. Processes of
   Windows and of several distros can be ended together. PID 1 of a distro is never ended.
 - **Del on the WSL row, a distro or the cache row** changes nothing and points to the F10 menu, which has *Shut down fedora…* (`wsl --terminate`) and *Shut down WSL…*
-  (`wsl --shutdown`). Both ask first, and say that nothing in it gets a chance to save.
+  (`wsl --shutdown`). Both ask first, and say that nothing in it gets a chance to save. No distro is read
+  meanwhile, as a new reader would start it again, and the command goes on when smgr quits.
 
 Smgr running inside Linux, WSL included, shows the processes of that system only.
 
@@ -228,6 +231,8 @@ tested without processes. The Linux reading and the script are tested against pr
 3. Ending processes, and the elevated steps.
 4. WSL.
 5. Later: *What is using this?* in the directory browser, for a file that cannot be deleted.
+
+Steps 1 to 4 are built.
 
 Not planned for now: network and GPU use of a process, and changing priorities.
 

@@ -1,7 +1,8 @@
 # smgr
 
-Smgr is a system manager in the terminal, for now with the processes and services of the machine it runs on, and the cleanup of its disk. It is
-separate from termex, with an executable of its own. It runs on Linux and Windows.
+Smgr is a system manager in the terminal, for now with the processes and services of the machine it runs on, and the cleanup of its disk. On
+Windows the processes include those of the running [WSL distros](processes.md#wsl). It is separate from termex, with an executable of its own. It
+runs on Linux and Windows.
 
 ```sh
 smgr                         # the first tab, the processes

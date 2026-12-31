@@ -1,7 +1,8 @@
 # Processes
 
 **Processes** is a tab of [smgr](smgr.md), and shows what is running. Run `smgr`, or choose the tab from smgr's Alt+T menu. The tab is available on Linux and on 64-bit Windows.
-It lists the processes without the kernel's threads, and it has no file to save.
+It lists the processes without the kernel's threads, and it has no file to save. On Windows the running [WSL](#wsl) distros and their processes are
+in the list too.
 The list is read every two seconds while the tab is shown. A failed read leaves the previous list on screen with a stale warning.
 
 ## The list
@@ -92,6 +93,60 @@ way is kept for the list, Find and the name until the process ends. The working 
 all of them, [restart smgr as administrator](smgr.md#running-as-administrator). Some values are withheld from an administrator
 too.
 
+## WSL
+
+On Windows the list also has the running distros of WSL 2 and their processes. They are those of the Windows user that smgr runs as, so when another
+account approved [Restart as administrator](smgr.md#running-as-administrator), they are that account's. The processes of a distro of WSL 1 are in
+the list of Windows already. Smgr running inside Linux, WSL included, shows the processes of that system only.
+
+A distro is read as root, without a question, and only while the tab is shown. Opening the tab starts no distro.
+
+### The lines
+
+- **WSL** is the process of the virtual machine, at the top level of Apps and Tree. Its CPU, working set, commit, threads and handles are those
+  that Windows counts for it. **Private** is its working set, since all of it is free once WSL is shut down. **I/O**, **Read** and **Written**
+  are the sums of the distros, as Windows counts none for the virtual machine. It is collapsed at first.
+- **A distro** is below it, with the totals of its processes. It is expanded at first, and has its apps or its tree below it, as the view is.
+- **Linux cache and system** is what the working set and CPU of the virtual machine have beyond the private memory and CPU of the processes of
+  the distros. It is there when all distros are read and some memory is left.
+
+A distro that is not read has no processes and no values, and says why behind its name:
+
+- **reading…** until the first read of it ends.
+- **idle, not read** when nothing but the distro's own system processes runs in it. It is left alone, so that WSL can stop it, and is read again
+  after a minute when it still runs.
+- **cannot be read**, with the message, which **Enter** shows in whole. It is tried again after half a minute.
+
+**F5** reads an idle or failed distro at once. While a distro is not read, the marks and the expanded lines of its processes stay, and so does the
+cursor, which waits on the distro's line.
+
+In **Flat** and in the results of **Find** there are no lines of distros and no cache line. WSL is there as one process, and a process of a distro
+has the distro behind its name, as `node server.js [fedora]`. Find also matches the name of the distro. The totals of the matches count the
+processes of the distros only once when WSL is among the matches too.
+
+The line below the list counts the processes of Windows and the distros together, and as apps those of Windows, WSL being one, and those of each
+distro. The top line and **System details** are those of Windows, which include the virtual machine.
+
+### Details
+
+**Enter** on a distro shows the figures of its Linux system, on WSL the details of the virtual machine's process with a line for each distro, and
+on the cache line how it is made up.
+
+The details of a process of a distro are read as root, so there is no button to show more. **Open program folder** runs termex on the folder as
+Windows shares it, such as `\\wsl.localhost\fedora\usr\bin`. **Copy program folder** and **Copy program path** copy the Linux path.
+
+### Ending processes of a distro
+
+They are ended as root, with the signals of Linux, so they have no need of a window and no administrator is offered for them. Processes of Windows
+and of several distros can be marked and ended together. The question names the distro of a process and of each owner, and PID 1 of a distro
+is never ended. The message about a process that still runs comes with the first read of its distro after the three seconds.
+
+### Shutting down
+
+WSL, a distro and the cache line are not ended like processes: **Space**, **Del** and **Shift+Del** say so, and with marked processes elsewhere,
+**Del** acts on those. Their **F10** menu has **Shut down fedora…** (`wsl --terminate`) on a distro, and **Shut down WSL…** (`wsl --shutdown`) on
+WSL and the cache line. Both ask first. Nothing in what is shut down gets a chance to save.
+
 ## Ending processes
 
 **Del** ends a process and everything it started. **Shift+Del** forces them to end, so that they get no chance to save their work.
@@ -143,7 +198,7 @@ On Linux, when the system refuses, one question offers sudo for all the refused 
 | Click the top line | System details |
 | Alt+V, or click View | Choose the view |
 | F5 | Read everything again now |
-| F10 or right-click | Item menu: details, end, force to end, mark, copy the command line, name, PID, program path or program folder, open the program folder |
+| F10 or right-click | Item menu: details, end, force to end, mark, copy the command line, name, PID, program path or program folder, open the program folder, expand or collapse, and [shut down](#shutting-down) a distro or WSL |
 | Ctrl+P | Search the available commands |
 
 **Open program folder** runs [termex](termex.md) on the folder in the same terminal: the termex beside smgr, or else the one on the `PATH`. Quit

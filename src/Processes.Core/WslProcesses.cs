@@ -31,6 +31,12 @@ public interface IWslProcesses : IDisposable
     /// </summary>
     event Action? Changed;
 
+    /// <summary>
+    /// The time now on the clock of <see cref="ProcessSnapshot.At"/> of the distros, which is when a read started. A snapshot with a
+    /// later time shows what was so after this moment.
+    /// </summary>
+    TimeSpan Now { get; }
+
     /// <summary>Starts in the background what is due. It never waits.</summary>
     /// <param name="everything">List the distros and read all of them now.</param>
     /// <param name="vmPresent">
@@ -128,6 +134,8 @@ public sealed class WslProcesses(Wsl wsl) : IWslProcesses
     }
 
     public event Action? Changed;
+
+    public TimeSpan Now => Clock.GetElapsedTime(ProcessReading.Origin, Clock.GetTimestamp());
 
     public void Poll(bool everything, bool vmPresent)
     {

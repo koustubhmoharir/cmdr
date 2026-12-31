@@ -208,10 +208,28 @@ public enum ProcessView { Apps, Tree, Flat }
 
 public enum ProcessSort { Cpu, Memory, Disk, Name, Pid, Command, Resident, Commit, Swap, Read, Written, User, CpuTime, Threads, Handles, Started }
 
+/// <summary>What a line of the list stands for.</summary>
+public enum LineKind
+{
+    Process,
+
+    /// <summary>The process of the virtual machine of WSL, with the distros below it.</summary>
+    Wsl,
+
+    /// <summary>A running distro, with its processes below it. It is no process.</summary>
+    Distro,
+
+    /// <summary>What the virtual machine uses beyond the processes of the distros. It is no process.</summary>
+    Cache,
+}
+
 /// <summary>A line of the list.</summary>
 /// <param name="Process">The process. For an app it is the app's first process.</param>
 /// <param name="IsApp">The line stands for all processes of an app, which are the lines below it when it is expanded.</param>
-/// <param name="Children">The number of processes the line stands for besides <paramref name="Process"/>: an app's others, or all descendants in the tree.</param>
+/// <param name="Children">
+/// The number of processes the line stands for besides <paramref name="Process"/>: an app's others, or all descendants in the tree. For
+/// the lines of WSL and of a distro, the live processes read below them.
+/// </param>
 /// <param name="Expanded">Null when there is nothing to expand.</param>
 /// <param name="CpuShare">The value to show and to sort by: a total for an app and for a collapsed tree line, else the process's own.</param>
 public sealed record ProcessLine(ProcessRow Process, int Depth, bool IsApp, int Children, bool? Expanded, double CpuShare, long Memory, double? DiskRate)
@@ -221,6 +239,15 @@ public sealed record ProcessLine(ProcessRow Process, int Depth, bool IsApp, int 
     /// children those of all live processes it stands for.
     /// </summary>
     public IReadOnlyList<int> Ports { get; init; } = Process.Info.Ports;
+
+    /// <summary>
+    /// A line that is no process has a row that stands in, whose key no process can have, see <see cref="ProcessList.DistroKey"/>
+    /// and <see cref="ProcessList.CacheKey"/>.
+    /// </summary>
+    public LineKind Kind { get; init; }
+
+    /// <summary>The distro of a line of <see cref="LineKind.Distro"/>. Unless it is read, the line's values are not known.</summary>
+    public WslDistro? Distro { get; init; }
 
     /// <summary>
     /// A total as <see cref="Memory"/> is, or null when no process of it has one. Shared pages count in each process, so a total

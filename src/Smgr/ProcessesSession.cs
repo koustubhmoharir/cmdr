@@ -31,7 +31,17 @@ internal sealed class ProcessesSession : ElevatingSession, IEditorRunningWork
     private Task<ShellRestart>? _restart;
 
     // Processes that were asked to end politely, to be looked at again after the wait.
-    private sealed record Reminder(IReadOnlySet<ProcessKey> Keys, long At);
+    private sealed class Reminder(IReadOnlySet<ProcessKey> keys, long at)
+    {
+        public IReadOnlySet<ProcessKey> Keys => keys;
+        public long At => at;
+
+        /// <summary>Those that no read has told about yet, and those that one has.</summary>
+        public readonly HashSet<ProcessKey> Pending = [.. keys], Judged = [];
+
+        /// <summary>When the wait was over, on the clock of the reads of the distros. Only a later read of one tells.</summary>
+        public TimeSpan? Waited;
+    }
 
     private Reminder? _reminder;
     private IReadOnlyDictionary<ProcessKey, string> _awaited = new Dictionary<ProcessKey, string>();
@@ -39,6 +49,14 @@ internal sealed class ProcessesSession : ElevatingSession, IEditorRunningWork
 
     // The one process that is being read with sudo for the dialog of its details.
     private Action? _stopFull;
+
+    private readonly IWslProcesses? _wsl;
+    // Whether the list shows a read of this system since the tab was shown, which the distros are shown beside.
+    private bool _listed;
+    // While something is shut down no distro is read, as a new reader would start it again.
+    private bool _shuttingDown;
+    // One update of the distros waits for the UI thread at most.
+    private int _wslChanged;
 
     public ProcessesSession(SmgrWindow host) : base(host)
     {
@@ -54,6 +72,10 @@ internal sealed class ProcessesSession : ElevatingSession, IEditorRunningWork
         _list.RefreshRequested += () => Read(everything: true);
         _list.DetailsRequested += ShowDetails;
         _list.HostCommands = HostCommands;
+        _list.TextRequested += ShowText;
+        _list.ShutDownRequested += RequestShutDown;
+        _wsl = host.WslProcesses;
+        if (_wsl != null) _wsl.Changed += WslChanged;
     }
 
     public override View View => _list;
@@ -74,6 +96,8 @@ internal sealed class ProcessesSession : ElevatingSession, IEditorRunningWork
         Cancel(ref _details);
         _stopFull?.Invoke();
         _again = false;
+        _listed = false;
+        _wsl?.Pause();
     }
 
     // With the rights of an administrator there is no mode to choose.
@@ -122,7 +146,7 @@ internal sealed class ProcessesSession : ElevatingSession, IEditorRunningWork
         RemoveTimer();
         var scan = _scan = new CancellationTokenSource();
         var ct = scan.Token;
-        // Only a read that starts after the wait tells what is still running.
+        // Only a read that starts after the wait tells what is still running. A distro's processes are told of by its own reads.
         var reminder = _reminder is { } waiting && Waited(waiting) ? waiting : null;
         IProcessSource source = Host.ProcessSource;
         _ = Task.Run(async () =>
@@ -143,13 +167,27 @@ internal sealed class ProcessesSession : ElevatingSession, IEditorRunningWork
                 if (_scan != scan) return;
                 _scan = null;
                 scan.Dispose();
+                IReadOnlyList<WslDistro>? distros = null;
                 if (snapshot == null) _list.Status($"{ProcessesView.StaleStatus} · {error}", true);
-                else _list.Update(snapshot);
+                else
+                {
+                    if (_wsl != null)
+                    {
+                        if (!_shuttingDown) _wsl.Poll(everything, snapshot.Processes.Any(WslRules.IsVirtualMachine));
+                        distros = _wsl.Latest;
+                        _listed = true;
+                    }
+
+                    _list.Update(snapshot, distros);
+                }
+
                 if (reminder != null && reminder == _reminder)
                 {
-                    DropReminder();
-                    if (snapshot != null) Remind(reminder.Keys);
+                    var own = reminder.Pending.Where(key => key.System.Length == 0).ToList();
+                    Judge(reminder, own, tell: snapshot != null);
                 }
+
+                if (distros != null) JudgeDistros(distros);
                 _reads++;
                 if (_again)
                 {
@@ -166,18 +204,33 @@ internal sealed class ProcessesSession : ElevatingSession, IEditorRunningWork
         });
     }
 
+    // Raised on any thread.
+    private void WslChanged()
+    {
+        if (Interlocked.Exchange(ref _wslChanged, 1) == 0) Host.App.Invoke(ShowDistros);
+    }
+
+    private void ShowDistros()
+    {
+        Volatile.Write(ref _wslChanged, 0);
+        if (Disposed || Host.Active != this || !_listed) return;
+        var distros = _wsl!.Latest;
+        _list.UpdateDistros(distros);
+        JudgeDistros(distros);
+    }
+
     // The exact processes that are ended are those of the list as it is now: nothing that appears during the question.
     private void RequestEnd(IReadOnlyList<ProcessRow> chosen, bool force)
     {
         if (Disposed || Host.Active != this) return;
         if (_pending) { _list.Status("Wait for the current process request to finish."); return; }
         bool windows = Host.ProcessesOnWindows;
-        // The process the system cannot do without has a number of its own in each.
-        int spared = windows ? 4 : 1;
-        var keys = chosen.Select(row => row.Key).Where(key => key.Pid != spared).ToHashSet();
+        var keys = chosen.Select(row => row.Key).Where(key => !ProcessList.IsSpared(key, windows)).ToHashSet();
         if (keys.Count == 0)
         {
-            _list.Status(windows ? "Windows itself cannot be ended." : "The first process of the system cannot be ended here.", true);
+            _list.Status(!windows ? "The first process of the system cannot be ended here."
+                : chosen.All(row => row.Key.System.Length > 0) ? "The first process of a distro cannot be ended here."
+                : "Windows itself cannot be ended.", true);
             return;
         }
 
@@ -187,7 +240,7 @@ internal sealed class ProcessesSession : ElevatingSession, IEditorRunningWork
             ? rows.FirstOrDefault(row => !row.Ended && row.Key.System.Length == 0 && row.Key.Pid == pid)?.Key
             : null;
         ProcessKey? restarted = shell is { } found && keys.Remove(found) ? found : null;
-        var targets = ProcessList.Descendants(rows, keys, windows, shell);
+        var targets = ProcessList.Descendants(rows, keys, windows, shell, never: _list.VirtualMachine);
         var picked = targets.Where(row => keys.Contains(row.Key)).ToList();
         if (picked.Count == 0)
         {
@@ -199,10 +252,11 @@ internal sealed class ProcessesSession : ElevatingSession, IEditorRunningWork
 
         // A program of Windows without a window cannot be asked to end.
         int unasked = 0;
-        if (windows && !force && Host.ProcessEnder is IWindowProcessEnder asker)
+        var asked = picked.Where(row => row.Key.System.Length == 0).Select(row => row.Key).ToList();
+        if (windows && !force && asked.Count > 0 && Host.ProcessEnder is IWindowProcessEnder asker)
         {
-            var windowed = asker.WithWindow([.. picked.Select(row => row.Key)]);
-            unasked = picked.Count(row => !windowed.Contains(row.Key));
+            var windowed = asker.WithWindow(asked);
+            unasked = asked.Count(key => !windowed.Contains(key));
         }
 
         bool onlyForced = unasked == picked.Count;
@@ -237,8 +291,9 @@ internal sealed class ProcessesSession : ElevatingSession, IEditorRunningWork
 
         if (restarted != null) fields.Add(new("", "Explorer is restarted, not ended."));
 
-        var owners = targets.Select(row => row.Info.User).OfType<string>().Where(user => !Own(user))
-            .Distinct(StringComparer.Ordinal).Select(TextWidth.Clean).ToList();
+        // No user of a distro is known to be the one of Windows, so each is named with its distro.
+        var owners = targets.Where(row => row.Info.User is { } user && (row.Key.System.Length > 0 || !Own(user)))
+            .Select(row => TextWidth.Clean(row.Info.User!) + In(row.Key)).Distinct(StringComparer.Ordinal).ToList();
         if (owners.Count > 0) fields.Add(new("", $"Owner: {string.Join(", ", owners)}"));
         if (onlyForced)
             fields.Add(new("", picked.Count == 1
@@ -253,7 +308,7 @@ internal sealed class ProcessesSession : ElevatingSession, IEditorRunningWork
 
         string everything = $"{button} all {targets.Count}", chosenOnly = picked.Count == 1 ? "_Only this one" : $"_Only the {picked.Count} chosen";
         // Explorer started most of what the user runs, so all of that is not the first choice.
-        bool chosenFirst = picked.Any(row => ProcessNames.StartsAllOfWindows(row.Info));
+        bool chosenFirst = picked.Any(row => row.Key.System.Length == 0 && ProcessNames.StartsAllOfWindows(row.Info));
         string[] choices = others == 0 ? [button, "_Cancel"]
             : chosenFirst ? [chosenOnly, everything, "_Cancel"] : [everything, chosenOnly, "_Cancel"];
         // What smgr runs in goes last, and smgr after it, or it would not get to the others.
@@ -333,7 +388,9 @@ internal sealed class ProcessesSession : ElevatingSession, IEditorRunningWork
         ? user.Equals(Host.ProcessUser, StringComparison.OrdinalIgnoreCase)
         : user == Environment.UserName;
 
-    private static string Named(ProcessRow row) => $"{TextWidth.Clean(row.Title)} (PID {row.Key.Pid})";
+    private static string Named(ProcessRow row) => $"{TextWidth.Clean(row.Title)} (PID {row.Key.Pid}{In(row.Key)})";
+
+    private static string In(ProcessKey key) => key.System.Length == 0 ? "" : $" in {key.System}";
 
     // Smgr and the processes it runs in.
     private static HashSet<ProcessKey> SmgrChain(IReadOnlyList<ProcessRow> rows)
@@ -369,6 +426,7 @@ internal sealed class ProcessesSession : ElevatingSession, IEditorRunningWork
         if (Disposed || _pending || Host.Active != this) return;
         _pending = true;
         var ender = Host.ProcessEnder;
+        if (keys.Any(key => key.System.Length > 0) && Host.Wsl is { } wsl) ender = new WslProcessEnder(wsl, ender);
         var ct = _life.Token;
         Background(() => ender.EndAsync(keys, request.Force, ct), results => Ended(results, request), message => Failed(message, request));
     }
@@ -407,7 +465,9 @@ internal sealed class ProcessesSession : ElevatingSession, IEditorRunningWork
     private void Ended(IReadOnlyList<EndResult> results, Ending request)
     {
         bool force = request.Force;
-        var denied = results.Where(result => result.Outcome == EndOutcome.Denied).Select(result => result.Key).ToList();
+        // A distro's processes are ended as root, so there are no more rights to offer for them.
+        var denied = results.Where(result => result.Outcome == EndOutcome.Denied && result.Key.System.Length == 0)
+            .Select(result => result.Key).ToList();
         if (denied.Count == 0)
         {
             Finish(results, request);
@@ -519,7 +579,11 @@ internal sealed class ProcessesSession : ElevatingSession, IEditorRunningWork
         _reminder = new(keys, Host.ProcessClock.GetTimestamp());
         _reminderTimer = Host.App.AddTimeout(PoliteCheck, () =>
         {
-            if (_reminder is { } reminder && Waited(reminder)) Read(everything: false);
+            if (_reminder is not { } reminder || !Waited(reminder)) return true;
+            bool now = reminder.Waited == null && _wsl != null;
+            if (now) reminder.Waited = _wsl!.Now;
+            // A read of this system also starts those of the distros.
+            if (now || reminder.Pending.Any(key => key.System.Length == 0)) Read(everything: false);
             return true;
         });
     }
@@ -533,10 +597,41 @@ internal sealed class ProcessesSession : ElevatingSession, IEditorRunningWork
         _reminder = null;
     }
 
-    private void Remind(IReadOnlySet<ProcessKey> keys)
+    // A distro that is read since the wait was over tells of its processes. One that is idle or gone has nothing to tell of them.
+    private void JudgeDistros(IReadOnlyList<WslDistro> distros)
+    {
+        if (_reminder is not { Waited: { } waited } reminder) return;
+        var told = new List<ProcessKey>();
+        var silent = new List<ProcessKey>();
+        foreach (var key in reminder.Pending.Where(key => key.System.Length > 0))
+        {
+            var distro = distros.FirstOrDefault(other => other.Name == key.System);
+            if (distro is null || distro.State == WslState.Idle) silent.Add(key);
+            else if (distro is { State: WslState.Current, Snapshot: { } read } && read.At >= waited) told.Add(key);
+        }
+
+        Judge(reminder, silent, tell: false);
+        if (reminder == _reminder) Judge(reminder, told, tell: true);
+    }
+
+    // Takes what is now told of, and reminds of what is still running. The reminder goes when all is told.
+    private void Judge(Reminder reminder, IReadOnlyList<ProcessKey> keys, bool tell)
+    {
+        reminder.Pending.ExceptWith(keys);
+        if (tell)
+        {
+            reminder.Judged.UnionWith(keys);
+            Remind(reminder.Judged, keys);
+        }
+
+        if (reminder.Pending.Count == 0) DropReminder();
+    }
+
+    // Says what is still running of all that was told of, when some of the new is.
+    private void Remind(IReadOnlySet<ProcessKey> keys, IReadOnlyList<ProcessKey> news)
     {
         var running = _list.Rows.Where(row => !row.Ended && !row.Info.Exited && keys.Contains(row.Key)).ToList();
-        if (running.Count == 0) return;
+        if (!running.Exists(row => news.Contains(row.Key))) return;
         _list.Status(running.Count == 1
             ? $"{_awaited[running[0].Key]} is still running. ⇧Del forces it to end."
             : $"{running.Count} processes are still running. ⇧Del forces them to end.");
@@ -548,14 +643,22 @@ internal sealed class ProcessesSession : ElevatingSession, IEditorRunningWork
         if (_details != null) return;
         var read = _details = new CancellationTokenSource();
         var ct = read.Token;
-        var source = Host.ProcessSource;
+        // A process of a distro is read by the reader of its distro, as root.
+        Func<ProcessDetails?> readDetails;
+        if (row.Key.System.Length > 0 && _wsl is { } wsl) readDetails = () => wsl.ReadDetails(row.Key, ct);
+        else
+        {
+            var source = Host.ProcessSource;
+            readDetails = () => source.ReadDetails(row.Key, ct);
+        }
+
         _ = Task.Run(() =>
         {
             ProcessDetails? details = null;
             string? error = null;
             try
             {
-                details = source.ReadDetails(row.Key, ct);
+                details = readDetails();
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
             catch (Exception ex) { error = ex.Message; }
@@ -582,7 +685,8 @@ internal sealed class ProcessesSession : ElevatingSession, IEditorRunningWork
         // The list may have been read again since the dialog was asked for.
         var info = _list.Rows.FirstOrDefault(other => other.Key == row.Key)?.Info ?? row.Info;
         bool windows = Host.ProcessesOnWindows;
-        bool withheld = !info.Exited && (windows
+        // Root reads the processes of a distro, so nothing is left to read with more rights.
+        bool withheld = row.Key.System.Length == 0 && !info.Exited && (windows
             ? details.Folder == null || Withheld(info)
             : details.Folder == null || details.Files == null && !details.FilesUnsupported || info.Program == null || info.Arguments == null);
         string how = windows ? "as administrator" : "with sudo", offNote = windows ? "UAC is off" : "Sudo is off";
@@ -696,6 +800,49 @@ internal sealed class ProcessesSession : ElevatingSession, IEditorRunningWork
         DialogScope.Show(Host.App, View, new ValueDialog(Host.App, "System details", text, Copy), _ => { });
     }
 
+    // The figures of a distro or of the cache.
+    private void ShowText(string title, string text)
+    {
+        if (Disposed || Host.Active != this) return;
+        var dialog = new ValueDialog(Host.App, title, text, Copy) { HotKeySpecifier = new System.Text.Rune('\uffff') };
+        DialogScope.Show(Host.App, View, dialog, _ => { });
+    }
+
+    private void RequestShutDown(string? distro)
+    {
+        if (Disposed || Host.Active != this || _wsl == null || Host.Wsl is not { } wsl) return;
+        if (_pending) { _list.Status("Wait for the current process request to finish."); return; }
+        string what = distro ?? ProcessList.WslTitle;
+        var running = _wsl.Latest.Select(other => TextWidth.Clean(other.Name)).ToList();
+        List<DialogField> fields = [new("", $"Shut down {what}?")];
+        if (distro != null) fields.Add(new("", "All that runs in it ends, and gets no chance to save."));
+        else
+        {
+            fields.Add(new("", running.Count == 0 ? "No distro is running. The virtual machine of WSL stops."
+                : $"All running distros end: {string.Join(", ", running)}."));
+            if (running.Count > 0) fields.Add(new("", "Nothing in them gets a chance to save."));
+        }
+
+        Confirm.Choose(Host.App, View, "Shut down", fields, ["_Shut down", "_Cancel"], choice =>
+        {
+            if (choice != 0 || Disposed || _pending || Host.Active != this) return;
+            _pending = _shuttingDown = true;
+            _wsl.Pause();
+            if (_listed) _list.UpdateDistros(_wsl.Latest);
+            _list.Status($"Shutting down {what}…");
+            // It goes on when smgr quits, as wsl.exe would be killed half way.
+            Background(() => distro is null ? wsl.ShutDownAsync(CancellationToken.None) : wsl.TerminateAsync(distro, CancellationToken.None),
+                result => Done(result.Success, result.Error), message => Done(false, message));
+        });
+
+        void Done(bool success, string error)
+        {
+            _pending = _shuttingDown = false;
+            _list.Status(TextWidth.Clean(success ? $"{what} was shut down." : $"Cannot shut down {what} · {error}"), !success);
+            Read(everything: true);
+        }
+    }
+
     private void HasEnded(ProcessRow row) => _list.Status($"The process {row.Key.Pid} has ended.", true);
 
     private void Copy(string text)
@@ -706,7 +853,14 @@ internal sealed class ProcessesSession : ElevatingSession, IEditorRunningWork
 
     public override void Dispose()
     {
+        if (Disposed) return;
         Deactivate();
+        if (_wsl != null)
+        {
+            _wsl.Changed -= WslChanged;
+            _wsl.Dispose();
+        }
+
         _life.Cancel();
         _life.Dispose();
         base.Dispose();

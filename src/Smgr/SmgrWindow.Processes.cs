@@ -45,6 +45,24 @@ public sealed partial class SmgrWindow
         init => _desktopShell = value;
     }
 
+    private Wsl? _wsl;
+
+    // Runs wsl.exe for the WSL distros of the tab. Null on other systems than Windows.
+    internal Wsl? Wsl
+    {
+        get => _wsl ??= OperatingSystem.IsWindows() ? new Wsl() : null;
+        init => _wsl = value;
+    }
+
+    private IWslProcesses? _wslProcesses;
+
+    // The processes of the running WSL distros. Null on other systems than Windows.
+    internal IWslProcesses? WslProcesses
+    {
+        get => _wslProcesses ??= OperatingSystem.IsWindows() ? new Processes.Core.WslProcesses(Wsl!) : null;
+        init => _wslProcesses = value;
+    }
+
     // One request to an elevated copy of smgr on Windows: its verb and processes, and the bytes of its answer.
     internal Func<string, IReadOnlyList<ProcessKey>, CancellationToken, Task<byte[]>> ProcessAdministrator { get; init; } = ProcessElevation.RunAsync;
 
