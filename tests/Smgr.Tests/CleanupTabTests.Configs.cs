@@ -233,6 +233,27 @@ public sealed partial class CleanupTabTests
     }
 
     [Fact]
+    public void A_redraw_of_the_tab_keeps_the_file_picker_on_the_screen() => Test(PickerRedrawSteps, config: Minimal);
+
+    private static IEnumerable<bool> PickerRedrawSteps(Context c)
+    {
+        foreach (bool tick in Checked(c)) yield return tick;
+        var menus = Menus(c);
+        CleanupSession loaded = c.Cleanup;
+
+        Pick(c, menus, "Open config file…");
+        foreach (bool tick in UiScenario.Until(() => c.Shows("Open file") && c.Shows("Cancel"), "the picker")) yield return tick;
+
+        c.Cleanup.Tab.SetNeedsDraw();
+        c.App.LayoutAndDraw();
+
+        var rows = Enumerable.Range(0, c.App.Screen.Height).Select(row => UiScenario.Row(c.App, row)).ToList();
+        Assert.True(rows.Any(row => row.Contains("Open file", StringComparison.Ordinal)), string.Join("\n", rows));
+        c.Press(Key.Esc);
+        foreach (bool tick in UiScenario.Until(() => !DialogScope.Of(loaded.View)!.HasOpenDialog, "the picker to close")) yield return tick;
+    }
+
+    [Fact]
     public void Remove_from_list_keeps_the_file_and_the_loaded_config() =>
         Test(RemoveSteps, arrange: Existing("a/cleanup.json", "a/cleanup.json", "b/cleanup.json"));
 

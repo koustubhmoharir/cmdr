@@ -193,6 +193,17 @@ public sealed class DialogScopeTests
         return sb.ToString().TrimEnd();
     }
 
+    private static string[] Rows(IApplication app) => Enumerable.Range(0, H).Select(row => RowText(app, row)).ToArray();
+
+    // The text of the screen inside a view's border.
+    private static string Area(IApplication app, Dialog d)
+    {
+        Rectangle r = d.Border.FrameToScreen();
+        string[] rows = Rows(app);
+
+        return string.Join("\n", Enumerable.Range(r.Y, r.Height).Select(row => rows[row].PadRight(W).Substring(r.X, r.Width)));
+    }
+
     private static Point Center(View v)
     {
         Rectangle r = v.FrameToScreen();
@@ -814,6 +825,83 @@ public sealed class DialogScopeTests
                 Assert.NotNull(fallback);
                 Assert.Equal(fallback, hosted);
             });
+    }
+
+    [Fact]
+    public void A_redraw_of_the_content_alone_keeps_the_dialog_on_the_screen()
+    {
+        using IApplication app = NewApp();
+        var t = new Tabs();
+        ScopedDialog dialog = new("Redraw");
+
+        Drive(app, t.Top,
+            () => t.ContentA.SetFocus(),
+            () => DialogScope.Show(app, t.ContentA, dialog, _ => { }),
+            () =>
+            {
+                string[] before = Rows(app);
+                Assert.Contains(before, row => row.Contains("Redraw", StringComparison.Ordinal));
+
+                t.ContentA.SetNeedsDraw();
+                app.LayoutAndDraw();
+
+                string[] after = Rows(app);
+                Assert.True(before.SequenceEqual(after), string.Join("\n", after));
+                Press(app, Key.Esc);
+            });
+    }
+
+    [Fact]
+    public void A_redraw_of_changed_content_updates_it_around_the_dialog()
+    {
+        using IApplication app = NewApp();
+        var t = new Tabs();
+        ScopedDialog dialog = new("Redraw");
+
+        Drive(app, t.Top,
+            () => t.ContentA.SetFocus(),
+            () => DialogScope.Show(app, t.ContentA, dialog, _ => { }),
+            () =>
+            {
+                string before = Area(app, dialog);
+                Assert.Contains("Redraw", before, StringComparison.Ordinal);
+                Assert.StartsWith("A00", RowText(app, 0), StringComparison.Ordinal);
+
+                t.ContentA.Text = string.Join("\n", Enumerable.Range(0, H).Select(i => $"C{i:00} " + new string(':', 60)));
+                t.ContentA.SetNeedsDraw();
+                app.LayoutAndDraw();
+
+                Assert.StartsWith("C00", RowText(app, 0), StringComparison.Ordinal);
+                Assert.True(before == Area(app, dialog), string.Join("\n", Rows(app)));
+                Press(app, Key.Esc);
+            });
+    }
+
+    [Fact]
+    public void A_redraw_of_the_lower_dialog_keeps_the_upper_one_whole()
+    {
+        using IApplication app = NewApp();
+        var t = new Tabs();
+        ScopedDialog lower = new("Lower");
+        ScopedDialog upper = new("Upper") { X = Pos.Center() + 8, Y = Pos.Center() + 3 };
+
+        Drive(app, t.Top,
+            () => t.ContentA.SetFocus(),
+            () => DialogScope.Show(app, t.ContentA, lower, _ => { }),
+            () => DialogScope.Show(app, lower, upper, _ => { }),
+            () =>
+            {
+                string before = Area(app, upper);
+                Assert.Contains("Upper", before, StringComparison.Ordinal);
+                Assert.True(lower.Border.FrameToScreen().IntersectsWith(upper.Border.FrameToScreen()));
+
+                lower.SetNeedsDraw();
+                app.LayoutAndDraw();
+
+                Assert.True(before == Area(app, upper), string.Join("\n", Rows(app)));
+                Press(app, Key.Esc);
+            },
+            () => Press(app, Key.Esc));
     }
 
     [Fact]

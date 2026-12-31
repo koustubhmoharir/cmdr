@@ -31,6 +31,14 @@ internal sealed class DialogLayer : View
     }
 
     /// <inheritdoc/>
+    protected override void OnDrawComplete(DrawContext? context)
+    {
+        // A transparent view keeps what is beneath from drawing only over the cells it drew in the same pass. When only the content
+        // redraws, the dialog draws nothing, so its area is always reported here. Otherwise the content is drawn over the dialog.
+        context?.AddDrawnRectangle(_dialog.Border.FrameToScreen());
+    }
+
+    /// <inheritdoc/>
     protected override bool OnMouseEvent(Mouse mouse)
     {
         // Clicks over the tab outside the dialog go nowhere: the content beneath must not react to them.
