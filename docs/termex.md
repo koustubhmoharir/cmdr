@@ -112,6 +112,9 @@ The temporary browser supports navigation, New file, New scratchpad and Open wit
 | Alt+D or Ctrl+L | Select the location for typing |
 | Click a folder in the location row | Go directly to that folder |
 | Click before the first folder or after the last one | Select the full path for editing |
+| Type a name, with no separator, in the location | List the pinned files and folders whose own name matches, with their full paths; the current folder's names are not listed. A completed pin replaces the typed text |
+| Clear the location | List all the pins, by name |
+| Type a path with a separator, such as `./`, in the location | List the names in the folder that the path names; `./` is the current folder |
 | ↑ / ↓, PgUp / PgDn or wheel in the completion list | Highlight a matching name. A name matches when it has the typed letters in order: `stt` finds `Shared.Tui.Tests`. Either case matches, unless a capital is typed, which makes the match case-sensitive. The names that start with the text are first |
 | Tab with suggestions | Complete the highlighted name, or the first match if none is highlighted. Each new list starts with no selection |
 | Click a suggestion | Complete that name and keep editing |
@@ -288,7 +291,7 @@ merged with it into one row (for example `src/Termex`). Pinned files come first,
 collapsed folder or section stays collapsed the next time the find opens, until termex closes.
 
 - Ctrl+B pins a file or folder, and the name of a pinned row is on a bright block of its own colour, so that it stands out. A found file that is pinned joins the recent
-  files. The pins are saved with the list:
+  files. The pins are saved with the list, and the location suggests them for a text with no separator:
   - A pinned file comes first in its folder, and the 100-file limit never drops it.
   - A pinned folder always has its row, even with no files, is never merged with another folder, and comes first among
     its siblings. With a text typed, the pins of folders play no part.

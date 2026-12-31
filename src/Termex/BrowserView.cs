@@ -472,7 +472,7 @@ internal sealed partial class BrowserView : View
     // A new pane: it is wired to the host, and reports its changes to the browser, and it becomes the active pane when it takes the focus.
     private BrowserPane CreatePane()
     {
-        var pane = new BrowserPane(_app, _columns, FileDetailsReader.Read)
+        var pane = new BrowserPane(_app, _columns, FileDetailsReader.Read, () => _host.RecentFiles(Folder).Store)
         {
             X = 0,
             Y = 0,

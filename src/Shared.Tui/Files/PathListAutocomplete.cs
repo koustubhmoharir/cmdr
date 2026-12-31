@@ -2,6 +2,7 @@ using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
 using Terminal.Gui.Views;
+using Attribute = Terminal.Gui.Drawing.Attribute;
 
 namespace Shared.Tui.Files;
 
@@ -35,12 +36,19 @@ public sealed class PathListAutocomplete : AppendAutocomplete
     /// <param name="folder">Gives the folder that relative text is resolved against.</param>
     /// <param name="names">Reads the names of the folders.</param>
     /// <param name="mode">Where the field is.</param>
-    public PathListAutocomplete(TextField field, View container, Func<string> folder, FolderNameCache names, PathCompletionMode mode) : base(field)
+    /// <param name="pins">Gives the pinned paths, which a text with no separator suggests (see <see cref="PathCompletion"/>); null suggests names only.</param>
+    public PathListAutocomplete(
+        TextField field,
+        View container,
+        Func<string> folder,
+        FolderNameCache names,
+        PathCompletionMode mode,
+        Func<IEnumerable<PinnedPath>>? pins = null) : base(field)
     {
         _field = field;
         _container = container;
         _mode = mode;
-        _generator = new PathCompletion(folder, names, mode == PathCompletionMode.Dialog);
+        _generator = new PathCompletion(folder, names, mode == PathCompletionMode.Dialog, pins);
         SuggestionGenerator = _generator;
         _border = new InputBorder(field) { Visible = false };
         container.Disposing += (_, _) => ClearSuggestions();
@@ -169,8 +177,10 @@ public sealed class PathListAutocomplete : AppendAutocomplete
         }
         if (SelectedIdx >= 0) _first = Math.Clamp(_first, SelectedIdx - count + 1, SelectedIdx);
         _first = Math.Clamp(_first, 0, Suggestions.Count - count);
-        var rows = Suggestions.Skip(_first).Take(count).Select(s => new CompletionRow(s.Replacement)).ToArray();
-        int width = Math.Min(widthAvailable, Math.Max(24, rows.Max(row => TextWidth.Columns(row.Text)) + 2));
+        var shown = Suggestions.Skip(_first).Take(count).Select(s => s.Replacement).ToArray();
+        int width = Math.Min(widthAvailable, Math.Max(24, shown.Max(TextWidth.Columns) + 2));
+        Attribute normal = Popup.GetAttributeForRole(VisualRole.Normal);
+        var rows = shown.Select(path => PathCompletionRow.Of(path, width - 2, normal, _field.App?.Driver?.DefaultAttribute)).ToArray();
         int start = origin.X + TextWidth.Columns(_field.Text[..^Suggestions[0].Remove]) - _field.ScrollOffset;
         int x = Math.Clamp(start - 1, 0, widthAvailable - width);
         bool partial = x + width - cursorX - 1 >= 2;

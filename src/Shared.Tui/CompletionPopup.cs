@@ -1,11 +1,22 @@
 using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
+using Attribute = Terminal.Gui.Drawing.Attribute;
 
 namespace Shared.Tui;
 
-/// <summary>One line of a completion list or its accompanying documentation.</summary>
-public readonly record struct CompletionRow(string Text, string? Symbol = null, VisualRole Role = VisualRole.Normal);
+/// <summary>A part of a row's text that is drawn in its own colour. A colour that is the terminal's default keeps the popup's foreground.</summary>
+public readonly record struct CompletionPiece(string Text, Color Colour);
+
+/// <summary>
+/// One line of a completion list or its accompanying documentation. A row with pieces is drawn as its pieces, in their colours, in place of its
+/// text; on the selected row each piece is on a block of its own colour.
+/// </summary>
+public readonly record struct CompletionRow(
+    string Text,
+    string? Symbol = null,
+    VisualRole Role = VisualRole.Normal,
+    IReadOnlyList<CompletionPiece>? Pieces = null);
 
 /// <summary>A bordered list or documentation panel that leaves keyboard focus in the editor.</summary>
 public sealed class CompletionPopup : View
@@ -59,9 +70,13 @@ public sealed class CompletionPopup : View
                 x += 3;
                 Move(x, i + FirstRow);
             }
-            SetAttribute(selected
-                ? SelectionColors.OnOwnColor(normal with { Style = TextStyle.Bold }, App?.Driver?.DefaultAttribute, dimmed: false)
-                : row.Symbol == null ? accent : normal);
+            if (row.Pieces is { } pieces)
+            {
+                DrawPieces(pieces, x, w - x - 1, normal, selected);
+                continue;
+            }
+
+            SetAttribute(selected ? Selection(normal) : row.Symbol == null ? accent : normal);
             AddStr(TextWidth.Truncate(TextWidth.Clean(row.Text), w - x - 1));
         }
         if (Previous)
@@ -71,6 +86,24 @@ public sealed class CompletionPopup : View
             AddStr("▲");
         }
         return true;
+    }
+
+    // The look of the selected row's text: a block of the text's own colour, bold.
+    private Attribute Selection(Attribute text) =>
+        SelectionColors.OnOwnColor(text with { Style = TextStyle.Bold }, App?.Driver?.DefaultAttribute, dimmed: false);
+
+    // Draws the pieces of a row from the column the driver is at, in at most the width. A piece that does not fit is cut, and ends the row.
+    private void DrawPieces(IReadOnlyList<CompletionPiece> pieces, int x, int width, Attribute normal, bool selected)
+    {
+        foreach (CompletionPiece piece in pieces)
+        {
+            if (width <= 0) return;
+            Attribute look = piece.Colour.A == 0 ? normal : normal with { Foreground = piece.Colour };
+            SetAttribute(selected ? Selection(look) : look);
+            string text = TextWidth.Truncate(piece.Text, width);
+            AddStr(text);
+            width = TextWidth.Columns(piece.Text) > width ? 0 : width - TextWidth.Columns(text);
+        }
     }
 
     protected override bool OnMouseEvent(Mouse mouse)

@@ -420,7 +420,7 @@ public sealed partial class BrowserViewTests
             yield return true;
             Assert.True(h.Path.HasFocus);
             Assert.Equal(h.Root, h.Path.SelectedText);
-            Type(h, "al");
+            Type(h, "." + System.IO.Path.DirectorySeparatorChar + "al");
             foreach (bool tick in WaitFor(() => h.Browser.Active.PathPopup.Visible && h.Browser.Active.PathPopup.Rows.Length >= 2, "The path completions")) yield return tick;
             Assert.Equal(-1, h.Browser.Active.PathPopup.Selected);
             Assert.Contains("│alpha" + System.IO.Path.DirectorySeparatorChar, Row(h, 1));
@@ -432,20 +432,20 @@ public sealed partial class BrowserViewTests
             Press(h, Key.CursorDown);
             Press(h, Key.Tab);
             yield return true;
-            Assert.Equal("alpine" + System.IO.Path.DirectorySeparatorChar, h.Path.Text);
+            Assert.Equal("." + System.IO.Path.DirectorySeparatorChar + "alpine" + System.IO.Path.DirectorySeparatorChar, h.Path.Text);
             Press(h, Key.Esc);
             yield return true;
             Assert.Equal(h.Root, h.Path.Text);
             Assert.True(h.List.HasFocus);
 
             Press(h, Key.D.WithAlt);
-            Type(h, "al");
+            Type(h, "." + System.IO.Path.DirectorySeparatorChar + "al");
             foreach (bool tick in WaitFor(() => h.Browser.Active.PathPopup.Visible && h.Browser.Active.PathPopup.Rows.Length >= 2, "The path completions")) yield return tick;
             var popup = h.Browser.Active.PathPopup;
             var point = popup.ViewportToScreen(new System.Drawing.Point(2, 1));
             h.App.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonClicked, ScreenPosition = point });
             yield return true;
-            Assert.Equal("alpine" + System.IO.Path.DirectorySeparatorChar, h.Path.Text);
+            Assert.Equal("." + System.IO.Path.DirectorySeparatorChar + "alpine" + System.IO.Path.DirectorySeparatorChar, h.Path.Text);
             Assert.True(h.Path.HasFocus);
             Press(h, Key.Esc);
             yield return true;
@@ -466,7 +466,7 @@ public sealed partial class BrowserViewTests
         IEnumerable<bool> Body(Harness h)
         {
             Press(h, Key.D.WithAlt);
-            Type(h, "al");
+            Type(h, "." + System.IO.Path.DirectorySeparatorChar + "al");
             var popup = h.Browser.Active.PathPopup;
             foreach (bool tick in WaitFor(() => popup.Rows.Length == 2, "Two matches")) yield return tick;
             Press(h, Key.CursorDown);
@@ -486,14 +486,14 @@ public sealed partial class BrowserViewTests
         IEnumerable<bool> Body(Harness h)
         {
             Press(h, Key.D.WithAlt);
-            Type(h, "al");
+            Type(h, "." + System.IO.Path.DirectorySeparatorChar + "al");
             var popup = h.Browser.Active.PathPopup;
             foreach (bool tick in WaitFor(() => popup.Visible, "The parent folder")) yield return tick;
             Assert.Equal(-1, popup.Selected);
             Press(h, Key.Tab);
             foreach (bool tick in WaitFor(() => popup.Visible && popup.Rows[0].Text.StartsWith("child", StringComparison.Ordinal), "The child folder")) yield return tick;
             Assert.Equal(-1, popup.Selected);
-            Assert.Equal("alpha" + System.IO.Path.DirectorySeparatorChar, h.Path.Text);
+            Assert.Equal("." + System.IO.Path.DirectorySeparatorChar + "alpha" + System.IO.Path.DirectorySeparatorChar, h.Path.Text);
             Assert.True(h.Path.HasFocus);
             Press(h, Key.Enter);
             foreach (bool tick in WaitFor(() => h.List.Folder == System.IO.Path.Combine(h.Root, "alpha"), "The completed folder")) yield return tick;
@@ -650,7 +650,7 @@ public sealed partial class BrowserViewTests
         static IEnumerable<bool> Body(Harness h)
         {
             Press(h, Key.L.WithCtrl);
-            Type(h, "subf");
+            Type(h, "." + System.IO.Path.DirectorySeparatorChar + "subf");
             var popup = h.Browser.Active.PathPopup;
             foreach (bool tick in WaitFor(() => popup.Visible, "The folder")) yield return tick;
             Press(h, Key.Tab);
@@ -660,7 +660,7 @@ public sealed partial class BrowserViewTests
             yield return true;
             Assert.False(popup.Visible);
             Assert.True(h.Path.HasFocus);
-            Assert.Equal("subfolder" + System.IO.Path.DirectorySeparatorChar, h.Path.Text);
+            Assert.Equal("." + System.IO.Path.DirectorySeparatorChar + "subfolder" + System.IO.Path.DirectorySeparatorChar, h.Path.Text);
             Press(h, Key.Esc);
             Assert.True(h.List.HasFocus);
             Assert.Equal(h.Root, h.Path.Text);

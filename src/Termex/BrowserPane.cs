@@ -44,6 +44,7 @@ internal sealed record RecentSession(
 /// The path shows the folder again once the user leaves it, and it is read-only while the pane is not the active one, so that the active pane is
 /// the one with the clear path. The status counts the entries shown, the marks and the search, and names the file type. The list raises
 /// <see cref="Changed"/> after its own changes are shown, so that the browser can follow the folder.
+/// The path completes names from the disk once the text has a separator; a text without one suggests the pinned paths of the recent list.
 /// <para>
 /// The name find (see <see cref="ShowFind"/>) lists the recent files above the names it finds. The list's owner gives those rows (see
 /// <see cref="FileListView.GivenSource"/>), from the session of the find, and the header then names the row under the cursor in place of the path. The
@@ -94,7 +95,13 @@ internal sealed class BrowserPane : View
     /// <param name="app">The application.</param>
     /// <param name="columns">The columns after the name of the list.</param>
     /// <param name="readDetails">Reads the details of an entry for the list (see <see cref="FileListView"/>).</param>
-    public BrowserPane(IApplication app, IReadOnlyList<FileListColumn> columns, Func<FolderEntry, FileDetails> readDetails)
+    /// <param name="recentStore">Gives the recent list whose pins the path suggests (see <see cref="PathListAutocomplete"/>), or null when there is no store.
+    /// It is asked at each request.</param>
+    public BrowserPane(
+        IApplication app,
+        IReadOnlyList<FileListColumn> columns,
+        Func<FolderEntry, FileDetails> readDetails,
+        Func<RecentFiles?> recentStore)
     {
         // The children can take the focus only when this view can, so the pane is focusable as well.
         CanFocus = true;
@@ -117,7 +124,7 @@ internal sealed class BrowserPane : View
         _path = new PathField { X = 0, Y = 0, Width = Dim.Fill(1), Height = 1 };
         // Ctrl+F is the browser's find, so the path leaves it to the browser rather than moving the caret right as the field binds it.
         _path.KeyBindings.Remove(Key.F.WithCtrl);
-        _completion = new PathListAutocomplete(_path, this, () => Folder, _names, PathCompletionMode.Locator);
+        _completion = new PathListAutocomplete(_path, this, () => Folder, _names, PathCompletionMode.Locator, () => PinsOf(recentStore()));
         _path.Autocomplete = _completion;
         _crumbs.EditRequested += () =>
         {
@@ -532,6 +539,15 @@ internal sealed class BrowserPane : View
         IReadOnlyList<GivenRow> rows = RecentRows.Build(groups, RecentEntryOf);
         _recentFiles = rows.Count(row => !row.IsDirectory);
         return new GivenRows(rows, "Found in ", RecentTree.ShortenHome(request.Scope, session.Home), "No recent files.");
+    }
+
+    // The pinned paths of the recent list, for the path's suggestions. A pin that is one of the recent files is a file, and any other is a folder (see
+    // RecentFiles). The disk is not checked.
+    private static IEnumerable<PinnedPath> PinsOf(RecentFiles? store)
+    {
+        if (store is null) return [];
+        var files = store.Files.ToHashSet(PathComparison.Comparer);
+        return store.Pinned.Select(pin => new PinnedPath(pin, !files.Contains(pin)));
     }
 
     /// <summary>Reads the folder again, keeping the selection, and the shown file again when it changed on disk, or closes its preview when it is gone. The browser calls it when its tab is shown again.</summary>

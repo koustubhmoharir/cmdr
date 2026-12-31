@@ -92,6 +92,58 @@ public sealed class PathCompletionTests
         Assert.Equal(expected.Length == 0 ? [] : [expected], suggested);
     }
 
+    [Fact]
+    public void Bare_text_suggests_the_pins_whose_last_segment_matches_in_full_and_reads_no_folder()
+    {
+        string Pin(params string[] parts) => Path.Combine([Path.GetTempPath(), .. parts]);
+        PinnedPath[] pins =
+        [
+            new(Pin("x", "my-docs"), true),
+            new(Pin("docs", "other"), true),
+            new(Pin("b", "Docs"), false),
+            new(Pin("z", "docs"), true),
+            new(Pin("a", "docs"), true),
+        ];
+        var generator = new PathCompletion(() => throw new InvalidOperationException(), new FolderNameCache(_ => throw new InvalidOperationException()), pins: () => pins);
+        char slash = Path.DirectorySeparatorChar;
+
+        Assert.Equal(
+            [Pin("a", "docs") + slash, Pin("z", "docs") + slash, Pin("b", "Docs"), Pin("x", "my-docs") + slash],
+            Suggest(generator, "docs").Select(s => s.Replacement));
+        Assert.All(Suggest(generator, "docs"), s => Assert.Equal(4, s.Remove));
+        Assert.Null(generator.Pending);
+
+        // A typed capital matches only capitals.
+        Assert.Equal([Pin("b", "Docs")], Suggest(generator, "D").Select(s => s.Replacement));
+
+        // Empty text lists all the pins by their last segment in either case, then by their path.
+        Assert.Equal(
+            [Pin("a", "docs") + slash, Pin("b", "Docs"), Pin("z", "docs") + slash, Pin("x", "my-docs") + slash, Pin("docs", "other") + slash],
+            Suggest(generator, "").Select(s => s.Replacement));
+    }
+
+    [Fact]
+    public void Text_with_a_separator_suggests_names_and_no_pins()
+    {
+        InFolder(root =>
+        {
+            Directory.CreateDirectory(Path.Combine(root, "docs"));
+            var generator = new PathCompletion(() => root, new FolderNameCache(), pins: () => [new PinnedPath(Path.Combine(root, "pinned"), true)]);
+            char slash = Path.DirectorySeparatorChar;
+            Assert.Equal([$"docs{slash}"], Read(generator, $".{slash}").Select(s => s.Replacement));
+            if (OperatingSystem.IsWindows()) Assert.DoesNotContain(Read(generator, Path.GetPathRoot(root)![..2]), s => s.Replacement.Contains("pinned"));
+        });
+    }
+
+    [Fact]
+    public void A_pinned_root_has_one_separator_and_a_pinned_file_none()
+    {
+        string root = Path.GetPathRoot(Path.GetTempPath())!;
+        string file = Path.Combine(root, "a.txt");
+        var generator = new PathCompletion(() => root, new FolderNameCache(), pins: () => [new PinnedPath(file, false), new PinnedPath(root, true)]);
+        Assert.Equal([root, file], Suggest(generator, "").Select(s => s.Replacement));
+    }
+
     private static string[] Suggested(string typed, IEnumerable<FolderName> names)
     {
         FolderName[] all = names.ToArray();
