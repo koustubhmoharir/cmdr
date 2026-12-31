@@ -119,7 +119,7 @@ Only the letters that are taken.
 
 | Key | cmdr | termex | mdedit | scratchpad | csvedit | cfgedit | logvu | dbx | smgr | services | processes | cleanup | shared |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Alt+Shift+F | | | | | Freeze formula separator | | | | | | | | |
+| Alt+Shift+F | | preview: formatted | | | Freeze formula separator | | | | | | | | |
 
 ## Alt+digit and Ctrl+digit
 

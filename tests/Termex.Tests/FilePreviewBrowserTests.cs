@@ -1635,6 +1635,288 @@ public sealed class FilePreviewBrowserTests
         }
     }
 
+    // An XML text on one line, long enough to need several pages as it is and formatted.
+    private static string Items(int count) =>
+        "<r>" + string.Concat(Enumerable.Range(0, count).Select(i => $"<item n=\"{i:0000}\"/>")) + "</r>";
+
+    private const string Needles = "[{\"k\":\"alpha\"},{\"k\":\"needle\"}]";
+
+    private static IEnumerable<bool> UntilFormatted(Harness h) =>
+        UiScenario.Until(() => h.Preview.StatusText().Contains("formatted", StringComparison.Ordinal), "The formatted text");
+
+    // The number of the first item of the XML that is whole on the screen.
+    private static int TopItem(Harness h)
+    {
+        h.App.LayoutAndDraw();
+        return int.Parse(Regex.Match(string.Join("\n", Screen(h)), @"n=""(\d{4})""").Groups[1].Value);
+    }
+
+    [Fact]
+    public void Formatted_keeps_the_text_at_the_top_row_there_and_back()
+    {
+        Scenario(root => Write(root, "one.xml", Items(200)), Body, height: 14);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            foreach (bool tick in OpenPreview(h, "one.xml")) yield return tick;
+            string original = h.Preview.Area.Text;
+            Press(h, Key.PageDown);
+            yield return true;
+            int top = h.Preview.Area.Viewport.Y;
+            Assert.True(top > 0);
+            int first = TopItem(h);
+
+            Press(h, Key.F.WithAlt.WithShift);
+            foreach (bool tick in UntilFormatted(h)) yield return tick;
+            yield return true;
+
+            Assert.StartsWith("<r>\n  <item n=\"0000\"/>\n", h.Preview.Area.Text);
+            // The top row as it is can begin inside an item, which is then the top one of the formatted text.
+            Assert.InRange(TopItem(h), first - 1, first);
+            Assert.Contains("202 lines", h.Preview.StatusText());
+
+            Press(h, Key.F.WithAlt.WithShift);
+            yield return true;
+
+            Assert.Equal(original, h.Preview.Area.Text);
+            Assert.DoesNotContain("formatted", h.Preview.StatusText());
+            Assert.Equal(top, h.Preview.Area.Viewport.Y);
+        }
+    }
+
+    [Fact]
+    public void Formatted_keeps_the_caret_on_its_character_and_copies_the_text_shown()
+    {
+        var written = new List<string>();
+        Scenario(root => Write(root, "a.json", Needles), Body, height: 24);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            foreach (bool tick in OpenPreview(h, "a.json")) yield return tick;
+            h.Preview.WriteRaw = written.Add;
+            Press(h, Key.Space);
+            int at = Needles.IndexOf("needle", StringComparison.Ordinal);
+            h.Preview.Area.CaretOffset = at;
+
+            Press(h, Key.F.WithAlt.WithShift);
+            foreach (bool tick in UntilFormatted(h)) yield return tick;
+
+            Assert.StartsWith("needle", h.Preview.Area.Text[h.Preview.Area.CaretOffset..]);
+            h.Preview.Area.SelectRange(0, h.Preview.Area.Text.IndexOf("\"alpha\"", StringComparison.Ordinal));
+            Press(h, Key.C.WithCtrl);
+            Assert.Equal(Osc52.Build("[\n  {\n    \"k\": "), Assert.Single(written));
+
+            h.Preview.Area.CaretOffset = h.Preview.Area.Text.IndexOf("needle", StringComparison.Ordinal);
+            Press(h, Key.F.WithAlt.WithShift);
+            Assert.Equal(Needles, h.Preview.Area.Text);
+            Assert.Equal(at, h.Preview.Area.CaretOffset);
+        }
+    }
+
+    [Fact]
+    public void Formatted_stays_on_for_the_next_files_and_leaves_other_kinds_as_they_are()
+    {
+        Scenario(root =>
+        {
+            Write(root, "a.json", "[1]");
+            Write(root, "b.xml", "<a><b/></a>");
+            Write(root, "c.txt", "{plain}");
+        }, Body, height: 24);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            foreach (bool tick in OpenPreview(h, "a.json")) yield return tick;
+            Press(h, Key.F.WithAlt.WithShift);
+            foreach (bool tick in UntilFormatted(h)) yield return tick;
+            Press(h, Key.CursorLeft);
+
+            foreach (bool tick in OpenPreview(h, "b.xml")) yield return tick;
+            Assert.Equal("<a>\n  <b/>\n</a>", h.Preview.Area.Text);
+            Assert.Contains("formatted", h.Preview.StatusText());
+            Press(h, Key.CursorLeft);
+
+            foreach (bool tick in OpenPreview(h, "c.txt")) yield return tick;
+            Assert.Equal("{plain}", h.Preview.Area.Text);
+            Assert.Null(h.Preview.FormatCommandName);
+            Assert.Empty(h.Host.Info);
+            Press(h, Key.F.WithAlt.WithShift);
+            Assert.Equal("Formatted is for XML and JSON.", Assert.Single(h.Host.Info));
+            Assert.False(h.Active.ContentFind.Visible);
+            Press(h, Key.CursorLeft);
+
+            foreach (bool tick in OpenPreview(h, "a.json")) yield return tick;
+            Assert.Equal("[\n  1\n]", h.Preview.Area.Text);
+        }
+    }
+
+    [Fact]
+    public void Formatted_follows_the_language_chosen_for_the_file()
+    {
+        Scenario(root => Write(root, "data.odd", "[1]"), Body, height: 24);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            foreach (bool tick in OpenPreview(h, "data.odd")) yield return tick;
+            Assert.Null(h.Preview.FormatCommandName);
+            IReadOnlyList<PaletteCommand>? shown = null;
+            h.Preview.ShowChoices = commands => shown = commands;
+            h.Preview.ChooseLanguage();
+            shown!.Single(command => command.Name == "  JSON").Execute!();
+            Assert.Equal("Formatted", h.Preview.FormatCommandName);
+
+            Press(h, Key.F.WithAlt.WithShift);
+            foreach (bool tick in UntilFormatted(h)) yield return tick;
+            Assert.Equal("Original text", h.Preview.FormatCommandName);
+            Assert.Equal("[\n  1\n]", h.Preview.Area.Text);
+
+            h.Preview.ChooseLanguage();
+            shown!.Single(command => command.Name.TrimStart().StartsWith("Automatic", StringComparison.Ordinal)).Execute!();
+            Assert.Equal("[1]", h.Preview.Area.Text);
+            Assert.DoesNotContain("formatted", h.Preview.StatusText());
+
+            h.Preview.ChooseLanguage();
+            shown!.Single(command => command.Name == "  JSON").Execute!();
+            foreach (bool tick in UntilFormatted(h)) yield return tick;
+            Assert.Equal("[\n  1\n]", h.Preview.Area.Text);
+        }
+    }
+
+    [Fact]
+    public void Formatted_colours_a_file_whose_one_line_is_too_long_to_be_coloured()
+    {
+        Scenario(root => Write(root, "one.xml", Items(2000)), Body, height: 24);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            foreach (bool tick in OpenPreview(h, "one.xml")) yield return tick;
+            Assert.Null(h.Preview.Area.HighlightingDefinition);
+
+            Press(h, Key.F.WithAlt.WithShift);
+            foreach (bool tick in UntilFormatted(h)) yield return tick;
+
+            Assert.Equal("XML", h.Preview.Area.HighlightingDefinition?.Name);
+        }
+    }
+
+    [Fact]
+    public void Formatted_shows_a_file_that_cannot_be_formatted_as_it_is_and_says_why_once()
+    {
+        int reads = 0;
+        Scenario(root => Write(root, "bad.xml", "<a>\n<b></a>"), Body, height: 24);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            h.Preview.Read = (path, cancellation) =>
+            {
+                Interlocked.Increment(ref reads);
+                return PreviewText.ReadFile(path, cancellation);
+            };
+            foreach (bool tick in OpenPreview(h, "bad.xml")) yield return tick;
+
+            Press(h, Key.F.WithAlt.WithShift);
+            foreach (bool tick in UiScenario.Until(() => h.Host.Info.Count == 1, "The notice")) yield return tick;
+
+            Assert.Equal("Not formatted: the end tag </a> does not match <b> (line 2, column 4).", h.Host.Info[0]);
+            Assert.Equal("<a>\n<b></a>", h.Preview.Area.Text);
+            Assert.DoesNotContain("formatted", h.Preview.StatusText());
+
+            Press(h, Key.F5);
+            foreach (bool tick in UiScenario.Until(() => reads == 2 && h.Preview.StatusText() != "Reading…", "The reload")) yield return tick;
+            yield return true;
+            Assert.Single(h.Host.Info);
+
+            Write(h.Root, "bad.xml", "<a>\n<b/></a>");
+            Press(h, Key.F5);
+            foreach (bool tick in UntilFormatted(h)) yield return tick;
+            Assert.Equal("<a>\n  <b/>\n</a>", h.Preview.Area.Text);
+            Assert.Single(h.Host.Info);
+        }
+    }
+
+    [Fact]
+    public void Formatted_text_is_where_go_to_line_goes_and_a_found_match_opens_at_the_files_place()
+    {
+        Scenario(root => Write(root, "a.json", Needles), Body, height: 24, prepare: h => DialogScope.Mark(h.Window));
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            foreach (bool tick in OpenPreview(h, "a.json")) yield return tick;
+            Press(h, Key.F.WithAlt.WithShift);
+            foreach (bool tick in UntilFormatted(h)) yield return tick;
+
+            Press(h, Key.G.WithCtrl);
+            yield return true;
+            Type(h, "3");
+            Press(h, Key.Enter);
+            foreach (bool tick in UiScenario.Until(() => DialogScope.Of(h.Preview)!.TopDialog == null, "Go to line closed")) yield return tick;
+            Assert.Contains("3:1", h.Preview.StatusText());
+
+            Press(h, Key.F.WithCtrl);
+            Type(h, "needle");
+            Assert.Equal("needle", h.Preview.Area.SelectedText);
+
+            // Toggling from the find's field keeps the find and its match.
+            Press(h, Key.F.WithAlt.WithShift);
+            Assert.True(h.Preview.FindOpen);
+            Assert.Equal(Needles, h.Preview.Area.Text);
+            Assert.Equal("needle", h.Preview.Area.SelectedText);
+            Press(h, Key.F.WithAlt.WithShift);
+            foreach (bool tick in UntilFormatted(h)) yield return tick;
+            Assert.True(h.Preview.FindOpen);
+            Assert.Equal("needle", h.Preview.Area.SelectedText);
+
+            h.Preview.HandleKey(Key.Enter);
+
+            var opened = Assert.Single(h.Host.OpenedAt);
+            Assert.Equal((1, Needles.IndexOf("needle", StringComparison.Ordinal)), (opened.Line, opened.Column));
+        }
+    }
+
+    [Fact]
+    public void Formatted_preview_at_a_match_of_the_file_selects_it_at_its_formatted_place()
+    {
+        Scenario(root => Write(root, "a.json", Needles), Body, height: 24);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            foreach (bool tick in OpenPreview(h, "a.json")) yield return tick;
+            Press(h, Key.F.WithAlt.WithShift);
+            foreach (bool tick in UntilFormatted(h)) yield return tick;
+            Press(h, Key.CursorLeft);
+
+            string path = Path.Combine(h.Root, "a.json");
+            h.Preview.BeginAt(path, new SearchQuery("needle", false, false, false), 1, Needles.IndexOf("needle", StringComparison.Ordinal));
+            foreach (bool tick in UiScenario.Until(() => h.Preview.IsShown, "The preview at the match")) yield return tick;
+
+            Assert.Contains("formatted", h.Preview.StatusText());
+            Assert.Equal("needle", h.Preview.Area.SelectedText);
+            Assert.Equal(h.Preview.Area.Text.IndexOf("needle", StringComparison.Ordinal), h.Preview.Area.SelectionStart);
+        }
+    }
+
+    [Fact]
+    public void Formatted_is_in_the_previews_menu_after_word_wrap_for_xml_and_json_only()
+    {
+        Scenario(root =>
+        {
+            Write(root, "a.json", "[1]");
+            Write(root, "c.txt", "x");
+        }, Body, height: 24);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            string[] Names() => BrowserView.PreviewMenuGroups(h.Preview, []).SelectMany(group => group).Select(command => command.Name).ToArray();
+
+            foreach (bool tick in OpenPreview(h, "a.json")) yield return tick;
+            string[] names = Names();
+            Assert.Equal("Formatted", names[Array.IndexOf(names, "Word wrap") + 1]);
+            Press(h, Key.CursorLeft);
+
+            foreach (bool tick in OpenPreview(h, "c.txt")) yield return tick;
+            Assert.DoesNotContain("Formatted", Names());
+        }
+    }
+
     [Fact]
     public void A_path_that_is_not_a_link_and_cannot_be_previewed_keeps_the_listing()
     {

@@ -249,9 +249,10 @@ internal sealed partial class BrowserView
         if (cursor) open.Add(new PaletteCommand("Copy", FilePreview.CopyKey, "^C"));
         // A message about a link has no lines to go to, and always wraps.
         PaletteCommand[] goToLine = preview.ShowsMessage ? [] : [new("Go to line…", () => preview.GoToLine(), "^G")];
+        PaletteCommand[] format = preview.FormatCommandName is { } name ? [new(name, FilePreview.FormatKey, "Alt+⇧F")] : [];
         PaletteCommand[] wrap = preview.ShowsMessage
             ? []
-            : [new("Word wrap", Key.W.WithAlt, "Alt+W"), new(SyntaxChoices.CommandName, preview.ChooseLanguage)];
+            : [new("Word wrap", Key.W.WithAlt, "Alt+W"), .. format, new(SyntaxChoices.CommandName, preview.ChooseLanguage)];
         PaletteCommand[] view =
         [
             new("Find…", FilePreview.FindKey, "^F"),

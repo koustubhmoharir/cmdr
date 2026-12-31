@@ -413,20 +413,25 @@ public sealed partial class BrowserViewTests
         }
     }
 
-    // The longest preview menu: with the cursor, of a link.
+    // The longest preview menu: with the cursor, of a link to a file that can be formatted.
     [Fact]
     public void The_preview_menu_fits_in_80_by_24()
     {
-        Scenario(SeedLinks, Body, width: 80, height: 24);
+        Scenario(root =>
+        {
+            System.IO.File.WriteAllText(System.IO.Path.Combine(root, "a.json"), "[1]");
+            System.IO.File.CreateSymbolicLink(System.IO.Path.Combine(root, "alias.json"), "a.json");
+        }, Body, width: 80, height: 24);
 
         IEnumerable<bool> Body(Harness h)
         {
-            for (int i = 0; i < 20 && h.List.Current?.Name != "alias.txt"; i++) Press(h, Key.CursorDown);
-            Assert.Equal("alias.txt", h.List.Current?.Name);
+            for (int i = 0; i < 20 && h.List.Current?.Name != "alias.json"; i++) Press(h, Key.CursorDown);
+            Assert.Equal("alias.json", h.List.Current?.Name);
             Press(h, Key.CursorRight);
             foreach (bool tick in WaitFor(() => h.Browser.Active.IsPreviewing, "The preview")) yield return tick;
             Press(h, Key.Space);
             yield return true;
+            Assert.Equal("Formatted", h.Browser.Active.Preview.FormatCommandName);
             AssertFits(h, Key.F10);
         }
     }

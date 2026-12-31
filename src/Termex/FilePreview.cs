@@ -481,6 +481,9 @@ internal sealed class FilePreview : View
     /// <summary>Space: shows the cursor, or hides it when it is shown.</summary>
     internal static readonly Key CursorKey = Key.Space;
 
+    /// <summary>Alt+Shift+F: shows XML and JSON formatted, or the text as it is again.</summary>
+    internal static readonly Key FormatKey = Key.F.WithAlt.WithShift;
+
     /// <summary>The rows the wheel moves the text by, per notch.</summary>
     private const int WheelRows = 3;
 
@@ -507,6 +510,19 @@ internal sealed class FilePreview : View
     private bool _showCaret;
     private bool _disposed;
     private FilePlace? _target;
+
+    // What is displayed of the shown file: its text, or the formatted one. Null when nothing is shown.
+    private PreviewContent? _content;
+
+    // Whether XML and JSON are to be shown formatted. It holds for the next files of this preview until it is turned off.
+    private bool _formatWanted;
+
+    // The reason last reported for a file that could not be formatted, so that reading the file again does not repeat it.
+    private (string Path, string Error)? _reported;
+
+    // The top row after the last change between the two texts, and the offset of the file's text it stands for, so that changing back
+    // returns to the same rows: the top row's first character can be an earlier one than that offset.
+    private (PreviewContent Content, int Row, int Offset)? _anchor;
 
     /// <summary>Creates a preview with nothing shown. It is hidden until a file is shown.</summary>
     /// <param name="app">The application, which runs the results of the reads on the UI thread.</param>
@@ -544,11 +560,17 @@ internal sealed class FilePreview : View
         _area.ViewportChanged += (_, _) => _gutter.Refresh();
         _find = new TextAreaSearch(() => _area, SetFindOpen);
         _find.Bar.PassThroughKeys.Add(GoToLineKey);
+        _find.Bar.PassThroughKeys.Add(FormatKey);
         _find.Bar.KeyDown += (_, key) =>
         {
             if (key == GoToLineKey && IsShown)
             {
                 GoToLine();
+                key.Handled = true;
+            }
+            else if (key == FormatKey && IsShown)
+            {
+                ToggleFormatted();
                 key.Handled = true;
             }
         };
@@ -581,19 +603,138 @@ internal sealed class FilePreview : View
     {
         if (_shown is { IsMessage: false } file)
         {
-            ShowChoices(_syntax.Commands(file.FilePath, OnDisk, file.Text, (message, _) => Notice?.Invoke(message)));
+            ShowChoices(_syntax.Commands(file.FilePath, OnDisk, _content!.Text, (message, _) => Notice?.Invoke(message)));
         }
     }
 
-    // Colours the text again when the choice for the file changed. Only the colours change.
+    // Colours the text again when the choice for the file changed, and formats it or not by the new language.
     private void ApplyLanguage()
     {
         if (_shown is not { IsMessage: false } file) return;
         string? language = _syntax.ChoiceFor(file.FilePath, OnDisk);
         if (language == _language) return;
         _language = language;
-        _area.HighlightingDefinition = SyntaxChoices.Definition(file.FilePath, file.Text, language);
+        _area.HighlightingDefinition = SyntaxChoices.Definition(file.FilePath, _content!.Text, language);
         _area.SetNeedsDraw();
+        UpdateContent();
+        Changed?.Invoke();
+    }
+
+    /// <summary>The name of the command that formats or unformats the file shown, or null when it is neither XML nor JSON.</summary>
+    internal string? FormatCommandName =>
+        _shown is { IsMessage: false } file && KindOf(file) is not null ? _formatWanted ? "Original text" : "Formatted" : null;
+
+    private StructureKind? KindOf(PreviewFile file) =>
+        StructureFormatter.KindOf(file.FilePath, file.Text, _syntax.ChoiceFor(file.FilePath, OnDisk));
+
+    // The kind the file is to be formatted as now, or null for the text as it is.
+    private StructureKind? WantedKind(PreviewFile file) => _formatWanted && !file.IsMessage ? KindOf(file) : null;
+
+    private void ToggleFormatted()
+    {
+        if (_shown is not { IsMessage: false } file) return;
+        if (KindOf(file) is null)
+        {
+            Notice?.Invoke("Formatted is for XML and JSON.");
+            return;
+        }
+
+        _formatWanted = !_formatWanted;
+        _reported = null;
+        UpdateContent();
+        Changed?.Invoke();
+    }
+
+    // Brings the display of the shown file to what is wanted now, from the text already read. Formatting runs on the thread pool, and its
+    // result is dropped when the file or the wish has changed meanwhile.
+    private void UpdateContent()
+    {
+        if (_shown is not { IsMessage: false } file) return;
+        StructureKind? kind = WantedKind(file);
+        if (kind == _content!.Kind) return;
+        if (kind is null)
+        {
+            SwitchContent(PreviewContent.Original(file));
+            return;
+        }
+
+        Task.Run(() =>
+        {
+            PreviewContent content = PreviewContent.Of(file, kind);
+            _app.Invoke(() =>
+            {
+                if (!_disposed && ReferenceEquals(_shown, file) && WantedKind(file) == content.Kind && _content!.Kind != content.Kind)
+                {
+                    SwitchContent(content);
+                }
+            });
+        });
+    }
+
+    // Changes between two displays of the shown file, keeping the text at the top row, the caret, the selection and an open find.
+    private void SwitchContent(PreviewContent next)
+    {
+        PreviewContent current = _content!;
+        if (ReferenceEquals(current.Text, next.Text))
+        {
+            _content = next;
+            Report();
+            Changed?.Invoke();
+            return;
+        }
+
+        int rows = _area.Viewport.Y;
+        int top = rows == 0 ? 0
+            : _anchor is { } anchor && ReferenceEquals(anchor.Content, current) && anchor.Row == rows ? anchor.Offset
+            : current.SourceOffset(_area.OffsetOfRow(0));
+        int caret = current.SourceOffset(_area.CaretOffset);
+        (int Start, int Last)? selection = _area.HasSelection
+            ? (current.SourceOffset(_area.SelectionStart), current.SourceOffset(_area.SelectionEnd - 1))
+            : null;
+        bool match = FindOpen && selection is not null
+            && _find.Matches.Any(found => found.Start == _area.SelectionStart && found.Length == _area.SelectionLength);
+
+        SetContent(_shown!, next);
+
+        // The top row is found with the caret, before the caret goes to its own place.
+        int row = 0;
+        if (rows > 0)
+        {
+            _area.CaretOffset = next.DisplayOffset(top);
+            row = _area.CaretVisibleRow;
+        }
+
+        if (selection is { } selected)
+        {
+            int start = next.DisplayOffset(selected.Start);
+            if (match) _find.FindAt(_find.Bar.Query, start);
+            else _area.SelectRange(start, next.DisplayOffset(selected.Last) + 1 - start);
+        }
+        else
+        {
+            _area.CaretOffset = next.DisplayOffset(caret);
+        }
+
+        // The place in the matches counted the matches of the other text.
+        if (FindOpen && !match) _find.Bar.SetStatus(string.Empty);
+        ScrollTo(row);
+        _anchor = (next, _area.Viewport.Y, top);
+        Report();
+        Changed?.Invoke();
+    }
+
+    // Says why the file is shown as it is although it was to be formatted, once for each reason.
+    private void Report()
+    {
+        if (_content?.Error is not { } error)
+        {
+            _reported = null;
+            return;
+        }
+
+        if (_reported == (_shown!.FilePath, error)) return;
+        _reported = (_shown.FilePath, error);
+        Notice?.Invoke($"Not formatted: {error}.");
     }
 
     private void ApplyWrap()
@@ -803,6 +944,9 @@ internal sealed class FilePreview : View
 
         _showCaret = false;
         _shown = null;
+        _content = null;
+        _reported = null;
+        _anchor = null;
         _area.WordWrap = false;
         _area.LoadText(string.Empty);
         _area.CanFocus = false;
@@ -834,7 +978,8 @@ internal sealed class FilePreview : View
         {
             if (!ReferenceEquals(_shown, file) || !int.TryParse(input, out int requested)) return;
             requested = Math.Max(1, requested);
-            if (!PreviewText.TryDisplayLine(file.Layout, requested, 0, out int displayLine, out _))
+            PreviewLayout layout = _content!.Layout;
+            if (!PreviewText.TryDisplayLine(layout, requested, 0, out int displayLine, out _))
             {
                 if (file.Cut)
                 {
@@ -842,7 +987,7 @@ internal sealed class FilePreview : View
                     Notice?.Invoke($"Line {number} is beyond the first {PreviewText.LimitBytes / (1024 * 1024)} MB shown.");
                     return;
                 }
-                PreviewText.TryDisplayLine(file.Layout, file.Layout.FileLineCount, 0, out displayLine, out _);
+                PreviewText.TryDisplayLine(layout, layout.FileLineCount, 0, out displayLine, out _);
             }
 
             ShowCursor();
@@ -870,14 +1015,16 @@ internal sealed class FilePreview : View
             return "preview";
         }
 
+        PreviewContent content = _content!;
+        string formatted = content.IsFormatted ? "formatted  " : string.Empty;
         string cut = shown.Cut ? $"first {PreviewText.LimitBytes / (1024 * 1024)} MB  " : string.Empty;
-        string position = _showCaret ? CaretLocation(shown.Layout) : ScrollPosition(_area.Viewport.Y, _area.VisualRows, _area.Viewport.Height);
-        int lines = shown.Layout.FileLineCount;
+        string position = _showCaret ? CaretLocation(content.Layout) : ScrollPosition(_area.Viewport.Y, _area.VisualRows, _area.Viewport.Height);
+        int lines = content.Layout.FileLineCount;
         string count = lines == 1 ? "1 line" : $"{lines.ToString("N0", CultureInfo.InvariantCulture)} lines";
-        return $"preview  {cut}{position}  {count}";
+        return $"preview  {formatted}{cut}{position}  {count}";
     }
 
-    /// <summary>The caret's place in the file: its line, and its column, both counted in the file's own text.</summary>
+    /// <summary>The caret's place in the text displayed: its line, and its column, without the inserted breaks of long lines.</summary>
     private string CaretLocation(PreviewLayout layout)
     {
         TextLocation caret = _area.Document!.GetLocation(_area.CaretOffset);
@@ -916,6 +1063,12 @@ internal sealed class FilePreview : View
         if (key == GoToLineKey)
         {
             GoToLine();
+            return true;
+        }
+
+        if (key == FormatKey)
+        {
+            ToggleFormatted();
             return true;
         }
 
@@ -1142,8 +1295,8 @@ internal sealed class FilePreview : View
         return offset >= _area.OffsetOfRow(0) && offset <= _area.Document!.GetLineByOffset(bottom).EndOffset;
     }
 
-    // The place of the selected match in the file's terms, when the find bar is open with a match selected; null otherwise. The line and the column are
-    // mapped back through the layout, so that a piece of a long line gives the file's line and the column in it.
+    // The place of the selected match in the file's terms, when the find bar is open with a match selected; null otherwise. The offset is mapped
+    // back through the display, so that a piece of a long line or a formatted line gives the file's line and the column in it.
     private FilePlace? SelectedPlace()
     {
         if (!FindOpen || !_area.HasSelection || _shown is not { IsMessage: false } shown)
@@ -1151,9 +1304,8 @@ internal sealed class FilePreview : View
             return null;
         }
 
-        DocumentLine line = _area.Document!.GetLineByOffset(_area.SelectionStart);
-        int index = line.LineNumber - 1;
-        return new FilePlace(_find.Bar.Query, shown.Layout.FileLineOfLine[index], shown.Layout.ColumnBaseOfLine[index] + _area.SelectionStart - line.Offset);
+        (int line, int column) = TextPlaces.PlaceOf(shown.Text, _content!.SourceOffset(_area.SelectionStart));
+        return new FilePlace(_find.Bar.Query, line, column);
     }
 
     // The file's line that a row of the text shows, for the line-number gutter. A row shows a number only when it is the first visual row of a file line
@@ -1161,7 +1313,7 @@ internal sealed class FilePreview : View
     // Negative rows are above the view, and a row past the text has no line. The cost is that of the editor's mapping of one row and a line lookup.
     private int? FileLineOfRow(int row)
     {
-        if (row < 0 || _shown is not { } shown || _area.Viewport.Y + row >= _area.VisualRows)
+        if (row < 0 || _content is not { } content || _area.Viewport.Y + row >= _area.VisualRows)
         {
             return null;
         }
@@ -1169,7 +1321,7 @@ internal sealed class FilePreview : View
         int offset = _area.OffsetOfRow(row);
         DocumentLine line = _area.Document!.GetLineByOffset(offset);
         int index = line.LineNumber - 1;
-        return (!_area.WordWrap || offset == line.Offset) && shown.Layout.ColumnBaseOfLine[index] == 0 ? shown.Layout.FileLineOfLine[index] : null;
+        return (!_area.WordWrap || offset == line.Offset) && content.Layout.ColumnBaseOfLine[index] == 0 ? content.Layout.FileLineOfLine[index] : null;
     }
 
     // The row of the caret that the line-number gutter marks. The mark shows only while the caret is shown: without the cursor the text
@@ -1199,12 +1351,12 @@ internal sealed class FilePreview : View
     // Copies the selection to the clipboard and to the terminal, without the breaks that were inserted for the display.
     private void CopySelection()
     {
-        if (!_area.HasSelection || _shown is not { } shown)
+        if (!_area.HasSelection || _content is not { } content)
         {
             return;
         }
 
-        string text = PreviewText.Copy(shown.Layout.Display, _area.SelectionStart, _area.SelectionEnd, shown.Layout.BreakOffsets);
+        string text = PreviewText.Copy(content.Layout.Display, _area.SelectionStart, _area.SelectionEnd, content.Layout.BreakOffsets);
         _app.Clipboard?.TrySetClipboardData(text);
         if (Osc52.Fits(text))
         {
@@ -1248,15 +1400,25 @@ internal sealed class FilePreview : View
         _reloading = reload;
         Changed?.Invoke();
         Func<string, CancellationToken, PreviewRead> read = _read;
-        Task.Run(() => ReadOnThreadPool(read, path, seq, cancellation));
+
+        // The file is formatted with the read, so that its text as it is does not show first. The choices are read here, on the UI thread.
+        bool format = _formatWanted;
+        string? choice = format ? _syntax.ChoiceFor(path, OnDisk) : null;
+        Task.Run(() => ReadOnThreadPool(read, path, format, choice, seq, cancellation));
     }
 
-    private void ReadOnThreadPool(Func<string, CancellationToken, PreviewRead> read, string path, int seq, CancellationTokenSource cancellation)
+    private void ReadOnThreadPool(
+        Func<string, CancellationToken, PreviewRead> read, string path, bool format, string? choice, int seq, CancellationTokenSource cancellation)
     {
         PreviewRead result;
+        PreviewContent? content = null;
         try
         {
             result = read(path, cancellation.Token);
+            if (result.File is { } file)
+            {
+                content = PreviewContent.Of(file, format && !file.IsMessage ? StructureFormatter.KindOf(path, file.Text, choice) : null);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -1273,11 +1435,11 @@ internal sealed class FilePreview : View
             return;
         }
 
-        _app.Invoke(() => Apply(seq, result));
+        _app.Invoke(() => Apply(seq, result, content));
     }
 
     // Shows a read file, or reports why it cannot be shown. A result of a read that is no longer the latest is dropped.
-    private void Apply(int seq, PreviewRead result)
+    private void Apply(int seq, PreviewRead result, PreviewContent? content)
     {
         if (_disposed || seq != _seq)
         {
@@ -1303,18 +1465,22 @@ internal sealed class FilePreview : View
         FilePlace? target = _target;
         _target = null;
         Visible = true;
-        ShowFile(file, keepPosition: !first);
+
+        // The wish can have changed while the file was read: then the text is shown as it is, and formatted afterwards.
+        ShowFile(file, content!.Kind == WantedKind(file) ? content : PreviewContent.Original(file), keepPosition: !first);
         if (first)
         {
             SetFocus();
             Shown?.Invoke();
         }
 
+        Report();
         if (target is not null && !file.IsMessage)
         {
             ShowAt(file, target);
         }
 
+        UpdateContent();
         Changed?.Invoke();
     }
 
@@ -1323,7 +1489,8 @@ internal sealed class FilePreview : View
     // when the file was cut.
     private void ShowAt(PreviewFile file, FilePlace place)
     {
-        if (!PreviewText.TryDisplayLine(file.Layout, place.Line, place.Column, out int displayLine, out int displayColumn))
+        // The file's own layout says whether the part read has the line.
+        if (!PreviewText.TryDisplayLine(file.Layout, place.Line, place.Column, out _, out _))
         {
             ScrollTo(int.MaxValue);
             if (file.Cut)
@@ -1335,21 +1502,32 @@ internal sealed class FilePreview : View
             return;
         }
 
-        DocumentLine line = _area.Document!.GetLineByNumber(displayLine + 1);
-        _find.FindAt(place.Query, line.Offset + Math.Min(displayColumn, line.Length));
+        _find.FindAt(place.Query, _content!.DisplayOffset(TextPlaces.OffsetOf(file.Text, place.Line, place.Column)));
         _area.CenterCaretRow();
     }
 
-    // Sets the text of a file, once per load, with the wrap off so that the editor does not wrap the text before the highlighting is set. The
-    // wrap goes on afterwards, while the preview is shown. A reload keeps the scroll position and the caret, clamped to the new text.
-    private void ShowFile(PreviewFile file, bool keepPosition)
+    // Shows a file that was read. A reload keeps the scroll position and the caret, clamped to the new text.
+    private void ShowFile(PreviewFile file, PreviewContent content, bool keepPosition)
     {
         int top = _area.Viewport.Y;
         int caret = _area.CaretOffset;
-        _area.WordWrap = false;
-        _area.LoadText(file.Layout.Display);
         _language = file.IsMessage ? null : _syntax.ChoiceFor(file.FilePath, OnDisk);
-        _area.HighlightingDefinition = file.IsMessage ? null : SyntaxChoices.Definition(file.FilePath, file.Text, _language);
+        SetContent(file, content);
+        if (keepPosition)
+        {
+            _area.CaretOffset = Math.Min(caret, _area.Document!.TextLength);
+            ScrollTo(top);
+        }
+    }
+
+    // Sets the text displayed of a file, once per content, with the wrap off so that the editor does not wrap the text before the
+    // highlighting is set. The wrap goes on afterwards, while the preview is shown.
+    private void SetContent(PreviewFile file, PreviewContent content)
+    {
+        _area.WordWrap = false;
+        _content = content;
+        _area.LoadText(content.Layout.Display);
+        _area.HighlightingDefinition = file.IsMessage ? null : SyntaxChoices.Definition(file.FilePath, content.Text, _language);
         _shown = file;
         _area.WordWrap = Wraps(file);
         if (file.IsMessage)
@@ -1358,15 +1536,10 @@ internal sealed class FilePreview : View
         }
         else
         {
-            _gutter.Show(file.Layout.FileLineCount);
+            _gutter.Show(content.Layout.FileLineCount);
         }
 
         _gutter.Refresh();
-        if (keepPosition)
-        {
-            _area.CaretOffset = Math.Min(caret, _area.Document!.TextLength);
-            ScrollTo(top);
-        }
     }
 
     private bool Wraps(PreviewFile file) => file.IsMessage || ReadingPreferences.For(_app).Wrap;

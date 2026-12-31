@@ -584,6 +584,29 @@ public sealed class ArchiveTabTests : IDisposable
     }
 
     [Fact]
+    public void An_entry_on_one_line_is_shown_formatted_in_its_preview()
+    {
+        Run(root =>
+        {
+            using var zip = ZipFile.Open(Path.Combine(root, "src.zip"), ZipArchiveMode.Create);
+            Write(zip, "part.xml", "<a><b/></a>");
+        }, Steps);
+
+        IEnumerable<bool> Steps(Context c)
+        {
+            foreach (bool tick in OpenArchive(c)) yield return tick;
+            foreach (bool tick in MoveTo(c.View.List!, "part.xml")) yield return tick;
+            Press(c, Key.CursorRight);
+            foreach (bool tick in UiScenario.Until(() => c.View.IsPreviewing, "The preview")) yield return tick;
+
+            Press(c, Key.F.WithAlt.WithShift);
+            foreach (bool tick in UiScenario.Until(() => c.View.Preview.Area.Text == "<a>\n  <b/>\n</a>", "The formatted entry")) yield return tick;
+
+            Assert.Contains("formatted", c.View.Preview.StatusText());
+        }
+    }
+
+    [Fact]
     public void Typing_in_a_read_only_text_changes_nothing_and_Ctrl_S_saves_nothing()
     {
         Run(MakeSource, Steps);

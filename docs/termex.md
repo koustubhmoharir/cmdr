@@ -103,7 +103,8 @@ The temporary browser supports navigation, New file, New scratchpad and Open wit
 | Space, while a preview shows | Show or hide the cursor in the preview |
 | Up / Down, PgUp, PgDn, Home, End, wheel | Scroll the preview; with the cursor, move it |
 | Ctrl+F, F3, Shift+F3 | Find in the previewed text |
-| Ctrl+G, in a preview | Go to an original file line within the preview |
+| Ctrl+G, in a preview | Go to a line of the text shown |
+| Alt+Shift+F, in a preview of XML or JSON | Show it [formatted](#preview), or as it is again |
 | Ctrl+C, while the cursor shows in a preview | Copy the selection |
 | Enter, while a preview shows | Close the preview and open the file |
 | Esc, while a preview shows | Close its find bar, then the preview |
@@ -236,7 +237,7 @@ is no entry, as in an empty folder, F10 shows a message that names Shift+F10. De
 
 **A preview** has its own menu on F10, and on a right click in it, where the menu opens at the pointer and the selection stays: Open, Go to
 link target (for a link), Copy (while the cursor shows), Find…, Go to line…, Find next, Find previous, Word wrap,
-[Syntax language…](#text-editor), Show or Hide cursor, the copy path items, Close and Refresh. It has no folder menu.
+[Formatted or Original text](#preview) (for XML and JSON), [Syntax language…](#text-editor), Show or Hide cursor, the copy path items, Close and Refresh. It has no folder menu.
 
 **Go to link target** shows the folder of the target in the same pane, with the cursor on the target. An open preview or find closes first,
 and Back returns to where you were. When the target does not exist, it shows the nearest folder that does and says so. For links that loop
@@ -432,7 +433,22 @@ when it points elsewhere, and, while the message shows, each time it is checked.
 Only a regular file that is text can be previewed: UTF-8, or UTF-8 or UTF-16 with a byte order mark, and without NUL
 characters. Other files that are not links are refused with the reason on the message line, as the text editor refuses them. A file larger
 than 1 MB shows its first complete lines inside 1 MB, and its status says `first 1 MB`. A line over 4,000 characters is
-shown in pieces of at most 4,000 characters, and the status counts the lines of the file. Ctrl+G goes to an original file line in browser and reference previews, within the 1 MB preview limit. Devices and pipes are not read. The commands that change the list do not act while a preview shows.
+shown in pieces of at most 4,000 characters, and the status counts the lines of the file. Ctrl+G goes to a line of the text shown in browser and reference previews, within the 1 MB preview limit. Devices and pipes are not read. The commands that change the list do not act while a preview shows.
+
+**Formatted** (Alt+Shift+F, also in the preview's menu and palette as Formatted or Original text) shows XML and JSON indented by two spaces,
+in browser, archive tab and reference previews. A file is XML or JSON by the language it is coloured with, so choosing XML with
+**Syntax language…** makes it available for a file with another name. On other files the key says so. It stays on for the next files previewed
+in the same pane or tab until it is turned off, and it is not saved. The file is not changed.
+
+Only whitespace between tokens differs: values, escapes, comments, quotes and the order of attributes are as in the file.
+JSON may have comments, trailing commas, single quotes, unquoted words and several values (JSON Lines). In XML, the content of an element
+with text, a reference or CDATA in it, of an element with `xml:space="preserve"`, and of an element with only whitespace stays as it is.
+Of a file over 1 MB, the part shown is formatted. A file that cannot be formatted, because a bracket or a tag does not match or something
+is not closed, is shown as it is, and the message line says why, with the line and column in the file.
+
+The status says `formatted`. Line numbers, the line count, Go to line, Find and copy then go by the formatted text. Turning it on or off
+keeps the text at the top row, the cursor and an open find. A match from Find in files is selected at its place in the formatted text, and
+Enter on a match opens the file at the match's line and column in the file.
 
 ### Columns and formats
 
