@@ -90,7 +90,7 @@ How to read the tables:
 | Alt+B | | | AsciiDoc: text color | Text color | | | | | | | | | |
 | Alt+C | | browser: copy; archive: copy out; find in files: match case | Copy source | | Copy as CSV | | | catalog: column search | | | | | search bar: match case |
 | Alt+D | | browser: go to path | | | | | | Connection menu | | | | | Open file dialog: go to path |
-| Alt+E | Run or edit mode | | Edit source or view | Show source of the text | | Text or tree mode | | | | | | | search bar: passes to the window |
+| Alt+E | Run or edit mode | browser: file types | Edit source or view | Show source of the text | | Text or tree mode | | | | | | | search bar: passes to the window |
 | Alt+F | | browser: find in files | | | Formula area | | | Freeze columns (results) | | | | | |
 | Alt+G | | | | | | | | | | | | | |
 | Alt+H | | | | | | | | | | | | | |

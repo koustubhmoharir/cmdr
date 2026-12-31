@@ -13,19 +13,6 @@ namespace Termex;
 /// </summary>
 internal sealed partial class BrowserView
 {
-    // The file types the list can show, in the order of the menu. The first shows every entry.
-    private static readonly FileTypeFilter[] FileTypes =
-    [
-        new("All files", null),
-        OfExtensions("Markdown files", ".md", ".markdown", ".mdown", ".mkd"),
-        OfExtensions("AsciiDoc files", ".adoc", ".asciidoc", ".asc"),
-        OfExtensions("Delimited files", ".csv", ".tsv", ".tab"),
-        OfExtensions("Text files", ".txt"),
-    ];
-
-    private static FileTypeFilter OfExtensions(string name, params string[] extensions) =>
-        new(name, entry => entry.IsFolder || extensions.Contains(entry.Extension, StringComparer.OrdinalIgnoreCase));
-
     /// <summary>Keep the selected names and the consequences of deletion visually separate.</summary>
     internal static List<DialogField> DeleteQuestion(IReadOnlyList<FolderEntry> entries)
     {
@@ -125,6 +112,8 @@ internal sealed partial class BrowserView
         ? []
         : [new PaletteCommand("Sort by…", () => ChooseColumnMenu(FileListColumnMenu.Sort), "Alt+S")];
 
+    private PaletteCommand FileTypesCommand() => new("File types…", ChooseFileType, "Alt+E");
+
     private IEnumerable<PaletteCommand> SplitCommands()
     {
         if (IsTemporary)
@@ -172,7 +161,7 @@ internal sealed partial class BrowserView
     {
         FileListView list = _active.List;
         PaletteCommand[] find = [GoToFolderCommand(), .. PinFolderCommands(), .. FindByCommands(), .. FoldCommands(list), .. ScopeCommands(list)];
-        PaletteCommand[] view = [.. SortCommands(), new("File types…", ChooseFileType), new("Column formats…", ChooseFormats), new("Refresh", RefreshActive, "F5")];
+        PaletteCommand[] view = [.. SortCommands(), FileTypesCommand(), new("Column formats…", ChooseFormats), new("Refresh", RefreshActive, "F5")];
         PaletteCommand[] split = [.. SplitCommands(), .. OtherSideCommands()];
 
         // A find has more commands, so its last three groups are joined, and the menu still fits 80 by 24.
@@ -240,7 +229,7 @@ internal sealed partial class BrowserView
         [
             .. FindByCommands(),
             .. SortCommands(),
-            new("File types…", ChooseFileType),
+            FileTypesCommand(),
             .. FormatCommands(),
             new("Refresh", RefreshActive, "F5"),
             .. SplitCommands(),
@@ -407,15 +396,44 @@ internal sealed partial class BrowserView
         return true;
     }
 
-    // A menu of the types, with a dot at the current one, under the status that names it.
+    // A menu of the types, with a dot at the current one, under the status that names it: all files and the groups, the extensions of the files in the
+    // folder, and a list that is typed. The key text of a choice is the number of files of the folder it would show, whatever the current filter and find.
     private void ChooseFileType()
     {
-        FileTypeFilter? current = _active.FileType;
-        PaletteCommand[] choices =
+        BrowserPane pane = _active;
+        System.Drawing.Rectangle anchor = pane.StatusBounds;
+        FileTypeFilter? current = pane.FileType;
+        IReadOnlyList<(string Extension, int Count)> counted = FileTypeChoices.CountExtensions(pane.List.FolderEntries);
+        Dictionary<string, int> ofExtension = counted.ToDictionary(item => item.Extension, item => item.Count, StringComparer.Ordinal);
+
+        PaletteCommand Choice(FileTypeFilter type, int count) => FileListMenus.Choice(
+            type.Name, count > 0 ? count.ToString("N0", CultureInfo.InvariantCulture) : string.Empty, current?.Name == type.Name, () => pane.SetFileType(type));
+
+        PaletteCommand[] groups =
         [
-            .. FileTypes.Select(type => FileListMenus.Choice(type.Name, string.Empty, (current ?? FileTypes[0]) == type, () => _active.SetFileType(type))),
+            FileListMenus.Choice("All files", string.Empty, current is null, () => pane.SetFileType(null)),
+            .. FileTypeChoices.Groups.Select(category => Choice(
+                FileTypeChoices.Group(category), counted.Where(item => FileCategories.Of(item.Extension) == category).Sum(item => item.Count))),
         ];
-        ShowMenu(_active.StatusLabel.FrameToScreen(), [choices]);
+        int room = FileTypeChoices.ExtensionRoom(_app.Screen.Height - anchor.Bottom);
+        PaletteCommand[] extensions =
+        [
+            .. FileTypeChoices.ExtensionRows(counted, FileTypeChoices.ExtensionsOf(current), room)
+                .Select(row => Choice(FileTypeChoices.Of(row), row.Sum(extension => ofExtension.GetValueOrDefault(extension)))),
+        ];
+        ShowMenu(anchor, [groups, extensions, [FileListMenus.Choice("Other…", string.Empty, false, () => AskExtensions(pane))]]);
+    }
+
+    // Other… of the file types: the extensions are typed, starting from those of the current filter. A blank text changes nothing.
+    private void AskExtensions(BrowserPane pane)
+    {
+        string initial = FileTypeChoices.ExtensionsOf(pane.FileType).Count > 0 ? pane.FileType!.Name : string.Empty;
+        AskName("Extensions", initial, text =>
+        {
+            if (text is null) return;
+            if (FileTypeChoices.Parse(text) is not { } extensions) _host.ShowError(this, $"Not a list of extensions: {text.Trim()}");
+            else if (extensions.Count > 0) pane.SetFileType(FileTypeChoices.Of(extensions));
+        });
     }
 
     // The palette's entries of the format menus: Size and Date, and Mode where the Mode column is shown. They open the menu of the column.

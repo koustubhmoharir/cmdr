@@ -315,19 +315,19 @@ public sealed partial class BrowserViewTests
             Touch(System.IO.Path.Combine(root, "d.ASCIIDOC"));
             Touch(System.IO.Path.Combine(root, "e.asc"));
             Directory.CreateDirectory(System.IO.Path.Combine(root, "sub"));
-        }, Body);
+        }, Body, height: 24);
 
         IEnumerable<bool> Body(Harness h)
         {
-            PickFileType(h, "  Markdown files");
+            PickFileType(h, "  .md");
             yield return true;
             Assert.Equal(new[] { "sub", "a.md" }, Names(h.List));
-            Assert.Equal("2 items, Markdown files", h.Browser.StatusLabel.Text);
+            Assert.Equal("2 items, .md", h.Browser.StatusLabel.Text);
 
-            PickFileType(h, "  AsciiDoc files");
+            PickFileType(h, "  Text");
             yield return true;
-            Assert.Equal(new[] { "sub", "c.adoc", "d.ASCIIDOC", "e.asc" }, Names(h.List));
-            Assert.Equal("4 items, AsciiDoc files", h.Browser.StatusLabel.Text);
+            Assert.Equal(new[] { "sub", "a.md", "b.txt", "c.adoc", "d.ASCIIDOC", "e.asc" }, Names(h.List));
+            Assert.Equal("6 items, Text", h.Browser.StatusLabel.Text);
 
             // Every file type, and the folders are always shown.
             PickFileType(h, "  All files");
@@ -341,7 +341,7 @@ public sealed partial class BrowserViewTests
     private static void PickFileType(Harness h, string name)
     {
         IReadOnlyList<PaletteCommand>? types = null;
-        h.Browser.ShowMenu = (_, groups) => types = groups.Single();
+        h.Browser.ShowMenu = (_, groups) => types = [.. groups.SelectMany(group => group)];
         RunCommand(h, "File types…");
         Assert.Single(types!, command => command.Name.StartsWith('●'));
         types!.Single(command => command.Name == name).Execute!();

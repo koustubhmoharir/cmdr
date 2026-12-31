@@ -67,6 +67,17 @@ internal sealed class PreviewHeader : View
         SetNeedsDraw();
     }
 
+    /// <summary>The place of the status on the screen, at the right of the row, so that a click on it can be told from one on the path.</summary>
+    internal System.Drawing.Rectangle StatusBounds
+    {
+        get
+        {
+            int width = Math.Max(0, Viewport.Width);
+            int columns = TextWidth.Columns(Layout(_path, _status, width, _link).Status);
+            return new System.Drawing.Rectangle(ViewportToScreen(new System.Drawing.Point(width - columns, 0)), new System.Drawing.Size(columns, 1));
+        }
+    }
+
     /// <summary>
     /// The pieces of the row for a path and a status in a row of the given width. Pure, so that the cut can be tested without a view.
     /// </summary>

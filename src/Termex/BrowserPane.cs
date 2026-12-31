@@ -10,8 +10,8 @@ using Terminal.Gui.Views;
 
 namespace Termex;
 
-/// <summary>A type of file the list can show. Folders are always shown. A null test shows every entry.</summary>
-internal sealed record FileTypeFilter(string Name, Func<FolderEntry, bool>? Shows);
+/// <summary>A type of file the list can show. Folders are always shown.</summary>
+internal sealed record FileTypeFilter(string Name, Func<FolderEntry, bool> Shows);
 
 /// <summary>
 /// What the recent files of a name find are made of (see <see cref="IBrowserHost.RecentFiles"/>): the recent list, the folder the groups are relative to, the
@@ -146,9 +146,11 @@ internal sealed class BrowserPane : View
         TextFieldCopy.SendToTerminal(_path);
 
         _status = new Label { X = 0, Y = 0, Width = 0, Height = 1 };
+        _status.MouseEvent += OnStatusMouse;
 
         // Shown in place of the path and the status while a preview shows or a name find does, so that the row is not taken for the file's first line.
         _previewHeader = new PreviewHeader { X = 0, Y = 0, Width = Dim.Fill(), Height = 1, Visible = false };
+        _previewHeader.MouseEvent += OnStatusMouse;
 
         _findRow = new ListFindRow(text => _list.Search(text)) { Y = 2 };
 
@@ -189,6 +191,12 @@ internal sealed class BrowserPane : View
     /// </summary>
     public event Action<string, FilePlace?>? PreviewOpenRequested;
 
+    /// <summary>Raised when the status is clicked, to show the file types it names. Not while a preview shows or is read.</summary>
+    public event Action? FileTypesRequested;
+
+    /// <summary>The place of the status on the screen: the label's, or that of the header's status while the header takes the path row.</summary>
+    internal System.Drawing.Rectangle StatusBounds => _previewHeader.Visible ? _previewHeader.StatusBounds : _status.FrameToScreen();
+
     /// <summary>The folder shown, or an empty string before the first folder is opened.</summary>
     public string Folder => _list.Folder;
 
@@ -223,11 +231,11 @@ internal sealed class BrowserPane : View
     internal PreviewHeader PreviewHeaderView => _previewHeader;
     internal FilePreview Preview => _preview;
 
-    /// <summary>Shows the list only for the file types the type shows. Null, or a type that shows every entry, lists all of them.</summary>
+    /// <summary>Shows the list only for the file types the type shows. Null lists all of them.</summary>
     /// <param name="type">The file type.</param>
     public void SetFileType(FileTypeFilter? type)
     {
-        _fileType = type?.Shows is null ? null : type;
+        _fileType = type;
         _list.Filter = type?.Shows;
         UpdateStatus();
     }
@@ -538,8 +546,19 @@ internal sealed class BrowserPane : View
         _preview.CheckDisk();
     }
 
+    // A click on the status, the label or the header's part of it. In a pane that is not the active one, the list takes the focus first, which makes
+    // the pane active. Other clicks, and any while a preview shows or is read, are left to the pane.
+    private void OnStatusMouse(object? sender, Mouse mouse)
+    {
+        if (!mouse.Flags.HasFlag(MouseFlags.LeftButtonClicked) || _preview.IsShown || _preview.IsPending) return;
+        if (sender == _previewHeader && !_previewHeader.StatusBounds.Contains(mouse.ScreenPosition)) return;
+        mouse.Handled = true;
+        if (!HasFocus) _list.SetFocus();
+        FileTypesRequested?.Invoke();
+    }
+
     /// <summary>
-    /// A click that no part of the pane used, such as on the status or the dimmed path, gives the list the focus, so that a click anywhere makes the
+    /// A click that no part of the pane used, such as on the dimmed path, gives the list the focus, so that a click anywhere makes the
     /// pane the active one.
     /// </summary>
     protected override bool OnMouseEvent(Mouse mouse)

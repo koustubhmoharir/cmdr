@@ -287,6 +287,12 @@ public sealed partial class FileListView : View
     public string Folder { get; private set; } = string.Empty;
 
     /// <summary>
+    /// The entries of the last listing of <see cref="Folder"/> as it was read, before the filter and the sort. They stay during a find, whose rows are its
+    /// results. Their details may be unread.
+    /// </summary>
+    public IReadOnlyList<FolderEntry> FolderEntries { get; private set; } = [];
+
+    /// <summary>
     /// The entries of the rows shown, after the filter and the sort, one per row, so that a row's index is its entry's. While searching the rows are the
     /// owner's rows, then with words a header and the results grouped by folder (see <see cref="FindRows"/>), which include a directory row for each folder
     /// with results, and leave out the rows below a collapsed one. A header's entry is its folder, and it is null for a header with no folder.
@@ -941,6 +947,7 @@ public sealed partial class FileListView : View
         ContentFileCount = 0;
         IsSearchTruncated = false;
         Folder = folder;
+        FolderEntries = contents.Entries;
         Error = contents.Error;
         if (changed || wasSearching || pending.Nav == Nav.Restore || pending.Select is not null)
         {

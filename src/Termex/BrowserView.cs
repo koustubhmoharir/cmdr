@@ -300,6 +300,13 @@ internal sealed partial class BrowserView : View
             return true;
         }
 
+        // The file types, from the list or from the location or a find's field. A preview shows no list to filter.
+        if (key == Key.E.WithAlt && !_active.IsPreviewing)
+        {
+            ChooseFileType();
+            return true;
+        }
+
         if (key == CommandPalette.OpenKey)
         {
             ShowCommandPalette();
@@ -524,6 +531,11 @@ internal sealed partial class BrowserView : View
         pane.List.BlankContextRequested += point => ShowFolderMenu(point);
         pane.Preview.MenuRequested += at => ShowPreviewMenu(pane, at);
         pane.List.HeaderContextRequested += ShowColumnMenu;
+        pane.FileTypesRequested += () =>
+        {
+            MakeActive(pane);
+            ChooseFileType();
+        };
         pane.HasFocusChanged += (_, e) =>
         {
             if (e.NewValue) MakeActive(pane);

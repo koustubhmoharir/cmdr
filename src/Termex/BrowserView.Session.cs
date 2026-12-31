@@ -54,7 +54,7 @@ internal sealed partial class BrowserView
             if (i == 0) pane = _panes[0];
             else { pane = CreatePane(); _panes.Add(pane); Add(pane); LayoutPanes(); }
             PaneState saved = state.Panes[i];
-            pane.SetFileType(FileTypes.FirstOrDefault(t => t.Name == saved.FileType));
+            pane.SetFileType(FileTypeChoices.Restore(saved.FileType));
             pane.List.Sort(Enum.IsDefined(saved.Sort) ? saved.Sort : FolderSortColumn.Name, saved.Ascending);
             pane.List.RestoreSessionPosition(saved.Folder, saved.Entry, saved.Row, saved.Scroll);
             pane.List.Open(saved.Folder);

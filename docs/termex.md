@@ -156,6 +156,7 @@ The temporary browser supports navigation, New file, New scratchpad and Open wit
 | Click a column header | Sort by it, and again to reverse |
 | Alt+S | Sort by: a menu of Name, Type, Size and Modified, with a dot at the column the list is sorted by. Choosing another column sorts by it, and choosing the current one reverses it. It does nothing during a search |
 | Right-click the Name header | The sort menu, as Alt+S. Not during a name find, whose rows are not sorted |
+| Alt+E, or a click on the count and filter at the top right | File types: a menu that limits the list to a kind of file (see below) |
 | Right-click a Size, Modified or Mode header | The format of that column |
 | Right-click a row, or F10 or the Menu key | Open the item menu (see [Menus and hints](#menus-and-hints)) |
 | Right-click blank space, or Shift+F10 | Open the folder menu |
@@ -177,6 +178,19 @@ the palette when a marked entry, or the one under the cursor, is blocked, remove
 files whose details are not read yet. Folders are left as they are, and a link's target is unblocked. It asks nothing, and a file it cannot
 unblock, such as a read-only one, is named with the reason. The name column is as wide as the longest name on screen,
 plus a margin, so the other columns stay where they are while the list scrolls.
+
+**File types** (Alt+E, the folder menu, the palette, or a click on the count at the top right) limits the list to some files. Folders are
+always shown. The menu opens under the count, with a dot at the current choice:
+
+- All files, then the groups Scripts and programs, Source code, Projects, Text, Office and PDF, Data and configuration, Images, audio and
+  video, Archives, and Logs and build output: the same kinds that colour the extensions;
+- the extensions of the files in the folder, the most common first, as many as fit on the screen. A current filter by extensions that is not
+  one of them is listed first;
+- Other…, to type one or more extensions, separated by spaces, commas or semicolons, such as `cs xaml` or `*.cs, *.xaml`.
+
+The number beside a choice is the number of files of the folder it would show, whatever the current filter, also during a find. The count
+names the current filter. The filter stays when you go to another folder, applies to both finds, and a new tab or side takes it over. A
+click on the count does nothing while a preview shows.
 
 The extension of a file's name, the last dot and what follows it, is in the colour of its kind, so the kind shows without a
 Type column: scripts and programs green, code and markup blue, project and solution files magenta, plain and marked-up text
