@@ -128,7 +128,8 @@ The temporary browser supports navigation, New file, New scratchpad and Open wit
 | Right / Enter, in the results, on a line row | Right shows the file's preview at the match. Enter opens the file at the line |
 | Enter, in the results, on a folder row or a folder | Search that folder again with the same words. The find stays open, and the status says `in` the folder |
 | Alt+Left, Alt+Right, in the results | Search the folder searched before, or after, in this find. Backspace and Shift+Backspace do the same in Find in files |
-| Ctrl+B, in the find by name | Pin or unpin the file or folder under the cursor |
+| Ctrl+B, in the list or in the find by name | Pin or unpin the file or folder under the cursor (see [Find and recent files](#find-and-recent-files)) |
+| Ctrl+Shift+B | Pin or unpin the folder shown, also from the location and the find fields |
 | Ctrl+X, in the list of the find by name | Remove the file under the cursor from the recent files. The file itself is not changed |
 | Alt+0, in both finds | Expand all the rows when any is collapsed, or else collapse all of them |
 | Up, on the first row of the results | Go back to the find's field |
@@ -196,20 +197,21 @@ Each command has one main menu, chosen by what it acts on. A right click on blan
   for a file that can be previewed there, and Go to link target for a link;
 - Copy…, Move… (Copy to other side and Move to other side in a split), Rename…, Extract… for an archive, and Delete;
 - the three copy path items;
-- in a find, Pin or Unpin, Remove from recent files, Show folder and Hide folder from the search, where they apply.
+- Pin or Unpin, for the entry under the cursor;
+- in a find, Remove from recent files, Show folder and Hide folder from the search, where they apply.
 
-A temporary browser has only what it offers for entries: Open, Open with…, Preview, Go to link target, Copy into an archive, and the copy path items. When there
+A temporary browser has only what it offers for entries: Open, Open with…, Preview, Go to link target, Copy into an archive, the copy path items, and Pin or Unpin. When there
 is no entry, as in an empty folder, F10 shows a message that names Shift+F10. Delete permanently is not in the menu: use Shift+Delete or the palette.
 
 **The folder menu** (Shift+F10, also from the location and the find fields, or a right click on blank space) has:
 
 - New file…, New folder… and New scratchpad…;
-- Go to folder…, Find by name and Find in files;
+- Go to folder…, Pin this folder or Unpin this folder, Find by name and Find in files;
 - Sort by… (outside a search), File types…, Column formats… (a menu of Size…, Date… and Mode…) and Refresh;
 - Split or Close this side, New browser tab (Move to tab in a temporary browser), and Other side to this folder;
 - Open shell here and Run command…;
 - in a find, Expand all, Collapse all, Search the previous folder and Search the next folder, where they apply. They follow Find in files, and
-  the view commands and the split commands then share one group, so that the menu fits a terminal of 24 rows.
+  the view, split and shell commands then share one group, so that the menu fits a terminal of 24 rows.
 
 **A preview** has its own menu on F10, and on a right click in it, where the menu opens at the pointer and the selection stays: Open, Go to
 link target (for a link), Copy (while the cursor shows), Find…, Go to line…, Find next, Find previous, Word wrap, Show or Hide cursor, the
@@ -290,8 +292,10 @@ folder above it, with their path from there (for example `sub/b.md`). A folder w
 merged with it into one row (for example `src/Termex`). Pinned files come first, then the others, most recent first. A
 collapsed folder or section stays collapsed the next time the find opens, until termex closes.
 
-- Ctrl+B pins a file or folder, and the name of a pinned row is on a bright block of its own colour, so that it stands out. A found file that is pinned joins the recent
-  files. The pins are saved with the list, and the location suggests them for a text with no separator:
+- Ctrl+B pins a file or folder, and the name of a pinned row is on a bright block of its own colour, so that it stands out. It works in the find by name, and
+  also in a folder's list and in Find in files, on the entry under the cursor, never on the marked ones. On a matching line it pins the line's file. Ctrl+Shift+B
+  pins the folder shown, from anywhere in the browser but a preview. Outside the cursor's row in the find by name, a message says what was pinned or unpinned.
+  A file that is pinned joins the recent files. The pins are saved with the list, and the location suggests them for a text with no separator:
   - A pinned file comes first in its folder, and the 100-file limit never drops it.
   - A pinned folder always has its row, even with no files, is never merged with another folder, and comes first among
     its siblings. With a text typed, the pins of folders play no part.

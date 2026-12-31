@@ -2,6 +2,7 @@ using Shared.Core;
 using Shared.Tui;
 using Shared.Tui.Files;
 using Terminal.Gui.Input;
+using Terminal.Gui.ViewBase;
 
 namespace Termex.Tests;
 
@@ -1570,6 +1571,344 @@ public sealed partial class BrowserViewTests
         finally
         {
             Directory.Delete(root, true);
+        }
+    }
+
+    // Pinning outside the name find: Ctrl+B for the cursor's entry and Ctrl+Shift+B for the folder.
+
+    // A recent list in a store file that does not exist. The file is written only when a pin is toggled.
+    private static RecentFiles NewStore() =>
+        RecentFiles.Load(System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"termex-pins-{Guid.NewGuid():N}.json"));
+
+    // The host gives this recent list, so that the pin commands are offered.
+    private static void GiveStore(Harness h, RecentFiles store) =>
+        h.Host.Recent = folder => new RecentSession(store, folder, NoHome, _ => null, File.Exists, Directory.Exists, []);
+
+    // A browser over docs (a folder with a file), a.txt and b.txt, with a recent list. The store is deleted with the test.
+    private static void ListPinScenario(Func<Harness, RecentFiles, IEnumerable<bool>> body, bool temporary = false)
+    {
+        RecentFiles store = NewStore();
+        try
+        {
+            Scenario(
+                root =>
+                {
+                    SeedDocs(root);
+                    Touch(System.IO.Path.Combine(root, "a.txt"));
+                    Touch(System.IO.Path.Combine(root, "b.txt"));
+                },
+                h =>
+                {
+                    GiveStore(h, store);
+                    return body(h, store);
+                },
+                width: 100,
+                height: 24,
+                prepare: h => h.Browser.IsTemporary = temporary);
+        }
+        finally
+        {
+            if (File.Exists(store.StorePath)) File.Delete(store.StorePath);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Ctrl_B_in_a_listing_pins_and_unpins_the_cursor_file_and_says_so(bool temporary)
+    {
+        ListPinScenario(Body, temporary);
+
+        IEnumerable<bool> Body(Harness h, RecentFiles store)
+        {
+            string file = System.IO.Path.Combine(h.Root, "a.txt");
+            CursorTo(h, "a.txt");
+            Press(h, Key.B.WithCtrl);
+            yield return true;
+
+            RecentFiles saved = RecentFiles.Load(store.StorePath);
+            Assert.True(saved.IsPinned(file));
+            Assert.Equal([file], saved.Files);
+            Assert.Equal(["Pinned a.txt."], h.Host.Info);
+            Assert.Equal(file, h.List.Current?.FullPath);
+
+            Press(h, Key.B.WithCtrl);
+            yield return true;
+
+            saved = RecentFiles.Load(store.StorePath);
+            Assert.Empty(saved.Pinned);
+            Assert.Equal([file], saved.Files);
+            Assert.Equal(["Pinned a.txt.", "Unpinned a.txt."], h.Host.Info);
+            Assert.Empty(h.Host.Errors);
+        }
+    }
+
+    [Fact]
+    public void Ctrl_B_in_a_listing_pins_the_cursor_folder_without_adding_it_to_the_files_and_leaves_the_marked_entries()
+    {
+        ListPinScenario(Body);
+
+        IEnumerable<bool> Body(Harness h, RecentFiles store)
+        {
+            CursorTo(h, "a.txt");
+            Press(h, Key.Space);
+            Press(h, Key.Home);
+            CursorTo(h, "docs");
+            Assert.Equal(1, h.List.MarkedCount);
+            Press(h, Key.B.WithCtrl);
+            yield return true;
+
+            RecentFiles saved = RecentFiles.Load(store.StorePath);
+            Assert.Equal([DocsOf(h)], saved.Pinned);
+            Assert.Empty(saved.Files);
+            Assert.Equal(1, h.List.MarkedCount);
+            Assert.Equal(["Pinned docs."], h.Host.Info);
+
+            Press(h, Key.B.WithCtrl);
+            yield return true;
+
+            saved = RecentFiles.Load(store.StorePath);
+            Assert.Empty(saved.Pinned);
+            Assert.Empty(saved.Files);
+            Assert.Equal("Unpinned docs.", h.Host.Info[^1]);
+        }
+    }
+
+    [Fact]
+    public void Ctrl_B_on_a_content_find_line_row_pins_the_row_file()
+    {
+        RecentFiles store = NewStore();
+        try
+        {
+            Scenario(ContentTree, Body, width: 100, height: 24);
+        }
+        finally
+        {
+            if (File.Exists(store.StorePath)) File.Delete(store.StorePath);
+        }
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            GiveStore(h, store);
+            Press(h, Key.F.WithAlt);
+            Type(h, "alpha");
+            Press(h, Key.Enter);
+            foreach (bool tick in WaitFor(() => h.List.ContentQuery is not null && !h.List.IsSearchRunning && h.List.MatchCount > 0, "The content search"))
+            {
+                yield return tick;
+            }
+
+            CursorTo(h, "a.txt");
+            string file = h.List.Current!.FullPath;
+            Press(h, Key.CursorDown);
+            yield return true;
+
+            // A line row has its file as its entry.
+            Assert.True(h.List.HasFocus);
+            Assert.Equal(file, h.List.Current?.FullPath);
+            Press(h, Key.B.WithCtrl);
+            yield return true;
+
+            RecentFiles saved = RecentFiles.Load(store.StorePath);
+            Assert.True(saved.IsPinned(file));
+            Assert.Contains(file, saved.Files);
+            Assert.Equal(["Pinned a.txt."], h.Host.Info);
+        }
+    }
+
+    [Fact]
+    public void Ctrl_B_in_a_field_of_the_content_find_or_the_location_pins_nothing_and_Ctrl_Shift_B_pins_the_folder_from_both()
+    {
+        ListPinScenario(Body);
+
+        IEnumerable<bool> Body(Harness h, RecentFiles store)
+        {
+            string name = System.IO.Path.GetFileName(h.Root);
+            Press(h, Key.L.WithCtrl);
+            Type(h, "abc");
+            yield return true;
+            Press(h, Key.B.WithCtrl);
+            Press(h, Key.Home);
+            Press(h, Key.B.WithCtrl);
+            yield return true;
+            Assert.Empty(store.Pinned);
+
+            Press(h, Key.B.WithCtrl.WithShift);
+            yield return true;
+            Assert.True(RecentFiles.Load(store.StorePath).IsPinned(h.Root));
+            Assert.Equal([$"Pinned {name}."], h.Host.Info);
+            Assert.True(h.Path.HasFocus);
+            Assert.Equal("abc", h.Path.Text);
+
+            Press(h, Key.F.WithAlt);
+            Type(h, "al");
+            Press(h, Key.B.WithCtrl);
+            Press(h, Key.Home);
+            Press(h, Key.B.WithCtrl);
+            yield return true;
+            Assert.Equal([h.Root], store.Pinned);
+            Assert.Single(h.Host.Info);
+
+            View? field = h.Browser.ContentFind.FocusedField;
+            Press(h, Key.B.WithCtrl.WithShift);
+            yield return true;
+            Assert.Empty(RecentFiles.Load(store.StorePath).Pinned);
+            Assert.Equal($"Unpinned {name}.", h.Host.Info[^1]);
+            Assert.NotNull(field);
+            Assert.Same(field, h.Browser.ContentFind.FocusedField);
+            Assert.Equal("al", h.Browser.ContentFind.SearchText);
+        }
+    }
+
+    [Fact]
+    public void Ctrl_Shift_B_pins_the_folder_from_the_list_and_names_a_root_by_its_whole_path()
+    {
+        ListPinScenario(Body);
+
+        IEnumerable<bool> Body(Harness h, RecentFiles store)
+        {
+            CursorTo(h, "a.txt");
+            Press(h, Key.B.WithCtrl.WithShift);
+            yield return true;
+            Assert.Equal([h.Root], RecentFiles.Load(store.StorePath).Pinned);
+            Assert.Empty(store.Files);
+            Assert.True(h.List.HasFocus);
+
+            string top = System.IO.Path.GetPathRoot(h.Root)!;
+            h.List.Open(top);
+            foreach (bool tick in WaitFor(() => h.List.Folder == top && !h.List.IsLoading, "The root")) yield return tick;
+            Press(h, Key.B.WithCtrl.WithShift);
+            yield return true;
+            Assert.True(store.IsPinned(top));
+            Assert.Equal($"Pinned {top}.", h.Host.Info[^1]);
+        }
+    }
+
+    [Fact]
+    public void Ctrl_Shift_B_in_the_name_find_pins_the_folder_and_leaves_the_field_and_the_row()
+    {
+        RecentScenario(Body);
+
+        IEnumerable<bool> Body(RecentFixture f)
+        {
+            Harness h = f.H;
+            Type(h, "a.txt");
+            yield return true;
+            Press(h, Key.B.WithCtrl.WithShift);
+            yield return true;
+
+            Assert.Equal([h.Root], RecentFiles.Load(f.Store).Pinned);
+            Assert.Equal([$"Pinned {System.IO.Path.GetFileName(h.Root)}."], h.Host.Info);
+            Assert.True(h.Browser.FindField.HasFocus);
+            Assert.Equal("a.txt", h.Browser.FindField.Text);
+
+            // The cursor's row shows its pin, so there is no message for it.
+            Press(h, Key.B.WithCtrl);
+            yield return true;
+            Assert.True(f.Recent.IsPinned(FileA(h)));
+            Assert.Single(h.Host.Info);
+        }
+    }
+
+    [Fact]
+    public void The_menus_and_the_palette_name_the_pins_and_their_keys_pinned_and_unpinned()
+    {
+        ListPinScenario(Body);
+
+        IEnumerable<bool> Body(Harness h, RecentFiles store)
+        {
+            List<PaletteCommand> Shown(Key key)
+            {
+                var commands = new List<PaletteCommand>();
+                h.Browser.ShowMenu = (_, groups) => commands.AddRange(groups.SelectMany(group => group));
+                Press(h, key);
+                return commands;
+            }
+
+            CursorTo(h, "a.txt");
+            yield return true;
+
+            foreach ((string item, string folder) in new[] { ("Pin", "Pin this folder"), ("Unpin", "Unpin this folder") })
+            {
+                Assert.Equal("^B", Shown(Key.F10).Single(command => command.Name == item).KeyText);
+                List<PaletteCommand> menu = Shown(Key.F10.WithShift);
+                int at = menu.FindIndex(command => command.Name == "Go to folder…") + 1;
+                Assert.Equal((folder, "^Shift+B"), (menu[at].Name, menu[at].KeyText));
+
+                IReadOnlyList<PaletteCommand> palette = PaletteOf(h);
+                Assert.Equal("^B", palette.Single(command => command.Name == item && command.Section == "Item").KeyText);
+                int go = palette.ToList().FindIndex(command => command.Name == "Go to folder…");
+                Assert.Equal((folder, "Folder"), (palette[go + 1].Name, palette[go + 1].Section));
+
+                // The first pass pins both, so that the second pass names them as pinned.
+                if (item == "Pin")
+                {
+                    Shown(Key.F10).Single(command => command.Name == item).Execute!();
+                    Shown(Key.F10.WithShift).Single(command => command.Name == folder).Execute!();
+                }
+            }
+
+            // With marks the item command is still the cursor's.
+            Press(h, Key.InsertChar);
+            Press(h, Key.InsertChar);
+            Assert.Equal(2, h.List.MarkedCount);
+            Assert.Contains(Shown(Key.F10), command => command.Name is "Pin" or "Unpin");
+            Assert.DoesNotContain("^B", Row(h, h.App.Screen.Height - 1));
+            Assert.DoesNotContain("^⇧B", Row(h, h.App.Screen.Height - 1));
+        }
+    }
+
+    [Fact]
+    public void A_preview_has_no_pin_keys()
+    {
+        ListPinScenario(Body);
+
+        IEnumerable<bool> Body(Harness h, RecentFiles store)
+        {
+            CursorTo(h, "a.txt");
+            Press(h, Key.CursorRight);
+            foreach (bool tick in WaitFor(() => h.Browser.Active.IsPreviewing, "The preview")) yield return tick;
+            Press(h, Key.B.WithCtrl);
+            Press(h, Key.B.WithCtrl.WithShift);
+            yield return true;
+
+            Assert.Empty(store.Pinned);
+            Assert.Empty(h.Host.Info);
+        }
+    }
+
+    [Fact]
+    public void Without_a_store_the_pins_are_not_offered_and_the_keys_do_nothing()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body, width: 100, height: 24);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            var names = new List<string>();
+            h.Browser.ShowMenu = (_, groups) => names.AddRange(groups.SelectMany(group => group).Select(command => command.Name));
+            yield return true;
+            foreach (bool find in new[] { false, true })
+            {
+                if (find)
+                {
+                    // A found file, so that the find has a row to pin.
+                    Press(h, Key.F.WithCtrl);
+                    Type(h, "a");
+                    foreach (bool tick in WaitFor(() => !h.List.IsSearchRunning && FoundFileNames(h).Length > 0, "The found file")) yield return tick;
+                    RecentCursorTo(h, "a.txt");
+                }
+
+                Press(h, Key.B.WithCtrl);
+                Press(h, Key.B.WithCtrl.WithShift);
+                yield return true;
+                Press(h, Key.F10);
+                Press(h, Key.F10.WithShift);
+                names.AddRange(PaletteOf(h).Select(command => command.Name));
+            }
+
+            Assert.DoesNotContain(names, name => name.StartsWith("Pin", StringComparison.Ordinal) || name.StartsWith("Unpin", StringComparison.Ordinal));
+            Assert.Empty(h.Host.Info);
+            Assert.Empty(h.Host.Errors);
         }
     }
 }

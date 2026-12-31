@@ -1,4 +1,6 @@
+using Shared.Core;
 using Shared.Tui;
+using Shared.Tui.Files;
 using Terminal.Gui.Input;
 
 namespace Termex;
@@ -6,6 +8,7 @@ namespace Termex;
 /// <summary>
 /// The keys and the commands of the name find that the recent files are part of (see <see cref="BrowserPane.ShowFind"/>), and the opening of its files and
 /// folders. The keys that change files are the list's, as in a listing; this part adds the keys the recent files have, and routes the find's own opening.
+/// It also pins files and folders, in the name find and outside it.
 /// </summary>
 internal sealed partial class BrowserView
 {
@@ -25,18 +28,12 @@ internal sealed partial class BrowserView
         KeyHints.Bound(Key.D0.WithAlt, "Alt+0 Fold")
     ];
 
-    // The keys of the name find's list that the list does not have: Ctrl+B pins the cursor's row, Ctrl+X removes it from the recent files, and the printable
+    // The keys of the name find's list that the list does not have, besides Ctrl+B: Ctrl+X removes the cursor's row from the recent files, and the printable
     // keys and Backspace go to the find's field. A printable key goes to the end of the field and takes the focus, as the field would take it typed; Backspace
     // takes the field's last character and the focus stays in the list. Space marks, as in a listing, and a control or Alt combination is left to the other
     // keys. True when the key was handled.
     private bool NameFindKey(Key key)
     {
-        if (key == Key.B.WithCtrl)
-        {
-            PinCursorOfActive();
-            return true;
-        }
-
         if (key == Key.X.WithCtrl)
         {
             RemoveCursorOfActive();
@@ -46,11 +43,63 @@ internal sealed partial class BrowserView
         return _active.FindRow.EditFromList(key);
     }
 
-    // Ctrl+B for the pane's cursor, and then every pane that shows the name find is read again, since the recent files changed.
-    private void PinCursorOfActive()
+    // The list that keeps the pins, or null when there is no store: nothing is offered then.
+    private RecentFiles? PinStore => _host.RecentFiles(Folder).Store;
+
+    // The entry that Ctrl+B pins: the cursor's, whatever is marked. Null on a header, on an empty list and while a preview shows.
+    private FolderEntry? PinTarget => _active.IsPreviewing || _active.List.CurrentIsHeader ? null : _active.List.Current;
+
+    // Ctrl+B. The name find's row shows the pin itself, so only a listing and a content find say what was done.
+    private void TogglePinCursor()
     {
-        _active.PinCursor();
+        if (PinStore is not { } store || PinTarget is not { } entry) return;
+        bool named = !_active.IsNameFind;
+        TogglePin(store, entry.FullPath, entry.IsFolder, named);
+    }
+
+    // Ctrl+Shift+B: the active pane's folder.
+    private void TogglePinFolder()
+    {
+        if (PinStore is { } store && _active.Folder.Length > 0) TogglePin(store, _active.Folder, isFolder: true, report: true);
+    }
+
+    // Pins or unpins a path, saves the list, and reads every pane's finds again. A file that is not in the list is added before it is pinned, as a pinned path
+    // that is not in the list is taken for a folder.
+    private void TogglePin(RecentFiles store, string path, bool isFolder, bool report)
+    {
+        bool pin = !store.IsPinned(path);
+        if (pin)
+        {
+            if (!isFolder && !store.Files.Contains(path, PathComparison.Comparer)) store.Add(path);
+            store.Pin(path);
+        }
+        else
+        {
+            store.Unpin(path);
+        }
+
+        store.TrySave();
         RefreshFinds();
+        if (!report) return;
+        string name = Path.GetPathRoot(path) == path ? path : Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
+        _host.ShowInfo($"{(pin ? "Pinned" : "Unpinned")} {name}.");
+    }
+
+    // Pin or Unpin for the cursor's entry, when Ctrl+B would act.
+    private IEnumerable<PaletteCommand> PinCommands()
+    {
+        if (PinStore is { } store && PinTarget is { } entry)
+        {
+            yield return new PaletteCommand(store.IsPinned(entry.FullPath) ? "Unpin" : "Pin", TogglePinCursor, "^B");
+        }
+    }
+
+    private IEnumerable<PaletteCommand> PinFolderCommands()
+    {
+        if (PinStore is { } store && _active.Folder.Length > 0)
+        {
+            yield return new PaletteCommand(store.IsPinned(_active.Folder) ? "Unpin this folder" : "Pin this folder", TogglePinFolder, "^Shift+B");
+        }
     }
 
     // The menu's Remove from recent files for the cursor's file, and then every pane that shows the name find is read again.
@@ -105,12 +154,11 @@ internal sealed partial class BrowserView
         pane.List.Open(folder);
     }
 
-    // The item commands of the name find for the row under the cursor: Pin or Unpin, Remove from recent files, and Show folder for a folder or a header.
-    // A header has no pin, and a row that is not a recent file has no removal. In an empty find Enter shows the folder, which the item menu's own Open
+    // The item commands that only the name find has for the row under the cursor: Remove from recent files, and Show folder for a folder or a header.
+    // A row that is not a recent file has no removal. In an empty find Enter shows the folder, which the item menu's own Open
     // does for a folder row, so Show folder is only there for a header; with words Enter narrows the find, so Show folder has no key.
     private IEnumerable<PaletteCommand> NameFindCommands()
     {
-        if (_active.CanPinCursor) yield return new PaletteCommand(_active.CursorPinned ? "Unpin" : "Pin", PinCursorOfActive, "^B");
         if (_active.CursorInRecent) yield return new PaletteCommand("Remove from recent files", RemoveCursorOfActive, "^X");
 
         bool empty = _active.List.SearchTerms.Length == 0;

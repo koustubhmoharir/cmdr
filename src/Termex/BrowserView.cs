@@ -266,6 +266,13 @@ internal sealed partial class BrowserView : View
             return true;
         }
 
+        // Pins the folder, from the list or from the location or a find's field, which keeps the focus.
+        if (key == Key.B.WithCtrl.WithShift && !_active.IsPreviewing)
+        {
+            TogglePinFolder();
+            return true;
+        }
+
         if (key == Key.L.WithCtrl || key == Key.D.WithAlt)
         {
             _active.FocusPath();
@@ -386,7 +393,7 @@ internal sealed partial class BrowserView : View
 
         if (key == Key.B.WithCtrl && _active.IsNameFind)
         {
-            PinCursorOfActive();
+            TogglePinCursor();
             return true;
         }
 
@@ -398,6 +405,14 @@ internal sealed partial class BrowserView : View
     {
         // A shown preview has no list actions: its file is not changed by the list's commands, and its keys are the preview's.
         if (_active.IsPreviewing) return false;
+
+        // The keys of the content find's fields come here too, and Ctrl+B is their caret's.
+        if (key == Key.B.WithCtrl && _active.List.HasFocus)
+        {
+            TogglePinCursor();
+            return true;
+        }
+
         if (_active.IsNameFind && NameFindKey(key)) return true;
 
         // Alt+S opens the sort menu. A search's rows are not sorted, so during a search the key does nothing.

@@ -26,6 +26,7 @@ public sealed partial class BrowserViewTests
 
     private const string PlainNew = "New file… | New folder… | New scratchpad…";
     private const string PlainGo = "Go to folder… | Find by name | Find in files";
+    private const string PinGo = "Go to folder… | Pin this folder | Find by name | Find in files";
     private const string PlainView = "Sort by… | File types… | Column formats… | Refresh";
     private const string SearchView = "File types… | Column formats… | Refresh";
     private const string Shell = "Open shell here | Run command…";
@@ -68,13 +69,14 @@ public sealed partial class BrowserViewTests
 
         IEnumerable<bool> Body(Harness h)
         {
+            GiveStore(h, NewStore());
             foreach (bool tick in FindX(h, rows: 10)) yield return tick;
             CursorTo(h, "docs");
             yield return true;
             Assert.Equal(["Open", "Copy… | Move… | Rename… | Delete", "Copy docs", "Pin | Show folder | Hide folder from the search"], Menu(h, Key.F10));
             string[] folder = Menu(h, Key.F10.WithShift);
-            // In a find the folding is with the find commands, and the view and the split commands are one group.
-            Assert.Equal([PlainNew, PlainGo + " | Expand all | Collapse all", SearchView + " | Split | New browser tab", Shell], folder);
+            // In a find the folding is with the find commands, and the view, the split and the shell commands are one group.
+            Assert.Equal([PlainNew, PinGo + " | Expand all | Collapse all", SearchView + " | Split | New browser tab | " + Shell], folder);
         }
     }
 
@@ -94,6 +96,8 @@ public sealed partial class BrowserViewTests
 
         IEnumerable<bool> Body(Harness h)
         {
+            // With a recent list the menu has its pin command too.
+            GiveStore(h, NewStore());
             Press(h, Key.F6);
             foreach (bool tick in WaitFor(() => h.Browser.Other is not null && !h.List.IsLoading && h.List.Entries.Count > 0, "The split")) yield return tick;
             Press(h, content ? Key.F.WithAlt : Key.F.WithCtrl);
@@ -119,8 +123,8 @@ public sealed partial class BrowserViewTests
             // The longest case, with both scopes to go to and the other side's command: it still fits.
             AssertFits(h, Key.F10.WithShift);
             string[] folder = Menu(h, Key.F10.WithShift);
-            Assert.Equal([PlainNew, PlainGo + " | Expand all | Collapse all | Search the previous folder | Search the next folder",
-                SearchView + " | Close this side | New browser tab | Other side to this folder", Shell], folder);
+            Assert.Equal([PlainNew, PinGo + " | Expand all | Collapse all | Search the previous folder | Search the next folder",
+                SearchView + " | Close this side | New browser tab | Other side to this folder | " + Shell], folder);
 
             // In a search Alt+Left and Alt+Right are the scopes, so the palette has no Back, Forward or Parent folder.
             string[] palette = [.. PaletteOf(h).Select(command => command.Name)];
@@ -393,6 +397,7 @@ public sealed partial class BrowserViewTests
 
         IEnumerable<bool> Body(Harness h)
         {
+            GiveStore(h, NewStore());
             if (split)
             {
                 Press(h, Key.F6);

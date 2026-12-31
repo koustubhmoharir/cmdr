@@ -93,7 +93,7 @@ internal sealed partial class BrowserView
         if (CopyTarget is { } into && any) change.Add(new PaletteCommand($"Copy into {into.Name}", CopyToTarget, "Alt+C"));
 
         IReadOnlyList<PaletteCommand> copy = single ? _host.CopyPathItems(targets[0].FullPath) : [];
-        var find = new List<PaletteCommand>();
+        var find = new List<PaletteCommand>(PinCommands());
         if (_active.IsNameFind) find.AddRange(NameFindCommands());
         if (list.IsSearching && list.Current is { IsFolder: true } && !list.CurrentIsHeader)
         {
@@ -170,13 +170,13 @@ internal sealed partial class BrowserView
     private IReadOnlyList<PaletteCommand>[] FolderGroups()
     {
         FileListView list = _active.List;
-        PaletteCommand[] find = [GoToFolderCommand(), .. FindByCommands(), .. FoldCommands(list), .. ScopeCommands(list)];
+        PaletteCommand[] find = [GoToFolderCommand(), .. PinFolderCommands(), .. FindByCommands(), .. FoldCommands(list), .. ScopeCommands(list)];
         PaletteCommand[] view = [.. SortCommands(), new("File types…", ChooseFileType), new("Column formats…", ChooseFormats), new("Refresh", RefreshActive, "F5")];
         PaletteCommand[] split = [.. SplitCommands(), .. OtherSideCommands()];
 
-        // A find has more commands, so two groups are joined there, and the menu still fits 80 by 24.
+        // A find has more commands, so its last three groups are joined, and the menu still fits 80 by 24.
         return list.IsSearching
-            ? Groups(NewCommands(), find, [.. view, .. split], TerminalCommands())
+            ? Groups(NewCommands(), find, [.. view, .. split, .. TerminalCommands()])
             : Groups(NewCommands(), find, view, split, TerminalCommands());
     }
 
@@ -221,6 +221,7 @@ internal sealed partial class BrowserView
         item.Add(new PaletteCommand("Item menu", Key.F10, "F10"));
 
         var folder = new List<PaletteCommand>(NewCommands()) { GoToFolderCommand() };
+        folder.AddRange(PinFolderCommands());
         if (!list.IsSearching)
         {
             folder.Add(new PaletteCommand("Parent folder", list.Up, "← / Alt+↑"));

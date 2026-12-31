@@ -151,7 +151,7 @@ internal sealed class BrowserPane : View
 
         _findRow = new ListFindRow(text => _list.Search(text)) { Y = 2 };
 
-        // Ctrl+B pins the cursor's row in the find, and the field leaves it to the browser rather than moving the caret left as it binds it.
+        // Ctrl+B pins the cursor's row, and the name find's field leaves it to the browser rather than moving the caret left as it binds it.
         _find.KeyBindings.Remove(Key.B.WithCtrl);
 
         // The content find takes the two rows below the path row, in place of the name row. Enter in its fields runs the list's content search.
@@ -208,12 +208,6 @@ internal sealed class BrowserPane : View
 
     /// <summary>Whether the name find is open with no preview over it: the keys and the header are the find's.</summary>
     internal bool IsNameFind => _recent is not null && !_preview.IsShown;
-
-    /// <summary>Whether the cursor's row can be pinned in the name find: a row that is not a header.</summary>
-    internal bool CanPinCursor => IsNameFind && _list.Current is not null && !_list.CurrentIsHeader;
-
-    /// <summary>Whether the cursor's row is pinned in the recent files.</summary>
-    internal bool CursorPinned => _recent?.Store is { } store && _list.Current is { } current && store.IsPinned(current.FullPath);
 
     /// <summary>Whether the cursor's row is a file that is in the recent files.</summary>
     internal bool CursorInRecent => _recent?.Store is { } store && _list.Current is { IsFolder: false } current
@@ -480,21 +474,6 @@ internal sealed class BrowserPane : View
         if (_content.SearchText.Length > 0) _content.TextField.Text = string.Empty;
         _list.EndFind();
         if (focusList || hadFocus) _list.SetFocus();
-    }
-
-    /// <summary>
-    /// Ctrl+B in the name find: pins or unpins the cursor's file or folder, and saves the list. A file that is not in the list is added to it first, as a
-    /// pinned path that is not in the list would be taken for a folder. A header is never pinned, so nothing happens there. The cursor stays on its row.
-    /// </summary>
-    internal void PinCursor()
-    {
-        if (_recent?.Store is not { } store || !CanPinCursor || _list.Current is not { } current) return;
-        string path = current.FullPath;
-        if (!current.IsFolder && !CursorInRecent) store.Add(path);
-        if (store.IsPinned(path)) store.Unpin(path);
-        else store.Pin(path);
-        store.TrySave();
-        _list.RefreshGiven();
     }
 
     /// <summary>

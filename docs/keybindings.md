@@ -25,7 +25,7 @@ How to read the tables:
 | Key | cmdr | termex | mdedit | scratchpad | csvedit | cfgedit | logvu | dbx | smgr | services | processes | cleanup | shared |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Ctrl+A | Mark all in group | conflict review: check all matching | | Select all | Select all | | | Select all columns (results) | | | | | file list: mark all |
-| Ctrl+B | | browser name find: pin | Bold | Bold | | | | | | | | | |
+| Ctrl+B | | browser list and name find: pin | Bold | Bold | | | | | | | | | |
 | Ctrl+C | Stop (run mode) | preview with cursor: copy | Copy text | Copy | Copy | | | Copy; catalog: copy line; activity: stop session; designer: copy cells | | Stop | | | value viewer: copy all |
 | Ctrl+D | | browser find: hide folder | | | Duplicate rows | | | | | | | | file list find: hide folder |
 | Ctrl+E | | | | | | | | | | | | | |
@@ -56,7 +56,7 @@ How to read the tables:
 | Key | cmdr | termex | mdedit | scratchpad | csvedit | cfgedit | logvu | dbx | smgr | services | processes | cleanup | shared |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Ctrl+Shift+A | | conflict review: clear checks | | | | | | | | | | | |
-| Ctrl+Shift+B | | | | | | | | | | | | | |
+| Ctrl+Shift+B | | browser: pin this folder | | | | | | | | | | | |
 | Ctrl+Shift+C | | | | | | | | | | | | | |
 | Ctrl+Shift+D | | | | | | | | | | | | | |
 | Ctrl+Shift+E | | | | | | | | | | | | | |
