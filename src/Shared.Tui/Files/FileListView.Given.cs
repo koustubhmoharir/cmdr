@@ -117,7 +117,7 @@ public sealed partial class FileListView
             Label: given.FoundLabel);
     }
 
-    // The row shown for a row the owner gives: a find's row, with its bullet, its faint flag, its label and its header flag.
+    // The row shown for a row the owner gives: a find's row, with its pinned flag, its faint flag, its label and its header flag.
     private static FindRow RowOf(GivenRow row) => new(
         row.Entry,
         row.Depth,

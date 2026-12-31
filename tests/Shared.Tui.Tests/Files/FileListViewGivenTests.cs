@@ -4,6 +4,7 @@ using Shared.Tui.Files;
 using Terminal.Gui.App;
 using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
+using Attribute = Terminal.Gui.Drawing.Attribute;
 
 namespace Shared.Tui.Tests.Files;
 
@@ -905,6 +906,87 @@ public sealed class FileListViewGivenTests
 
         // The block is the name's only: the rest of the row is the row's own.
         Assert.Equal(screen.Normal.Background, screen.Cells[1][12].Attribute.Background);
+    }
+
+    [Fact]
+    public void IsPinned_gives_the_block_to_the_folders_and_files_of_a_listing_and_of_a_name_find_but_not_to_a_header()
+    {
+        using var tree = new Tree();
+        string zeta = tree.Temp.AddFolder("zeta");
+        var queue = new UiQueue();
+        using IApplication app = Host.Start(Width, Height);
+        FileListView view = Make.View(app, post: queue.Post);
+        view.GivenSource = Owner(tree, []);
+        view.IsPinned = path => path == tree.Root || path == tree.Docs || path == zeta || path == tree.Top || path == tree.A;
+
+        var screens = Host.Run(
+            app,
+            Width,
+            Height,
+            [view],
+            () => view.Open(tree.Root),
+            () => view.Search("txt"),
+            () => queue.DrainUntil(() => !view.IsSearchRunning),
+            () => view.Search("zeta"),
+            () => queue.DrainUntil(() => !view.IsSearchRunning));
+
+        TerminalScreen listing = screens[1];
+        Color file = PickerColors.Name(listing.Normal.Background, app.Driver!.DefaultAttribute);
+        Color folder = PickerColors.FolderName(listing.Normal.Background, app.Driver.DefaultAttribute);
+        Attribute fileBlock = SelectionColors.OnOwnColor(file, TextStyle.Bold, dimmed: false);
+        Attribute folderBlock = SelectionColors.OnOwnColor(folder, TextStyle.Bold, dimmed: false);
+        Assert.Equal(folderBlock, listing.At("docs"));
+        Assert.Equal(folderBlock, listing.At("zeta"));
+        Assert.Equal(fileBlock, listing.At("top"));
+
+        // The run's folder row and a result in it; the header's folder is the searched one, which is pinned too.
+        TerminalScreen run = screens[3];
+        Assert.Equal(folderBlock, run.At("docs"));
+        Assert.Equal(fileBlock, run.At("a."));
+        Assert.Equal(folder, run.At("cmdr").Foreground);
+
+        TerminalScreen result = screens[^1];
+        Assert.Equal(folder, result.At("cmdr").Foreground);
+        int row = Enumerable.Range(0, Height).Single(y => result.Text(y).Contains("zeta", StringComparison.Ordinal));
+
+        // The whole name matched, so its block is of the match colour.
+        Color match = PickerColors.Match(result.Normal.Background, app.Driver.DefaultAttribute);
+        Attribute matchBlock = SelectionColors.OnOwnColor(match, TextStyle.Bold, dimmed: false);
+        Assert.Equal(matchBlock, result.Cells[row][result.Text(row).IndexOf("zeta", StringComparison.Ordinal)].Attribute);
+    }
+
+    [Fact]
+    public void IsPinned_gives_the_block_to_the_folder_and_file_rows_of_a_content_find_and_not_to_its_line_rows()
+    {
+        using var tree = new Tree();
+        var queue = new UiQueue();
+        using IApplication app = Host.Start(Width, Height);
+        FileListView view = Make.View(app, post: queue.Post, publishInterval: TimeSpan.FromDays(1));
+
+        var screens = Host.Run(
+            app,
+            Width,
+            Height,
+            [view],
+            () => view.Open(tree.Root),
+            () => view.SearchContent(new ContentQuery(new SearchQuery("text", CaseSensitive: false, WholeWord: false, Regex: false))),
+            () => queue.DrainUntil(() => !view.IsSearchRunning),
+            () =>
+            {
+                view.IsPinned = path => path == tree.Docs || path == tree.Top;
+                view.SetNeedsDraw();
+            },
+            () => { });
+
+        TerminalScreen plain = screens[3];
+        TerminalScreen pinned = screens[^1];
+        Color file = PickerColors.Name(pinned.Normal.Background, app.Driver!.DefaultAttribute);
+        Color folder = PickerColors.FolderName(pinned.Normal.Background, app.Driver.DefaultAttribute);
+        Assert.Equal(SelectionColors.OnOwnColor(folder, TextStyle.Bold, dimmed: false), pinned.At("docs"));
+        Assert.Equal(SelectionColors.OnOwnColor(file, TextStyle.Bold, dimmed: false), pinned.At("top"));
+        int line = 1 + Enumerable.Range(0, Height).Single(y => pinned.Text(y).Contains("top.txt", StringComparison.Ordinal));
+        Assert.Contains("1 text", pinned.Text(line));
+        Assert.Equal(plain.Cells[line].Select(cell => cell.Attribute), pinned.Cells[line].Select(cell => cell.Attribute));
     }
 
     [Fact]

@@ -95,8 +95,8 @@ internal sealed class BrowserPane : View
     /// <param name="app">The application.</param>
     /// <param name="columns">The columns after the name of the list.</param>
     /// <param name="readDetails">Reads the details of an entry for the list (see <see cref="FileListView"/>).</param>
-    /// <param name="recentStore">Gives the recent list whose pins the path suggests (see <see cref="PathListAutocomplete"/>), or null when there is no store.
-    /// It is asked at each request.</param>
+    /// <param name="recentStore">Gives the recent list whose pins the list shows and the path suggests (see <see cref="PathListAutocomplete"/>), or null
+    /// when there is no store. It is asked at each request, and as the list's rows are drawn.</param>
     public BrowserPane(
         IApplication app,
         IReadOnlyList<FileListColumn> columns,
@@ -116,6 +116,7 @@ internal sealed class BrowserPane : View
         // The list starts below the locator and separator. A find moves it down further.
         _list = new FileListView(app, columns, readDetails) { X = 0, Y = 2, Width = Dim.Fill(), Height = Dim.Fill() };
         _list.GivenSource = GivenRowsOf;
+        _list.IsPinned = path => recentStore()?.IsPinned(path) == true;
         _list.Changed += OnListChanged;
         _list.PreviewRequested += OnPreviewRequested;
         _list.LinePreviewRequested += OnLinePreviewRequested;

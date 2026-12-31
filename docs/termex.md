@@ -292,13 +292,15 @@ folder above it, with their path from there (for example `sub/b.md`). A folder w
 merged with it into one row (for example `src/Termex`). Pinned files come first, then the others, most recent first. A
 collapsed folder or section stays collapsed the next time the find opens, until termex closes.
 
-- Ctrl+B pins a file or folder, and the name of a pinned row is on a bright block of its own colour, so that it stands out. It works in the find by name, and
+- Ctrl+B pins a file or folder, and the name of a pinned file or folder is on a bright block of its own colour in every list of the browser, so that it
+  stands out. The matching lines of Find in files and the headers have no block. Ctrl+B works in the find by name, and
   also in a folder's list and in Find in files, on the entry under the cursor, never on the marked ones. On a matching line it pins the line's file. Ctrl+Shift+B
   pins the folder shown, from anywhere in the browser but a preview. Outside the cursor's row in the find by name, a message says what was pinned or unpinned.
   A file that is pinned joins the recent files. The pins are saved with the list, and the location suggests them for a text with no separator:
   - A pinned file comes first in its folder, and the 100-file limit never drops it.
   - A pinned folder always has its row, even with no files, is never merged with another folder, and comes first among
-    its siblings. With a text typed, the pins of folders play no part.
+    its siblings. With a text typed, the pins of folders do not change the order or add rows, but a found pinned folder
+    is highlighted.
 - Ctrl+X in the list, or Remove from recent files in the menu, removes a file from the list with its pin. The file itself
   is not changed. On any other row Ctrl+X does nothing.
 - The list follows the files: a file renamed or moved in the browser keeps its place and its pin, and a deleted one

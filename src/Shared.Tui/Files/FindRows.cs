@@ -18,7 +18,8 @@ namespace Shared.Tui.Files;
 /// <param name="LineCount">
 /// The number of matching lines of a file row in a content search, which is collapsed like a directory row. Zero for every other row.
 /// </param>
-/// <param name="Pinned">Whether the row has a bullet before its name. Only the rows the owner gives (see <see cref="GivenRow"/>) are pinned.</param>
+/// <param name="Pinned">Whether the owner gives the row as pinned (see <see cref="GivenRow"/>). It is false for every other row, which is drawn as pinned
+/// when <see cref="FileListView.IsPinned"/> says so of its entry.</param>
 /// <param name="Faint">Whether the row is drawn faint. Only the rows the owner gives are faint.</param>
 /// <param name="IsGiven">Whether the row is one the owner gives to a name find (see <see cref="GivenRow"/>), rather than a result of the search.</param>
 /// <param name="IsHeader">

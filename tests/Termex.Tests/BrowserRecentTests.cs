@@ -1674,6 +1674,60 @@ public sealed partial class BrowserViewTests
         }
     }
 
+    // The look of a character of the first of the list's rows that contains the text, at the offset into the text.
+    private static Terminal.Gui.Drawing.Attribute ListCell(Harness h, string text, int offset = 0)
+    {
+        int top = h.List.ViewportToScreen(System.Drawing.Point.Empty).Y;
+        int y = Enumerable.Range(top, h.App.Screen.Height - top).First(row => Row(h, row).Contains(text, StringComparison.Ordinal));
+        return h.App.Driver!.Contents![y, Row(h, y).IndexOf(text, StringComparison.Ordinal) + offset].Attribute!.Value;
+    }
+
+    [Fact]
+    public void Ctrl_B_on_a_folder_of_a_listing_shows_the_pinned_block_at_once_and_removes_it_again()
+    {
+        ListPinScenario(Body);
+
+        IEnumerable<bool> Body(Harness h, RecentFiles store)
+        {
+            CursorTo(h, "docs");
+            yield return true;
+            Terminal.Gui.Drawing.Attribute plain = ListCell(h, "docs");
+
+            Press(h, Key.B.WithCtrl);
+            foreach (bool tick in WaitFor(() => ListCell(h, "docs").Background == plain.Foreground, "The pinned block")) yield return tick;
+
+            Press(h, Key.B.WithCtrl);
+            foreach (bool tick in WaitFor(() => ListCell(h, "docs") == plain, "The plain name")) yield return tick;
+        }
+    }
+
+    [Fact]
+    public void A_pinned_folder_found_by_a_typed_name_find_has_the_pinned_block()
+    {
+        ListPinScenario(Body);
+
+        IEnumerable<bool> Body(Harness h, RecentFiles store)
+        {
+            store.Pin(DocsOf(h));
+            Press(h, Key.F.WithCtrl);
+            yield return true;
+            Type(h, "doc");
+            foreach (bool tick in WaitFor(
+                () => !h.List.IsSearchRunning && h.List.FoundEntries.Any(entry => entry.FullPath == DocsOf(h)),
+                "The found folder"))
+            {
+                yield return tick;
+            }
+
+            var defaults = h.App.Driver!.DefaultAttribute;
+            var background = h.List.GetAttributeForRole(Terminal.Gui.Drawing.VisualRole.Normal).Background;
+            var block = SelectionColors.OnOwnColor(PickerColors.FolderName(background, defaults), Terminal.Gui.Drawing.TextStyle.Bold, dimmed: false);
+
+            // The last character of the name is not a matched one.
+            foreach (bool tick in WaitFor(() => ScreenHas(h, "docs") && ListCell(h, "docs", 3) == block, "The pinned block")) yield return tick;
+        }
+    }
+
     [Fact]
     public void Ctrl_B_on_a_content_find_line_row_pins_the_row_file()
     {

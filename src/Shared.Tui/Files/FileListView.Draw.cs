@@ -16,7 +16,8 @@ namespace Shared.Tui.Files;
 /// A file's extension is in the colour of its category (see <see cref="FileCategoryColors"/>). A link's name is underlined, and a broken link's is in
 /// <see cref="PickerColors.Missing"/>. On a pinned row and on a marked
 /// row, the name is a block of its own colour (see <see cref="SelectionColors.OnOwnColor"/>), and so is an extension in its category's colour; the
-/// marked row's block is dimmed unless the row is pinned. The columns are separated by a dim bar, which takes the place of the blank column
+/// marked row's block is dimmed unless the row is pinned. A row is pinned when the owner gives it as pinned (see <see cref="GivenRow.Pinned"/>), or
+/// when <see cref="IsPinned"/> says so of its entry. The columns are separated by a dim bar, which takes the place of the blank column
 /// between them. The name region is fitted before a frame is drawn (see <c>FitName</c>), never while drawing.
 /// </remarks>
 public sealed partial class FileListView
@@ -29,6 +30,12 @@ public sealed partial class FileListView
 
     // The columns the gutter takes before the name: the cursor's mark and the marked row's mark.
     private const int NameGutter = 2;
+
+    /// <summary>
+    /// Whether the entry of a full path is pinned, or null when the list has no pins. It is asked as the rows are drawn, of every row with an entry that
+    /// is not a header, so the owner draws the list again when its pins change.
+    /// </summary>
+    public Func<string, bool>? IsPinned { get; set; }
 
     /// <inheritdoc/>
     protected override bool OnDrawingContent(DrawContext? context)
@@ -240,7 +247,8 @@ public sealed partial class FileListView
 
                 // The extension's colour is the row's, found once here and not for each of its characters.
                 Color? extension = FileCategoryColors.Of(nameLine.Category, colors.Background, colors.TerminalDefaults);
-                int drawn = DrawName(nameLine, nameWidth, colors.Cells, extension, found.Pinned, marked, band, rowStyle, bandAttribute, faint);
+                bool pinned = found.Pinned || (entry is not null && !found.IsHeader && list.IsPinned?.Invoke(entry.FullPath) == true);
+                int drawn = DrawName(nameLine, nameWidth, colors.Cells, extension, pinned, marked, band, rowStyle, bandAttribute, faint);
                 SetAttribute(bandAttribute);
                 AddStr(new string(' ', Math.Max(0, nameWidth - drawn)));
             }

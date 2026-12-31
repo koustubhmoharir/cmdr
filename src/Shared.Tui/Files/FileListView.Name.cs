@@ -5,7 +5,7 @@ using Shared.Core;
 namespace Shared.Tui.Files;
 
 /// <summary>
-/// The name of the rows as they are drawn: the indent of the depth, the glyph of a directory row, the bullet of a pinned row, the icon, the label of a
+/// The name of the rows as they are drawn: the indent of the depth, the glyph of a directory row, the icon, the label of a
 /// header, the directory part and the name. Each character has a tone, which gives its colour, and whether it is a matched character of the search (see
 /// <see cref="FindRows"/>).
 /// </summary>

@@ -49,7 +49,7 @@ internal sealed partial class BrowserView
     // The entry that Ctrl+B pins: the cursor's, whatever is marked. Null on a header, on an empty list and while a preview shows.
     private FolderEntry? PinTarget => _active.IsPreviewing || _active.List.CurrentIsHeader ? null : _active.List.Current;
 
-    // Ctrl+B. The name find's row shows the pin itself, so only a listing and a content find say what was done.
+    // Ctrl+B. A listing and a content find also say what was done; the name find does not.
     private void TogglePinCursor()
     {
         if (PinStore is not { } store || PinTarget is not { } entry) return;
@@ -63,7 +63,7 @@ internal sealed partial class BrowserView
         if (PinStore is { } store && _active.Folder.Length > 0) TogglePin(store, _active.Folder, isFolder: true, report: true);
     }
 
-    // Pins or unpins a path, saves the list, and reads every pane's finds again. A file that is not in the list is added before it is pinned, as a pinned path
+    // Pins or unpins a path, saves the list, and shows it in every pane. A file that is not in the list is added before it is pinned, as a pinned path
     // that is not in the list is taken for a folder.
     private void TogglePin(RecentFiles store, string path, bool isFolder, bool report)
     {
@@ -79,7 +79,7 @@ internal sealed partial class BrowserView
         }
 
         store.TrySave();
-        RefreshFinds();
+        RefreshRecent();
         if (!report) return;
         string name = Path.GetPathRoot(path) == path ? path : Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
         _host.ShowInfo($"{(pin ? "Pinned" : "Unpinned")} {name}.");
@@ -102,17 +102,22 @@ internal sealed partial class BrowserView
         }
     }
 
-    // The menu's Remove from recent files for the cursor's file, and then every pane that shows the name find is read again.
+    // The menu's Remove from recent files for the cursor's file, and then every pane shows the list without it.
     private void RemoveCursorOfActive()
     {
         _active.RemoveCursorFromRecent();
-        RefreshFinds();
+        RefreshRecent();
     }
 
-    // Every pane's name find is read again, so that the recent files it shows are the ones that are saved now. The list does nothing outside a name find.
-    private void RefreshFinds()
+    // Every pane shows the recent files and the pins that are saved now: a name find reads its recent files again, which does nothing in another list,
+    // and every list is drawn again for its pins.
+    private void RefreshRecent()
     {
-        foreach (BrowserPane pane in _panes) pane.List.RefreshGiven();
+        foreach (BrowserPane pane in _panes)
+        {
+            pane.List.RefreshGiven();
+            pane.List.SetNeedsDraw();
+        }
     }
 
     // Opens a file from a pane, at a match of the preview's find when a place is given. In the name find the file is opened as the find opens it (see

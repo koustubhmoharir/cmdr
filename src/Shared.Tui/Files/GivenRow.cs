@@ -4,7 +4,7 @@ namespace Shared.Tui.Files;
 
 /// <summary>
 /// A row the owner gives to a name find, such as the recent files (see <see cref="FileListView.GivenSource"/>). The list shows it as a row of a find:
-/// with its columns and details, its bullet and its faint flag, and the tree keys move over it. The fields are those of a find's row: the entry, the depth
+/// with its columns and details, its pinned and faint flags, and the tree keys move over it. The fields are those of a find's row: the entry, the depth
 /// below the directory rows above it, whether it is a directory row (which can be collapsed), the directory part and the name shown, and the positions
 /// that matched in them.
 /// </summary>
@@ -15,7 +15,8 @@ namespace Shared.Tui.Files;
 /// <param name="Directory">The directory part shown before the name, ending in <c>/</c>. Empty for a directory row.</param>
 /// <param name="Name">The name shown after the directory part.</param>
 /// <param name="Matched">The indexes into <see cref="Directory"/> followed by <see cref="Name"/> of the characters to highlight, in order.</param>
-/// <param name="Pinned">Whether the row is pinned: it has a bullet before its name.</param>
+/// <param name="Pinned">Whether the row is pinned: its name is a block of its own colour. A row that is not a header is also drawn so when
+/// <see cref="FileListView.IsPinned"/> says so of its entry.</param>
 /// <param name="Faint">Whether the row is drawn faint, such as a file that is missing.</param>
 /// <param name="IsHeader">
 /// Whether the row is a header, such as the title of a group of rows. A header is never marked, selected or given to a file operation.
