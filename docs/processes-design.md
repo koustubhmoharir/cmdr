@@ -28,6 +28,7 @@ Linux and Windows are built. WSL is not. The points under [To confirm on Windows
   with the rights, smgr is [run elevated](smgr.md#running-as-administrator), by `--admin` or the restart command. Nothing reads
   the whole list elevated from a normal smgr.
 - **An elevated smgr asks for nothing.** It offers no elevation, and says in its title what it is, however it was started.
+- **WSL** has the rows, the reading and the ending described under [WSL on Windows](#wsl-on-windows).
 - **Under sudo it is still your smgr.** `HOME` is set to the home folder of the user who ran sudo before anything reads a folder.
 
 ## The list
@@ -161,21 +162,51 @@ that started it. The text is untrusted like any other command line, and control 
 
 Each distro has [a process list of its own](https://wsl.dev/technical-documentation/init/), and Windows sees only the virtual machine.
 
-- **A reader in each running distro:** `wsl.exe -d <distro> -u root --cd / --exec /bin/sh -s`, which gets a fixed read-only script on its input. Nothing is
+### Finding the distros
+
+- **`wsl.exe` is called only while Windows lists a virtual machine** (`vmmemWSL` or `vmmem`). Without one no distro of WSL 2 runs, and a Windows
+  without WSL has a `wsl.exe` that offers to install it. It is started by its full path in the system folder, with its input closed and a time limit.
+- **Only running distros** are read (`--list --running --quiet`, every 10 seconds and on F5), so opening the tab starts none. The versions come from
+  `--list --verbose`, read when a new name appears. The processes of a distro of WSL 1 are in the list of Windows already, so it is not read.
+- Finding the distros and running a command in one is a part of its own, with no process knowledge. Services could later use it.
+
+### Reading
+
+- **A reader in each distro:** `wsl.exe -d <distro> -u root --cd / --exec /bin/sh -s`, which gets a fixed read-only script on its input. Nothing is
   installed, and no script text has to survive the quoting of a command line. It answers one request at a time and ends when its input closes, so
-  it does not outlive smgr, even after a crash.
+  it does not outlive smgr, even after a crash. Its own processes are not listed.
 - **The answer is unambiguous.** `grep -H ''` puts the file's name before every line, so a process name with a line break cannot pass for another process.
   Only the start of a line is read as a name: a command line can contain the same text. Each answer ends with a random token of its request.
+- **User names** are those of the distro's `/etc/passwd`.
 - **Ports are read less often** than the rest. In a container with 26 processes on 2026-12-28 they took about 100 ms, and everything else 10 ms.
-- **Only running distros** are read (`wsl.exe --list --running`), so opening the tab starts none.
-- **A distro may go to sleep.** An open reader can keep it awake. It ends when the tab is hidden, and when nothing but the distro's own system processes is
-  left in it. The row then says so, and F5 reads it again.
-- **No double counting.** The virtual machine's process is not listed besides the WSL row. What the distros' processes do not account for is *Linux cache and
-  system*. Which memory the WSL row shows is open, see [the measurements](#measured-on-windows-2026-12-29).
-- **A slow or failed distro** has the message on its own row, with a time limit. The Windows list does not wait for it.
+- **Nothing waits for a distro.** Windows is shown as soon as it is read, and each distro joins with its latest read. The rates of a distro are
+  counted from the times of its own reads.
+- **A slow or failed distro** has the message on its own row and is tried again after 30 seconds, or on F5. The last processes are not kept, as they would look current.
+- **A distro may go to sleep.** An open reader can keep it awake, so it ends when the tab is hidden, and when nothing but the distro's own system
+  processes is left in it: WSL's `/init`, systemd and its programs, and the usual small services. The row then says *idle, not read*. WSL
+  stops an idle distro within a minute, so one that still runs after 60 seconds is read again. F5 reads it at once.
 
-Finding the distros, running a command in one and not keeping it awake is a part of its own, with no process knowledge. Services could later use it to list
-the services of each distro.
+### The rows
+
+- **The WSL row is the process of the virtual machine** under the name WSL, at the top level of Apps and of Tree. `vmmemWSL` is taken, or else a single
+  `vmmem` while a distro of WSL 2 runs. Its CPU, working set and commit are those of Windows. Its private memory is its working set, since all of it is
+  free once WSL is shut down. Its disk value is the sum of the distros, as Windows counts none.
+- **Below it are the distros**, each with the totals of its processes, and below a distro its apps or its tree. WSL is collapsed at first, as every app is,
+  and a distro is expanded.
+- **Linux cache and system** is what the working set and CPU of the virtual machine have beyond the private memory and CPU of all processes read. It is there
+  when all running distros of WSL 2 were read and something is left.
+- **Nothing counts twice.** The totals of the top line are those of Windows, which include the virtual machine.
+- **In Flat and in the results of Find** the processes of a distro have its name behind theirs, as `node server.js [fedora]`. Find also matches the name of the distro.
+- **Enter** on a distro shows the figures of its Linux system, and on the WSL row the details of the virtual machine.
+
+### Ending
+
+- **Always as root and without a question about rights**, by the script that sudo gets on Linux, sent on the input of `/bin/sh -s` in the distro. The PIDs and start times are its
+  only arguments.
+- **The question** names the distro and the owners there. A process of a distro is asked to end by a signal, so the rule about windows is for those of Windows only. Processes of
+  Windows and of several distros can be ended together. PID 1 of a distro is never ended.
+- **Del on the WSL row, a distro or the cache row** changes nothing and points to the F10 menu, which has *Shut down fedora…* (`wsl --terminate`) and *Shut down WSL…*
+  (`wsl --shutdown`). Both ask first, and say that nothing in it gets a chance to save.
 
 Smgr running inside Linux, WSL included, shows the processes of that system only.
 
