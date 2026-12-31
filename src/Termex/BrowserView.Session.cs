@@ -38,8 +38,9 @@ internal sealed partial class BrowserView
     internal string CaptureSession()
     {
         if (_sessionLoading && _panes.All(p => !p.List.IsLoading)) { _sessionLoading = false; _pendingSession = null; }
+        // A pane has no folder until its first one has loaded, and an empty one could not be restored.
         BrowserState state = _pendingSession ?? new(1, _activated ? _panes.Select(p =>
-            new PaneState(p.Folder, p.List.Current?.Name, p.List.SessionRow, p.List.SessionScroll, p.List.SortColumn, p.List.SortAscending, p.FileType?.Name)).ToArray()
+            new PaneState(p.Folder.Length > 0 ? p.Folder : _startFolder, p.List.Current?.Name, p.List.SessionRow, p.List.SessionScroll, p.List.SortColumn, p.List.SortAscending, p.FileType?.Name)).ToArray()
             : [new(_startFolder, null, 0, 0, FolderSortColumn.Name, true, null)], _panes.IndexOf(_active));
         return JsonSerializer.Serialize(state);
     }

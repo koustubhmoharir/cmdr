@@ -2021,4 +2021,26 @@ public sealed partial class BrowserViewTests
             Assert.Empty(h.Host.Opened);
         }
     }
+
+    [Fact]
+    public void A_session_captured_before_the_folder_has_loaded_names_that_folder()
+    {
+        string captured = string.Empty;
+        // The list waits a moment for a folder and then loads it in the background. Without the wait it is as on a slow disk: the load is applied only
+        // once the application runs, so nothing is loaded yet in the preparation.
+        Scenario(root => Touch(Path.Combine(root, "a.txt")), Body, prepare: h =>
+        {
+            typeof(FileListView).GetField("_grace", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .SetValue(h.List, TimeSpan.Zero);
+            h.Browser.Activate();
+            captured = h.Browser.CaptureSession();
+        });
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            using var restored = new BrowserView(h.App, h.Host, h.Root);
+            Assert.False(restored.RestoreSession(captured, h.Root), "Nothing was missing");
+            yield return true;
+        }
+    }
 }
