@@ -212,8 +212,8 @@ Of Ctrl+digit only the one that is taken is listed.
 
 | Key | cmdr | termex | mdedit | scratchpad | csvedit | cfgedit | logvu | dbx | smgr | services | processes | cleanup | shared |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Ctrl+Up | | document, preview: scroll a row | Scroll a row | Jump up | Scroll a row | | | | | | | | |
-| Ctrl+Down | | document, preview: scroll a row | Scroll a row | Jump down | Scroll a row | | | | | | | | |
+| Ctrl+Up | | document, preview: scroll a row | Scroll a row | Jump up | Scroll a row | | | | | | | | file list: previous match of the typed prefix |
+| Ctrl+Down | | document, preview: scroll a row | Scroll a row | Jump down | Scroll a row | | | | | | | | file list: next match of the typed prefix |
 | Ctrl+Left | | preview without cursor: close | Word left | Jump left | | | | catalog: scroll left | | | | | |
 | Ctrl+Right | | preview without cursor: ignored | Word right | Jump right | | | | catalog: scroll right | | | | | |
 | Ctrl+Home | | preview without cursor: top | Document start | Pad or text start | | | | | | | | | grid: first row |
@@ -274,7 +274,7 @@ Of Ctrl+digit only the one that is taken is listed.
 | Shift+Home | | preview: scroll | Select to line start | Select to line start | | | | | | | | | grid, file list: extend |
 | Shift+End | | preview: scroll | Select to line end | Select to line end | | | | | | | | | grid, file list: extend |
 | Shift+Del | | browser: delete permanently; preview: ignored | | | | | | | | | force to end | | |
-| Shift+Backspace | | | | | | | | | | | | | file list: forward; find field: delete |
+| Shift+Backspace | | | | | | | | | | | | | find field: delete |
 | Shift+Space | | | | | | | | | | | | | |
 
 ## Ctrl and Alt with punctuation
@@ -313,7 +313,7 @@ where no text is typed. Arrows, Home, End, PgUp, PgDn, Enter, Esc, Tab and Del d
 |---|---|
 | cmdr, list | `h` `l` collapse, expand; `j` `k` down, up; `g` `G` first, last; `z` fold; `c` copy; Space mark; `/` find; `n` `N` next, previous match; `+` `=` maximize output |
 | cmdr, info and output panes | `j` `k` down, up; `g` `G` first, last; `c` copy; `/` `n` `N` `+` `=` as in the list |
-| termex, file list | letters and digits jump to a name (in a name find they go to the find field); Space, Insert mark |
+| termex, file list | typed characters jump to a name, and Backspace removes the last one typed (in a name find both go to the find field); Space, Insert mark |
 | termex, preview | Space shows or hides the cursor |
 | termex, references | letters filter the list |
 | termex, conflict review | `o` overwrite; `m` merge; `r` rename new; `R` rename existing; `s` skip; `u` undecided only; Space check |

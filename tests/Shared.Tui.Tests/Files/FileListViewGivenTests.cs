@@ -624,6 +624,7 @@ public sealed class FileListViewGivenTests
             () => view.SearchContent(new ContentQuery(new SearchQuery("zzz", CaseSensitive: false, WholeWord: false, Regex: false))),
             () => queue.DrainUntil(() => !view.IsSearchRunning),
             () => Assert.True(Host.Key(view, Key.Backspace)),
+            () => Assert.False(Host.Key(view, Key.Backspace.WithShift)),
             () => Assert.True(Host.Key(view, new Key('t'))));
 
         Assert.Equal(FindMode.Content, view.SearchMode);

@@ -252,101 +252,124 @@ public sealed class FileListLayoutTests
 
 public sealed class NameTypeAheadTests
 {
-    private static readonly DateTime Start = new(2026, 12, 13, 9, 0, 0);
-
-    private static FolderEntry[] Names(params string[] names) =>
-        names.Select(name => new FolderEntry(name, "/x/" + name, false, false, 0, null)).ToArray();
-
     [Fact]
-    public void A_prefix_matches_case_insensitively_from_the_cursor_on()
+    public void A_prefix_matches_case_insensitively_from_the_cursor_on_and_wraps_round()
     {
-        FolderEntry[] entries = Names("alpha", "Beta", "bravo", "gamma");
+        string[] names = ["alpha", "Beta", "bravo", "gamma"];
 
-        Assert.Equal(1, new NameTypeAhead().Type(entries, 0, "B", Start));
+        Assert.Equal(1, new NameTypeAhead().Type(names, 0, "B"));
+        Assert.Equal(0, new NameTypeAhead().Type(names, 2, "a"));
     }
 
     [Fact]
-    public void The_search_wraps_round_to_the_top()
+    public void A_row_that_still_matches_keeps_the_cursor_on_it()
     {
-        FolderEntry[] entries = Names("alpha", "beta", "gamma");
-
-        Assert.Equal(0, new NameTypeAhead().Type(entries, 2, "a", Start));
+        Assert.Equal(1, new NameTypeAhead().Type(["apple", "apricot", "banana"], 1, "a"));
     }
 
     [Fact]
-    public void Leading_dots_are_ignored_on_the_names_and_on_the_typed_text()
+    public void Each_character_extends_the_prefix_and_the_same_letter_again_does_not_cycle()
     {
-        FolderEntry[] entries = Names("alpha", ".gitignore", "zeta");
-
-        Assert.Equal(1, new NameTypeAhead().Type(entries, 0, "g", Start));
-    }
-
-    [Fact]
-    public void A_row_that_matches_keeps_the_cursor_on_it()
-    {
-        FolderEntry[] entries = Names("apple", "apricot", "banana");
-
-        Assert.Equal(1, new NameTypeAhead().Type(entries, 1, "a", Start));
-    }
-
-    [Fact]
-    public void Characters_within_the_window_extend_the_prefix()
-    {
-        FolderEntry[] entries = Names("apple", "apricot", "banana");
+        string[] names = ["apple", "apricot", "banana"];
         var typeAhead = new NameTypeAhead();
 
-        Assert.Equal(0, typeAhead.Type(entries, 2, "a", Start));
-        Assert.Equal(0, typeAhead.Type(entries, 0, "p", Start + TimeSpan.FromMilliseconds(400)));
-        Assert.Equal(1, typeAhead.Type(entries, 0, "r", Start + TimeSpan.FromMilliseconds(800)));
+        Assert.Equal(0, typeAhead.Type(names, 2, "a"));
+        Assert.Null(typeAhead.Type(names, 0, "a"));
+        Assert.Equal(0, typeAhead.Type(names, 0, "p"));
+        Assert.Equal(1, typeAhead.Type(names, 0, "r"));
+        Assert.Equal("apr", typeAhead.Prefix);
     }
 
     [Fact]
-    public void The_window_is_500_milliseconds_and_a_later_character_starts_a_new_prefix()
+    public void A_character_that_no_name_takes_is_ignored_and_the_prefix_stays()
     {
-        FolderEntry[] entries = Names("apple", "banana", "cherry");
         var typeAhead = new NameTypeAhead();
-        Assert.Equal(0, typeAhead.Type(entries, 2, "a", Start));
+        Assert.Equal(0, typeAhead.Type(["apple", "banana"], 0, "a"));
 
-        Assert.Equal(1, typeAhead.Type(entries, 0, "b", Start + TimeSpan.FromMilliseconds(501)));
+        Assert.Null(typeAhead.Type(["apple", "banana"], 0, "z"));
+        Assert.Equal("a", typeAhead.Prefix);
     }
 
     [Fact]
-    public void The_same_letter_again_cycles_through_the_matches_and_wraps_round()
+    public void Leading_dots_are_part_of_a_name()
     {
-        FolderEntry[] entries = Names("apple", "banana", "apricot", "avocado");
+        string[] names = ["alpha", ".gitignore", "zeta"];
         var typeAhead = new NameTypeAhead();
 
-        Assert.Equal(0, typeAhead.Type(entries, 0, "a", Start));
-        Assert.Equal(2, typeAhead.Type(entries, 0, "a", Start + TimeSpan.FromMilliseconds(100)));
-        Assert.Equal(3, typeAhead.Type(entries, 2, "a", Start + TimeSpan.FromMilliseconds(200)));
-        Assert.Equal(0, typeAhead.Type(entries, 3, "a", Start + TimeSpan.FromMilliseconds(300)));
+        Assert.Null(typeAhead.Type(names, 0, "g"));
+        Assert.Equal(1, typeAhead.Type(names, 0, "."));
+        Assert.Equal(1, typeAhead.Type(names, 1, "g"));
     }
 
     [Fact]
-    public void A_character_that_matches_nothing_is_ignored_and_the_prefix_stays()
+    public void An_underscore_matches_an_underscore_or_a_space_and_nothing_else_matches_them()
     {
-        FolderEntry[] entries = Names("apple", "banana");
+        string[] names = ["my-data", "My Documents", "my_data", "mydata"];
         var typeAhead = new NameTypeAhead();
-        Assert.Equal(0, typeAhead.Type(entries, 0, "a", Start));
+        typeAhead.Type(names, 0, "m");
+        typeAhead.Type(names, 0, "y");
 
-        Assert.Null(typeAhead.Type(entries, 0, "z", Start + TimeSpan.FromMilliseconds(100)));
-        Assert.Equal(0, typeAhead.Type(entries, 0, "p", Start + TimeSpan.FromMilliseconds(200)));
+        Assert.Equal(1, typeAhead.Type(names, 0, "_"));
+        Assert.Equal(1, typeAhead.Type(names, 1, "d"));
+        Assert.Equal(2, typeAhead.Next(names, 1));
+        Assert.Equal(1, typeAhead.Next(names, 2));
+        Assert.True(typeAhead.Matches("MY D"));
+        Assert.False(typeAhead.Matches("my-d"));
+        Assert.False(typeAhead.Matches("my"));
+
+        var spaced = new NameTypeAhead();
+        Assert.Null(spaced.Type(["a_b"], 0, "a "));
+        Assert.Null(spaced.Type(["a_b"], 0, "a-"));
     }
 
     [Fact]
-    public void A_dot_alone_matches_nothing_and_is_ignored()
+    public void Removing_a_character_searches_from_the_anchor_and_the_last_one_ends_the_prefix()
     {
-        FolderEntry[] entries = Names(".config", "apple");
+        string[] names = ["ant", "bar", "baz", "bed"];
         var typeAhead = new NameTypeAhead();
+        Assert.Equal(3, typeAhead.Type(names, 3, "b"));
+        Assert.Equal(1, typeAhead.Type(names, 3, "a"));
 
-        Assert.Null(typeAhead.Type(entries, 1, ".", Start));
-        Assert.Equal(0, typeAhead.Type(entries, 1, "c", Start));
+        Assert.Equal(3, typeAhead.RemoveLast(names));
+
+        typeAhead.Anchor = 2;
+        Assert.Equal(1, typeAhead.Type(names, 3, "a"));
+        Assert.Equal(2, typeAhead.RemoveLast(names));
+        Assert.Null(typeAhead.RemoveLast(names));
+        Assert.False(typeAhead.IsActive);
+        Assert.Null(typeAhead.RemoveLast(names));
+    }
+
+    [Fact]
+    public void Next_and_previous_go_between_the_matches_and_wrap_round()
+    {
+        string[] names = ["apple", "banana", "apricot"];
+        var typeAhead = new NameTypeAhead();
+        Assert.Null(typeAhead.Next(names, 0));
+        Assert.Null(typeAhead.Previous(names, 0));
+        typeAhead.Type(names, 0, "a");
+
+        Assert.Equal(2, typeAhead.Next(names, 0));
+        Assert.Equal(0, typeAhead.Next(names, 2));
+        Assert.Equal(2, typeAhead.Previous(names, 0));
+        Assert.Equal(0, typeAhead.Previous(names, 2));
+    }
+
+    [Fact]
+    public void Ending_says_whether_there_was_a_prefix()
+    {
+        var typeAhead = new NameTypeAhead();
+        Assert.False(typeAhead.End());
+        typeAhead.Type(["a"], 0, "a");
+
+        Assert.True(typeAhead.End());
+        Assert.False(typeAhead.Matches("a"));
     }
 
     [Fact]
     public void No_rows_match_nothing()
     {
-        Assert.Null(new NameTypeAhead().Type([], 0, "a", Start));
+        Assert.Null(new NameTypeAhead().Type([], 0, "a"));
     }
 }
 

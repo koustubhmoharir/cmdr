@@ -107,8 +107,11 @@ The temporary browser supports navigation, New file, New scratchpad and Open wit
 | Ctrl+C, while the cursor shows in a preview | Copy the selection |
 | Enter, while a preview shows | Close the preview and open the file |
 | Esc, while a preview shows | Close its find bar, then the preview |
-| Alt+Left or Backspace, Alt+Right | Back, forward |
-| Letters | Jump to the name that starts with them |
+| Alt+Left, Alt+Right | Back, forward |
+| Letters, digits and symbols | Jump to the name that starts with them. The prefix stays until the cursor leaves the names that match it, and its characters are highlighted in every matching name. A character that no name takes is ignored. Case is ignored, a leading dot is part of the name, and `_` also matches a space |
+| Backspace, while a prefix shows | Remove its last character, and go to the first match of the shorter prefix from where the prefix began, or where the cursor was last moved to within the matches |
+| Ctrl+Down, Ctrl+Up, while a prefix shows | Go to the next or the previous match, wrapping round |
+| Esc, while a prefix shows | Clear the prefix |
 | Alt+D or Ctrl+L | Select the location for typing |
 | Click a folder in the location row | Go directly to that folder |
 | Click before the first folder or after the last one | Select the full path for editing |
@@ -127,7 +130,8 @@ The temporary browser supports navigation, New file, New scratchpad and Open wit
 | Left / Right, in the results | On a folder row: collapse it, or go to the row above it, and expand it, or go to its first row. On a file, Right shows its preview. Neither changes the folder |
 | Right / Enter, in the results, on a line row | Right shows the file's preview at the match. Enter opens the file at the line |
 | Enter, in the results, on a folder row or a folder | Search that folder again with the same words. The find stays open, and the status says `in` the folder |
-| Alt+Left, Alt+Right, in the results | Search the folder searched before, or after, in this find. Backspace and Shift+Backspace do the same in Find in files |
+| Alt+Left, Alt+Right, in the results | Search the folder searched before, or after, in this find |
+| Letters, Backspace, Ctrl+Down and Ctrl+Up, in the results of Find in files | As in a folder's list: they jump between the file and folder rows |
 | Ctrl+B, in the list or in the find by name | Pin or unpin the file or folder under the cursor (see [Find and recent files](#find-and-recent-files)) |
 | Ctrl+Shift+B | Pin or unpin the folder shown, also from the location and the find fields |
 | Ctrl+X, in the list of the find by name | Remove the file under the cursor from the recent files. The file itself is not changed |
@@ -377,7 +381,7 @@ The results are the files with matches, in the order of their paths, grouped in 
 file row shows its number of matching lines. Below it are its line rows, each with the line number and the text, the
 matches in the find colours. A line row stands for its file in marks and file commands. Left collapses a file row,
 and Right expands it. Alt+0 expands or collapses all the rows. Enter on a folder narrows the search to it, Alt+Left and Alt+Right go between the folders
-searched, and Ctrl+D hides a folder, as in the name find. Backspace and Shift+Backspace do the same as Alt+Left and Alt+Right here. Enter on a file row opens the file.
+searched, and Ctrl+D hides a folder, as in the name find. Typed characters jump between the file and folder rows, as in a folder's list. Enter on a file row opens the file.
 
 Right on a line row shows the file's preview, and Enter opens the file, at the match: its line is in the middle of the
 screen, or as near to it as the start or the end of the file allows, the find bar has the query, and the match is

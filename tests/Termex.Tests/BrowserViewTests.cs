@@ -929,6 +929,57 @@ public sealed partial class BrowserViewTests
     }
 
     [Fact]
+    public void Typing_jumps_and_highlights_and_Escape_clears_the_prefix_before_the_marks_and_the_browser()
+    {
+        Scenario(
+            root =>
+            {
+                foreach (string name in new[] { "alpha.txt", "apple.txt", "banana.txt" }) Touch(System.IO.Path.Combine(root, name));
+            },
+            Body,
+            prepare: h => h.Browser.IsTemporary = true);
+
+        // The colour of the character of a name on the screen.
+        static Color Colour(Harness h, string name, int at)
+        {
+            int row = Enumerable.Range(0, h.App.Screen.Height).First(y => Row(h, y).Contains(name, StringComparison.Ordinal) && y > h.Path.FrameToScreen().Y);
+            return h.App.Driver!.Contents![row, Row(h, row).IndexOf(name, StringComparison.Ordinal) + at].Attribute!.Value.Foreground;
+        }
+
+        // The first two characters of apple are highlighted, and the third is not.
+        static bool Highlighted(Harness h, int typed) =>
+            Enumerable.Range(0, typed).All(at => Colour(h, "apple.txt", at) == Colour(h, "apple.txt", 0))
+            && Colour(h, "apple.txt", 0) != Colour(h, "apple.txt", typed);
+
+        static IEnumerable<bool> Body(Harness h)
+        {
+            Press(h, Key.Space);
+            yield return true;
+            Press(h, Key.A);
+            for (int i = 0; i < 40; i++) yield return true;
+            Press(h, Key.P);
+            foreach (bool tick in WaitFor(() => h.List.Current?.Name == "apple.txt" && Highlighted(h, 2), "The highlight")) yield return tick;
+
+            Press(h, Key.Backspace);
+            foreach (bool tick in WaitFor(() => h.List.Current?.Name == "alpha.txt" && Highlighted(h, 1), "The shorter prefix")) yield return tick;
+            Assert.Equal(h.Root, h.List.Folder);
+
+            Press(h, Key.Esc);
+            foreach (bool tick in WaitFor(() => Colour(h, "apple.txt", 0) == Colour(h, "apple.txt", 2), "No highlight")) yield return tick;
+            Assert.Equal(1, h.List.MarkedCount);
+            Assert.Equal(0, h.Host.LeaveCount);
+
+            Press(h, Key.Esc);
+            yield return true;
+            Assert.Equal(0, h.List.MarkedCount);
+            Assert.Equal(0, h.Host.LeaveCount);
+            Press(h, Key.Esc);
+            yield return true;
+            Assert.Equal(1, h.Host.LeaveCount);
+        }
+    }
+
+    [Fact]
     public void Escape_clears_marks_and_then_stays_in_the_permanent_browser()
     {
         Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);

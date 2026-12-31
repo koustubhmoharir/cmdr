@@ -167,6 +167,7 @@ public sealed partial class FileListView
         FindRow row = _shown[_cursor];
         if (row.Entry is { } entry && row.Line is { } line)
         {
+            EndTypeAhead();
             LinePreviewRequested?.Invoke(entry, line);
             return;
         }
@@ -187,6 +188,7 @@ public sealed partial class FileListView
 
         if (row.Entry is { IsFolder: false } file)
         {
+            EndTypeAhead();
             PreviewRequested?.Invoke(file);
         }
     }
@@ -210,8 +212,15 @@ public sealed partial class FileListView
     public void PreviewCurrent()
     {
         if (!CanPreviewCurrent) return;
-        if (IsSearching) RightInFind();
-        else PreviewRequested?.Invoke(Current!);
+        if (IsSearching)
+        {
+            RightInFind();
+        }
+        else
+        {
+            EndTypeAhead();
+            PreviewRequested?.Invoke(Current!);
+        }
     }
 
     // Whether the collapse and expand all may act: a find session that is not loading, and a list not disposed.
@@ -296,6 +305,7 @@ public sealed partial class FileListView
     private void RunScope()
     {
         CancelLoad();
+        EndTypeAhead();
         _searchKeepsCursor = false;
         ResetNameWidth();
         AskGiven();
@@ -312,6 +322,7 @@ public sealed partial class FileListView
         ShowRows();
         int index = IndexOfRow(key);
         _cursor = index >= 0 ? index : Math.Clamp(_cursor, 0, Math.Max(0, _entries.Length - 1));
+        _typeAhead.Anchor = _cursor;
         Measure();
         _rows.SetContentHeight(_entries.Length);
         EnsureCursorVisible();

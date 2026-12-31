@@ -272,7 +272,7 @@ public sealed class FileListViewContentTests
         FileListView view = Make.View(app, post: queue.Post, publishInterval: TimeSpan.FromDays(1));
 
         // The rows: docs/, a1.txt, its line, a2.txt, its line, ... A line row carries its file's entry, so landing on a1's line row would leave
-        // the cursor's entry on a1; the second "a" must reach a2 instead.
+        // the cursor's entry on a1; Ctrl+Down must reach a2 instead.
         Host.Run(
             app,
             Width,
@@ -284,7 +284,7 @@ public sealed class FileListViewContentTests
             () => Host.Key(view, Key.Home),
             () => Host.Key(view, new Key('a')),
             () => Assert.Equal(tree.A1, view.Current!.FullPath),
-            () => Host.Key(view, new Key('a')),
+            () => Host.Key(view, Key.CursorDown.WithCtrl),
             () => Assert.Equal(tree.A2, view.Current!.FullPath));
     }
 

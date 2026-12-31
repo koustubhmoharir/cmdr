@@ -84,13 +84,29 @@ public sealed partial class FileListView
 
         if (key == Key.Backspace)
         {
-            Back();
+            if (_typeAhead.RemoveLast(TypedNames()) is { } shorter)
+            {
+                _run = null;
+                MoveCursorTo(shorter, anchors: false);
+            }
+            else
+            {
+                // The last character is gone, or there was no prefix: the highlight goes and the cursor stays.
+                Redraw();
+            }
+
             return true;
         }
 
-        if (key == Key.Backspace.WithShift)
+        if (_typeAhead.IsActive && (key == Key.CursorDown.WithCtrl || key == Key.CursorUp.WithCtrl))
         {
-            Forward();
+            int? match = key == Key.CursorDown.WithCtrl ? _typeAhead.Next(TypedNames(), _cursor) : _typeAhead.Previous(TypedNames(), _cursor);
+            if (match is { } other)
+            {
+                _run = null;
+                MoveCursorTo(other);
+            }
+
             return true;
         }
 
@@ -110,6 +126,7 @@ public sealed partial class FileListView
                 }
                 else
                 {
+                    EndTypeAhead();
                     PreviewRequested?.Invoke(entry);
                 }
             }
@@ -145,11 +162,11 @@ public sealed partial class FileListView
         Rune rune = TypedRune(key);
         if (rune != default)
         {
-            int? target = _typeAhead.Type(TypeAheadEntries(), _cursor, rune.ToString(), _clock());
+            int? target = _typeAhead.Type(TypedNames(), _cursor, rune.ToString());
             if (target is { } found)
             {
                 _run = null;
-                MoveCursorTo(found);
+                MoveCursorTo(found, anchors: false);
             }
 
             return true;
@@ -165,24 +182,10 @@ public sealed partial class FileListView
         return rune != default && !Rune.IsControl(rune) && rune != new Rune(' ') ? rune : default;
     }
 
-    // Whether a name find leaves a key to its owner, which types it into its field: Backspace, Shift+Backspace and the letters. A control or Alt
-    // combination is not typed, so Ctrl+A marks the rows as it does in any find.
+    // Whether a name find leaves a key to its owner, which types it into its field: Backspace and the letters. A control or Alt combination is not
+    // typed, so Ctrl+A marks the rows as it does in any find.
     private static bool IsTypedByOwner(Key key) =>
-        key == Key.Backspace || key == Key.Backspace.WithShift || (!key.IsCtrl && !key.IsAlt && TypedRune(key) != default);
-
-    // The entries that typed letters jump between. A line row of a content search stands for its file, so it is given a nameless entry that no letters
-    // match: the jump lands on the file's own row, never on one of its lines. A header with no folder has no entry, and is given the same nameless one.
-    private IReadOnlyList<FolderEntry> TypeAheadEntries()
-    {
-        var nameless = new FolderEntry(string.Empty, string.Empty, false, false, null, null);
-        var entries = new FolderEntry[_entries.Length];
-        for (int i = 0; i < entries.Length; i++)
-        {
-            entries[i] = _entries[i] is not { } entry ? nameless : _shown[i].Line is null ? entry : entry with { Name = string.Empty };
-        }
-
-        return entries;
-    }
+        key == Key.Backspace || (!key.IsCtrl && !key.IsAlt && TypedRune(key) != default);
 
     /// <inheritdoc/>
     protected override bool OnMouseEvent(Mouse mouse)
@@ -279,18 +282,17 @@ public sealed partial class FileListView
     }
 
     // The keys of a find session that differ from a listing's: Left and Right move in the tree of results and never change the folder, Alt+Left and
-    // Alt+Right move between the folders the search has been in, Alt+Up does nothing, and Ctrl+D hides the folder under the cursor. In a content search
-    // Backspace and Shift+Backspace move between the folders too, as in a name find they type. Returns false for the other keys, which a listing handles
-    // as it does.
+    // Alt+Right move between the folders the search has been in, Alt+Up does nothing, and Ctrl+D hides the folder under the cursor. Returns false for
+    // the other keys, which a listing handles as it does.
     private bool FindKey(Key key)
     {
-        if (key == Key.CursorLeft.WithAlt || (key == Key.Backspace && SearchMode == FindMode.Content))
+        if (key == Key.CursorLeft.WithAlt)
         {
             ScopeBack();
             return true;
         }
 
-        if (key == Key.CursorRight.WithAlt || (key == Key.Backspace.WithShift && SearchMode == FindMode.Content))
+        if (key == Key.CursorRight.WithAlt)
         {
             ScopeForward();
             return true;
@@ -335,6 +337,7 @@ public sealed partial class FileListView
             return;
         }
 
+        EndTypeAhead();
         if (_shown[_cursor].Line is { } line)
         {
             LineActivated?.Invoke(entry, line);
@@ -414,6 +417,7 @@ public sealed partial class FileListView
     // run's start to the new cursor. The run's own marks are replaced as it grows or shrinks.
     private void ExtendRun(int row)
     {
+        EndTypeAhead();
         _run ??= (_cursor, new HashSet<string>(_marks, PathComparison.Comparer));
         (int anchor, HashSet<string> marksBefore) = _run.Value;
         MoveCursorTo(row);
@@ -426,6 +430,7 @@ public sealed partial class FileListView
     // Marks the rows from one row to another, both included, without unmarking any.
     private void MarkBetween(int first, int last)
     {
+        EndTypeAhead();
         AddMarks(first, last);
         Notify();
     }
@@ -454,6 +459,7 @@ public sealed partial class FileListView
             return;
         }
 
+        EndTypeAhead();
         if (!_marks.Remove(entry.FullPath))
         {
             _marks.Add(entry.FullPath);
@@ -469,6 +475,7 @@ public sealed partial class FileListView
             return;
         }
 
+        EndTypeAhead();
         _run = null;
         _marks.Clear();
         AddMarks(0, _shown.Length - 1);

@@ -416,6 +416,29 @@ public sealed class OpenFileDialogTests : IDisposable
     }
 
     [Fact]
+    public void Esc_with_a_typed_prefix_clears_it_and_leaves_the_dialog_open()
+    {
+        bool stillOpen = false;
+
+        string? chosen = Run(_folder, Steps);
+
+        Assert.Null(chosen);
+        Assert.True(stillOpen);
+
+        IEnumerable<bool> Steps(OpenFileView view, Ui ui)
+        {
+            ui.Type("c");
+            Assert.Equal("c", view.List.TypedPrefix);
+            ui.Press(Key.Esc);
+            yield return true;
+            Assert.Equal(string.Empty, view.List.TypedPrefix);
+            stillOpen = ui.App.TopRunnable == view;
+            ui.Press(Key.Esc);
+            yield return true;
+        }
+    }
+
+    [Fact]
     public void The_Open_button_chooses_the_file_of_the_current_row()
     {
         string? chosen = Run(_folder, Steps);

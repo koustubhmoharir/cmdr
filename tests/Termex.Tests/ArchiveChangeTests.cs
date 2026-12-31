@@ -181,7 +181,7 @@ public sealed class ArchiveChangeTests
             Assert.True(Row(c, "a.txt", "deleted"), string.Join("\n", Lines(c)));
             Assert.Equal(PickerColors.Missing, ColorOf(c, "a.txt", "deleted"));
 
-            Press(c, Key.Backspace);
+            Press(c, Key.CursorLeft.WithAlt);
             foreach (bool tick in UntilShown(c, "changed")) yield return tick;
             Assert.Contains(Lines(c), line => line.Contains("Name") && line.IndexOf("State", StringComparison.Ordinal) < line.IndexOf("Size", StringComparison.Ordinal));
             Assert.Equal(PickerColors.Directory, ColorOf(c, "docs", "changed"));
@@ -394,7 +394,7 @@ public sealed class ArchiveChangeTests
             Assert.Equal("None", Listed(c, "docs"));
             Assert.Equal("Deleted", Listed(c, "docs/a.txt"));
             FocusArchive(c);
-            Press(c, Key.Backspace);
+            Press(c, Key.CursorLeft.WithAlt);
             foreach (bool tick in Wait(() => Row(c, "docs", "changed"), "The changed folder")) yield return tick;
         }
     }

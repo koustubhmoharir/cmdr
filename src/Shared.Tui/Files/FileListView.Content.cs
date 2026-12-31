@@ -37,6 +37,7 @@ public sealed partial class FileListView
         }
 
         CancelLoad();
+        EndTypeAhead();
         BeginFindSession();
         IsSearching = true;
         SetSearchMode(FindMode.Content);

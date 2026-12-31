@@ -37,6 +37,12 @@ namespace Shared.Tui.Files;
 /// A find session keeps the folders it has searched, the folders hidden from it and the directory rows collapsed until the find ends (see the find
 /// partial, <c>FileListView.Find.cs</c>).
 /// </para>
+/// <para>
+/// <b>Type-ahead.</b> Typed characters make a prefix that the cursor jumps by (see <see cref="NameTypeAhead"/>), and the rows whose names start with
+/// it show those characters as matched ones. The prefix lives while the cursor's row matches it, which is checked whenever the cursor or the rows
+/// change. Marking, opening, a change of folder, the start and the end of a find and the loss of the focus end it too, as does
+/// <see cref="Cancel"/>. A name find has none, as the letters are its owner's.
+/// </para>
 /// </remarks>
 public sealed partial class FileListView : View
 {
@@ -61,7 +67,6 @@ public sealed partial class FileListView : View
     private readonly TimeSpan _grace;
     private readonly TimeSpan _publishInterval;
     private readonly TimeSpan _searchDelay;
-    private readonly Func<DateTime> _clock;
     private readonly FileSystemIconProvider _icons = new() { UseNerdIcons = NerdFontDetector.Detect() };
     private readonly FolderHistory _history = new();
     private readonly Dictionary<string, Memo> _memos = new(PathComparison.Comparer);
@@ -161,7 +166,7 @@ public sealed partial class FileListView : View
     /// <param name="post">Runs an action on the UI thread. Null invokes it on the application's UI thread.</param>
     /// <param name="grace">How long the UI waits for a read before it returns. Null uses 50 ms.</param>
     /// <param name="publishInterval">How often search results are published. Null uses 250 ms.</param>
-    /// <param name="clock">The clock for the ages of entries, and the key timing. Null uses the local time.</param>
+    /// <param name="clock">The clock for the ages of entries. Null uses the local time.</param>
     /// <param name="readDetails">The reader of the details of an entry. Null shows no details.</param>
     /// <param name="searchDelay">
     /// How long the typing of words must pause before a search starts. Null uses 150 ms; zero starts the search at once.
@@ -188,8 +193,7 @@ public sealed partial class FileListView : View
         ArgumentNullException.ThrowIfNull(app);
         _app = app;
         _source = source;
-        _clock = clock ?? (() => DateTime.Now);
-        _columns = columns ?? FileListColumns.Standard(_clock);
+        _columns = columns ?? FileListColumns.Standard(clock ?? (() => DateTime.Now));
         _readDetails = readDetails;
         Measure();
         _read = read ?? ((folder, cancellation) => source is null ? FolderListing.Read(folder, cancellation) : source.Read(folder, cancellation));
@@ -275,6 +279,9 @@ public sealed partial class FileListView : View
 
     /// <summary>Raised with a message for the user, such as that a folder is unavailable and another one is shown.</summary>
     public event Action<string>? Notice;
+
+    /// <summary>The typed prefix (see <see cref="NameTypeAhead"/>), or empty while there is none.</summary>
+    internal string TypedPrefix => _typeAhead.Prefix;
 
     /// <summary>The folder shown, as a full path. Empty until a folder is opened.</summary>
     public string Folder { get; private set; } = string.Empty;
@@ -667,6 +674,7 @@ public sealed partial class FileListView : View
         }
 
         CancelLoad();
+        EndTypeAhead();
 
         // Going from words to blank starts the find over, as a find that begins does: its folders, hidden folders and collapsed rows are cleared.
         if (trimmed.Length == 0 && SearchTerms.Length > 0)
@@ -715,6 +723,7 @@ public sealed partial class FileListView : View
         }
 
         CancelSearchWorker();
+        EndTypeAhead();
         StartLoad(Folder, Nav.Restore, null);
     }
 
@@ -732,15 +741,21 @@ public sealed partial class FileListView : View
     }
 
     /// <summary>
-    /// Stops the load in progress or the search that is running. Its result is not shown. A search that has finished is not cancelled (use
-    /// <see cref="EndFind"/> to end the find).
+    /// Undoes one thing: ends the typed prefix when there is one, else stops the load in progress or the search that is running, whose result is not
+    /// shown. A search that has finished is not cancelled (use <see cref="EndFind"/> to end the find).
     /// </summary>
-    /// <returns>True when a load or a running search was cancelled.</returns>
+    /// <returns>True when a prefix was ended, or a load or a running search was cancelled.</returns>
     public bool Cancel()
     {
         if (_disposed)
         {
             return false;
+        }
+
+        if (_typeAhead.End())
+        {
+            Notify();
+            return true;
         }
 
         if (IsLoading)
@@ -779,6 +794,11 @@ public sealed partial class FileListView : View
     protected override void OnHasFocusChanged(bool newHasFocus, View? previousFocusedView, View? focusedView)
     {
         base.OnHasFocusChanged(newHasFocus, previousFocusedView, focusedView);
+        if (!newHasFocus)
+        {
+            _typeAhead.End();
+        }
+
         Redraw();
     }
 
@@ -902,6 +922,11 @@ public sealed partial class FileListView : View
         else if (pending.Nav == Nav.Forward)
         {
             _history.DropForward();
+        }
+
+        if (changed || wasSearching)
+        {
+            EndTypeAhead();
         }
 
         IsSearching = false;
@@ -1061,6 +1086,7 @@ public sealed partial class FileListView : View
 
         int index = keep is null ? -1 : IndexOfRow(keep);
         _cursor = index >= 0 ? index : Math.Clamp(fallbackRow, 0, Math.Max(0, _entries.Length - 1));
+        _typeAhead.Anchor = _cursor;
         Measure();
         _rows.SetContentHeight(_entries.Length);
         EnsureCursorVisible();
@@ -1294,20 +1320,48 @@ public sealed partial class FileListView : View
         SetOffset(y);
     }
 
-    // Moves the cursor to a row, clamped to the rows shown, and keeps it on the screen.
-    private void MoveCursorTo(int row)
+    // Moves the cursor to a row, clamped to the rows shown, and keeps it on the screen. The row is the typed prefix's anchor, except for a jump that
+    // the prefix itself makes.
+    private void MoveCursorTo(int row, bool anchors = true)
     {
         _cursor = Math.Clamp(row, 0, Math.Max(0, _entries.Length - 1));
         _searchKeepsCursor = true;
+        if (anchors)
+        {
+            _typeAhead.Anchor = _cursor;
+        }
 
         EnsureCursorVisible();
         Notify();
     }
 
+    // Every change of the cursor or the rows ends here, so this is where a typed prefix that the cursor's row does not match ends.
     private void Notify()
     {
+        if (!MatchesTyped(_cursor))
+        {
+            _typeAhead.End();
+        }
+
         Redraw();
         Changed?.Invoke();
+    }
+
+    // The name of a row that a typed prefix is matched against, or an empty one for a row that never matches: a line row of a content search, which
+    // stands for its file, so that a jump lands on the file's own row, and a header with no folder, which has no entry.
+    private string TypedName(int row) =>
+        row >= 0 && row < _shown.Length && _shown[row] is { Line: null, Entry: { } entry } ? entry.Name : string.Empty;
+
+    private bool MatchesTyped(int row) => _typeAhead.Matches(TypedName(row));
+
+    private IReadOnlyList<string> TypedNames() => [.. Enumerable.Range(0, _shown.Length).Select(TypedName)];
+
+    private void EndTypeAhead()
+    {
+        if (_typeAhead.End())
+        {
+            Redraw();
+        }
     }
 
     private void Redraw()

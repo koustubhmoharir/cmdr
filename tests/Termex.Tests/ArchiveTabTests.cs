@@ -275,7 +275,7 @@ public sealed class ArchiveTabTests : IDisposable
     }
 
     [Fact]
-    public void Enter_on_a_folder_shows_its_path_in_the_breadcrumbs_and_Backspace_returns_to_the_archive()
+    public void Enter_on_a_folder_shows_its_path_in_the_breadcrumbs_and_Alt_Left_returns_to_the_archive()
     {
         Run(MakeSource, Steps);
 
@@ -286,9 +286,9 @@ public sealed class ArchiveTabTests : IDisposable
             Assert.Contains(Lines(c), line => line.Contains("src.zip › docs"));
             Assert.Equal(ArchiveEntries.FullPathOf(c.Archive, "docs"), c.View.List!.Folder);
 
-            Press(c, Key.Backspace);
+            Press(c, Key.CursorLeft.WithAlt);
             foreach (bool tick in UiScenario.Until(() => c.View.List!.Folder == c.Archive, "The root")) yield return tick;
-            Press(c, Key.Backspace);
+            Press(c, Key.CursorLeft.WithAlt);
             Assert.Equal(c.Archive, c.View.List!.Folder);
         }
     }

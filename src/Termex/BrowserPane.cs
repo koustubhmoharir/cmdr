@@ -376,8 +376,8 @@ internal sealed class BrowserPane : View
 
     /// <summary>
     /// One step of Esc in this pane, and whether there was one: a read of a preview is cancelled, the preview's find bar closes, then the
-    /// preview closes; in a name find the text is cleared, then the find closes; the path restores the folder, the content find closes, a load or a running
-    /// search is cancelled, and the marks are cleared. False when there is nothing to undo.
+    /// preview closes; in a name find the text is cleared, then the find closes; the path restores the folder, the content find closes, the list's typed
+    /// prefix is cleared, a load or a running search is cancelled, and the marks are cleared. False when there is nothing to undo.
     /// </summary>
     public bool EscapeStep()
     {

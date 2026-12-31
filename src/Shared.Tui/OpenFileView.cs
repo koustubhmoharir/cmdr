@@ -331,7 +331,8 @@ internal sealed class OpenFileView : Dialog<string?>, IScopedDialog
         }
     }
 
-    // Esc undoes one thing at a time: the typed path, the find's text, the find, a read or a running search, and then the dialog is cancelled.
+    // Esc undoes one thing at a time: the typed path, the find's text, the find, the list's typed prefix, a read or a running search, and then the dialog is
+    // cancelled.
     private void EscapeStep()
     {
         if (_path.HasFocus)

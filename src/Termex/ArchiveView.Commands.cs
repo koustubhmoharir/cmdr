@@ -98,7 +98,8 @@ internal sealed partial class ArchiveView
 
     /// <summary>
     /// One step of Esc: a read of a preview is cancelled, the preview's find closes, then the preview; the find row closes; a save or the reading of
-    /// files to add is cancelled; a load or a running search ends; the marks are cleared. False when there is nothing to undo.
+    /// files to add is cancelled; the list's typed prefix is cleared; a load or a running search ends; the marks are cleared. False when there is nothing
+    /// to undo.
     /// </summary>
     internal bool EscapeStep()
     {

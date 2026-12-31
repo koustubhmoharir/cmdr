@@ -6,8 +6,8 @@ namespace Shared.Tui.Files;
 
 /// <summary>
 /// The name of the rows as they are drawn: the indent of the depth, the glyph of a directory row, the icon, the label of a
-/// header, the directory part and the name. Each character has a tone, which gives its colour, and whether it is a matched character of the search (see
-/// <see cref="FindRows"/>).
+/// header, the directory part and the name. Each character has a tone, which gives its colour, and whether it is a matched character: of the search (see
+/// <see cref="FindRows"/>), or of a typed prefix (see <see cref="NameTypeAhead"/>).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -98,6 +98,13 @@ public sealed partial class FileListView
         int parents = ParentsLength(found.Name);
         string last = found.Name[parents..];
         string directory = FileListText.Printable(found.Directory + found.Name[..parents]);
+
+        // The characters of a typed prefix are matched ones too, at the start of the last part, which is the entry's name in a row that can match it.
+        if (MatchesTyped(row) && _typeAhead.Matches(last))
+        {
+            matches.UnionWith(Enumerable.Range(directory.Length, _typeAhead.Prefix.Length));
+        }
+
         int room = width - TextWidth.Columns(text.ToString()) - TextWidth.Columns(FileListText.Printable(last));
         string kept = FilePaths.CutMiddle(directory, room, out int head, out int tail);
         for (int k = 0; k < kept.Length; k++)
