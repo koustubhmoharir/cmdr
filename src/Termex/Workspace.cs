@@ -111,8 +111,11 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFilePath
     /// <summary>Shows, in the browser's tab, the problems of a job that ended with errors, and calls the callback when they are closed. Replaced by tests.</summary>
     internal Action<string, IReadOnlyList<FileJobError>, Action> ProblemsPrompt { get; set; }
 
-    /// <summary>Chooses the editor of a file from the editors offered, beside the anchor when there is one. Null when cancelled. Replaced by tests.</summary>
-    internal Func<IReadOnlyList<IEditorFactory>, System.Drawing.Rectangle?, IEditorFactory?> EditorPrompt { get; set; }
+    /// <summary>
+    /// Chooses the editor of a file from the editors offered, beside the anchor when there is one. Null when cancelled, or when the action given to go to a
+    /// link's target was chosen and run instead. Replaced by tests.
+    /// </summary>
+    internal Func<IReadOnlyList<IEditorFactory>, System.Drawing.Rectangle?, Action?, IEditorFactory?> EditorPrompt { get; set; }
 
     /// <summary>Asks about a running job on quit or a server losing its last document. Replaced by tests.</summary>
     internal Func<string, string, string[], int?> StopPrompt { get; set; }
@@ -924,23 +927,27 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFilePath
     private string? Refusal(IEditorFactory chosen, string path) =>
         _factories.TakeWhile(f => f != chosen).OfType<IEditorFactoryRefusal>().Select(f => f.Refusal(path)).FirstOrDefault(message => message != null);
 
-    // Open with: the default editor comes first, then the others in registration order.
-    private bool OpenWith(string path, System.Drawing.Rectangle? anchor)
+    // Open with: the default editor comes first, then the others in registration order. A folder has no editors, only the target when it is a link.
+    private bool OpenWith(string path, System.Drawing.Rectangle? anchor, Action? goToTarget = null)
     {
-        if (Directory.Exists(path) || _factories.Count == 0) return false;
-        IEditorFactory? enter = DefaultEditor(path);
-        IReadOnlyList<IEditorFactory> editors = enter is null ? _factories : [enter, .. _factories.Where(f => f != enter)];
-        IEditorFactory? chosen = EditorPrompt(editors, anchor);
+        bool folder = Directory.Exists(path);
+        if ((folder || _factories.Count == 0) && goToTarget is null) return false;
+        IEditorFactory? enter = folder ? null : DefaultEditor(path);
+        IReadOnlyList<IEditorFactory> editors = folder ? []
+            : enter is null ? _factories
+            : [enter, .. _factories.Where(f => f != enter)];
+        IEditorFactory? chosen = EditorPrompt(editors, anchor, goToTarget);
         return chosen is not null && Open(path, chosen.Id);
     }
 
     // The menu of the editors: beside the anchor when there is one, else centred. Cancelling chooses nothing.
-    private IEditorFactory? ChooseEditor(IReadOnlyList<IEditorFactory> editors, System.Drawing.Rectangle? anchor)
+    private IEditorFactory? ChooseEditor(IReadOnlyList<IEditorFactory> editors, System.Drawing.Rectangle? anchor, Action? goToTarget)
     {
         IEditorFactory? chosen = null;
         var items = editors.Select(editor => new PaletteCommand(editor.Name, () => chosen = editor)).ToArray();
-        if (anchor is { } area) CommandPalette.ShowContext(App, area, items);
-        else CommandPalette.Show(App, items, singleClickAccepts: true);
+        PaletteCommand[] link = goToTarget is null ? [] : [new("Go to link target", goToTarget)];
+        if (anchor is { } area) CommandPalette.ShowContext(App, area, items, link);
+        else CommandPalette.Show(App, [.. items, .. link], singleClickAccepts: true);
         return chosen;
     }
 
@@ -1507,7 +1514,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFilePath
     }
 
     bool IBrowserHost.OpenNewScratchpad(string path) => OpenFromBrowser(path, "pad", newFile: true);
-    bool IBrowserHost.OpenWith(string path, System.Drawing.Rectangle? anchor) => OpenWith(path, anchor);
+    bool IBrowserHost.OpenWith(string path, System.Drawing.Rectangle? anchor, Action? goToTarget) => OpenWith(path, anchor, goToTarget);
     FileListFormats IBrowserHost.Formats => _formats;
 
     // The choice applies to every browser tab, each showing its columns in it, even when the file cannot be written, which the user is told about.

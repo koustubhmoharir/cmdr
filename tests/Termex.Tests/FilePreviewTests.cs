@@ -1,4 +1,5 @@
 using System.Text;
+using Shared.Core;
 using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Drawing;
@@ -230,5 +231,106 @@ public sealed class FilePreviewTests
         string status = preview.StatusText();
         Assert.Equal("preview  All  4 lines", status);
         Assert.DoesNotContain("first 1 MB", status);
+    }
+
+    [Fact]
+    public void A_link_to_a_file_is_read_by_its_own_path_and_keeps_its_target()
+    {
+        if (OperatingSystem.IsWindows()) return;
+
+        string root = NewFolder();
+        try
+        {
+            string target = System.IO.Path.Combine(PhysicalPath.Resolve(root), "target.txt");
+            string link = System.IO.Path.Combine(root, "link.txt");
+            File.WriteAllText(target, "text\n");
+            File.CreateSymbolicLink(link, "target.txt");
+
+            PreviewRead read = PreviewText.ReadFile(link, CancellationToken.None);
+
+            Assert.False(read.File!.IsMessage);
+            Assert.Equal((link, target, "text\n"), (read.File.FilePath, read.File.LinkTarget, read.File.Text));
+            Assert.Equal(PreviewText.DiskState(link), (read.File.Length, read.File.Modified));
+            Assert.Equal(PreviewText.DiskState(target), PreviewText.DiskState(link));
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public void A_link_that_cannot_be_previewed_is_read_as_a_message_that_says_why()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+
+        string root = NewFolder();
+        try
+        {
+            string At(string name) => System.IO.Path.Combine(root, name);
+            string physical = PhysicalPath.Resolve(root);
+            using var guard = new FifoGuard(At("pipe"));
+            Directory.CreateDirectory(At("folder"));
+            File.WriteAllBytes(At("data.bin"), [0x41, 0x00, 0x42]);
+            File.CreateSymbolicLink(At("broken"), "gone.txt");
+            File.CreateSymbolicLink(At("loop"), "loop");
+            File.CreateSymbolicLink(At("to-pipe"), "pipe");
+            File.CreateSymbolicLink(At("to-device"), "/dev/null");
+            File.CreateSymbolicLink(At("to-folder"), "folder");
+            File.CreateSymbolicLink(At("to-binary"), "data.bin");
+            string Refusal(string name, string target) => $"{name} is a link to {target}, which is not a regular file, so it cannot be previewed.";
+            var expected = new (string Name, string Message)[]
+            {
+                ("broken", $"broken is a broken link: {System.IO.Path.Combine(physical, "gone.txt")} does not exist."),
+                ("loop", "loop is a broken link: its links form a loop."),
+                ("to-pipe", Refusal("to-pipe", System.IO.Path.Combine(physical, "pipe"))),
+                ("to-device", Refusal("to-device", "/dev/null")),
+                ("to-folder", Refusal("to-folder", System.IO.Path.Combine(physical, "folder"))),
+                ("to-binary", "The file contains NUL characters and cannot be opened as text."),
+            };
+
+            foreach ((string name, string message) in expected)
+            {
+                PreviewRead read = PreviewText.ReadFile(At(name), CancellationToken.None);
+
+                Assert.Null(read.Refusal);
+                Assert.True(read.File!.IsMessage, name);
+                Assert.Equal(message, read.File.Text);
+                Assert.NotNull(read.File.LinkTarget);
+            }
+
+            Assert.False(guard.Fired);
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public void A_link_to_a_file_that_may_not_be_read_is_read_as_a_message()
+    {
+        if (!OperatingSystem.IsLinux() || Environment.IsPrivilegedProcess) return;
+
+        string root = NewFolder();
+        string locked = System.IO.Path.Combine(root, "locked");
+        try
+        {
+            Directory.CreateDirectory(locked);
+            File.WriteAllText(System.IO.Path.Combine(locked, "inside.txt"), "x");
+            string link = System.IO.Path.Combine(root, "link");
+            File.CreateSymbolicLink(link, "locked/inside.txt");
+            File.SetUnixFileMode(locked, UnixFileMode.None);
+
+            PreviewRead read = PreviewText.ReadFile(link, CancellationToken.None);
+
+            Assert.True(read.File!.IsMessage);
+            Assert.StartsWith("link cannot be read: ", read.File.Text, StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            Directory.Delete(root, true);
+        }
     }
 }

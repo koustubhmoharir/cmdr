@@ -198,7 +198,7 @@ public sealed class ArchiveTabTests : IDisposable
             var context = new Context { App = app, Workspace = workspace, Root = root, Parent = parent };
             workspace.ReportError = context.Errors.Add;
             workspace.WriteRaw = _ => { };
-            workspace.EditorPrompt = (_, _) => throw new InvalidOperationException("A question about the editor was asked.");
+            workspace.EditorPrompt = (_, _, _) => throw new InvalidOperationException("A question about the editor was asked.");
             if (!realConflicts) workspace.ConflictPrompt = (_, answered) => answered(null);
             workspace.SetAsidePrompt = (_, answered) => answered(null);
             workspace.ProblemsPrompt = (title, errors, closed) => { context.Problems.Add((title, errors)); closed(); };
@@ -739,7 +739,7 @@ public sealed class ArchiveTabTests : IDisposable
 
         IEnumerable<bool> Steps(Context c)
         {
-            c.Workspace.EditorPrompt = (editors, _) => editors.OfType<ArchiveEditorFactory>().Single();
+            c.Workspace.EditorPrompt = (editors, _, _) => editors.OfType<ArchiveEditorFactory>().Single();
             Assert.True(((IBrowserHost)c.Workspace).OpenWith(Path.Combine(c.Root, "report.docx"), null));
             foreach (bool tick in UiScenario.Until(() => c.Session?.ArchiveView.List?.Current is not null, "The archive")) yield return tick;
             Assert.Equal("word", c.View.List!.Current!.Name);

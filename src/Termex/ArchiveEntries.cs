@@ -37,6 +37,7 @@ internal static class ArchiveEntries
             : null;
         return new FolderEntry(node.Name, FullPathOf(archive, node.Path), folder, node.Kind == ArchiveNodeKind.Link, size, modified)
         {
+            Link = node.Kind == ArchiveNodeKind.Link ? EntryLink.Link : EntryLink.None,
             Details = new FileDetails(permissions, null, null),
         };
     }

@@ -672,18 +672,10 @@ internal sealed class BrowserPane : View
     /// <summary>Closes the shown preview, and the list is back with the focus. Does nothing when no preview shows.</summary>
     public void ClosePreview() => _preview.Close();
 
-    // The entry of a path in the rows of the name find, read from the disk: its link flag, size and time. A path that does not exist has an entry with
-    // neither, so that its row is drawn faint.
-    private static FolderEntry RecentEntryOf(string path, bool isFolder)
-    {
-        string name = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
-        FileSystemInfo item = isFolder ? new DirectoryInfo(path) : new FileInfo(path);
-        if (!item.Exists) return new FolderEntry(name, path, isFolder, false, null, null);
-
-        bool isReparsePoint = (item.Attributes & FileAttributes.ReparsePoint) != 0;
-        long? size = item is FileInfo file ? file.Length : null;
-        return new FolderEntry(name, path, isFolder, isReparsePoint, size, item.LastWriteTime);
-    }
+    // The entry of a path in the rows of the name find, read from the disk as a listing reads it. A path that does not exist has an entry with no size
+    // or time.
+    internal static FolderEntry RecentEntryOf(string path, bool isFolder) => FolderListing.WithDetails(
+        new FolderEntry(Path.GetFileName(Path.TrimEndingDirectorySeparator(path)), path, isFolder, false, null, null));
 
     // The status at the right of the path row: loading, the search, or the count, then the marks and the type filter. The path field gets the width that
     // is left. While the header of the name find shows, the status is the header's.
@@ -703,7 +695,12 @@ internal sealed class BrowserPane : View
         if (_status.Text != text) _status.Text = text;
 
         // While the preview shows, the header carries the same status and the file's path. In the name find it names the row under the cursor.
-        if (_preview.IsShown) _previewHeader.Set(_preview.FilePath ?? string.Empty, isFolder: false, text);
+        if (_preview.IsShown)
+        {
+            string path = _preview.FilePath ?? string.Empty;
+            if (_preview.LinkTarget is { } target) _previewHeader.Set(target, isFolder: false, text, path);
+            else _previewHeader.Set(path, isFolder: false, text);
+        }
         else if (_recent is not null) _previewHeader.Set(_list.Current?.FullPath ?? string.Empty, _list.Current?.IsFolder ?? false, text);
     }
 

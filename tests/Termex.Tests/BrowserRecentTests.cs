@@ -1544,4 +1544,32 @@ public sealed partial class BrowserViewTests
             if (File.Exists(store)) File.Delete(store);
         }
     }
+
+    [Fact]
+    public void The_entry_of_a_recent_link_has_the_size_and_time_of_its_target()
+    {
+        if (OperatingSystem.IsWindows()) return;
+
+        string root = NewFolder();
+        try
+        {
+            string At(string name) => System.IO.Path.Combine(root, name);
+            File.WriteAllText(At("target.txt"), "12345");
+            File.SetLastWriteTime(At("target.txt"), new DateTime(2020, 1, 2, 3, 4, 5, DateTimeKind.Local));
+            File.CreateSymbolicLink(At("alias"), "target.txt");
+            File.CreateSymbolicLink(At("broken"), "gone");
+
+            FolderEntry alias = BrowserPane.RecentEntryOf(At("alias"), isFolder: false);
+            FolderEntry broken = BrowserPane.RecentEntryOf(At("broken"), isFolder: false);
+            FolderEntry missing = BrowserPane.RecentEntryOf(At("missing"), isFolder: false);
+
+            Assert.Equal((EntryLink.Link, 5L, File.GetLastWriteTime(At("target.txt"))), (alias.Link, alias.Size, alias.Modified));
+            Assert.Equal((EntryLink.Broken, null, null), (broken.Link, broken.Size, broken.Modified));
+            Assert.Equal((EntryLink.None, null, null), (missing.Link, missing.Size, missing.Modified));
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
 }

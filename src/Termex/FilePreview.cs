@@ -21,7 +21,17 @@ namespace Termex;
 /// <param name="Length">The length of the file in bytes, when it was read.</param>
 /// <param name="Modified">The last write time of the file in UTC, when it was read.</param>
 /// <param name="Layout">The display of the text, with its long lines cut.</param>
-internal sealed record PreviewFile(string FilePath, string Text, bool Cut, long Length, DateTime Modified, PreviewLayout Layout);
+internal sealed record PreviewFile(string FilePath, string Text, bool Cut, long Length, DateTime Modified, PreviewLayout Layout)
+{
+    /// <summary>The full path of the target when the path is a symbolic link, else null.</summary>
+    public string? LinkTarget { get; init; }
+
+    /// <summary>
+    /// Whether <see cref="Text"/> is not the file's but a message that says why a link cannot be previewed. It has no line numbers or highlighting,
+    /// always wraps, and its status counts no lines.
+    /// </summary>
+    public bool IsMessage { get; init; }
+}
 
 /// <summary>The result of a read: the file when it can be previewed, else the reason for the message.</summary>
 /// <param name="File">The file read, or null.</param>
@@ -307,13 +317,89 @@ internal static class PreviewText
     /// <param name="path">The full path.</param>
     internal static bool IsRegularFile(string path) => File.Exists(path) && !SpecialFile.IsKnownNotRegular(path);
 
+    /// <summary>The message of a link whose links form a loop.</summary>
+    /// <param name="path">The full path of the link.</param>
+    internal static string LoopMessage(string path) => $"{Path.GetFileName(path)} is a broken link: its links form a loop.";
+
+    /// <summary>
+    /// The length and last write time of what a path names, which are those of the target for a link, so that a preview can tell whether it changed.
+    /// Null when nothing is at the path. A link whose target is not a file that can be looked at has a state that no file has.
+    /// </summary>
+    /// <param name="path">The full path.</param>
+    internal static (long Length, DateTime Modified)? DiskState(string path)
+    {
+        if (SymbolicLinks.TargetOf(path) is { } target)
+        {
+            return StateOf(target) ?? (-1, default);
+        }
+
+        return StateOf(path);
+    }
+
+    private static (long Length, DateTime Modified)? StateOf(string path)
+    {
+        var info = new FileInfo(path);
+        try
+        {
+            return info.Exists ? (info.Length, info.LastWriteTimeUtc) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>
     /// Reads the part of a file that a preview shows, and decodes it as the text editor does. The file is checked to be regular before it is
-    /// opened, since opening a FIFO would block. Nothing is read beyond the limit.
+    /// opened, since opening a FIFO would block. Nothing is read beyond the limit. A symbolic link is read by its own path and keeps its target; when
+    /// it cannot be previewed, for whatever reason, what is read is a message that says why (see <see cref="PreviewFile.IsMessage"/>).
     /// </summary>
     /// <param name="path">The full path of the file.</param>
     /// <param name="cancellation">Stops the read.</param>
     internal static PreviewRead ReadFile(string path, CancellationToken cancellation)
+    {
+        EntryLink link = SymbolicLinks.KindOf(path);
+        return link != EntryLink.None && SymbolicLinks.TargetOf(path) is { } target
+            ? ReadLink(path, target, link, cancellation)
+            : ReadPath(path, cancellation);
+    }
+
+    private static PreviewRead ReadLink(string path, string target, EntryLink link, CancellationToken cancellation)
+    {
+        string name = Path.GetFileName(path);
+        if (link == EntryLink.Broken)
+        {
+            return Message(path, target, SymbolicLinks.IsLoop(path) ? LoopMessage(path) : $"{name} is a broken link: {target} does not exist.");
+        }
+
+        try
+        {
+            if (Directory.Exists(path) || SpecialFile.IsKnownNotRegular(path))
+            {
+                return Message(path, target, $"{name} is a link to {target}, which is not a regular file, so it cannot be previewed.");
+            }
+
+            // Taken before the read, so that a change while reading is seen by the next check.
+            (long Length, DateTime Modified) state = DiskState(path) ?? (-1, default);
+            PreviewRead read = ReadPath(path, cancellation);
+            return read.File is { } file
+                ? new PreviewRead(file with { LinkTarget = target, Length = state.Length, Modified = state.Modified }, null)
+                : Message(path, target, read.Refusal ?? $"{name} cannot be previewed.");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return Message(path, target, $"{name} cannot be read: {ex.Message}");
+        }
+    }
+
+    // The message holds file names, so it is cleaned as a path that is shown is.
+    private static PreviewRead Message(string path, string target, string message)
+    {
+        string shown = TextWidth.Clean(message);
+        return new PreviewRead(new PreviewFile(path, shown, false, 0, default, Layout(shown)) { LinkTarget = target, IsMessage = true }, null);
+    }
+
+    private static PreviewRead ReadPath(string path, CancellationToken cancellation)
     {
         string name = Path.GetFileName(path);
         if (!File.Exists(path))
@@ -408,7 +494,7 @@ internal sealed class FilePreview : View
     private Func<string, CancellationToken, PreviewRead> _read = PreviewText.ReadFile;
 
     // The state of a path as the check of a shown file sees it, or null when there is none. The disk is the default; an entry of an archive is not on the disk.
-    private Func<string, (long Length, DateTime Modified)?> _stat = DiskStat;
+    private Func<string, (long Length, DateTime Modified)?> _stat = PreviewText.DiskState;
     private PreviewFile? _shown;
     private string? _loading;
     private bool _reloading;
@@ -480,7 +566,7 @@ internal sealed class FilePreview : View
     private void ApplyWrap()
     {
         if (!IsShown) return;
-        _area.WordWrap = ReadingPreferences.For(_app).Wrap;
+        _area.WordWrap = Wraps(_shown!);
         _area.Viewport = _area.Viewport with { X = 0 };
         _gutter.Refresh();
         Changed?.Invoke();
@@ -520,6 +606,12 @@ internal sealed class FilePreview : View
 
     /// <summary>The full path of the file shown, or null when none is shown.</summary>
     public string? FilePath => _shown?.FilePath;
+
+    /// <summary>The full path of the target when the file shown is a symbolic link, else null.</summary>
+    public string? LinkTarget => _shown?.LinkTarget;
+
+    /// <summary>Whether a message that a link cannot be previewed is shown in place of a text.</summary>
+    public bool ShowsMessage => _shown is { IsMessage: true };
 
     /// <summary>Whether the cursor is shown.</summary>
     public bool ShowsCursor => _showCaret;
@@ -571,12 +663,12 @@ internal sealed class FilePreview : View
 
     /// <summary>The left part of the hints of a preview in a pane of the browser or the archive tab: its actions, without Esc, Enter or arrows.</summary>
     /// <param name="cursor">Whether the cursor is shown.</param>
-    internal static Hint[] PaneHintItems(bool cursor) =>
+    /// <param name="message">Whether a message about a link is shown, which has no lines to go to and always wraps.</param>
+    internal static Hint[] PaneHintItems(bool cursor, bool message = false) =>
     [
         KeyHints.Bound(CursorKey, cursor ? "Space Hide cursor" : "Space Cursor"),
         KeyHints.Bound(FindKey, "^F Find"),
-        KeyHints.Bound(GoToLineKey, "^G Go to line"),
-        KeyHints.Bound(Key.W.WithAlt, "Alt+W Wrap"),
+        .. message ? Array.Empty<Hint>() : new[] { KeyHints.Bound(GoToLineKey, "^G Go to line"), KeyHints.Bound(Key.W.WithAlt, "Alt+W Wrap") },
         .. cursor ? new[] { KeyHints.Bound(CopyKey, "^C Copy") } : Array.Empty<Hint>()
     ];
 
@@ -631,8 +723,9 @@ internal sealed class FilePreview : View
     }
 
     /// <summary>
-    /// Reads the shown file again when it changed on disk (its length or its last write time), and closes the preview when the file is gone. Does
-    /// nothing while a read is running, or when no file is shown.
+    /// Reads the shown file again when it changed on disk (its length or its last write time), and closes the preview when the file is gone. A link is
+    /// also read again when it points elsewhere, and a message about a link at every check, since what it says may no longer hold. Does nothing while
+    /// a read is running, or when no file is shown.
     /// </summary>
     public void CheckDisk()
     {
@@ -648,7 +741,8 @@ internal sealed class FilePreview : View
             return;
         }
 
-        if (state.Length != shown.Length || state.Modified != shown.Modified)
+        if (shown.IsMessage || state.Length != shown.Length || state.Modified != shown.Modified
+            || (shown.LinkTarget is { } target && !PathComparison.Comparer.Equals(SymbolicLinks.TargetOf(shown.FilePath), target)))
         {
             Load(shown.FilePath, reload: true);
         }
@@ -661,18 +755,7 @@ internal sealed class FilePreview : View
     internal Func<string, (long Length, DateTime Modified)?> Stat
     {
         get => _stat;
-        set => _stat = value ?? DiskStat;
-    }
-
-    private static (long Length, DateTime Modified)? DiskStat(string path)
-    {
-        if (!File.Exists(path))
-        {
-            return null;
-        }
-
-        var info = new FileInfo(path);
-        return (info.Length, info.LastWriteTimeUtc);
+        set => _stat = value ?? PreviewText.DiskState;
     }
 
     /// <summary>Closes the shown file, or cancels the read that is pending. The find bar closes with it.</summary>
@@ -713,7 +796,7 @@ internal sealed class FilePreview : View
     /// <summary>Asks for a file line and shows its first column.</summary>
     internal void GoToLine()
     {
-        if (_shown is not { } file) return;
+        if (_shown is not { IsMessage: false } file) return;
         TextInputDialog.Ask(_app, this, "Go to line", string.Empty, input =>
         {
             if (!ReferenceEquals(_shown, file) || !int.TryParse(input, out int requested)) return;
@@ -747,6 +830,11 @@ internal sealed class FilePreview : View
         if (_shown is not { } shown)
         {
             return string.Empty;
+        }
+
+        if (shown.IsMessage)
+        {
+            return "preview";
         }
 
         string cut = shown.Cut ? $"first {PreviewText.LimitBytes / (1024 * 1024)} MB  " : string.Empty;
@@ -800,7 +888,8 @@ internal sealed class FilePreview : View
 
         if (key == Key.W.WithAlt)
         {
-            ReadingPreferences.For(_app).ToggleWrap();
+            // A message always wraps, so the key would only change the preference, with nothing to see.
+            if (!ShowsMessage) ReadingPreferences.For(_app).ToggleWrap();
             return true;
         }
 
@@ -1024,7 +1113,7 @@ internal sealed class FilePreview : View
     // mapped back through the layout, so that a piece of a long line gives the file's line and the column in it.
     private FilePlace? SelectedPlace()
     {
-        if (!FindOpen || !_area.HasSelection || _shown is not { } shown)
+        if (!FindOpen || !_area.HasSelection || _shown is not { IsMessage: false } shown)
         {
             return null;
         }
@@ -1188,7 +1277,7 @@ internal sealed class FilePreview : View
             Shown?.Invoke();
         }
 
-        if (target is not null)
+        if (target is not null && !file.IsMessage)
         {
             ShowAt(file, target);
         }
@@ -1226,10 +1315,18 @@ internal sealed class FilePreview : View
         int caret = _area.CaretOffset;
         _area.WordWrap = false;
         _area.LoadText(file.Layout.Display);
-        _area.HighlightingDefinition = SyntaxHighlighting.ForFile(file.FilePath, file.Text);
+        _area.HighlightingDefinition = file.IsMessage ? null : SyntaxHighlighting.ForFile(file.FilePath, file.Text);
         _shown = file;
-        _area.WordWrap = ReadingPreferences.For(_app).Wrap;
-        _gutter.Show(file.Layout.FileLineCount);
+        _area.WordWrap = Wraps(file);
+        if (file.IsMessage)
+        {
+            _gutter.Hide();
+        }
+        else
+        {
+            _gutter.Show(file.Layout.FileLineCount);
+        }
+
         _gutter.Refresh();
         if (keepPosition)
         {
@@ -1237,6 +1334,8 @@ internal sealed class FilePreview : View
             ScrollTo(top);
         }
     }
+
+    private bool Wraps(PreviewFile file) => file.IsMessage || ReadingPreferences.For(_app).Wrap;
 
     private void CancelLoad()
     {

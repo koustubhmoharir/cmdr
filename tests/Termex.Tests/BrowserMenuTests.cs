@@ -426,4 +426,241 @@ public sealed partial class BrowserViewTests
         Press(h, key);
         Assert.True(checkedMenu, $"{key} showed no menu");
     }
+
+    // Go to link target.
+
+    private const string GoToTarget = "Go to link target";
+
+    // docs with target.txt and a.txt, a link to the file, a link to docs, a broken link, a loop and a plain file.
+    private static void SeedLinks(string root)
+    {
+        string docs = System.IO.Path.Combine(root, "docs");
+        Directory.CreateDirectory(docs);
+        Touch(System.IO.Path.Combine(docs, "a.txt"));
+        Touch(System.IO.Path.Combine(docs, "target.txt"));
+        Touch(System.IO.Path.Combine(root, "plain.txt"));
+        File.CreateSymbolicLink(System.IO.Path.Combine(root, "alias.txt"), "docs/target.txt");
+        Directory.CreateSymbolicLink(System.IO.Path.Combine(root, "shortcut"), "docs");
+        File.CreateSymbolicLink(System.IO.Path.Combine(root, "broken.txt"), "docs/gone/away.txt");
+        File.CreateSymbolicLink(System.IO.Path.Combine(root, "loop"), "loop");
+    }
+
+    private static void CursorOn(Harness h, string name)
+    {
+        Press(h, Key.Home);
+        for (int i = 0; i < 100 && h.List.Current?.Name != name; i++) Press(h, Key.CursorDown);
+        Assert.Equal(name, h.List.Current?.Name);
+    }
+
+    // The command of the item menu or the preview menu that F10 shows.
+    private static PaletteCommand MenuCommand(Harness h, string name)
+    {
+        var commands = new List<PaletteCommand>();
+        h.Browser.ShowMenu = (_, groups) => commands.AddRange(groups.SelectMany(group => group));
+        Press(h, Key.F10);
+        return commands.Single(command => command.Name == name);
+    }
+
+    private static string Physical(string path) => PhysicalPath.Resolve(path);
+
+    private static IEnumerable<bool> Shows(Harness h, string folder, string cursor) =>
+        WaitFor(() => !h.List.IsLoading && h.List.Folder == folder && h.List.Current?.Name == cursor, $"{cursor} in {folder}");
+
+    [Fact]
+    public void The_item_menu_and_the_palette_go_to_the_target_of_a_link_only()
+    {
+        if (OperatingSystem.IsWindows()) return;
+
+        Scenario(SeedLinks, Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            foreach ((string name, string open) in new[]
+                     {
+                         ("alias.txt", $"Open | Open with… | Preview | {GoToTarget}"),
+                         ("shortcut", $"Open | {GoToTarget}"),
+                         ("broken.txt", $"Open | Open with… | Preview | {GoToTarget}"),
+                         ("plain.txt", "Open | Open with… | Preview"),
+                         ("docs", "Open"),
+                     })
+            {
+                CursorOn(h, name);
+                Assert.Equal(open, Menu(h, Key.F10)[0]);
+                Assert.Equal(open.Contains(GoToTarget), PaletteOf(h).Any(command => command.Name == GoToTarget));
+            }
+
+            yield return true;
+        }
+    }
+
+    [Fact]
+    public void Ctrl_Enter_gives_the_way_to_the_target_of_a_link_and_does_nothing_on_a_folder()
+    {
+        if (OperatingSystem.IsWindows()) return;
+
+        Scenario(SeedLinks, Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            CursorOn(h, "docs");
+            Press(h, Key.Enter.WithCtrl);
+            Assert.Empty(h.Host.OpenedWith);
+            CursorOn(h, "plain.txt");
+            Press(h, Key.Enter.WithCtrl);
+            Assert.Null(h.Host.GoToTarget);
+            CursorOn(h, "broken.txt");
+            Press(h, Key.Enter.WithCtrl);
+            Assert.NotNull(h.Host.GoToTarget);
+            CursorOn(h, "shortcut");
+            Press(h, Key.Enter.WithCtrl);
+            Assert.Equal(System.IO.Path.Combine(h.Root, "shortcut"), h.Host.OpenedWith[^1].Path);
+
+            h.Host.GoToTarget!();
+
+            foreach (bool tick in Shows(h, Physical(h.Root), "docs")) yield return tick;
+        }
+    }
+
+    [Fact]
+    public void Going_to_the_target_shows_its_folder_with_the_cursor_on_it_and_Back_returns()
+    {
+        if (OperatingSystem.IsWindows()) return;
+
+        Scenario(SeedLinks, Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            string root = h.List.Folder;
+            CursorOn(h, "alias.txt");
+
+            MenuCommand(h, GoToTarget).Execute!();
+
+            foreach (bool tick in Shows(h, System.IO.Path.Combine(Physical(root), "docs"), "target.txt")) yield return tick;
+            Press(h, Key.CursorLeft.WithAlt);
+            foreach (bool tick in Shows(h, root, "alias.txt")) yield return tick;
+        }
+    }
+
+    [Fact]
+    public void A_broken_link_goes_to_the_nearest_folder_and_a_loop_stays()
+    {
+        if (OperatingSystem.IsWindows()) return;
+
+        Scenario(SeedLinks, Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            string root = h.List.Folder;
+            CursorOn(h, "loop");
+            MenuCommand(h, GoToTarget).Execute!();
+            Assert.Equal("loop is a broken link: its links form a loop.", h.Host.Info[^1]);
+            Assert.Equal(root, h.List.Folder);
+
+            CursorOn(h, "broken.txt");
+            MenuCommand(h, GoToTarget).Execute!();
+
+            string docs = System.IO.Path.Combine(Physical(root), "docs");
+            Assert.Equal($"{System.IO.Path.Combine(docs, "gone", "away.txt")} does not exist.", h.Host.Info[^1]);
+            foreach (bool tick in WaitFor(() => !h.List.IsLoading && h.List.Folder == docs, "The nearest folder")) yield return tick;
+        }
+    }
+
+    [Fact]
+    public void The_preview_of_a_link_goes_to_its_target_from_its_menu_and_palette()
+    {
+        if (OperatingSystem.IsWindows()) return;
+
+        Scenario(SeedLinks, Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            string root = h.List.Folder;
+            CursorOn(h, "plain.txt");
+            Press(h, Key.CursorRight);
+            foreach (bool tick in WaitFor(() => h.Browser.Active.IsPreviewing, "The preview")) yield return tick;
+            Assert.DoesNotContain(PaletteOf(h), command => command.Name == GoToTarget);
+            Press(h, Key.Esc);
+            CursorOn(h, "broken.txt");
+            Press(h, Key.CursorRight);
+            foreach (bool tick in WaitFor(() => h.Browser.Active.IsPreviewing, "The message")) yield return tick;
+            Assert.Equal(["Open | " + GoToTarget, "Find… | Find next | Find previous | Show cursor", "Copy broken.txt", "Close | Refresh"], Menu(h, Key.F10));
+            Press(h, Key.Esc);
+            CursorOn(h, "alias.txt");
+            Press(h, Key.CursorRight);
+            foreach (bool tick in WaitFor(() => h.Browser.Active.IsPreviewing, "The preview")) yield return tick;
+            Assert.Equal("Open | " + GoToTarget, Menu(h, Key.F10)[0]);
+            PaletteCommand command = PaletteOf(h).Single(command => command.Name == GoToTarget);
+            Assert.Equal("Item", command.Section);
+
+            command.Execute!();
+
+            Assert.False(h.Browser.Active.IsPreviewing);
+            foreach (bool tick in Shows(h, System.IO.Path.Combine(Physical(root), "docs"), "target.txt")) yield return tick;
+        }
+    }
+
+    [Fact]
+    public void Going_to_the_target_from_a_name_find_ends_the_find()
+    {
+        if (OperatingSystem.IsWindows()) return;
+
+        Scenario(SeedLinks, Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            string root = h.List.Folder;
+            Press(h, Key.F.WithCtrl);
+            Type(h, "alias");
+            foreach (bool tick in WaitFor(() => h.List.IsSearching && !h.List.IsSearchRunning && h.List.FoundEntries.Count > 0, "The result")) yield return tick;
+            h.List.SetFocus();
+            CursorOn(h, "alias.txt");
+
+            MenuCommand(h, GoToTarget).Execute!();
+
+            foreach (bool tick in Shows(h, System.IO.Path.Combine(Physical(root), "docs"), "target.txt")) yield return tick;
+            Assert.False(h.List.IsSearching);
+            Assert.False(h.Browser.Active.NameFindOpen);
+        }
+    }
+
+    [Fact]
+    public void Going_to_a_target_that_the_file_type_hides_clears_the_type()
+    {
+        if (OperatingSystem.IsWindows()) return;
+
+        Scenario(root =>
+        {
+            Touch(System.IO.Path.Combine(root, "data.bin"));
+            File.CreateSymbolicLink(System.IO.Path.Combine(root, "notes.md"), "data.bin");
+        }, Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            h.Browser.Active.SetFileType(new FileTypeFilter("Markdown files", entry => entry.IsFolder || entry.Extension == ".md"));
+            CursorOn(h, "notes.md");
+
+            MenuCommand(h, GoToTarget).Execute!();
+
+            foreach (bool tick in WaitFor(() => h.List.Current?.Name == "data.bin", "The target")) yield return tick;
+            Assert.Null(h.Browser.Active.FileType);
+        }
+    }
+
+    [Fact]
+    public void A_temporary_browser_goes_to_the_target_of_a_link()
+    {
+        if (OperatingSystem.IsWindows()) return;
+
+        Scenario(SeedLinks, Body, prepare: h => h.Browser.IsTemporary = true);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            string root = h.List.Folder;
+            CursorOn(h, "alias.txt");
+
+            MenuCommand(h, GoToTarget).Execute!();
+
+            foreach (bool tick in Shows(h, System.IO.Path.Combine(Physical(root), "docs"), "target.txt")) yield return tick;
+        }
+    }
 }

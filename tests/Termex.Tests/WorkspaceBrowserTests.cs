@@ -826,7 +826,7 @@ public sealed class WorkspaceBrowserTests
         System.Drawing.Rectangle? shownAt = null;
         Run(root => Touch(System.IO.Path.Combine(root, "notes.bin")), c =>
         {
-            c.Workspace.EditorPrompt = (editors, area) =>
+            c.Workspace.EditorPrompt = (editors, area, _) =>
             {
                 offered.Add(editors);
                 shownAt = area;
@@ -838,7 +838,7 @@ public sealed class WorkspaceBrowserTests
             Assert.Single(other.Opened);
             Assert.Empty(plain.Opened);
 
-            c.Workspace.EditorPrompt = (editors, _) =>
+            c.Workspace.EditorPrompt = (editors, _, _) =>
             {
                 offered.Add(editors);
                 return null;
@@ -855,7 +855,7 @@ public sealed class WorkspaceBrowserTests
         var other = new Editor("other", "Other", _ => true);
         Run(root => Touch(System.IO.Path.Combine(root, "notes.txt")), c =>
         {
-            c.Workspace.EditorPrompt = (_, _) => null;
+            c.Workspace.EditorPrompt = (_, _, _) => null;
             Assert.False(((IBrowserHost)c.Workspace).OpenWith(System.IO.Path.Combine(c.Root, "notes.txt"), null));
             Assert.Empty(c.Workspace.Sessions);
             Assert.Empty(plain.Opened);
@@ -871,7 +871,7 @@ public sealed class WorkspaceBrowserTests
         var other = new Editor("other", "Other", _ => true);
         Run(root => Touch(System.IO.Path.Combine(root, "notes.bin")), c =>
         {
-            c.Workspace.EditorPrompt = (_, _) => throw new InvalidOperationException("The default editor is asked for without a question.");
+            c.Workspace.EditorPrompt = (_, _, _) => throw new InvalidOperationException("The default editor is asked for without a question.");
             Assert.True(c.Workspace.Open(System.IO.Path.Combine(c.Root, "notes.bin")));
             Assert.Single(plain.Opened);
             Assert.Empty(other.Opened);
@@ -932,5 +932,44 @@ public sealed class WorkspaceBrowserTests
             }, recent: RecentFiles.Load(System.IO.Path.Combine(store, "recent.json")));
         }
         finally { Directory.Delete(store, true); }
+    }
+
+    [Fact]
+    public void Open_with_on_a_link_offers_its_target_after_the_editors_and_a_link_to_a_folder_offers_it_alone()
+    {
+        if (OperatingSystem.IsWindows()) return;
+
+        var plain = new Editor("plain", "Plain", _ => true);
+        Run(root =>
+        {
+            Touch(System.IO.Path.Combine(root, "notes.txt"));
+            Directory.CreateDirectory(System.IO.Path.Combine(root, "docs"));
+            File.CreateSymbolicLink(System.IO.Path.Combine(root, "alias.txt"), "notes.txt");
+            Directory.CreateSymbolicLink(System.IO.Path.Combine(root, "shortcut"), "docs");
+        }, c =>
+        {
+            var host = (IBrowserHost)c.Workspace;
+            int gone = 0;
+            var menus = new List<string>();
+            foreach (string name in new[] { "alias.txt", "shortcut" })
+            {
+                // The first row of the menu is chosen for the link to the folder, which is the only one there.
+                c.App.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
+                {
+                    if (c.App.TopRunnableView is not CommandPaletteDialog) return true;
+                    menus.Add(string.Join("\n", Enumerable.Range(0, c.App.Screen.Height).Select(r => Row(c.App, r))));
+                    c.App.Keyboard.RaiseKeyDownEvent(name == "shortcut" ? Key.Enter : Key.Esc);
+                    return false;
+                });
+                Assert.False(host.OpenWith(System.IO.Path.Combine(c.Root, name), null, () => gone++));
+            }
+
+            Assert.True(menus[0].IndexOf("Plain", StringComparison.Ordinal) < menus[0].IndexOf("Go to link target", StringComparison.Ordinal), menus[0]);
+            Assert.DoesNotContain("Plain", menus[1]);
+            Assert.Contains("Go to link target", menus[1]);
+            Assert.Equal(1, gone);
+            Assert.False(host.OpenWith(System.IO.Path.Combine(c.Root, "docs"), null));
+            Assert.Empty(plain.Opened);
+        }, editors: [plain]);
     }
 }

@@ -610,4 +610,71 @@ public sealed class FileListViewDrawTests
         Assert.Equal(ModeColors.ForGroup(true, false, true), screen.Cells[row][at + 6].Attribute.Foreground);
         Assert.Equal(ModeColors.ForGroup(false, false, false), screen.Cells[row][at + 10].Attribute.Foreground);
     }
+
+    // The underlined text of the screen's row that holds the name.
+    private static string Underlined(TerminalScreen screen, int row) => string.Concat(
+        screen.Cells[row].Where(cell => cell.Attribute.Style.HasFlag(TextStyle.Underline)).Select(cell => cell.Grapheme));
+
+    private static int RowOf(TerminalScreen screen, string text) =>
+        Enumerable.Range(0, screen.Cells.Count).First(row => screen.Text(row).Contains(text, StringComparison.Ordinal));
+
+    [Fact]
+    public void A_links_name_is_underlined_and_a_broken_links_is_in_the_missing_colour()
+    {
+        if (OperatingSystem.IsWindows()) return;
+
+        using var temp = new TempFolder();
+        temp.AddFolder("docs");
+        temp.AddFile("plain.txt", 1, Modified);
+        Directory.CreateSymbolicLink(Path.Combine(temp.Root, "shortcut"), "docs");
+        File.CreateSymbolicLink(Path.Combine(temp.Root, "alias.txt"), "plain.txt");
+        File.CreateSymbolicLink(Path.Combine(temp.Root, "dangling.md"), "gone.md");
+        using IApplication app = Host.Start(80, 12);
+        FileListView view = Make.View(app);
+
+        TerminalScreen screen = Host.Run(app, 80, 12, [view], () => view.Open(temp.Root))[^1];
+
+        Assert.Equal("shortcut", Underlined(screen, RowOf(screen, "shortcut")));
+        Assert.Equal("alias.txt", Underlined(screen, RowOf(screen, "alias.txt")));
+        Assert.Equal("dangling.md", Underlined(screen, RowOf(screen, "dangling.md")));
+        Assert.Equal(string.Empty, Underlined(screen, RowOf(screen, "plain.txt")));
+        Assert.Equal(string.Empty, Underlined(screen, RowOf(screen, "docs")));
+        Assert.Equal(PickerColors.Missing, screen.At("dangling").Foreground);
+        Assert.Equal(PickerColors.Missing, screen.At(".md").Foreground);
+        Assert.Equal(NameColour(app, screen), screen.At("alias").Foreground);
+    }
+
+    [Fact]
+    public void In_a_find_a_links_last_part_is_underlined_and_its_matched_characters_keep_the_match_colour()
+    {
+        if (OperatingSystem.IsWindows()) return;
+
+        using var temp = new TempFolder();
+        string sub = temp.AddFolder("sub");
+        File.CreateSymbolicLink(Path.Combine(sub, "dangling.cs"), "gone.cs");
+        var queue = new UiQueue();
+        using IApplication app = Host.Start(80, 12);
+        FolderEntry link = FolderListing.Read(sub).Entries.Single();
+        FileListView view = Make.View(app, search: Search.Over(new EnumeratedSource(link)), post: queue.Post, publishInterval: TimeSpan.FromDays(1));
+        FileListView other = Make.View(app);
+        view.Width = 40;
+        other.X = 40;
+        other.Width = 40;
+
+        TerminalScreen screen = Host.Run(
+            app,
+            80,
+            12,
+            [view, other],
+            () => view.Open(temp.Root),
+            () => view.Search("cs"),
+            () => queue.WaitForPost(),
+            () => queue.Drain(),
+            () => other.SetFocus())[^1];
+
+        int row = RowOf(screen, "dangling.cs");
+        Assert.Equal("dangling.cs", Underlined(screen, row));
+        Assert.Equal(PickerColors.Missing, screen.At("dangling").Foreground);
+        Assert.Equal(PickerColors.Match(screen.Normal.Background, app.Driver!.DefaultAttribute), screen.At("cs").Foreground);
+    }
 }

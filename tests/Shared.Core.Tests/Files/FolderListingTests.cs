@@ -282,4 +282,120 @@ public class FolderListingTests
         Assert.Null(FolderListing.NearestReadable("bad\0name", "bad\0fallback"));
         Assert.Null(FolderListing.NearestReadable("bad\0name", dir.File("missing")));
     }
+
+    [Fact]
+    public void SymbolicLinks_TellTheKindAndTheTargetOfAPath()
+    {
+        if (OperatingSystem.IsWindows()) return;
+
+        using var dir = new TempDir();
+        File.WriteAllText(dir.File("file.txt"), "x");
+        Directory.CreateDirectory(dir.File("folder"));
+        File.CreateSymbolicLink(dir.File("to-file"), "file.txt");
+        File.CreateSymbolicLink(dir.File("chain"), "to-file");
+        Directory.CreateSymbolicLink(dir.File("to-folder"), "folder");
+        File.CreateSymbolicLink(dir.File("broken"), "gone/away.txt");
+        File.CreateSymbolicLink(dir.File("through-file"), "file.txt/inside");
+        File.CreateSymbolicLink(dir.File("loop-a"), "loop-b");
+        File.CreateSymbolicLink(dir.File("loop-b"), "loop-a");
+        string root = PhysicalPath.Resolve(dir.Path);
+
+        Assert.Equal(EntryLink.None, SymbolicLinks.KindOf(dir.File("file.txt")));
+        Assert.Equal(EntryLink.None, SymbolicLinks.KindOf(dir.File("folder")));
+        Assert.Equal(EntryLink.None, SymbolicLinks.KindOf(dir.File("missing")));
+        Assert.Null(SymbolicLinks.TargetOf(dir.File("file.txt")));
+        Assert.Null(SymbolicLinks.TargetOf(dir.File("missing")));
+        foreach ((string name, string target) in new[] { ("to-file", "file.txt"), ("chain", "file.txt"), ("to-folder", "folder") })
+        {
+            Assert.Equal(EntryLink.Link, SymbolicLinks.KindOf(dir.File(name)));
+            Assert.Equal(Path.Combine(root, target), SymbolicLinks.TargetOf(dir.File(name)));
+            Assert.False(SymbolicLinks.IsLoop(dir.File(name)));
+        }
+
+        Assert.Equal(EntryLink.Broken, SymbolicLinks.KindOf(dir.File("broken")));
+        Assert.Equal(Path.Combine(root, "gone", "away.txt"), SymbolicLinks.TargetOf(dir.File("broken")));
+        Assert.False(SymbolicLinks.IsLoop(dir.File("broken")));
+        Assert.Equal(EntryLink.Broken, SymbolicLinks.KindOf(dir.File("through-file")));
+        Assert.Equal(EntryLink.Broken, SymbolicLinks.KindOf(dir.File("loop-a")));
+        Assert.True(SymbolicLinks.IsLoop(dir.File("loop-a")));
+        Assert.Equal(dir.File("loop-b"), SymbolicLinks.TargetOf(dir.File("loop-a")));
+    }
+
+    [Fact]
+    public void SymbolicLinks_ResolveDotDotBelowALinkedFolderAsTheFileSystemDoes()
+    {
+        if (OperatingSystem.IsWindows()) return;
+
+        using var dir = new TempDir();
+        Directory.CreateDirectory(dir.File("a/b"));
+        File.WriteAllText(dir.File("a/x"), "inner");
+        Directory.CreateSymbolicLink(dir.File("alias"), "a/b");
+        File.CreateSymbolicLink(dir.File("link"), "alias/../x");
+
+        Assert.Equal(EntryLink.Link, SymbolicLinks.KindOf(dir.File("link")));
+        Assert.Equal(Path.Combine(PhysicalPath.Resolve(dir.Path), "a", "x"), SymbolicLinks.TargetOf(dir.File("link")));
+    }
+
+    [Fact]
+    public void SymbolicLinks_ALinkThatMayNotBeFollowedIsNotBroken()
+    {
+        if (!OperatingSystem.IsLinux() || UnixOwnership.IsRoot) return;
+
+        using var dir = new TempDir();
+        string locked = dir.File("locked");
+        Directory.CreateDirectory(locked);
+        File.WriteAllText(Path.Combine(locked, "inside.txt"), "x");
+        File.CreateSymbolicLink(dir.File("link"), "locked/inside.txt");
+        File.SetUnixFileMode(locked, UnixFileMode.None);
+        try
+        {
+            Assert.Equal(EntryLink.Link, SymbolicLinks.KindOf(dir.File("link")));
+            Assert.NotNull(SymbolicLinks.TargetOf(dir.File("link")));
+        }
+        finally
+        {
+            File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    [Fact]
+    public void ReadAndWithDetails_SetTheLink_AndABrokenLinkHasNoSizeOrTime()
+    {
+        if (OperatingSystem.IsWindows()) return;
+
+        using var dir = new TempDir();
+        File.WriteAllText(dir.File("file.txt"), "12345");
+        Directory.CreateDirectory(dir.File("folder"));
+        File.CreateSymbolicLink(dir.File("to-file"), "file.txt");
+        Directory.CreateSymbolicLink(dir.File("to-folder"), "folder");
+        Directory.CreateSymbolicLink(dir.File("broken-folder"), "no-folder");
+        File.CreateSymbolicLink(dir.File("broken"), "no-file");
+        File.CreateSymbolicLink(dir.File("loop"), "loop");
+
+        Dictionary<string, FolderEntry> listed = FolderListing.Read(dir.Path).Entries.ToDictionary(e => e.Name);
+        var expected = new (string Name, bool IsFolder, EntryLink Link, long? Size)[]
+        {
+            ("file.txt", false, EntryLink.None, 5),
+            ("folder", true, EntryLink.None, null),
+            ("to-file", false, EntryLink.Link, 5),
+            ("to-folder", true, EntryLink.Link, null),
+            ("broken-folder", false, EntryLink.Broken, null),
+            ("broken", false, EntryLink.Broken, null),
+            ("loop", false, EntryLink.Broken, null),
+        };
+        foreach ((string name, bool isFolder, EntryLink link, long? size) in expected)
+        {
+            FolderEntry read = listed[name];
+            FolderEntry detailed = FolderListing.WithDetails(new FolderEntry(name, dir.File(name), isFolder, false, null, null));
+            foreach (FolderEntry entry in new[] { read, detailed })
+            {
+                Assert.Equal((name, link, size), (name, entry.Link, entry.Size));
+                Assert.Equal(link != EntryLink.Broken, entry.Modified is not null);
+            }
+        }
+
+        // A folder row for a link whose folder is gone, such as one of the recent files, is a broken link too.
+        FolderEntry gone = FolderListing.WithDetails(new FolderEntry("broken-folder", dir.File("broken-folder"), true, false, null, null));
+        Assert.Equal((EntryLink.Broken, null, null), (gone.Link, gone.Size, gone.Modified));
+    }
 }

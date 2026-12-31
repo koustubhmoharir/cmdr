@@ -117,7 +117,7 @@ public sealed class WorkspaceHostedTests
             recent);
 
         // An editor question is a failure of the default rule, so it must not be asked.
-        workspace.EditorPrompt = (_, _) => throw new InvalidOperationException("A question about the editor was asked.");
+        workspace.EditorPrompt = (_, _, _) => throw new InvalidOperationException("A question about the editor was asked.");
         var context = new Context { App = app, Workspace = workspace, Config = config };
         workspace.ReportError = context.Errors.Add;
         UiScenario.Run(app, workspace, () => steps(context));
@@ -372,7 +372,7 @@ public sealed class WorkspaceHostedTests
         IEnumerable<bool> Steps(Context c)
         {
             IReadOnlyList<IEditorFactory>? offered = null;
-            c.Workspace.EditorPrompt = (editors, _) =>
+            c.Workspace.EditorPrompt = (editors, _, _) =>
             {
                 offered = editors;
                 return null;
@@ -393,7 +393,7 @@ public sealed class WorkspaceHostedTests
         IEnumerable<bool> Steps(Context c)
         {
             IReadOnlyList<IEditorFactory>? offered = null;
-            c.Workspace.EditorPrompt = (editors, _) =>
+            c.Workspace.EditorPrompt = (editors, _, _) =>
             {
                 offered = editors;
                 return null;

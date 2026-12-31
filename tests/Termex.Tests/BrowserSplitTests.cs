@@ -23,7 +23,7 @@ public sealed class BrowserSplitTests
         public List<string> Scratchpads { get; } = [];
         public bool OpenFileAt(string path, SearchQuery query, int line, int column) { OpenedAt.Add((path, query, line, column)); return true; }
         public List<(string Path, SearchQuery Query, int Line, int Column)> OpenedAt { get; } = [];
-        public bool OpenWith(string path, System.Drawing.Rectangle? anchor) => true;
+        public bool OpenWith(string path, System.Drawing.Rectangle? anchor, Action? goToTarget = null) => true;
         public FileListFormats Formats { get; private set; } = FileListFormats.Default;
         public void SetFormats(FileListFormats formats) => Formats = formats;
         public string? GuardFileOperation(string operation, string path) => null;

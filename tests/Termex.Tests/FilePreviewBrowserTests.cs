@@ -49,7 +49,13 @@ public sealed class FilePreviewBrowserTests
         public List<(string Path, SearchQuery Query, int Line, int Column)> OpenedAt { get; } = [];
         public bool OpenFileAt(string path, SearchQuery query, int line, int column) { OpenedAt.Add((path, query, line, column)); return true; }
 
-        public bool OpenWith(string path, System.Drawing.Rectangle? anchor) { OpenedWith.Add(path); return true; }
+        public Action? GoToTarget { get; private set; }
+        public bool OpenWith(string path, System.Drawing.Rectangle? anchor, Action? goToTarget = null)
+        {
+            OpenedWith.Add(path);
+            GoToTarget = goToTarget;
+            return true;
+        }
         public FileListFormats Formats { get; private set; } = FileListFormats.Default;
         public void SetFormats(FileListFormats formats) => Formats = formats;
         public string? GuardFileOperation(string operation, string path) => null;
@@ -156,6 +162,8 @@ public sealed class FilePreviewBrowserTests
     // Puts the cursor on a file and presses Right, then waits until its preview is shown.
     private static IEnumerable<bool> OpenPreview(Harness h, string name)
     {
+        // A pane that was just opened, as by a split, may still be reading its folder.
+        foreach (bool tick in UiScenario.Until(() => h.List.Entries.Any(entry => entry.Name == name), $"The row of {name}")) yield return tick;
         CursorTo(h, name);
         Press(h, Key.CursorRight);
         foreach (bool tick in UiScenario.Until(() => h.Active.Preview.IsShown, $"The preview of {name}")) yield return tick;
@@ -1404,5 +1412,204 @@ public sealed class FilePreviewBrowserTests
         h.Browser.ShowPalette = commands => shown = commands;
         Press(h, CommandPalette.OpenKey);
         return (shown ?? throw new InvalidOperationException("The palette was not shown.")).Select(command => command.Name).ToList();
+    }
+
+    // The header of a link: the target, an arrow and the link.
+
+    [Fact]
+    public void Layout_of_a_link_shows_the_target_and_the_link_when_both_fit()
+    {
+        PreviewHeaderLayout layout = PreviewHeader.Layout("/a/target.txt", "preview", 60, "/a/link.txt");
+
+        Assert.Equal(("/a/", "target.txt", "/a/link.txt"), (layout.Directory, layout.Name, layout.Link));
+    }
+
+    [Fact]
+    public void Layout_of_a_link_cuts_the_link_first_then_leaves_it_out_and_only_then_cuts_the_target()
+    {
+        const string target = "/very/long/dir/target.txt";
+        const string link = "/another/long/folder/alias.txt";
+
+        // The target takes 25 columns, the arrow 3, and the status with its gap 9.
+        PreviewHeaderLayout folders = PreviewHeader.Layout(target, "preview", 25 + 3 + 20 + 9, link);
+        Assert.Equal((target, "alias.txt"), (folders.Directory + folders.Name, folders.Link[^9..]));
+        Assert.Equal(20, TextWidth.Columns(folders.Link));
+        Assert.Contains('…', folders.Link);
+
+        PreviewHeaderLayout name = PreviewHeader.Layout(target, "preview", 25 + 3 + 8 + 9, link);
+        Assert.Equal(target, name.Directory + name.Name);
+        Assert.Equal(TextWidth.Truncate("alias.txt", 8), name.Link);
+
+        PreviewHeaderLayout none = PreviewHeader.Layout(target, "preview", 25 + 3 + 7 + 9, link);
+        Assert.Equal((target, string.Empty), (none.Directory + none.Name, none.Link));
+
+        PreviewHeaderLayout cut = PreviewHeader.Layout(target, "preview", 20 + 9, link);
+        Assert.Equal(PreviewHeader.Layout(target, "preview", 20 + 9), cut);
+    }
+
+    private static string Physical(Harness h, string name) => Path.Combine(PhysicalPath.Resolve(h.Root), name);
+
+    // Counts the reads of the preview, which it makes as the preview does.
+    private static Func<int> CountReads(Harness h)
+    {
+        int reads = 0;
+        h.Preview.Read = (path, token) =>
+        {
+            Interlocked.Increment(ref reads);
+            return PreviewText.ReadFile(path, token);
+        };
+        return () => Volatile.Read(ref reads);
+    }
+
+    private static void LinkTo(Harness h, string name, string target)
+    {
+        File.Delete(Path.Combine(h.Root, name));
+        File.CreateSymbolicLink(Path.Combine(h.Root, name), target);
+    }
+
+    [Fact]
+    public void The_header_of_a_link_names_the_target_and_the_link_and_an_unchanged_link_is_not_read_again()
+    {
+        if (OperatingSystem.IsWindows()) return;
+
+        Scenario(root =>
+        {
+            Write(root, "target.txt", Text());
+            File.CreateSymbolicLink(Path.Combine(root, "alias.txt"), "target.txt");
+        }, Body, width: 200);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            Func<int> reads = CountReads(h);
+            foreach (bool tick in OpenPreview(h, "alias.txt")) yield return tick;
+            Assert.Contains($"{Physical(h, "target.txt")} ← {Path.Combine(h.Root, "alias.txt")}", Row(h, HeaderRow(h)), StringComparison.Ordinal);
+
+            h.Active.Reread();
+            h.Active.Reread();
+
+            Assert.False(h.Preview.StatusText().Contains("Reading", StringComparison.Ordinal));
+            Assert.Equal(1, reads());
+        }
+    }
+
+    [Fact]
+    public void A_shown_link_is_read_again_when_its_target_changes_or_it_points_elsewhere_and_the_preview_closes_when_it_is_gone()
+    {
+        if (OperatingSystem.IsWindows()) return;
+
+        Scenario(root =>
+        {
+            Write(root, "one.txt", "first\n");
+            Write(root, "two.txt", "other\n");
+            // The two files cannot be told apart by their length and time.
+            File.SetLastWriteTimeUtc(Path.Combine(root, "two.txt"), File.GetLastWriteTimeUtc(Path.Combine(root, "one.txt")));
+            File.CreateSymbolicLink(Path.Combine(root, "alias.txt"), "one.txt");
+        }, Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            foreach (bool tick in OpenPreview(h, "alias.txt")) yield return tick;
+
+            LinkTo(h, "alias.txt", "two.txt");
+            h.Active.Reread();
+            foreach (bool tick in UiScenario.Until(() => ScreenHas(h, "other"), "The new target's text")) yield return tick;
+
+            Write(h.Root, "two.txt", "changed and longer\n");
+            h.Active.Reread();
+            foreach (bool tick in UiScenario.Until(() => ScreenHas(h, "changed and longer"), "The changed text")) yield return tick;
+
+            File.Delete(Path.Combine(h.Root, "alias.txt"));
+            h.Active.Reread();
+            Assert.False(h.Active.IsPreviewing);
+            Assert.Contains("alias.txt does not exist. The preview is closed.", h.Host.Info);
+        }
+    }
+
+    [Fact]
+    public void A_message_replaces_the_text_when_the_target_is_gone_and_the_text_is_back_when_it_is()
+    {
+        if (OperatingSystem.IsWindows()) return;
+
+        Scenario(root =>
+        {
+            Write(root, "target.txt", "the text\n");
+            File.CreateSymbolicLink(Path.Combine(root, "alias.txt"), "target.txt");
+        }, Body, width: 200);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            foreach (bool tick in OpenPreview(h, "alias.txt")) yield return tick;
+
+            File.Delete(Path.Combine(h.Root, "target.txt"));
+            h.Active.Reread();
+            string message = $"alias.txt is a broken link: {Physical(h, "target.txt")} does not exist.";
+            foreach (bool tick in UiScenario.Until(() => ScreenHas(h, message), "The message")) yield return tick;
+            Assert.False(ScreenHas(h, "the text"));
+
+            Write(h.Root, "target.txt", "the text again\n");
+            h.Active.Reread();
+            foreach (bool tick in UiScenario.Until(() => ScreenHas(h, "the text again"), "The repaired link")) yield return tick;
+            Assert.False(h.Preview.ShowsMessage);
+        }
+    }
+
+    [Fact]
+    public void A_message_page_wraps_without_line_numbers_or_a_position_and_its_keys_are_harmless()
+    {
+        if (OperatingSystem.IsWindows()) return;
+
+        Scenario(root => File.CreateSymbolicLink(Path.Combine(root, "a-broken-link.txt"), "a-target-with-a-long-name-that-is-gone.txt"), Body, width: 40);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            ReadingPreferences preferences = ReadingPreferences.For(h.App);
+            if (preferences.Wrap) preferences.ToggleWrap();
+            foreach (bool tick in OpenPreview(h, "a-broken-link.txt")) yield return tick;
+
+            Assert.True(h.Preview.ShowsMessage);
+            Assert.Equal("preview", h.Preview.StatusText());
+            Assert.True(h.Preview.Area.WordWrap);
+            string hints = string.Concat(FilePreview.PaneHintItems(cursor: false, message: true).Select(hint => hint.Text));
+            Assert.Equal("Space Cursor^F Find", hints);
+            Assert.StartsWith("a-broken-link.txt is a broken", Row(h, 2), StringComparison.Ordinal);
+            h.App.LayoutAndDraw();
+            Assert.True(h.Preview.Area.Viewport.Width == h.Preview.Viewport.Width, "No gutter takes a column");
+
+            foreach (Key key in new[] { Key.CursorDown, Key.PageDown, Key.End, Key.Delete, Key.G.WithCtrl, (Key)'x', Key.Space, Key.CursorDown, Key.Space })
+            {
+                Press(h, key);
+                Assert.True(h.Active.IsPreviewing, key.ToString());
+            }
+
+            Press(h, Key.W.WithAlt);
+            Assert.False(preferences.Wrap);
+            Assert.True(h.Preview.Area.WordWrap);
+            Press(h, Key.F5);
+            foreach (bool tick in UiScenario.Until(() => h.Preview.ShowsMessage && h.Preview.StatusText() == "preview", "The message again")) yield return tick;
+
+            Press(h, Key.CursorLeft);
+            Assert.False(h.Active.IsPreviewing);
+            foreach (bool tick in OpenPreview(h, "a-broken-link.txt")) yield return tick;
+            Press(h, Key.Esc);
+            Assert.False(h.Active.IsPreviewing);
+            foreach (bool tick in OpenPreview(h, "a-broken-link.txt")) yield return tick;
+            Press(h, Key.Enter);
+            Assert.Equal([Path.Combine(h.Root, "a-broken-link.txt")], h.Host.Opened);
+        }
+    }
+
+    [Fact]
+    public void A_path_that_is_not_a_link_and_cannot_be_previewed_keeps_the_listing()
+    {
+        Scenario(root => File.WriteAllBytes(Path.Combine(root, "data.bin"), [0x41, 0x00, 0x42]), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            CursorTo(h, "data.bin");
+            Press(h, Key.CursorRight);
+            foreach (bool tick in UiScenario.Until(() => h.Host.Info.Count == 1, "The notice")) yield return tick;
+            Assert.False(h.Active.IsPreviewing);
+            Assert.True(h.List.Visible);
+        }
     }
 }

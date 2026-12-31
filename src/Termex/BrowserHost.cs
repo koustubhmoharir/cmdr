@@ -37,7 +37,10 @@ internal interface IBrowserHost
     /// Opens a file in an editor the user chooses, from a menu beside the anchor, or from a centred one when there is no anchor. Returns false when
     /// nothing was opened.
     /// </summary>
-    bool OpenWith(string path, System.Drawing.Rectangle? anchor);
+    /// <param name="path">The file, or a link to a folder when <paramref name="goToTarget"/> is given.</param>
+    /// <param name="anchor">Where the menu opens.</param>
+    /// <param name="goToTarget">Goes to the target of a link: the menu then lists it after the editors. Null for a path that is not a link.</param>
+    bool OpenWith(string path, System.Drawing.Rectangle? anchor, Action? goToTarget = null);
 
     /// <summary>The formats of the browser's columns, as the settings give them.</summary>
     FileListFormats Formats { get; }

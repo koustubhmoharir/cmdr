@@ -671,7 +671,7 @@ internal sealed partial class BrowserView : View
 
         if (_active.IsPreviewing)
         {
-            Hint[] preview = FilePreview.PaneHintItems(_active.Preview.ShowsCursor);
+            Hint[] preview = FilePreview.PaneHintItems(_active.Preview.ShowsCursor, _active.Preview.ShowsMessage);
 
             // Alt+T comes after ^F Find, the second of the preview's hints.
             int afterFind = left.Count + 2;

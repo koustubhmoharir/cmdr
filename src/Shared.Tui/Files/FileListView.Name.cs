@@ -20,6 +20,10 @@ namespace Shared.Tui.Files;
 /// The extension of a file (the last dot and what follows it) is in the colour of its category (see <see cref="FileCategoryColors"/>), so the kind of
 /// file shows in the name. A folder's name has no extension, and an extension no category lists is in the file colour, as is the rest of the name.
 /// </para>
+/// <para>
+/// The last part of a symbolic link's name, stem and extension, is underlined, for a file and a folder. A broken link's is also in
+/// <see cref="PickerColors.Missing"/>, in place of its file and category colours. Matched characters keep the match colour.
+/// </para>
 /// </remarks>
 public sealed partial class FileListView
 {
@@ -39,8 +43,15 @@ public sealed partial class FileListView
     }
 
     // A name as drawn: its text, and the tone and the match of each character of it, and the category of its extension, which the extension's colour
-    // is by (see FileCategoryColors). The category is Other for a folder, and for a name with no extension.
-    private sealed record NameLine(string Text, IReadOnlyList<NameTone> Tones, IReadOnlyList<bool> Matched, FileCategory Category);
+    // is by (see FileCategoryColors). The category is Other for a folder, and for a name with no extension. A link's last part is the characters in
+    // LinkPart, which is empty for an entry that is not a link.
+    private sealed record NameLine(
+        string Text,
+        IReadOnlyList<NameTone> Tones,
+        IReadOnlyList<bool> Matched,
+        FileCategory Category,
+        (int Start, int End) LinkPart,
+        bool Broken);
 
     // The name of a row as drawn after the gutter. The icon and the last part of the name take the entry's tone, except the extension of a file, which
     // takes the extension tone, so that its category's colour shows. The label, the directory part and the parent folders of the name are in the normal
@@ -102,15 +113,18 @@ public sealed partial class FileListView
         // empty extension, which adds nothing.
         string extension = entry is { IsFolder: false } ? FileCategories.ExtensionOf(last) : string.Empty;
         int stem = last.Length - extension.Length;
+        int linkStart = text.Length;
         Add(last[..stem], nameTone, directory.Length);
         Add(extension, NameTone.Extension, directory.Length + stem);
+        EntryLink link = entry?.Link ?? EntryLink.None;
+        (int, int) linkPart = link == EntryLink.None ? (0, 0) : (linkStart, text.Length);
         if (found.LineCount > 0)
         {
             Add("  ", nameTone, -1);
             Add(found.LineCount.ToString(CultureInfo.InvariantCulture), NameTone.Dim, -1);
         }
 
-        return new NameLine(text.ToString(), tones, matched, FileCategories.Of(extension));
+        return new NameLine(text.ToString(), tones, matched, FileCategories.Of(extension), linkPart, link == EntryLink.Broken);
     }
 
     // The name as drawn after the gutter when there is room for all of it, which is what FitName measures.

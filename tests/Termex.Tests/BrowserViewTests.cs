@@ -31,7 +31,13 @@ public sealed partial class BrowserViewTests
         public List<string> Scratchpads { get; } = [];
         public List<(string Path, SearchQuery Query, int Line, int Column)> OpenedAt { get; } = [];
         public bool OpenFileAt(string path, SearchQuery query, int line, int column) { OpenedAt.Add((path, query, line, column)); return true; }
-        public bool OpenWith(string path, System.Drawing.Rectangle? anchor) { OpenedWith.Add((path, anchor)); return true; }
+        public Action? GoToTarget { get; private set; }
+        public bool OpenWith(string path, System.Drawing.Rectangle? anchor, Action? goToTarget = null)
+        {
+            OpenedWith.Add((path, anchor));
+            GoToTarget = goToTarget;
+            return true;
+        }
         public void SetFormats(FileListFormats formats) { Chosen.Add(formats); Formats = formats; }
         public string? GuardFileOperation(string operation, string path) => Guard(operation, path);
         public void RunTerminalAction(TerminalAction action, string directory) => Terminal.Add((action, directory));

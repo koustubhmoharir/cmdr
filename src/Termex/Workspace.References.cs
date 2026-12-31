@@ -111,10 +111,17 @@ public sealed partial class Workspace
         var buffer = _tabs.Select(t => t.Session).OfType<TextEditorSession>()
             .FirstOrDefault(t => PathComparison.Comparer.Equals(t.Path, location.Path));
         string? text = buffer?.Editor.Area.Document?.Text;
-        _referencePreview!.Read = (path, cancellation) => text is null ? PreviewText.ReadFile(path, cancellation) :
+        _referencePreview!.Read = (path, cancellation) => text is null ? ReadReference(path, cancellation) :
             new PreviewRead(new PreviewFile(path, text, false, 0, default, PreviewText.Layout(text)), null);
         _referencePreview.BeginAt(location.Path, new SearchQuery(owner.Symbol ?? "", true, false, false), location.Start.Line + 1, location.Start.Character);
     }
+    // A file that cannot be shown closes the reference preview, so a message about a link is a refusal here.
+    private static PreviewRead ReadReference(string path, CancellationToken cancellation)
+    {
+        PreviewRead read = PreviewText.ReadFile(path, cancellation);
+        return read.File is { IsMessage: true } message ? new PreviewRead(null, message.Text) : read;
+    }
+
     private CancellationTokenSource? _referenceLoading;
     internal ReferenceView? DockedReferences => _references;
 

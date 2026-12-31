@@ -98,7 +98,7 @@ The temporary browser supports navigation, New file, New scratchpad and Open wit
 |---|---|
 | `^⇧L Servers (n)` (shown while servers run) or Ctrl+Shift+L | Open the language servers dialog. The key also works from an editor |
 | Enter or double-click | Open the file, or enter the folder |
-| Ctrl+Enter | Open with: choose the editor for the file under the cursor, from a menu beside its row |
+| Ctrl+Enter | Open with: choose the editor for the file under the cursor, from a menu beside its row. On a link the menu also has Go to link target, which is all it has for a link to a folder |
 | Right / Left or Alt+Up | Enter the folder / go up; on a file, Right shows its preview |
 | Space, while a preview shows | Show or hide the cursor in the preview |
 | Up / Down, PgUp, PgDn, Home, End, wheel | Scroll the preview; with the cursor, move it |
@@ -173,6 +173,10 @@ white, documents pink, data and configuration teal, images, audio, video and fon
 logs and temporary files grey. An extension that no kind lists, and a name with no extension, are in the name's colour. Red is left for errors, and
 orange for the characters a find matched.
 
+The name of a symbolic link is underlined, in the list and in the finds. A broken link, whose target does not exist or whose
+links loop, is underlined and red as well. The list does not show where a link points: its preview does, and **Go to link
+target** in its menus goes there.
+
 The current row has a faint blue band, bold text and a yellow arrow at its left: `►` when the list has the focus, and `>` when it has not, for
 example while you type in the find field. A name on a bright block of its own colour is pinned (see [Find and recent files](#find-and-recent-files)),
 and one on a darker block, with a `*` at the left, is marked. The rows of smgr's Services tab show the current one in the same way.
@@ -185,13 +189,13 @@ Each command has one main menu, chosen by what it acts on. A right click on blan
 
 **The item menu** (F10, the Menu key, or a right click on a row) has what acts on the entry under the cursor or on the marked ones:
 
-- Open, which does what Enter does on the row (on a matching line of Find in files it opens the file at that line), Open with…, and Preview
-  for a file that can be previewed there;
+- Open, which does what Enter does on the row (on a matching line of Find in files it opens the file at that line), Open with…, Preview
+  for a file that can be previewed there, and Go to link target for a link;
 - Copy…, Move… (Copy to other side and Move to other side in a split), Rename…, Extract… for an archive, and Delete;
 - the three copy path items;
 - in a find, Pin or Unpin, Remove from recent files, Show folder and Hide folder from the search, where they apply.
 
-A temporary browser has only what it offers for entries: Open, Open with…, Preview, Copy into an archive, and the copy path items. When there
+A temporary browser has only what it offers for entries: Open, Open with…, Preview, Go to link target, Copy into an archive, and the copy path items. When there
 is no entry, as in an empty folder, F10 shows a message that names Shift+F10. Delete permanently is not in the menu: use Shift+Delete or the palette.
 
 **The folder menu** (Shift+F10, also from the location and the find fields, or a right click on blank space) has:
@@ -204,9 +208,13 @@ is no entry, as in an empty folder, F10 shows a message that names Shift+F10. De
 - in a find, Expand all, Collapse all, Search the previous folder and Search the next folder, where they apply. They follow Find in files, and
   the view commands and the split commands then share one group, so that the menu fits a terminal of 24 rows.
 
-**A preview** has its own menu on F10, and on a right click in it, where the menu opens at the pointer and the selection stays: Open, Copy
-(while the cursor shows), Find…, Go to line…, Find next, Find previous, Word wrap, Show or Hide cursor, the copy path items, Close and
-Refresh. It has no folder menu.
+**A preview** has its own menu on F10, and on a right click in it, where the menu opens at the pointer and the selection stays: Open, Go to
+link target (for a link), Copy (while the cursor shows), Find…, Go to line…, Find next, Find previous, Word wrap, Show or Hide cursor, the
+copy path items, Close and Refresh. It has no folder menu.
+
+**Go to link target** shows the folder of the target in the same pane, with the cursor on the target. An open preview or find closes first,
+and Back returns to where you were. When the target does not exist, it shows the nearest folder that does and says so. For links that loop
+it says so and stays. A file type that hides the target is cleared in that pane.
 
 **The palette** (Ctrl+P) lists every command, under the headings Item, Folder and View, including the ones that have only a key, such as Mark,
 Back, Parent folder and the two menus. Typing filters the commands, and a heading with no match is hidden.
@@ -386,8 +394,13 @@ copies a selection. Esc closes a find bar first, then the preview. Alt+D or Ctrl
 preview and opens the file, as Enter in the list does. F5 reads the file again. A file that changed on disk is read again
 when the browser is shown, and a file that is gone closes the preview.
 
+A link shows the text of its target. The header names the target, then `←` and the link; the link is cut first, and left out
+when there is no room for it. A link that cannot be previewed, because it is broken, points to something other than a regular
+file, or cannot be read, still opens the preview, which says why in place of a text. A link is read again when its target changes,
+when it points elsewhere, and, while the message shows, each time it is checked.
+
 Only a regular file that is text can be previewed: UTF-8, or UTF-8 or UTF-16 with a byte order mark, and without NUL
-characters. Other files are refused with the reason on the message line, as the text editor refuses them. A file larger
+characters. Other files that are not links are refused with the reason on the message line, as the text editor refuses them. A file larger
 than 1 MB shows its first complete lines inside 1 MB, and its status says `first 1 MB`. A line over 4,000 characters is
 shown in pieces of at most 4,000 characters, and the status counts the lines of the file. Ctrl+G goes to an original file line in browser and reference previews, within the 1 MB preview limit. Devices and pipes are not read. The commands that change the list do not act while a preview shows.
 

@@ -8,7 +8,7 @@ namespace Shared.Core;
 /// than as an empty one, and the entries read before a failure are kept.
 /// </summary>
 /// <remarks>
-/// A link is listed as what it points to: a link to a folder is a folder, and a broken link is a file with no size. When it cannot be
+/// A link is listed as what it points to: a link to a folder is a folder, and a broken link is a file with no size or time. When it cannot be
 /// read whether an entry is a link, it is listed as one, so that a walk never descends into something it cannot tell from a loop. An
 /// entry whose details cannot be read is still listed, with those details null.
 /// </remarks>
@@ -198,12 +198,11 @@ public static class FolderListing
         bool isReparsePoint = (withDetails || isFolder) && IsReparsePoint(ref item);
         long? size = null;
         DateTime? modified = null;
+        EntryLink link = EntryLink.None;
         if (withDetails && isReparsePoint)
         {
-            // The size of a link is the length of its path, which is not what a user means.
-            FileSystemInfo target = ResolveTarget(new FileInfo(path));
-            size = isFolder ? null : ReadSize(target);
-            modified = ReadModified(target);
+            link = SymbolicLinks.KindOf(path);
+            (size, modified) = TargetDetails(new FileInfo(path), isFolder, link);
         }
         else if (withDetails)
         {
@@ -213,7 +212,21 @@ public static class FolderListing
             size = isFolder || modified is null ? null : ReadSize(ref item);
         }
 
-        return new FolderEntry(item.FileName.ToString(), path, isFolder, isReparsePoint, size, modified);
+        return new FolderEntry(item.FileName.ToString(), path, isFolder, isReparsePoint, size, modified) { Link = link };
+    }
+
+    // The size and time of what a link leads to, since the link's own are those of its text. A broken link has neither. A reparse point that is not
+    // a link gives its own.
+    private static (long? Size, DateTime? Modified) TargetDetails(FileSystemInfo item, bool isFolder, EntryLink link)
+    {
+        if (link == EntryLink.Broken)
+        {
+            return (null, null);
+        }
+
+        FileSystemInfo target = ResolveTarget(item);
+        DateTime? modified = ReadModified(target);
+        return (isFolder || modified is null ? null : ReadSize(target), modified);
     }
 
     private static bool IsFolder(ref FileSystemEntry item)
@@ -304,13 +317,13 @@ public static class FolderListing
     }
 
     /// <summary>
-    /// The entry with its link flag, size and modified time read from the file system, by its path. A search reads these only for the results it
+    /// The entry with its link flag and kind, size and modified time read from the file system, by its path. A search reads these only for the results it
     /// keeps, so that a large tree is not stat'ed file by file. The link flag is read here because an index does not give it, and a walk gives
     /// it already, so the flag read here is the same for a walk entry. A link has the details of its target, as <see cref="Scan"/> gives them.
     /// A detail that cannot be read is null, and the entry is returned as it was when even its path cannot be read.
     /// </summary>
     /// <param name="entry">An entry from <see cref="Scan"/> or from an index, which has no details yet.</param>
-    internal static FolderEntry WithDetails(FolderEntry entry)
+    public static FolderEntry WithDetails(FolderEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
 
@@ -318,16 +331,21 @@ public static class FolderListing
         {
             FileSystemInfo item = entry.IsFolder ? new DirectoryInfo(entry.FullPath) : new FileInfo(entry.FullPath);
             bool isReparsePoint = ReadReparsePoint(item, entry.IsReparsePoint);
+            EntryLink link = isReparsePoint ? SymbolicLinks.KindOf(entry.FullPath) : EntryLink.None;
+            long? size;
+            DateTime? modified;
             if (isReparsePoint)
             {
-                item = ResolveTarget(item);
+                (size, modified) = TargetDetails(item, entry.IsFolder, link);
+            }
+            else
+            {
+                // As Scan gives it: a folder has no size, and neither has a file whose time cannot be read.
+                modified = ReadModified(item);
+                size = entry.IsFolder || modified is null ? null : ReadSize(item);
             }
 
-            DateTime? modified = ReadModified(item);
-
-            // As Scan gives it: a folder has no size, and neither has a file whose time cannot be read.
-            long? size = entry.IsFolder || modified is null ? null : ReadSize(item);
-            return entry with { IsReparsePoint = isReparsePoint, Size = size, Modified = modified };
+            return entry with { IsReparsePoint = isReparsePoint, Link = link, Size = size, Modified = modified };
         }
         catch (Exception ex) when (IsExpectedFailure(ex))
         {

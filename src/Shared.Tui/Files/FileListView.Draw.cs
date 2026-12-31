@@ -13,7 +13,8 @@ namespace Shared.Tui.Files;
 /// <remarks>
 /// A row's gutter is two columns: the arrow on the cursor's row, solid while the list has the focus, and "*" on a marked row. Odd rows take
 /// <see cref="RowStripe"/>, and the cursor's row is bold on a band of its own (see <see cref="ListRowStyle"/>). A name is in <see cref="PickerColors.Name"/>, or a folder's in <see cref="PickerColors.FolderName"/>, with its icon in front when there are icons.
-/// A file's extension is in the colour of its category (see <see cref="FileCategoryColors"/>). On a pinned row and on a marked
+/// A file's extension is in the colour of its category (see <see cref="FileCategoryColors"/>). A link's name is underlined, and a broken link's is in
+/// <see cref="PickerColors.Missing"/>. On a pinned row and on a marked
 /// row, the name is a block of its own colour (see <see cref="SelectionColors.OnOwnColor"/>), and so is an extension in its category's colour; the
 /// marked row's block is dimmed unless the row is pinned. The columns are separated by a dim bar, which takes the place of the blank column
 /// between them. The name region is fitted before a frame is drawn (see <c>FitName</c>), never while drawing.
@@ -265,8 +266,9 @@ public sealed partial class FileListView
             }
         }
 
-        // Draws a name in at most the width, cut as TextWidth.Truncate cuts text. Runs of characters with the same tone and match are drawn together,
-        // each with its look (see NameLook), and with the faint style of the row. It returns the columns drawn, which the caller pads to the width.
+        // Draws a name in at most the width, cut as TextWidth.Truncate cuts text. Runs of characters with the same tone, match and place in or outside a
+        // link's part are drawn together, each with its look (see NameLook), and with the faint style of the row. The ellipsis of a cut name has the look
+        // of the first character it stands for. It returns the columns drawn, which the caller pads to the width.
         private int DrawName(
             NameLine line,
             int width,
@@ -282,23 +284,32 @@ public sealed partial class FileListView
             string label = TextWidth.Truncate(line.Text, width);
             bool cut = TextWidth.Columns(line.Text) > width;
             int kept = cut ? label.Length - 1 : line.Text.Length;
+            bool InLink(int at) => at >= line.LinkPart.Start && at < line.LinkPart.End;
+            Attribute Look(int at, bool matched)
+            {
+                bool link = InLink(at);
+                Attribute look = NameLook(
+                    line.Tones[at], matched, cells, extension, pinned, marked, band, rowStyle, bandAttribute, broken: link && line.Broken);
+                return WithStyle(look, link ? faint | TextStyle.Underline : faint);
+            }
+
             int index = 0;
             while (index < kept)
             {
                 int end = index + 1;
-                while (end < kept && line.Tones[end] == line.Tones[index] && line.Matched[end] == line.Matched[index])
+                while (end < kept && line.Tones[end] == line.Tones[index] && line.Matched[end] == line.Matched[index] && InLink(end) == InLink(index))
                 {
                     end++;
                 }
 
-                SetAttribute(WithStyle(NameLook(line.Tones[index], line.Matched[index], cells, extension, pinned, marked, band, rowStyle, bandAttribute), faint));
+                SetAttribute(Look(index, line.Matched[index]));
                 AddStr(line.Text.Substring(index, end - index));
                 index = end;
             }
 
             if (cut)
             {
-                SetAttribute(WithStyle(NameLook(line.Tones[kept], false, cells, extension, pinned, marked, band, rowStyle, bandAttribute), faint));
+                SetAttribute(Look(kept, matched: false));
                 AddStr(label[kept..]);
             }
 
@@ -347,7 +358,7 @@ public sealed partial class FileListView
 
         // The look of a character of a name: the indent is drawn on the band, and ListRowStyle.Name colors the folder or file name. A
         // matched character is in the match colour instead, and bold. An extension is in its category's colour, given by the row, and in the file
-        // colour when it has none.
+        // colour when it has none. A broken link's part is in the missing colour instead of its own.
         private static Attribute NameLook(
             NameTone tone,
             bool matched,
@@ -357,14 +368,15 @@ public sealed partial class FileListView
             bool marked,
             Color band,
             TextStyle rowStyle,
-            Attribute bandAttribute)
+            Attribute bandAttribute,
+            bool broken = false)
         {
             if (tone == NameTone.Plain)
             {
                 return bandAttribute;
             }
 
-            Color colour = matched ? cells.Match : tone switch
+            Color colour = matched ? cells.Match : broken ? PickerColors.Missing : tone switch
             {
                 NameTone.Folder => cells.FolderName,
                 NameTone.Extension => extension ?? cells.FileName,

@@ -45,6 +45,8 @@ internal sealed partial class BrowserView
         return fields;
     }
 
+    private const string GoToTargetName = "Go to link target";
+
     // Each command has one main menu, by what it acts on: the item menu has the commands of the cursor's entry or the marked ones, and the folder menu
     // those of the folder and of the view. The palette lists all of them, under headings. A group with no command is left out. They are for the
     // active pane.
@@ -67,6 +69,13 @@ internal sealed partial class BrowserView
         if (single && list.CanPreviewCurrent && PathComparison.Comparer.Equals(list.Current!.FullPath, targets[0].FullPath))
         {
             open.Add(new PaletteCommand("Preview", list.PreviewCurrent, "→"));
+        }
+
+        if (single && targets[0].Link != EntryLink.None)
+        {
+            BrowserPane pane = _active;
+            string link = targets[0].FullPath;
+            open.Add(new PaletteCommand(GoToTargetName, () => GoToLinkTarget(pane, link)));
         }
 
         var change = new List<PaletteCommand>();
@@ -240,26 +249,35 @@ internal sealed partial class BrowserView
 
     // The commands of a shown preview, in the groups of its menu. The keys are the preview's, and each command raises its key. The archive tab shows
     // the same menu for its preview.
-    internal static IReadOnlyList<PaletteCommand>[] PreviewMenuGroups(FilePreview preview, IReadOnlyList<PaletteCommand> copy)
+    internal static IReadOnlyList<PaletteCommand>[] PreviewMenuGroups(
+        FilePreview preview, IReadOnlyList<PaletteCommand> copy, Action? goToTarget = null)
     {
         bool cursor = preview.ShowsCursor;
         var open = new List<PaletteCommand> { new("Open", Key.Enter, "Enter") };
+        if (goToTarget is not null) open.Add(new PaletteCommand(GoToTargetName, goToTarget));
         if (cursor) open.Add(new PaletteCommand("Copy", FilePreview.CopyKey, "^C"));
+        // A message about a link has no lines to go to, and always wraps.
+        PaletteCommand[] goToLine = preview.ShowsMessage ? [] : [new("Go to line…", () => preview.GoToLine(), "^G")];
+        PaletteCommand[] wrap = preview.ShowsMessage ? [] : [new("Word wrap", Key.W.WithAlt, "Alt+W")];
         PaletteCommand[] view =
         [
             new("Find…", FilePreview.FindKey, "^F"),
-            new("Go to line…", () => preview.GoToLine(), "^G"),
+            .. goToLine,
             new("Find next", Key.F3, "F3"),
             new("Find previous", Key.F3.WithShift, "⇧F3"),
-            new("Word wrap", Key.W.WithAlt, "Alt+W"),
+            .. wrap,
             new(cursor ? "Hide cursor" : "Show cursor", FilePreview.CursorKey, "Space"),
         ];
         PaletteCommand[] close = [new("Close", Key.Esc, "Esc"), new("Refresh", Key.F5, "F5")];
         return Groups(open, view, copy, close);
     }
 
-    private IReadOnlyList<PaletteCommand>[] PreviewGroups() =>
-        PreviewMenuGroups(_active.Preview, _host.CopyPathItems(_active.PreviewPath!));
+    private IReadOnlyList<PaletteCommand>[] PreviewGroups()
+    {
+        BrowserPane pane = _active;
+        string path = pane.PreviewPath!;
+        return PreviewMenuGroups(pane.Preview, _host.CopyPathItems(path), pane.Preview.LinkTarget is null ? null : () => GoToLinkTarget(pane, path));
+    }
 
     // Every command of a preview: its menu, and the browser's keys that work while it shows.
     private IReadOnlyList<PaletteCommand> PreviewPalette()
@@ -269,11 +287,11 @@ internal sealed partial class BrowserView
         IReadOnlyList<PaletteCommand> copy = _host.CopyPathItems(file);
         var names = copy.Select(command => command.Name).ToHashSet();
         var commands = menu.SelectMany(group => group).ToList();
-        PaletteCommand[] item = [.. commands.Where(command => command.Name is "Open" or "Copy" || names.Contains(command.Name))];
+        PaletteCommand[] item = [.. commands.Where(command => command.Name is "Open" or "Copy" or GoToTargetName || names.Contains(command.Name))];
         PaletteCommand[] folder = [new("Go to folder…", Key.L.WithCtrl, "Alt+D / ^L"), .. TerminalCommands()];
         PaletteCommand[] view =
         [
-            .. commands.Where(command => command.Name is not ("Open" or "Copy") && !names.Contains(command.Name)),
+            .. commands.Where(command => command.Name is not ("Open" or "Copy" or GoToTargetName) && !names.Contains(command.Name)),
             .. SplitCommands(),
             new("Preview menu", Key.F10, "F10"),
         ];
@@ -312,15 +330,64 @@ internal sealed partial class BrowserView
         foreach (FolderEntry entry in files) OpenFromPane(_active, entry.FullPath);
     }
 
-    // Open with, for the one entry that is a file: from the menu beside the cursor's row, which Ctrl+Enter and the menu share. In the name find the file
-    // must still exist, and the find closes once it is opened when it was empty, as Enter closes it.
+    // Open with, for the one entry that is a file or a link: from the menu beside the cursor's row, which Ctrl+Enter and the menu share. A link's menu also
+    // goes to its target, which is all it has for a link to a folder. In the name find the file must still exist, and the find closes once it is opened
+    // when it was empty, as Enter closes it.
     private void OpenWithSelected()
     {
         FileListView list = _active.List;
-        if (list.Selected is not { Count: 1 } targets || targets[0].IsFolder) return;
-        string path = targets[0].FullPath;
-        if (_active.IsNameFind) OpenFindFile(_active, path, file => _host.OpenWith(file, CursorAnchor(list)));
-        else _host.OpenWith(path, CursorAnchor(list));
+        if (list.Selected is not { Count: 1 } targets) return;
+        FolderEntry entry = targets[0];
+        if (entry.IsFolder && entry.Link == EntryLink.None) return;
+        BrowserPane pane = _active;
+        string path = entry.FullPath;
+        Action? goToTarget = entry.Link == EntryLink.None ? null : () => GoToLinkTarget(pane, path);
+        if (pane.IsNameFind && !entry.IsFolder) OpenFindFile(pane, path, file => _host.OpenWith(file, CursorAnchor(list), goToTarget));
+        else _host.OpenWith(path, CursorAnchor(list), goToTarget);
+    }
+
+    // Shows the folder of a link's target in the link's pane, with the cursor on the target. The target is resolved now, since the link may have changed
+    // since the menu was made. A target that does not exist leaves the nearest folder that does, and links that loop lead nowhere.
+    private void GoToLinkTarget(BrowserPane pane, string link)
+    {
+        if (SymbolicLinks.TargetOf(link) is not { } target)
+        {
+            _host.ShowInfo($"{Path.GetFileName(link)} is no longer a link.");
+            return;
+        }
+
+        bool broken = SymbolicLinks.KindOf(link) == EntryLink.Broken;
+        if (broken && SymbolicLinks.IsLoop(link))
+        {
+            _host.ShowInfo(PreviewText.LoopMessage(link));
+            return;
+        }
+
+        pane.ClosePreview();
+        LeaveFind(pane);
+        if (broken)
+        {
+            string parent = Path.GetDirectoryName(target) ?? target;
+            if (FolderListing.NearestReadable(parent, pane.List.Folder) is { } nearest) pane.List.Open(nearest);
+            _host.ShowInfo($"{target} does not exist.");
+        }
+        else
+        {
+            // A file type that hides the target would leave the cursor elsewhere.
+            var entry = new FolderEntry(Path.GetFileName(target), target, Directory.Exists(target), false, null, null);
+            if (pane.FileType?.Shows is { } shows && !shows(entry)) pane.SetFileType(null);
+            pane.List.Reveal(target);
+        }
+
+        pane.List.SetFocus();
+    }
+
+    // Ends a find, so that the list can show another folder.
+    private static void LeaveFind(BrowserPane pane)
+    {
+        if (!pane.List.IsSearching) return;
+        if (pane.List.SearchMode == FindMode.Content) pane.CloseContentFind(focusList: true);
+        else pane.CloseFindRow(focusList: true);
     }
 
     // The entries of an operation that no longer exist, such as a recent file that was removed since the list was made, are reported, and then nothing
@@ -536,11 +603,7 @@ internal sealed partial class BrowserView
             string created;
             try { created = FileOperations.CreateItem(path, isFolder, given.CreateParents); }
             catch (FileOperationException ex) { return ex.Message; }
-            if (pane.List.IsSearching)
-            {
-                if (pane.List.SearchMode == FindMode.Content) pane.CloseContentFind(focusList: true);
-                else pane.CloseFindRow(focusList: true);
-            }
+            LeaveFind(pane);
             pane.List.Reveal(created);
             RefreshOther();
             return null;
