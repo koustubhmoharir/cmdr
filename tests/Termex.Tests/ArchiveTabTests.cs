@@ -550,6 +550,40 @@ public sealed class ArchiveTabTests : IDisposable
     }
 
     [Fact]
+    public void A_language_chosen_in_an_entrys_preview_is_taken_by_its_read_only_tab_and_followed_both_ways()
+    {
+        Run(MakeSource, Steps);
+
+        IEnumerable<bool> Steps(Context c)
+        {
+            foreach (bool tick in OpenArchive(c)) yield return tick;
+            foreach (bool tick in EnterFolder(c, "docs")) yield return tick;
+            foreach (bool tick in MoveTo(c.View.List!, "a.txt")) yield return tick;
+            Press(c, Key.CursorRight);
+            foreach (bool tick in UiScenario.Until(() => c.View.IsPreviewing, "The preview")) yield return tick;
+            FilePreview preview = c.View.Preview;
+            IReadOnlyList<PaletteCommand>? shown = null;
+            preview.ShowChoices = commands => shown = commands;
+            BrowserView.PreviewMenuGroups(preview, []).SelectMany(group => group)
+                .Single(command => command.Name == SyntaxChoices.CommandName).Execute!();
+            shown!.Single(command => command.Name == "  JSON").Execute!();
+            Assert.Equal("Json", preview.Area.HighlightingDefinition?.Name);
+
+            Press(c, Key.Enter);
+            foreach (bool tick in UiScenario.Until(() => c.Workspace.Active is ReadOnlyTextSession, "The text")) yield return tick;
+            var view = (TextEditorView)((ReadOnlyTextSession)c.Workspace.Active!).View;
+            Assert.Equal("Json", view.Area.HighlightingDefinition?.Name);
+            Assert.Contains(view.Area.ContextMenu!.Root!.SubViews.OfType<Terminal.Gui.Views.MenuItem>(), item => item.Title == SyntaxChoices.CommandName);
+
+            view.ShowChoices = commands => shown = commands;
+            view.ChooseLanguage();
+            shown!.Single(command => command.Name == "  XML").Execute!();
+            Assert.Equal("XML", view.Area.HighlightingDefinition?.Name);
+            foreach (bool tick in UntilShown(c, "Language of a.txt: XML.")) yield return tick;
+        }
+    }
+
+    [Fact]
     public void Typing_in_a_read_only_text_changes_nothing_and_Ctrl_S_saves_nothing()
     {
         Run(MakeSource, Steps);

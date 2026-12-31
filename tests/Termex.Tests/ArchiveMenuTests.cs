@@ -55,7 +55,7 @@ public sealed class ArchiveMenuTests
             Press(c, Key.F10.WithShift);
             Assert.Equal(shown, menus.Count);
             Press(c, Key.F10);
-            Assert.Equal(["Open", "Find… | Go to line… | Find next | Find previous | Word wrap | Show cursor", "Close | Refresh"], menus[^1]);
+            Assert.Equal(["Open", "Find… | Go to line… | Find next | Find previous | Word wrap | Syntax language… | Show cursor", "Close | Refresh"], menus[^1]);
         }
     }
 

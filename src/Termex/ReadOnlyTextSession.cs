@@ -28,7 +28,8 @@ internal sealed class ReadOnlyTextSession : ToolSession
         ArchivePath = archivePath;
         EntryPath = entry;
         Stamp = stamp;
-        _view = new TextEditorView(workspace, entry, text, display, readOnly: true);
+        // The path is the archive preview's, so that both take the same choice of language.
+        _view = new TextEditorView(workspace, ArchiveEntries.FullPathOf(archivePath, entry), text, display, readOnly: true, onDisk: false);
     }
 
     /// <summary>The archive's file, which the tab names.</summary>

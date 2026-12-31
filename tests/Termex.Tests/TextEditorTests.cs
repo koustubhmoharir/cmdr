@@ -388,6 +388,59 @@ public sealed class TextEditorTests
     }
 
     [Fact]
+    public void Choosing_a_language_recolours_the_editor_and_a_preview_of_the_file_and_keeps_the_view()
+    {
+        OpenInWorkspace(string.Join("\n", Enumerable.Range(0, 80).Select(i => $"line {i}")), (app, session) =>
+        {
+            var view = Assert.IsType<TextEditorView>(session.View);
+            app.LayoutAndDraw();
+            using var preview = new FilePreview(app);
+            preview.Read = (path, _) => new PreviewRead(new PreviewFile(path, "a = 1", false, 5, default, PreviewText.Layout("a = 1")), null);
+            preview.Begin(session.Path);
+            for (int i = 0; i < 500 && !preview.IsShown; i++)
+            {
+                Thread.Sleep(10);
+                app.TimedEvents!.RunTimers();
+            }
+
+            Assert.True(preview.IsShown);
+            Assert.Null(view.Area.HighlightingDefinition);
+            view.Area.Document!.Insert(0, "typed ");
+            session.GoToLine(60, 3);
+            app.LayoutAndDraw();
+            int caret = view.Area.CaretOffset, top = view.Area.Viewport.Y;
+            Assert.True(top > 0);
+
+            Assert.Contains(view.Area.ContextMenu!.Root!.SubViews.OfType<Terminal.Gui.Views.MenuItem>(), item => item.Title == SyntaxChoices.CommandName);
+            IReadOnlyList<PaletteCommand>? shown = null;
+            view.ShowChoices = commands => shown = commands;
+            view.ChooseLanguage();
+            shown!.Single(command => command.Name == "  JSON").Execute!();
+            app.LayoutAndDraw();
+
+            Assert.Equal("Json", view.Area.HighlightingDefinition?.Name);
+            Assert.Equal("Json", preview.Area.HighlightingDefinition?.Name);
+            Assert.Equal(caret, view.Area.CaretOffset);
+            Assert.Equal(top, view.Area.Viewport.Y);
+            Assert.StartsWith("Language of ", MessageRow(app, view), StringComparison.Ordinal);
+            app.Keyboard.RaiseKeyDownEvent(Key.CursorLeft);
+            Assert.False(view.Status.HasMessage);
+
+            // A reload from disk keeps the choice, and the undo history is as it was.
+            view.Reload(SourceText.Create("other", Encoding.UTF8, false));
+            Assert.Equal("Json", view.Area.HighlightingDefinition?.Name);
+            view.Area.Document.UndoStack.Undo();
+            view.Area.Document.UndoStack.Undo();
+            Assert.StartsWith("line 0", view.Area.Text, StringComparison.Ordinal);
+
+            view.ChooseLanguage();
+            shown![0].Execute!();
+            Assert.Null(view.Area.HighlightingDefinition);
+            Assert.Null(preview.Area.HighlightingDefinition);
+        });
+    }
+
+    [Fact]
     public void Ctrl_G_opens_go_to_line()
     {
         OpenInWorkspace("one\ntwo", (app, session) =>
@@ -500,7 +553,7 @@ public sealed class TextEditorTests
     {
         IReadOnlyList<PaletteCommand> commands = TextEditorHints.Commands();
 
-        string[] names = ["Context menu", "Find", "Find next", "Find previous", "Replace", "Word wrap", "Go to line", "Line numbers", "Undo", "Redo", "Save", "Copy file path…", "Quit"];
+        string[] names = ["Context menu", "Find", "Find next", "Find previous", "Replace", "Word wrap", "Go to line", "Line numbers", "Syntax language…", "Undo", "Redo", "Save", "Copy file path…", "Quit"];
         Assert.Equal(names, commands.Select(command => command.Name));
         Assert.DoesNotContain(commands, command => command.Key == Key.H.WithCtrl);
         Assert.NotNull(commands[^2].Execute);

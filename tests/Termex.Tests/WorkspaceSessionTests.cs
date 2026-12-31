@@ -226,6 +226,44 @@ public sealed class WorkspaceSessionTests
     }
 
     [Fact]
+    public void A_language_chosen_for_the_file_of_a_hidden_editor_is_saved_with_the_workspace()
+    {
+        using var trash = new TestHomeTrash();
+        string root = Path.Combine(Path.GetTempPath(), $"termex-session-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        try
+        {
+            string file = Path.Combine(root, "a.txt"), store = Path.Combine(root, "data");
+            File.WriteAllText(file, "x");
+            var recent = RecentFiles.Load(Path.Combine(root, "recent.json"));
+            using IApplication app = Application.Create();
+            app.Init("ansi");
+            app.Driver!.SetScreenSize(100, 25);
+            using var workspace = new Workspace(app, [new TextEditorFactory()], root, recent);
+            workspace.ReportError = _ => { };
+            workspace.WriteRaw = _ => { };
+            using var database = WorkspaceStore.Open(null, store);
+            using var writer = new WorkspaceWriter(database);
+            UiScenario.Run(app, workspace, Steps);
+
+            IEnumerable<bool> Steps()
+            {
+                workspace.EnableSession(writer, database.Load(), "test");
+                Assert.True(workspace.Open(file));
+                app.Keyboard.RaiseKeyDownEvent(Key.O.WithCtrl);
+                workspace.Browse();
+                yield return true;
+
+                // As a preview of the file in the browser would.
+                SyntaxChoices.For(app).Choose(file, true, "json");
+                foreach (bool tick in UiScenario.Until(
+                    () => database.Load()?.Tabs.Any(tab => tab.State?.Contains("\"Language\":\"json\"") == true) == true, "The saved language")) yield return tick;
+            }
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
     public void Split_browser_restores_both_folders_and_active_pane()
     {
         using var trash = new TestHomeTrash();

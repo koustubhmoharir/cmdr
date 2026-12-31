@@ -200,13 +200,13 @@ public sealed partial class BrowserViewTests
             Press(h, Key.F10.WithShift);
             Assert.Empty(menus);
             Press(h, Key.F10);
-            Assert.Equal(["Open", "Find… | Go to line… | Find next | Find previous | Word wrap | Show cursor", "Copy a.txt", "Close | Refresh"], Assert.Single(menus));
+            Assert.Equal(["Open", "Find… | Go to line… | Find next | Find previous | Word wrap | Syntax language… | Show cursor", "Copy a.txt", "Close | Refresh"], Assert.Single(menus));
 
             IReadOnlyList<PaletteCommand> palette = PaletteOf(h);
             string Section(string section) => string.Join(" | ", palette.Where(command => command.Section == section).Select(command => command.Name));
             Assert.Equal("Open | Copy a.txt", Section("Item"));
             Assert.Equal("Go to folder… | Open shell here | Run command…", Section("Folder"));
-            Assert.Equal("Find… | Go to line… | Find next | Find previous | Word wrap | Show cursor | Close | Refresh | Split | New browser tab | Preview menu", Section("View"));
+            Assert.Equal("Find… | Go to line… | Find next | Find previous | Word wrap | Syntax language… | Show cursor | Close | Refresh | Split | New browser tab | Preview menu", Section("View"));
         }
     }
 
@@ -410,6 +410,24 @@ public sealed partial class BrowserViewTests
                 AssertFits(h, key);
                 yield return true;
             }
+        }
+    }
+
+    // The longest preview menu: with the cursor, of a link.
+    [Fact]
+    public void The_preview_menu_fits_in_80_by_24()
+    {
+        Scenario(SeedLinks, Body, width: 80, height: 24);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            for (int i = 0; i < 20 && h.List.Current?.Name != "alias.txt"; i++) Press(h, Key.CursorDown);
+            Assert.Equal("alias.txt", h.List.Current?.Name);
+            Press(h, Key.CursorRight);
+            foreach (bool tick in WaitFor(() => h.Browser.Active.IsPreviewing, "The preview")) yield return tick;
+            Press(h, Key.Space);
+            yield return true;
+            AssertFits(h, Key.F10);
         }
     }
 

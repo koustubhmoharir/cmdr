@@ -113,6 +113,7 @@ internal static class Program
         {
             app.Init();
             AppLook.Apply();
+            SyntaxChoices.For(app).UseStore(SyntaxChoices.DefaultStorePath());
             IReadOnlyList<IConfigCheck> checks = [new CmdrConfigCheck(), new LogvuConfigCheck(), new CleanupConfigCheck()];
 
             // The configuration editor matches every JSON file, so the cmdr and logvu factories come before it: a config of theirs opens in them.

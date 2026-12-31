@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Shared.Core;
 using Shared.Tui;
 using Terminal.Gui.Drawing;
@@ -61,7 +62,9 @@ internal sealed class TextEditorSession : IEditorSession, ILineNavigation, IEdit
     private long _revision;
     private bool _loading;
     private bool _dirty;
-    private sealed record ViewState(int Version, int Line, int Column, int X, int Y, int[]? Folds);
+    // Language is the language chosen for this path alone, which only the workspace keeps (see SyntaxChoices).
+    private sealed record ViewState(int Version, int Line, int Column, int X, int Y, int[]? Folds,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Language = null);
     private ViewState? _pendingState;
     private bool _active, _restoring;
     internal TextEditorSession(IEditorHost host, TextFile file, TextDisplayOptions display)
@@ -85,11 +88,12 @@ internal sealed class TextEditorSession : IEditorSession, ILineNavigation, IEdit
 
     public string CaptureViewState()
     {
-        if (_pendingState is { } pending) return JsonSerializer.Serialize(pending);
+        string? language = SyntaxChoices.For(_host.App).PathChoice(Path);
+        if (_pendingState is { } pending) return JsonSerializer.Serialize(pending with { Language = language });
         var area = _view.Area;
         var location = area.Document!.GetLocation(area.CaretOffset);
         return JsonSerializer.Serialize(new ViewState(1, location.Line, location.Column - 1,
-            area.SavedViewport.Left, area.SavedViewport.Top, Code?.CaptureFoldLines() ?? []));
+            area.SavedViewport.Left, area.SavedViewport.Top, Code?.CaptureFoldLines() ?? [], language));
     }
 
     public void RestoreViewState(string state)
@@ -100,6 +104,7 @@ internal sealed class TextEditorSession : IEditorSession, ILineNavigation, IEdit
             if (saved is not { Version: 1, Line: > 0, Column: >= 0, X: >= 0, Y: >= 0 } ||
                 saved.Folds is null || saved.Folds.Length > 100000 || saved.Folds.Any(x => x <= 0)) return;
             _pendingState = saved;
+            if (saved.Language is { } language) SyntaxChoices.For(_host.App).Restore(Path, language);
         }
         catch (JsonException) { }
     }
@@ -319,6 +324,13 @@ internal sealed class TextEditorView : View
     private readonly TextDisplayOptions _display;
     private readonly string _path;
     private readonly bool _readOnly;
+    private readonly bool _onDisk;
+    private readonly SyntaxChoices _syntax;
+
+    // The language chosen for the file, or null for the detected one, as the text is coloured.
+    private string? _language;
+    private bool _languageMessage;
+    private ReadOnlyNote? _readOnlyNote;
     private readonly MessageLine _message;
     private string _encoding = string.Empty;
     private string _newline = string.Empty;
@@ -329,9 +341,13 @@ internal sealed class TextEditorView : View
     /// <param name="text">The text of the file, with its format.</param>
     /// <param name="display">The choices of the run, such as the line numbers, which the view applies when it is made.</param>
     /// <param name="readOnly">Whether the text is only read: the edits are refused and the keys, menus and hints that make them are left out.</param>
-    internal TextEditorView(IEditorHost host, string path, SourceText text, TextDisplayOptions display, bool readOnly = false)
+    /// <param name="onDisk">Whether the path is a file of the disk, and not an entry of an archive.</param>
+    internal TextEditorView(IEditorHost host, string path, SourceText text, TextDisplayOptions display, bool readOnly = false, bool onDisk = true)
     {
         _host = host;
+        _onDisk = onDisk;
+        _syntax = SyntaxChoices.For(host.App);
+        ShowChoices = commands => CommandPalette.Show(host.App, commands);
         _display = display;
         _path = path;
         _readOnly = readOnly;
@@ -368,6 +384,54 @@ internal sealed class TextEditorView : View
         Area.CaretChanged += (_, _) => UpdatePosition();
         if (readOnly) MakeReadOnly();
         else FilePathMenu.AddContextItem(Area, host);
+
+        // As for the file path, the list is shown once the text area's menu has closed.
+        Area.ContextMenu?.Root?.Add(new MenuItem(SyntaxChoices.CommandName, Key.Empty, () => host.App.AddTimeout(TimeSpan.FromMilliseconds(1), () =>
+        {
+            ChooseLanguage();
+            return false;
+        })));
+        _syntax.Changed += ApplyLanguage;
+        UserInput += ClearLanguageMessage;
+    }
+
+    /// <summary>Shows the list of languages. A test replaces it, since the list is modal.</summary>
+    internal Action<IReadOnlyList<PaletteCommand>> ShowChoices { get; set; }
+
+    /// <summary>Asks for the language of the file, which the palette and the context menu do.</summary>
+    internal void ChooseLanguage() => ShowChoices(_syntax.Commands(_path, _onDisk, Area.Document!.Text, ShowLanguageMessage));
+
+    // The message stays until the next input. The read-only mark, which lies over the start of the line, gives way to it.
+    private void ShowLanguageMessage(string message, bool error)
+    {
+        _message.ShowMessage(message, error);
+        _languageMessage = true;
+        if (_readOnlyNote is not null) _readOnlyNote.Visible = false;
+    }
+
+    private void ClearLanguageMessage()
+    {
+        if (!_languageMessage) return;
+        _languageMessage = false;
+        _message.ClearMessage();
+        if (_readOnlyNote is not null) _readOnlyNote.Visible = true;
+    }
+
+    // Colours the text again when the choice for the file changed. Only the colours change.
+    private void ApplyLanguage()
+    {
+        string? language = _syntax.ChoiceFor(_path, _onDisk);
+        if (language == _language) return;
+        _language = language;
+        Area.HighlightingDefinition = SyntaxChoices.Definition(_path, Area.Document!.Text, language);
+        Area.SetNeedsDraw();
+    }
+
+    /// <inheritdoc/>
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _syntax.Changed -= ApplyLanguage;
+        base.Dispose(disposing);
     }
 
     /// <summary>The words the read-only view shows on its message line, in the warning colour.</summary>
@@ -391,8 +455,8 @@ internal sealed class TextEditorView : View
         }
 
         _hints.Show(TextEditorHints.ReadOnly, TextEditorHints.Right);
-        var note = new ReadOnlyNote { X = 0, Y = Pos.AnchorEnd(ClosedRows), Width = TextWidth.Columns(ReadOnlyText), Height = 1 };
-        Add(note);
+        _readOnlyNote = new ReadOnlyNote { X = 0, Y = Pos.AnchorEnd(ClosedRows), Width = TextWidth.Columns(ReadOnlyText), Height = 1 };
+        Add(_readOnlyNote);
     }
 
     // The words of the read-only mark, in the warning colour, on the band of the message line.
@@ -482,13 +546,15 @@ internal sealed class TextEditorView : View
 
     /// <summary>
     /// Takes the line break and the encoding of the file for the edits and the message line, and the syntax highlighting for its name and
-    /// text. The highlighting is chosen here only, when the text comes from the disk, and not again as the text is edited.
+    /// text, or for the language chosen for the file. The highlighting is chosen when the text comes from the disk and when the choice changes,
+    /// and not again as the text is edited.
     /// </summary>
     /// <param name="text">The text of the file, with its format.</param>
     private void ShowFormat(SourceText text)
     {
         Area.LineBreak = text.Newline;
-        Area.HighlightingDefinition = SyntaxHighlighting.ForFile(_path, text.Text);
+        _language = _syntax.ChoiceFor(_path, _onDisk);
+        Area.HighlightingDefinition = SyntaxChoices.Definition(_path, text.Text, _language);
         _encoding = text.Encoding.WebName.ToUpperInvariant() + (text.HasBom ? " BOM" : string.Empty);
         _newline = text.Newline switch
         {
@@ -641,7 +707,8 @@ internal sealed class TextEditorView : View
     /// Ctrl+P: shows the command palette over the editor. While the search field has the focus, the focus first goes to the text, so that the
     /// chosen key does not type into the field, and cancelling gives the focus back to the field (see <see cref="CommandPalette"/>).
     /// </summary>
-    private void ShowPalette() => CommandPalette.Show(_host.App, _find.Bar, () => Area.SetFocus(), () => Code?.Commands ?? (_readOnly ? TextEditorHints.ReadOnlyCommands(CopyFilePath) : TextEditorHints.Commands(CopyFilePath)));
+    private void ShowPalette() => CommandPalette.Show(_host.App, _find.Bar, () => Area.SetFocus(), () => Code?.Commands
+        ?? (_readOnly ? TextEditorHints.ReadOnlyCommands(CopyFilePath, ChooseLanguage) : TextEditorHints.Commands(CopyFilePath, ChooseLanguage)));
 
     /// <summary>
     /// Replaces the matches of the search: the next one, or all of them, after the search, the choice and the replacement text are given. The

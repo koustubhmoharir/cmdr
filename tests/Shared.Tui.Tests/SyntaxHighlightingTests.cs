@@ -224,12 +224,48 @@ public sealed class SyntaxHighlightingTests
     [Theory]
     [InlineData("yml")]
     [InlineData("sh")]
-    [InlineData("markdown")]
+    [InlineData("md")]
+    [InlineData("text")]
     [InlineData("")]
     [InlineData("json6")]
     public void Other_language_names_give_null(string name)
     {
         Assert.Null(SyntaxHighlighting.ForLanguage(name, string.Empty));
+    }
+
+    [Fact]
+    public void Every_language_that_can_be_chosen_has_its_own_id_and_a_definition_except_plain_text()
+    {
+        IReadOnlyList<SyntaxLanguage> languages = SyntaxHighlighting.Languages;
+        Assert.Equal(SyntaxHighlighting.PlainTextId, languages[0].Id);
+        Assert.Equal("Plain text", languages[0].Name);
+        Assert.Equal(languages.Count, languages.Select(language => language.Id).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        Assert.All(languages, language => Assert.Equal(language.Id.ToLowerInvariant(), language.Id));
+        string[] names = languages.Skip(1).Select(language => language.Name).ToArray();
+        Assert.Equal(names.OrderBy(name => name, StringComparer.OrdinalIgnoreCase), names);
+        foreach (SyntaxLanguage language in languages.Skip(1))
+        {
+            IHighlightingDefinition definition = Assert.IsAssignableFrom<IHighlightingDefinition>(SyntaxHighlighting.ForLanguage(language.Id, string.Empty));
+            Assert.All(definition.NamedHighlightingColors, colour => Assert.True(colour.Role is not null || colour.Foreground is null));
+        }
+
+        Assert.Null(SyntaxHighlighting.ForLanguage(SyntaxHighlighting.PlainTextId, string.Empty));
+    }
+
+    [Fact]
+    public void Every_known_file_name_is_detected_as_the_language_that_gives_its_definition()
+    {
+        foreach (string file in KnownFileNames)
+        {
+            SyntaxLanguage language = SyntaxHighlighting.Detect(file, string.Empty);
+            Assert.Same(SyntaxHighlighting.ForFile(file, string.Empty), SyntaxHighlighting.ForLanguage(language.Id, string.Empty));
+        }
+
+        Assert.Equal("python", SyntaxHighlighting.Detect("script", "#!/usr/bin/env python3\n").Id);
+        Assert.Equal(SyntaxHighlighting.PlainTextId, SyntaxHighlighting.Detect("a.txt", string.Empty).Id);
+        Assert.Equal("json", SyntaxHighlighting.Detect("a.json", new string('a', SyntaxHighlighting.MaxLineLength + 1)).Id);
+        Assert.Equal("Shell", SyntaxHighlighting.Find("SHELL")?.Name);
+        Assert.Null(SyntaxHighlighting.Find("jsonc"));
     }
 
     [Fact]

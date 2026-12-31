@@ -47,7 +47,7 @@ open together. The Alt+T menu shows the current workspace identity and reports s
 Each permanent browser pane keeps its folder, selected entry, scroll position, sort order and file type filter.
 File tabs reopen in order with their chosen editors. Termex remembers the cursor and scroll position where
 available, along with view choices such as folded regions, frozen CSV columns and the Markdown source or
-rendered view. Word wrap, reading width and text line numbers are shared within the workspace. The selected tab and last used permanent browser are remembered. Temporary browsers are not saved. Restore uses normal editor prompts and trust checks,
+rendered view. A text editor tab also keeps a language chosen for its file alone (see [Syntax language…](#text-editor)). Word wrap, reading width and text line numbers are shared within the workspace. The selected tab and last used permanent browser are remembered. Temporary browsers are not saved. Restore uses normal editor prompts and trust checks,
 avoids duplicate file aliases and does not change recent files. Missing files are skipped, missing browser folders
 fall back to the launch directory, and a missing selected tab falls back to a surviving document or browser.
 
@@ -235,8 +235,8 @@ is no entry, as in an empty folder, F10 shows a message that names Shift+F10. De
   the view, split and shell commands then share one group, so that the menu fits a terminal of 24 rows.
 
 **A preview** has its own menu on F10, and on a right click in it, where the menu opens at the pointer and the selection stays: Open, Go to
-link target (for a link), Copy (while the cursor shows), Find…, Go to line…, Find next, Find previous, Word wrap, Show or Hide cursor, the
-copy path items, Close and Refresh. It has no folder menu.
+link target (for a link), Copy (while the cursor shows), Find…, Go to line…, Find next, Find previous, Word wrap,
+[Syntax language…](#text-editor), Show or Hide cursor, the copy path items, Close and Refresh. It has no folder menu.
 
 **Go to link target** shows the folder of the target in the same pane, with the cursor on the target. An open preview or find closes first,
 and Back returns to where you were. When the target does not exist, it shows the nearest folder that does and says so. For links that loop
@@ -715,6 +715,13 @@ Text is coloured by language: C#, C and C++, Go, Java, JavaScript, Python, Power
 comments, and JSON5), YAML, TOML, `.env`, shell scripts, Markdown and AsciiDoc. The language comes from the file name, or from the `#!` line
 of a script without a known extension. Files over 2 MB (2,097,152 characters), or with a line over 20,000 characters, are
 shown without colours.
+
+**Syntax language…** chooses another language for a file, or Plain text. It is in the menu and palette of a preview, and in the palette
+and context menu of the text editor. The list filters as you type and has a dot at the current choice; its first row, Automatic, names the
+detected language and removes the choice. For a file with an extension inside a git repository, the choice applies to every file with that
+extension in that repository (the nearest one, with links resolved) and is kept in `languages.json` beside `recent.json`. Any other file,
+an entry of an archive among them, keeps its choice until termex closes. Open previews and editors of the file follow. The choice changes
+colours only: language servers and folding go by the file name.
 
 For editor-specific controls and format limits, see the linked editor guides above.
 

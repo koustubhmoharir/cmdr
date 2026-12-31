@@ -43,7 +43,7 @@ internal static class TextEditorHints
     /// <summary>
     /// The commands of the palette: the keys of the hints, then Copy file path… (the workspace's menu), then Quit.
     /// </summary>
-    public static IReadOnlyList<PaletteCommand> Commands(Action? copyPath = null) =>
+    public static IReadOnlyList<PaletteCommand> Commands(Action? copyPath = null, Action? chooseLanguage = null) =>
     [
         new("Context menu", Key.F10, "F10"),
         new("Find", TextEditorView.FindKey, "^F"),
@@ -53,6 +53,7 @@ internal static class TextEditorHints
         new("Word wrap", Key.W.WithAlt, "Alt+W"),
         new("Go to line", TextEditorView.GoToLineKey, "^G"),
         new("Line numbers", TextEditorView.LineNumbersKey, "Alt+L"),
+        LanguageCommand(chooseLanguage),
         new("Undo", TextEditorView.UndoKey, "^Z"),
         new("Redo", TextEditorView.RedoKey, "^Y"),
         new("Save", TextEditorView.SaveKey, "^S"),
@@ -61,7 +62,7 @@ internal static class TextEditorHints
     ];
 
     /// <summary>The commands of the palette of a read-only view: the commands of <see cref="Commands"/> that do not change the text.</summary>
-    public static IReadOnlyList<PaletteCommand> ReadOnlyCommands(Action? copyPath = null) =>
+    public static IReadOnlyList<PaletteCommand> ReadOnlyCommands(Action? copyPath = null, Action? chooseLanguage = null) =>
     [
         new("Context menu", Key.F10, "F10"),
         new("Find", TextEditorView.FindKey, "^F"),
@@ -70,7 +71,10 @@ internal static class TextEditorHints
         new("Word wrap", Key.W.WithAlt, "Alt+W"),
         new("Go to line", TextEditorView.GoToLineKey, "^G"),
         new("Line numbers", TextEditorView.LineNumbersKey, "Alt+L"),
+        LanguageCommand(chooseLanguage),
         IEditorHostFilePath.Command(copyPath),
         new("Quit", TextEditorView.QuitKey, "^Q"),
     ];
+
+    private static PaletteCommand LanguageCommand(Action? choose) => new(SyntaxChoices.CommandName, choose ?? (() => { }));
 }

@@ -1576,6 +1576,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFilePath
         if (disposing)
         {
             if (_sessionTimer != null) { App.RemoveTimeout(_sessionTimer); _sessionTimer = null; }
+            SyntaxChoices.For(App).Changed -= CacheLanguages;
             // The job is stopped first. Its completion then changes nothing, since the workspace is going away.
             _disposed = true;
             CloseTemporaryBrowser();

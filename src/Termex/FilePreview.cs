@@ -491,6 +491,10 @@ internal sealed class FilePreview : View
     private readonly LineNumberGutter _gutter;
     private readonly PreviewArea _area;
     private readonly TextAreaSearch _find;
+    private readonly SyntaxChoices _syntax;
+
+    // The language chosen for the file shown, or null for the detected one, as the text is coloured.
+    private string? _language;
     private Func<string, CancellationToken, PreviewRead> _read = PreviewText.ReadFile;
 
     // The state of a path as the check of a shown file sees it, or null when there is none. The disk is the default; an entry of an archive is not on the disk.
@@ -561,6 +565,35 @@ internal sealed class FilePreview : View
         // SetFocus would then do nothing, so the focus could not go back to the text.
         Add(_gutter, _area);
         ReadingPreferences.For(app).WrapChanged += ApplyWrap;
+        _syntax = SyntaxChoices.For(app);
+        _syntax.Changed += ApplyLanguage;
+        ShowChoices = commands => CommandPalette.Show(app, commands);
+    }
+
+    /// <summary>Whether the paths shown are files of the disk. The archive tab says no for the entries of its archive.</summary>
+    internal bool OnDisk { get; set; } = true;
+
+    /// <summary>Shows the list of languages. A test replaces it, since the list is modal.</summary>
+    internal Action<IReadOnlyList<PaletteCommand>> ShowChoices { get; set; }
+
+    /// <summary>Asks for the language of the file shown, which the preview's menu does. A message about a link has none.</summary>
+    internal void ChooseLanguage()
+    {
+        if (_shown is { IsMessage: false } file)
+        {
+            ShowChoices(_syntax.Commands(file.FilePath, OnDisk, file.Text, (message, _) => Notice?.Invoke(message)));
+        }
+    }
+
+    // Colours the text again when the choice for the file changed. Only the colours change.
+    private void ApplyLanguage()
+    {
+        if (_shown is not { IsMessage: false } file) return;
+        string? language = _syntax.ChoiceFor(file.FilePath, OnDisk);
+        if (language == _language) return;
+        _language = language;
+        _area.HighlightingDefinition = SyntaxChoices.Definition(file.FilePath, file.Text, language);
+        _area.SetNeedsDraw();
     }
 
     private void ApplyWrap()
@@ -1315,7 +1348,8 @@ internal sealed class FilePreview : View
         int caret = _area.CaretOffset;
         _area.WordWrap = false;
         _area.LoadText(file.Layout.Display);
-        _area.HighlightingDefinition = file.IsMessage ? null : SyntaxHighlighting.ForFile(file.FilePath, file.Text);
+        _language = file.IsMessage ? null : _syntax.ChoiceFor(file.FilePath, OnDisk);
+        _area.HighlightingDefinition = file.IsMessage ? null : SyntaxChoices.Definition(file.FilePath, file.Text, _language);
         _shown = file;
         _area.WordWrap = Wraps(file);
         if (file.IsMessage)
@@ -1354,6 +1388,7 @@ internal sealed class FilePreview : View
         {
             _disposed = true;
             ReadingPreferences.For(_app).WrapChanged -= ApplyWrap;
+            _syntax.Changed -= ApplyLanguage;
             CancelLoad();
             _area.WordWrap = false;
         }

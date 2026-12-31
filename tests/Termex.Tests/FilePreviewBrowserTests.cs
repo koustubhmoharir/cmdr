@@ -1406,6 +1406,43 @@ public sealed class FilePreviewBrowserTests
         }
     }
 
+    [Fact]
+    public void A_language_chosen_from_the_preview_menu_recolours_the_text_and_keeps_its_place_and_Refresh_keeps_it()
+    {
+        Scenario(root => Write(root, "text.txt", Text()), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            foreach (bool tick in OpenPreview(h, "text.txt")) yield return tick;
+            Press(h, Key.Space);
+            Press(h, Key.PageDown);
+            Press(h, Key.PageDown);
+            Press(h, Key.CursorRight.WithShift);
+            yield return true;
+            int caret = h.Preview.Area.CaretOffset, top = h.Preview.Area.Viewport.Y;
+            string selected = h.Preview.Area.SelectedText;
+            Assert.True(top > 0);
+            Assert.Null(h.Preview.Area.HighlightingDefinition);
+
+            IReadOnlyList<PaletteCommand>? shown = null;
+            h.Preview.ShowChoices = commands => shown = commands;
+            BrowserView.PreviewMenuGroups(h.Preview, []).SelectMany(group => group)
+                .Single(command => command.Name == SyntaxChoices.CommandName).Execute!();
+            Assert.Equal("● Automatic (plain text)", shown![0].Name);
+            shown.Single(command => command.Name == "  JSON").Execute!();
+            yield return true;
+
+            Assert.Equal("Json", h.Preview.Area.HighlightingDefinition?.Name);
+            Assert.Equal((caret, top, selected), (h.Preview.Area.CaretOffset, h.Preview.Area.Viewport.Y, h.Preview.Area.SelectedText));
+            Assert.Contains("Language of text.txt: JSON.", h.Host.Info);
+
+            Write(h.Root, "text.txt", Text(word: "more"));
+            Press(h, Key.F5);
+            foreach (bool tick in UiScenario.Until(() => h.Preview.Area.Text.StartsWith("more", StringComparison.Ordinal), "The new text")) yield return tick;
+            Assert.Equal("Json", h.Preview.Area.HighlightingDefinition?.Name);
+        }
+    }
+
     private static List<string> PaletteNames(Harness h)
     {
         IReadOnlyList<PaletteCommand>? shown = null;

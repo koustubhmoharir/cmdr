@@ -64,7 +64,7 @@ internal sealed partial class ArchiveView : View
         _findRow = new ListFindRow(text => _list?.Search(text)) { Y = 2, Visible = false };
 
         // The list and the preview end above the hints, as the browser's panes do.
-        _preview = new FilePreview(app) { X = 0, Y = 2, Width = Dim.Fill(), Height = Dim.Fill(1), Visible = false };
+        _preview = new FilePreview(app) { X = 0, Y = 2, Width = Dim.Fill(), Height = Dim.Fill(1), Visible = false, OnDisk = false };
         _preview.Changed += UpdateStatus;
         _preview.Changed += ShowHints;
         _preview.MenuRequested += at => ShowPreviewMenu(at);

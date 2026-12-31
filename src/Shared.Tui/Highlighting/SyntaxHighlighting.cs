@@ -5,6 +5,11 @@ using Terminal.Gui.Editor.Highlighting.Xshd;
 
 namespace Shared.Tui;
 
+/// <summary>A language that can be chosen for the highlighting of a text.</summary>
+/// <param name="Id">The stable lower-case id, which is saved in files.</param>
+/// <param name="Name">The display name.</param>
+public sealed record SyntaxLanguage(string Id, string Name);
+
 /// <summary>
 /// The syntax highlighting definitions of the viewers of the applications: the files and the languages that they show, by their
 /// names and their first line. The own grammars (JSON, YAML, TOML, Markdown, AsciiDoc, .env and shell) are embedded from
@@ -94,6 +99,57 @@ public static class SyntaxHighlighting
         "CSharp-Mode.xshd",
         ("GetSetAddRemove", "CodeKeyword")));
 
+    /// <summary>The id of <c>Plain text</c>, the choice of no highlighting.</summary>
+    public const string PlainTextId = "text";
+
+    // The languages that can be chosen: Plain text first, then by their names. Each has the name of its definition, by which the language of a
+    // detected definition is found without building the others.
+    private static readonly (SyntaxLanguage Language, string? DefinitionName, Func<IHighlightingDefinition?> Definition)[] Grammars =
+    [
+        (new(PlainTextId, "Plain text"), null, () => null),
+        (new("env", ".env"), "Env", () => EnvGrammar.Value),
+        (new("asciidoc", "AsciiDoc"), "Asciidoc", () => AsciidocGrammar.Value),
+        (new("csharp", "C#"), "C#", () => CSharpGrammar.Value),
+        (new("cpp", "C/C++"), "C++", () => BuiltIn(".cpp")),
+        (new("css", "CSS"), "CSS", () => BuiltIn(".css")),
+        (new("go", "Go"), "Go", () => GoGrammar.Value),
+        (new("html", "HTML"), "HTML", () => BuiltIn(".html")),
+        (new("java", "Java"), "Java", () => BuiltIn(".java")),
+        (new("javascript", "JavaScript"), "JavaScript", () => JavaScriptGrammar.Value),
+        (new("json", "JSON"), "Json", () => JsonGrammar.Value),
+        (new("markdown", "Markdown"), "Markdown", () => MarkdownGrammar.Value),
+        (new("powershell", "PowerShell"), "PowerShell", () => BuiltIn(".ps1")),
+        (new("python", "Python"), "Python", () => BuiltIn(".py")),
+        (new("shell", "Shell"), "Shell", () => ShellGrammar.Value),
+        (new("sql", "SQL"), "TSQL", () => BuiltIn(".sql")),
+        (new("toml", "TOML"), "Toml", () => TomlGrammar.Value),
+        (new("vb", "VB"), "VB", () => BuiltIn(".vb")),
+        (new("xml", "XML"), "XML", () => XmlGrammar.Value),
+        (new("yaml", "YAML"), "Yaml", () => YamlGrammar.Value),
+    ];
+
+    /// <summary>The languages that can be chosen: <c>Plain text</c> first, then by their names.</summary>
+    public static IReadOnlyList<SyntaxLanguage> Languages { get; } = Array.AsReadOnly(Grammars.Select(grammar => grammar.Language).ToArray());
+
+    /// <summary>The language of an id, matched without regard to case, or null when the id is not one of <see cref="Languages"/>.</summary>
+    /// <param name="id">The id.</param>
+    public static SyntaxLanguage? Find(string id) =>
+        Languages.FirstOrDefault(language => language.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// The language that <see cref="ForFile"/> finds for a file, whether or not the text is within the limits. <c>Plain text</c> when the file is
+    /// not of a known kind.
+    /// </summary>
+    /// <param name="path">The path of the file. Only its name is used.</param>
+    /// <param name="text">The text of the file.</param>
+    public static SyntaxLanguage Detect(string path, string text)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(text);
+        string? name = Detected(path, text)?.Name;
+        return Grammars.FirstOrDefault(grammar => grammar.DefinitionName == name).Language ?? Languages[0];
+    }
+
     /// <summary>
     /// The AsciiDoc definition, for a view that needs it before it has a text, such as at its construction. The limits of
     /// <see cref="MaxLength"/> and <see cref="MaxLineLength"/> are not applied: <see cref="ForFile"/> and <see cref="ForLanguage"/> do.
@@ -116,11 +172,12 @@ public static class SyntaxHighlighting
     {
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(text);
-        if (!IsWithinLimits(text))
-        {
-            return null;
-        }
+        return IsWithinLimits(text) ? Detected(path, text) : null;
+    }
 
+    // The definition by the name of the file and its first line, without the limits.
+    private static IHighlightingDefinition? Detected(string path, string text)
+    {
         string name = Path.GetFileName(path);
         return ByExtension(Path.GetExtension(name).ToLowerInvariant())
             ?? BySpecialName(name.ToLowerInvariant())
@@ -128,30 +185,26 @@ public static class SyntaxHighlighting
     }
 
     /// <summary>
-    /// The highlighting definition for a language that is named by the caller, such as the format name of a configuration file. The name
-    /// is matched without regard to case: json, jsonc and json5 (the same JSON grammar), yaml, toml, asciidoc, env, xml and shell.
+    /// The highlighting definition for a language that is named by the caller, such as a chosen language or the format name of a
+    /// configuration file. The name is matched without regard to case: an id of <see cref="Languages"/>, or jsonc or json5 (the same JSON
+    /// grammar as json).
     /// </summary>
     /// <param name="name">The name of the language.</param>
     /// <param name="text">The text.</param>
-    /// <returns>The definition, or null for another name or when the text is over <see cref="MaxLength"/> or has a line over
+    /// <returns>The definition, or null for plain text, for another name, or when the text is over <see cref="MaxLength"/> or has a line over
     /// <see cref="MaxLineLength"/>.</returns>
     public static IHighlightingDefinition? ForLanguage(string name, string text)
     {
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(text);
-        IHighlightingDefinition? definition = name.ToLowerInvariant() switch
-        {
-            "json" or "jsonc" or "json5" => JsonGrammar.Value,
-            "yaml" => YamlGrammar.Value,
-            "toml" => TomlGrammar.Value,
-            "asciidoc" => AsciidocGrammar.Value,
-            "env" => EnvGrammar.Value,
-            "xml" => XmlGrammar.Value,
-            "shell" => ShellGrammar.Value,
-            _ => null,
-        };
+        string id = name.ToLowerInvariant() is "jsonc" or "json5" ? "json" : name;
+        var grammar = Grammars.FirstOrDefault(item => item.Language.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+        IHighlightingDefinition? definition = grammar.Definition?.Invoke();
         return definition is null || !IsWithinLimits(text) ? null : definition;
     }
+
+    // A built-in definition of the editor that has a role for every colour.
+    private static IHighlightingDefinition? BuiltIn(string extension) => HighlightingManager.Instance.GetDefinitionByExtension(extension);
 
     /// <summary>
     /// The definition for an extension (with its dot, lower case), or null. The own grammars come first, then the built-in definitions by
@@ -279,8 +332,9 @@ public static class SyntaxHighlighting
     /// </summary>
     /// <param name="text">The text.</param>
     /// <returns>True when the text is within the limits.</returns>
-    private static bool IsWithinLimits(string text)
+    public static bool IsWithinLimits(string text)
     {
+        ArgumentNullException.ThrowIfNull(text);
         if (text.Length > MaxLength)
         {
             return false;

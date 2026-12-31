@@ -27,6 +27,14 @@ public sealed partial class Workspace
         else Browse();
         QueueSession(TimeSpan.Zero);
         _sessionTimer = App.AddTimeout(TimeSpan.FromMilliseconds(250), PollSession);
+        SyntaxChoices.For(App).Changed += CacheLanguages;
+    }
+
+    // A choice of language can be made for the file of a hidden editor, from a preview, so the views of the text editors are taken again.
+    private void CacheLanguages()
+    {
+        if (_restoringSession) return;
+        foreach (Tab tab in _tabs.Where(t => t.Session is TextEditorSession)) CacheView(tab);
     }
 
     // Only the visible view moves. Cache its last state on tab switches so hidden editors

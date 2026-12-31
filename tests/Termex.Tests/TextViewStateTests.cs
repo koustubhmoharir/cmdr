@@ -45,6 +45,38 @@ public sealed class TextViewStateTests
     }
 
     [Fact]
+    public void The_language_of_the_path_alone_is_kept_and_taken_back()
+    {
+        string state = "";
+        Run("x", (app, session, done) =>
+        {
+            SyntaxChoices choices = SyntaxChoices.For(app);
+            Assert.DoesNotContain("Language", session.CaptureViewState());
+            choices.Choose(session.Path, true, "json");
+            state = session.CaptureViewState();
+            done();
+        });
+        Assert.Contains("\"Language\":\"json\"", state);
+
+        Run("x", (app, session, done) =>
+        {
+            session.Deactivate();
+            session.RestoreViewState(state);
+            session.Activate();
+            Assert.Equal("Json", session.Editor.Area.HighlightingDefinition?.Name);
+            done();
+        });
+
+        Run("x", (app, session, done) =>
+        {
+            session.RestoreViewState(state.Replace("json", "cobol"));
+            Assert.Null(SyntaxChoices.For(app).PathChoice(session.Path));
+            Assert.Equal("C#", session.Editor.Area.HighlightingDefinition?.Name);
+            done();
+        });
+    }
+
+    [Fact]
     public void Changed_file_clamps_caret()
     {
         Run("short\nend", (app, session, done) => {
