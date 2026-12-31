@@ -1,4 +1,4 @@
-using System.Runtime.ExceptionServices;
+using Shared.Tui.TestSupport;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
@@ -332,44 +332,20 @@ public sealed class TabRingTests
     {
     }
 
-    // Runs the steps in order, each in its own timer, then stops the dialog. A failing step stops the later ones, and its exception is
-    // rethrown after the application has stopped.
+    // Runs the steps in order while the dialog runs, each on a tick of the loop of its own. Every effect of a step is synchronous, so
+    // there is nothing to wait for between them.
     private static void Run(IApplication app, Dialog<bool> top, params Action[] steps)
     {
-        Exception? failure = null;
-        for (int i = 0; i < steps.Length; i++)
+        UiScenario.Run(app, top, Scenario);
+
+        IEnumerable<bool> Scenario()
         {
-            Action step = steps[i];
-            app.AddTimeout(TimeSpan.FromMilliseconds(150 + (150 * i)), () =>
+            foreach (Action step in steps)
             {
-                try
-                {
-                    if (failure is null)
-                    {
-                        app.LayoutAndDraw();
-                        step();
-                    }
-                }
-                catch (Exception ex)
-                {
-                    failure = ex;
-                }
-
-                return false;
-            });
-        }
-
-        app.AddTimeout(TimeSpan.FromMilliseconds(150 + (150 * steps.Length)), () =>
-        {
-            app.RequestStop(top);
-
-            return false;
-        });
-        app.Run(top);
-
-        if (failure is not null)
-        {
-            ExceptionDispatchInfo.Capture(failure).Throw();
+                yield return true;
+                app.LayoutAndDraw();
+                step();
+            }
         }
     }
 }

@@ -1,7 +1,7 @@
 using System.Drawing;
-using System.Runtime.ExceptionServices;
 using System.Text;
 using Shared.Tui;
+using Shared.Tui.TestSupport;
 using Terminal.Gui.App;
 using Terminal.Gui.Configuration;
 using Terminal.Gui.Drawing;
@@ -11,13 +11,14 @@ using Terminal.Gui.Views;
 
 namespace Shared.Tui.Tests;
 
-// Dialog scopes: dialogs shown from a tab's content are hosted in the tab's root, and the other tabs stay usable. Each step runs in
-// its own timer, so the application's loop runs between steps and deferred teardowns happen before the next step looks.
+// Dialog scopes: dialogs shown from a tab's content are hosted in the tab's root, and the other tabs stay usable. A test's steps run
+// on ticks of the application's loop, and a step that relies on deferred work, such as a teardown, waits until it has happened.
 [Collection("Terminal GUI")]
 public sealed class DialogScopeTests
 {
     private const int W = 80;
     private const int H = 24;
+    private const int MaxWatchTicks = 400;
 
     // A focusable tab content view. It logs the keys and mouse events it receives and draws a recognisable pattern.
     private sealed class Content : View
@@ -132,45 +133,57 @@ public sealed class DialogScopeTests
         public Content ContentB { get; }
     }
 
-    // Runs the steps in order, each in its own timer, then stops the window. A failing step stops the later ones, and its exception is
-    // rethrown after the application has stopped.
-    private static void Drive(IApplication app, Window top, params Action[] steps)
+    // Ends the tick, waits for the condition if there is one, then lays out and draws for the next step.
+    private static IEnumerable<bool> Next(IApplication app, Func<bool>? ready = null, string what = "")
     {
-        Exception? failure = null;
-        for (int i = 0; i < steps.Length; i++)
+        yield return true;
+        if (ready is not null)
         {
-            Action step = steps[i];
-            app.AddTimeout(TimeSpan.FromMilliseconds(150 + (150 * i)), () =>
-            {
-                try
-                {
-                    if (failure is null)
-                    {
-                        app.LayoutAndDraw();
-                        step();
-                    }
-                }
-                catch (Exception ex)
-                {
-                    failure = ex;
-                }
-
-                return false;
-            });
+            foreach (bool tick in UiScenario.Until(ready, what)) yield return tick;
         }
 
-        app.AddTimeout(TimeSpan.FromMilliseconds(150 + (150 * steps.Length)), () =>
+        app.LayoutAndDraw();
+    }
+
+    // For a check that something did not happen, which cannot be waited for: lets the work queued so far run first. A teardown or a
+    // pull of focus is posted with a zero timeout, and those run in the order they were posted, so before the one posted here.
+    private static IEnumerable<bool> Settled(IApplication app)
+    {
+        bool ran = false;
+        app.AddTimeout(TimeSpan.Zero, () =>
         {
-            app.RequestStop(top);
+            ran = true;
 
             return false;
         });
-        app.Run(top);
 
-        if (failure is not null)
+        return Next(app, () => ran, "The queued work");
+    }
+
+    // Acts once on a dialog that a step runs modally, when it is the wanted top runnable. The step is blocked in the dialog's run
+    // loop, where the scenario does not tick, so the watch has its own limit: then it closes the dialog on top, so the test cannot
+    // hang, and the test's assertions fail.
+    private static void Watch(IApplication app, Func<bool> wanted, Action act)
+    {
+        int ticks = 0;
+        app.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
         {
-            ExceptionDispatchInfo.Capture(failure).Throw();
-        }
+            if (wanted())
+            {
+                act();
+
+                return false;
+            }
+
+            if (++ticks > MaxWatchTicks && app.TopRunnable is Dialog box)
+            {
+                box.RequestStop();
+
+                return false;
+            }
+
+            return true;
+        });
     }
 
     private static IApplication NewApp()
@@ -252,24 +265,27 @@ public sealed class DialogScopeTests
         ScopedDialog dialog = new("Hosted");
         DialogScope scope = DialogScope.Of(t.ContentA)!;
 
-        Drive(app, t.Top,
-            () => t.ContentA.SetFocus(),
-            () =>
-            {
-                DialogScope.Show(app, t.ContentA, dialog, d => results.Add(d.Result));
+        UiScenario.Run(app, t.Top, Steps);
 
-                Assert.Same(t.Top, app.TopRunnableView);
-                Assert.False(dialog.IsRunning);
-                Assert.Empty(results);
-                Assert.True(scope.HasOpenDialog);
-                Assert.True(DialogScope.Of(t.ContentA)!.HasOpenDialog);
-                Assert.Same(dialog, scope.TopDialog);
-                Assert.True(dialog.HasFocus);
+        IEnumerable<bool> Steps()
+        {
+            foreach (bool tick in Next(app)) yield return tick;
+            t.ContentA.SetFocus();
+            foreach (bool tick in Next(app)) yield return tick;
+            DialogScope.Show(app, t.ContentA, dialog, d => results.Add(d.Result));
 
-                // The tab's content still draws outside the dialog.
-                app.LayoutAndDraw();
-                Assert.StartsWith("A00", RowText(app, 0), StringComparison.Ordinal);
-            });
+            Assert.Same(t.Top, app.TopRunnableView);
+            Assert.False(dialog.IsRunning);
+            Assert.Empty(results);
+            Assert.True(scope.HasOpenDialog);
+            Assert.True(DialogScope.Of(t.ContentA)!.HasOpenDialog);
+            Assert.Same(dialog, scope.TopDialog);
+            Assert.True(dialog.HasFocus);
+
+            // The tab's content still draws outside the dialog.
+            app.LayoutAndDraw();
+            Assert.StartsWith("A00", RowText(app, 0), StringComparison.Ordinal);
+        }
     }
 
     [Fact]
@@ -282,31 +298,30 @@ public sealed class DialogScopeTests
         bool disposedInCallback = true;
         int layersBefore = 0;
 
-        Drive(app, t.Top,
-            () => t.ContentA.SetFocus(),
-            () =>
+        UiScenario.Run(app, t.Top, Steps);
+
+        IEnumerable<bool> Steps()
+        {
+            foreach (bool tick in Next(app)) yield return tick;
+            t.ContentA.SetFocus();
+            foreach (bool tick in Next(app)) yield return tick;
+            layersBefore = t.RootA.SubViews.Count;
+            DialogScope.Show(app, t.ContentA, dialog, d =>
             {
-                layersBefore = t.RootA.SubViews.Count;
-                DialogScope.Show(app, t.ContentA, dialog, d =>
-                {
-                    results.Add(d.Result);
-                    disposedInCallback = dialog.Disposed;
-                });
-            },
-            () =>
-            {
-                dialog.Ok.SetFocus();
-                Press(app, Key.Enter);
-            },
-            () =>
-            {
-                Assert.Equal(new int?[] { 1 }, results);
-                Assert.False(disposedInCallback);
-                Assert.True(dialog.Disposed);
-                Assert.Equal(layersBefore, t.RootA.SubViews.Count);
-                Assert.False(DialogScope.Of(t.ContentA)!.HasOpenDialog);
-                Assert.True(t.ContentA.HasFocus);
+                results.Add(d.Result);
+                disposedInCallback = dialog.Disposed;
             });
+            foreach (bool tick in Next(app)) yield return tick;
+            dialog.Ok.SetFocus();
+            Press(app, Key.Enter);
+            foreach (bool tick in Next(app, () => dialog.Disposed, "The dialog's teardown")) yield return tick;
+            Assert.Equal(new int?[] { 1 }, results);
+            Assert.False(disposedInCallback);
+            Assert.True(dialog.Disposed);
+            Assert.Equal(layersBefore, t.RootA.SubViews.Count);
+            Assert.False(DialogScope.Of(t.ContentA)!.HasOpenDialog);
+            Assert.True(t.ContentA.HasFocus);
+        }
     }
 
     [Fact]
@@ -317,19 +332,24 @@ public sealed class DialogScopeTests
         var results = new List<int?>();
         ScopedDialog dialog = new("Esc");
 
-        Drive(app, t.Top,
-            () => t.ContentA.SetFocus(),
-            () => DialogScope.Show(app, t.ContentA, dialog, d => results.Add(d.Result)),
-            () => Press(app, Key.Esc),
-            () =>
-            {
-                Assert.Equal(new int?[] { null }, results);
-                Assert.Same(t.Top, app.TopRunnableView);
-                Assert.True(t.Top.IsRunning);
-                Assert.False(t.Top.StopRequested);
-                Assert.True(dialog.Disposed);
-                Assert.True(t.ContentA.HasFocus);
-            });
+        UiScenario.Run(app, t.Top, Steps);
+
+        IEnumerable<bool> Steps()
+        {
+            foreach (bool tick in Next(app)) yield return tick;
+            t.ContentA.SetFocus();
+            foreach (bool tick in Next(app)) yield return tick;
+            DialogScope.Show(app, t.ContentA, dialog, d => results.Add(d.Result));
+            foreach (bool tick in Next(app)) yield return tick;
+            Press(app, Key.Esc);
+            foreach (bool tick in Next(app, () => dialog.Disposed, "The dialog's teardown")) yield return tick;
+            Assert.Equal(new int?[] { null }, results);
+            Assert.Same(t.Top, app.TopRunnableView);
+            Assert.True(t.Top.IsRunning);
+            Assert.False(t.Top.StopRequested);
+            Assert.True(dialog.Disposed);
+            Assert.True(t.ContentA.HasFocus);
+        }
     }
 
     [Fact]
@@ -340,39 +360,40 @@ public sealed class DialogScopeTests
         ScopedDialog dialog = new("Keys");
         DialogScope scope = DialogScope.Of(t.ContentA)!;
 
-        Drive(app, t.Top,
-            () => t.ContentA.SetFocus(),
-            () => DialogScope.Show(app, t.ContentA, dialog, _ => { }),
-            () =>
-            {
-                dialog.Ok.SetFocus();
-                t.Log.Clear();
-                Press(app, Key.F7);
-                Press(app, Key.X);
-            },
-            () =>
-            {
-                Assert.Empty(t.Log);
-                Assert.True(scope.HasOpenDialog);
-                Assert.True(dialog.Ok.HasFocus);
-            },
-            () =>
-            {
-                // From OK, Tab wraps to the field and goes round the ring; the tab's root, which may bind Tab itself, never gets it.
-                View[] expected = [dialog.First, dialog.Cancel, dialog.Ok, dialog.First];
-                for (int i = 0; i < expected.Length; i++)
-                {
-                    Press(app, Key.Tab);
-                    Assert.True(expected[i].HasFocus, $"Tab {i + 1} did not focus {expected[i].Id ?? expected[i].Text}");
-                    Assert.False(t.ContentA.HasFocus);
-                }
+        UiScenario.Run(app, t.Top, Steps);
 
-                Press(app, Key.Tab.WithShift);
-                Assert.True(dialog.Ok.HasFocus);
-                Assert.DoesNotContain(t.Log, entry => entry.Contains("Tab", StringComparison.Ordinal));
+        IEnumerable<bool> Steps()
+        {
+            foreach (bool tick in Next(app)) yield return tick;
+            t.ContentA.SetFocus();
+            foreach (bool tick in Next(app)) yield return tick;
+            DialogScope.Show(app, t.ContentA, dialog, _ => { });
+            foreach (bool tick in Next(app)) yield return tick;
+            dialog.Ok.SetFocus();
+            t.Log.Clear();
+            Press(app, Key.F7);
+            Press(app, Key.X);
+            foreach (bool tick in Settled(app)) yield return tick;
+            Assert.Empty(t.Log);
+            Assert.True(scope.HasOpenDialog);
+            Assert.True(dialog.Ok.HasFocus);
+            foreach (bool tick in Next(app)) yield return tick;
+            // From OK, Tab wraps to the field and goes round the ring; the tab's root, which may bind Tab itself, never gets it.
+            View[] expected = [dialog.First, dialog.Cancel, dialog.Ok, dialog.First];
+            for (int i = 0; i < expected.Length; i++)
+            {
+                Press(app, Key.Tab);
+                Assert.True(expected[i].HasFocus, $"Tab {i + 1} did not focus {expected[i].Id ?? expected[i].Text}");
+                Assert.False(t.ContentA.HasFocus);
+            }
 
-                Press(app, Key.Esc);
-            });
+            Press(app, Key.Tab.WithShift);
+            Assert.True(dialog.Ok.HasFocus);
+            Assert.DoesNotContain(t.Log, entry => entry.Contains("Tab", StringComparison.Ordinal));
+
+            Press(app, Key.Esc);
+            foreach (bool tick in Next(app, () => dialog.Disposed, "The dialog's teardown")) yield return tick;
+        }
     }
 
     [Fact]
@@ -383,22 +404,25 @@ public sealed class DialogScopeTests
         var results = new List<int?>();
         ScopedDialog dialog = new("Clicks");
 
-        Drive(app, t.Top,
-            () => t.ContentA.SetFocus(),
-            () => DialogScope.Show(app, t.ContentA, dialog, d => results.Add(d.Result)),
-            () =>
-            {
-                t.Log.Clear();
-                Click(app, new Point(2, 1));
-            },
-            () =>
-            {
-                Assert.DoesNotContain(t.Log, entry => entry.StartsWith("A.mouse", StringComparison.Ordinal));
-                Assert.Empty(results);
-                Assert.True(DialogScope.Of(t.ContentA)!.HasOpenDialog);
-                Click(app, Center(dialog.Ok));
-            },
-            () => Assert.Equal(new int?[] { 1 }, results));
+        UiScenario.Run(app, t.Top, Steps);
+
+        IEnumerable<bool> Steps()
+        {
+            foreach (bool tick in Next(app)) yield return tick;
+            t.ContentA.SetFocus();
+            foreach (bool tick in Next(app)) yield return tick;
+            DialogScope.Show(app, t.ContentA, dialog, d => results.Add(d.Result));
+            foreach (bool tick in Next(app)) yield return tick;
+            t.Log.Clear();
+            Click(app, new Point(2, 1));
+            foreach (bool tick in Settled(app)) yield return tick;
+            Assert.DoesNotContain(t.Log, entry => entry.StartsWith("A.mouse", StringComparison.Ordinal));
+            Assert.Empty(results);
+            Assert.True(DialogScope.Of(t.ContentA)!.HasOpenDialog);
+            Click(app, Center(dialog.Ok));
+            foreach (bool tick in Next(app, () => dialog.Disposed, "The click on OK closing the dialog")) yield return tick;
+            Assert.Equal(new int?[] { 1 }, results);
+        }
     }
 
     [Fact]
@@ -410,43 +434,39 @@ public sealed class DialogScopeTests
         ScopedDialog dialog = new("Focus");
         View? remembered = null;
 
-        Drive(app, t.Top,
-            () => t.ContentA.SetFocus(),
-            () =>
-            {
-                DialogScope.Show(app, t.ContentA, dialog, d => results.Add(d.Result));
-                dialog.First.SetFocus();
-            },
-            () =>
-            {
-                // The view that had focus while the dialog was open, as the workspace would remember it.
-                remembered = t.RootA.MostFocused;
-                Assert.NotNull(remembered);
-                t.RootA.Visible = false;
-                t.RootB.Visible = true;
-                t.RootB.SetFocus();
-            },
-            () =>
-            {
-                t.RootB.Visible = false;
-                t.RootA.Visible = true;
-                remembered!.SetFocus();
-                Assert.True(dialog.First.HasFocus);
-            },
-            () =>
-            {
-                t.ContentA.SetFocus();
-            },
-            () =>
-            {
-                Assert.True(dialog.HasFocus);
-                Assert.False(t.ContentA.HasFocus);
-                Assert.Empty(results);
-            });
+        UiScenario.Run(app, t.Top, Steps);
+
+        IEnumerable<bool> Steps()
+        {
+            foreach (bool tick in Next(app)) yield return tick;
+            t.ContentA.SetFocus();
+            foreach (bool tick in Next(app)) yield return tick;
+            DialogScope.Show(app, t.ContentA, dialog, d => results.Add(d.Result));
+            dialog.First.SetFocus();
+            foreach (bool tick in Next(app)) yield return tick;
+            // The view that had focus while the dialog was open, as the workspace would remember it.
+            remembered = t.RootA.MostFocused;
+            Assert.NotNull(remembered);
+            t.RootA.Visible = false;
+            t.RootB.Visible = true;
+            t.RootB.SetFocus();
+            foreach (bool tick in Next(app)) yield return tick;
+            t.RootB.Visible = false;
+            t.RootA.Visible = true;
+            remembered!.SetFocus();
+            Assert.True(dialog.First.HasFocus);
+            foreach (bool tick in Next(app)) yield return tick;
+            t.ContentA.SetFocus();
+            foreach (bool tick in Next(app, () => dialog.HasFocus, "Pulling the focus back to the dialog")) yield return tick;
+            foreach (bool tick in Settled(app)) yield return tick;
+            Assert.True(dialog.HasFocus);
+            Assert.False(t.ContentA.HasFocus);
+            Assert.Empty(results);
+        }
     }
 
     // Shows a dialog in a state that must not host it: the callback must run before Show returns, and the dialog must have been run
-    // application-modally (it is the top runnable while it is open). A watch closes it if it is never shown, so the test cannot hang.
+    // application-modally (it is the top runnable while it is open). A watch closes it, or whatever else is run in its place.
     private static void AssertFallback(Action<Tabs> arrange, Func<Tabs, View?> from)
     {
         using IApplication app = NewApp();
@@ -456,33 +476,29 @@ public sealed class DialogScopeTests
         bool wasTop = false;
         bool closedByWatch = false;
 
-        Drive(app, t.Top,
-            () => arrange(t),
-            () =>
-            {
-                app.AddTimeout(TimeSpan.FromMilliseconds(50), () =>
-                {
-                    if (dialog.IsRunning)
-                    {
-                        wasTop = ReferenceEquals(app.TopRunnableView, dialog);
-                        closedByWatch = true;
-                        dialog.RequestStop();
-                    }
+        UiScenario.Run(app, t.Top, Steps);
 
-                    return false;
-                });
-
-                DialogScope.Show(app, from(t), dialog, d => order.Add(d.Result is null ? "closed:null" : $"closed:{d.Result}"));
-                order.Add("returned");
-            },
-            () =>
+        IEnumerable<bool> Steps()
+        {
+            foreach (bool tick in Next(app)) yield return tick;
+            arrange(t);
+            foreach (bool tick in Next(app)) yield return tick;
+            Watch(app, () => ReferenceEquals(app.TopRunnableView, dialog), () =>
             {
-                Assert.True(closedByWatch, "The dialog was not run application-modally.");
-                Assert.True(wasTop);
-                Assert.Equal(new[] { "closed:null", "returned" }, order);
-                Assert.True(dialog.Disposed);
-                Assert.Same(t.Top, app.TopRunnableView);
+                wasTop = dialog.IsRunning;
+                closedByWatch = true;
+                dialog.RequestStop();
             });
+
+            DialogScope.Show(app, from(t), dialog, d => order.Add(d.Result is null ? "closed:null" : $"closed:{d.Result}"));
+            order.Add("returned");
+            foreach (bool tick in Next(app)) yield return tick;
+            Assert.True(closedByWatch, "The dialog was not run application-modally.");
+            Assert.True(wasTop);
+            Assert.Equal(new[] { "closed:null", "returned" }, order);
+            Assert.True(dialog.Disposed);
+            Assert.Same(t.Top, app.TopRunnableView);
+        }
     }
 
     [Fact]
@@ -517,36 +533,35 @@ public sealed class DialogScopeTests
         var lowerResults = new List<int?>();
         var upperResults = new List<int?>();
 
-        Drive(app, t.Top,
-            () => t.ContentA.SetFocus(),
-            () =>
-            {
-                DialogScope.Show(app, t.ContentA, lower, d => lowerResults.Add(d.Result));
-                lower.First.SetFocus();
-            },
-            () =>
-            {
-                // Shown from the lower dialog's own content, so the scope is found through the superviews.
-                DialogScope.Show(app, lower, upper, d => upperResults.Add(d.Result));
-                Assert.Same(upper, DialogScope.Of(lower)!.TopDialog);
-                Assert.True(upper.HasFocus);
-            },
-            () => Press(app, Key.Esc),
-            () =>
-            {
-                Assert.Equal(new int?[] { null }, upperResults);
-                Assert.Same(lower, DialogScope.Of(t.ContentA)!.TopDialog);
-                Assert.True(lower.First.HasFocus);
-                Assert.Empty(lowerResults);
-                lower.Ok.SetFocus();
-                Press(app, Key.Enter);
-            },
-            () =>
-            {
-                Assert.Equal(new int?[] { 1 }, lowerResults);
-                Assert.True(t.ContentA.HasFocus);
-                Assert.False(DialogScope.Of(t.ContentA)!.HasOpenDialog);
-            });
+        UiScenario.Run(app, t.Top, Steps);
+
+        IEnumerable<bool> Steps()
+        {
+            foreach (bool tick in Next(app)) yield return tick;
+            t.ContentA.SetFocus();
+            foreach (bool tick in Next(app)) yield return tick;
+            DialogScope.Show(app, t.ContentA, lower, d => lowerResults.Add(d.Result));
+            lower.First.SetFocus();
+            foreach (bool tick in Next(app)) yield return tick;
+            // Shown from the lower dialog's own content, so the scope is found through the superviews.
+            DialogScope.Show(app, lower, upper, d => upperResults.Add(d.Result));
+            Assert.Same(upper, DialogScope.Of(lower)!.TopDialog);
+            Assert.True(upper.HasFocus);
+            foreach (bool tick in Next(app)) yield return tick;
+            Press(app, Key.Esc);
+            foreach (bool tick in Next(app, () => upper.Disposed, "The upper dialog's teardown")) yield return tick;
+            foreach (bool tick in Settled(app)) yield return tick;
+            Assert.Equal(new int?[] { null }, upperResults);
+            Assert.Same(lower, DialogScope.Of(t.ContentA)!.TopDialog);
+            Assert.True(lower.First.HasFocus);
+            Assert.Empty(lowerResults);
+            lower.Ok.SetFocus();
+            Press(app, Key.Enter);
+            foreach (bool tick in Next(app, () => lower.Disposed, "The lower dialog's teardown")) yield return tick;
+            Assert.Equal(new int?[] { 1 }, lowerResults);
+            Assert.True(t.ContentA.HasFocus);
+            Assert.False(DialogScope.Of(t.ContentA)!.HasOpenDialog);
+        }
     }
 
     [Fact]
@@ -559,26 +574,27 @@ public sealed class DialogScopeTests
         var order = new List<string>();
         DialogScope scope = DialogScope.Of(t.ContentA)!;
 
-        Drive(app, t.Top,
-            () => t.ContentA.SetFocus(),
-            () =>
-            {
-                DialogScope.Show(app, t.ContentA, lower, d => order.Add($"lower:{d.Result?.ToString() ?? "null"}"));
-                DialogScope.Show(app, t.ContentA, upper, d => order.Add($"upper:{d.Result?.ToString() ?? "null"}"));
-            },
-            () =>
-            {
-                bool all = scope.CancelAll();
+        UiScenario.Run(app, t.Top, Steps);
 
-                // Both callbacks ran before CancelAll returned.
-                Assert.True(all);
-                Assert.Equal(new[] { "upper:null", "lower:null" }, order);
-                Assert.False(scope.HasOpenDialog);
-                Assert.Null(scope.TopDialog);
-                Assert.True(upper.Disposed);
-                Assert.True(lower.Disposed);
-                Assert.True(t.ContentA.HasFocus);
-            });
+        IEnumerable<bool> Steps()
+        {
+            foreach (bool tick in Next(app)) yield return tick;
+            t.ContentA.SetFocus();
+            foreach (bool tick in Next(app)) yield return tick;
+            DialogScope.Show(app, t.ContentA, lower, d => order.Add($"lower:{d.Result?.ToString() ?? "null"}"));
+            DialogScope.Show(app, t.ContentA, upper, d => order.Add($"upper:{d.Result?.ToString() ?? "null"}"));
+            foreach (bool tick in Next(app)) yield return tick;
+            bool all = scope.CancelAll();
+
+            // Both callbacks ran before CancelAll returned.
+            Assert.True(all);
+            Assert.Equal(new[] { "upper:null", "lower:null" }, order);
+            Assert.False(scope.HasOpenDialog);
+            Assert.Null(scope.TopDialog);
+            Assert.True(upper.Disposed);
+            Assert.True(lower.Disposed);
+            Assert.True(t.ContentA.HasFocus);
+        }
     }
 
     [Fact]
@@ -591,23 +607,25 @@ public sealed class DialogScopeTests
         DialogScope scope = DialogScope.Of(t.ContentA)!;
         bool all = true;
 
-        Drive(app, t.Top,
-            () => t.ContentA.SetFocus(),
-            () => DialogScope.Show(app, t.ContentA, first, _ => DialogScope.Show(app, t.ContentA, opened, _ => { })),
-            () =>
-            {
-                all = scope.CancelAll();
+        UiScenario.Run(app, t.Top, Steps);
 
-                Assert.False(all);
-                Assert.True(scope.HasOpenDialog);
-                Assert.Same(opened, scope.TopDialog);
-            },
-            () =>
-            {
-                Assert.True(scope.CancelAll());
-                Assert.False(scope.HasOpenDialog);
-                Assert.True(opened.Disposed);
-            });
+        IEnumerable<bool> Steps()
+        {
+            foreach (bool tick in Next(app)) yield return tick;
+            t.ContentA.SetFocus();
+            foreach (bool tick in Next(app)) yield return tick;
+            DialogScope.Show(app, t.ContentA, first, _ => DialogScope.Show(app, t.ContentA, opened, _ => { }));
+            foreach (bool tick in Next(app)) yield return tick;
+            all = scope.CancelAll();
+
+            Assert.False(all);
+            Assert.True(scope.HasOpenDialog);
+            Assert.Same(opened, scope.TopDialog);
+            foreach (bool tick in Next(app)) yield return tick;
+            Assert.True(scope.CancelAll());
+            Assert.False(scope.HasOpenDialog);
+            Assert.True(opened.Disposed);
+        }
     }
 
     [Fact]
@@ -618,25 +636,27 @@ public sealed class DialogScopeTests
         var answers = new List<bool>();
         Dialog? shown = null;
 
-        Drive(app, t.Top,
-            () => t.ContentA.SetFocus(),
-            () =>
-            {
-                Confirm.Ask(app, t.ContentA, "Quit", "Really quit?", answered => answers.Add(answered));
-                shown = DialogScope.Of(t.ContentA)!.TopDialog as Dialog;
-                Assert.NotNull(shown);
-                Assert.Equal(new[] { "_Yes", "_No" }, shown!.Buttons.Select(b => b.Text));
-                Assert.True(shown.Buttons[0].HasFocus);
-                Assert.Empty(answers);
-                Press(app, Key.Enter);
-            },
-            () =>
-            {
-                Assert.Equal(new[] { true }, answers);
-                Confirm.Ask(app, t.ContentA, "Quit", "Really quit?", answered => answers.Add(answered));
-                Press(app, Key.Esc);
-            },
-            () => Assert.Equal(new[] { true, false }, answers));
+        UiScenario.Run(app, t.Top, Steps);
+
+        IEnumerable<bool> Steps()
+        {
+            foreach (bool tick in Next(app)) yield return tick;
+            t.ContentA.SetFocus();
+            foreach (bool tick in Next(app)) yield return tick;
+            Confirm.Ask(app, t.ContentA, "Quit", "Really quit?", answered => answers.Add(answered));
+            shown = DialogScope.Of(t.ContentA)!.TopDialog as Dialog;
+            Assert.NotNull(shown);
+            Assert.Equal(new[] { "_Yes", "_No" }, shown!.Buttons.Select(b => b.Text));
+            Assert.True(shown.Buttons[0].HasFocus);
+            Assert.Empty(answers);
+            Press(app, Key.Enter);
+            foreach (bool tick in Next(app, () => answers.Count >= 1, "The answer to Enter")) yield return tick;
+            Assert.Equal(new[] { true }, answers);
+            Confirm.Ask(app, t.ContentA, "Quit", "Really quit?", answered => answers.Add(answered));
+            Press(app, Key.Esc);
+            foreach (bool tick in Next(app, () => answers.Count >= 2, "The answer to Esc")) yield return tick;
+            Assert.Equal(new[] { true, false }, answers);
+        }
     }
 
     [Fact]
@@ -647,38 +667,33 @@ public sealed class DialogScopeTests
         var answers = new List<int?>();
         string[] choices = ["Save", "Discard", "Cancel"];
 
-        Drive(app, t.Top,
-            () => t.ContentA.SetFocus(),
-            () =>
-            {
-                Confirm.Choose(app, t.ContentA, "Close", "Save changes?", choices, answers.Add);
-                var shown = (Dialog)DialogScope.Of(t.ContentA)!.TopDialog!;
-                Assert.Equal(new[] { "Save", "Discard", "Cancel" }, shown.Buttons.Select(b => b.Text));
-                Assert.True(shown.Buttons[0].HasFocus);
-                Press(app, Key.Enter);
-            },
-            () =>
-            {
-                Assert.Equal(new int?[] { 0 }, answers);
-                Confirm.Choose(app, t.ContentA, "Close", "Save changes?", choices, answers.Add);
-            },
-            () =>
-            {
-                var shown = (Dialog)DialogScope.Of(t.ContentA)!.TopDialog!;
-                Button discard = shown.Buttons.Single(b => b.Text == "Discard");
-                Click(app, Center(discard));
-            },
-            () =>
-            {
-                Assert.Equal(new int?[] { 0, 1 }, answers);
-                Confirm.Choose(app, t.ContentA, "Close", "Save changes?", choices, answers.Add);
-                Press(app, Key.Esc);
-            },
-            () =>
-            {
-                Assert.Equal(new int?[] { 0, 1, null }, answers);
-                Assert.True(t.ContentA.HasFocus);
-            });
+        UiScenario.Run(app, t.Top, Steps);
+
+        IEnumerable<bool> Steps()
+        {
+            foreach (bool tick in Next(app)) yield return tick;
+            t.ContentA.SetFocus();
+            foreach (bool tick in Next(app)) yield return tick;
+            Confirm.Choose(app, t.ContentA, "Close", "Save changes?", choices, answers.Add);
+            var first = (Dialog)DialogScope.Of(t.ContentA)!.TopDialog!;
+            Assert.Equal(new[] { "Save", "Discard", "Cancel" }, first.Buttons.Select(b => b.Text));
+            Assert.True(first.Buttons[0].HasFocus);
+            Press(app, Key.Enter);
+            foreach (bool tick in Next(app, () => answers.Count >= 1, "The answer to Enter")) yield return tick;
+            Assert.Equal(new int?[] { 0 }, answers);
+            Confirm.Choose(app, t.ContentA, "Close", "Save changes?", choices, answers.Add);
+            foreach (bool tick in Next(app)) yield return tick;
+            var second = (Dialog)DialogScope.Of(t.ContentA)!.TopDialog!;
+            Button discard = second.Buttons.Single(b => b.Text == "Discard");
+            Click(app, Center(discard));
+            foreach (bool tick in Next(app, () => answers.Count >= 2, "The answer to the click")) yield return tick;
+            Assert.Equal(new int?[] { 0, 1 }, answers);
+            Confirm.Choose(app, t.ContentA, "Close", "Save changes?", choices, answers.Add);
+            Press(app, Key.Esc);
+            foreach (bool tick in Next(app, () => answers.Count >= 3, "The answer to Esc")) yield return tick;
+            Assert.Equal(new int?[] { 0, 1, null }, answers);
+            Assert.True(t.ContentA.HasFocus);
+        }
     }
 
     [Fact]
@@ -688,25 +703,30 @@ public sealed class DialogScopeTests
         var t = new Tabs();
         var fields = Enumerable.Range(1, 50).Select(i => new DialogField("Line", $"Item {i}")).ToArray();
         var answers = new List<int?>();
-        Drive(app, t.Top,
-            () => t.ContentA.SetFocus(),
-            () => Confirm.Choose(app, t.ContentA, "Question", fields, ["Yes", "No"], answers.Add),
-            () => Press(app, Key.Tab.WithShift),
-            () => Press(app, Key.End),
-            () =>
-            {
-                var shown = (Dialog)DialogScope.Of(t.ContentA)!.TopDialog!;
-                var body = shown.SubViews.OfType<ListView>().Single();
-                Assert.True(body.HasFocus);
-                Assert.Equal(49, body.SelectedItem);
-                Press(app, Key.Enter);
-            },
-            () =>
-            {
-                Assert.Empty(answers);
-                Press(app, Key.Esc);
-            },
-            () => Assert.Equal(new int?[] { null }, answers));
+        UiScenario.Run(app, t.Top, Steps);
+
+        IEnumerable<bool> Steps()
+        {
+            foreach (bool tick in Next(app)) yield return tick;
+            t.ContentA.SetFocus();
+            foreach (bool tick in Next(app)) yield return tick;
+            Confirm.Choose(app, t.ContentA, "Question", fields, ["Yes", "No"], answers.Add);
+            foreach (bool tick in Next(app)) yield return tick;
+            Press(app, Key.Tab.WithShift);
+            foreach (bool tick in Next(app)) yield return tick;
+            Press(app, Key.End);
+            foreach (bool tick in Next(app)) yield return tick;
+            var shown = (Dialog)DialogScope.Of(t.ContentA)!.TopDialog!;
+            var body = shown.SubViews.OfType<ListView>().Single();
+            Assert.True(body.HasFocus);
+            Assert.Equal(49, body.SelectedItem);
+            Press(app, Key.Enter);
+            foreach (bool tick in Settled(app)) yield return tick;
+            Assert.Empty(answers);
+            Press(app, Key.Esc);
+            foreach (bool tick in Next(app, () => answers.Count >= 1, "The answer to Esc")) yield return tick;
+            Assert.Equal(new int?[] { null }, answers);
+        }
     }
 
     [Fact]
@@ -720,37 +740,32 @@ public sealed class DialogScopeTests
         bool fallbackClosed = false;
         int? fallbackResult = null;
 
-        Drive(app, t.Top,
-            () => t.ContentA.SetFocus(),
-            () =>
-            {
-                // The application-modal path: the message box is the top runnable while it is open, so its properties are read then.
-                app.AddTimeout(TimeSpan.FromMilliseconds(50), () =>
-                {
-                    if (app.TopRunnable is Dialog box)
-                    {
-                        fallback = Describe(box);
-                        box.RequestStop();
-                    }
+        UiScenario.Run(app, t.Top, Steps);
 
-                    return false;
-                });
-                Confirm.Choose(app, null, "Close", "Save changes?", choices, r => fallbackResult = r ?? -1);
-                fallbackClosed = true;
-            },
-            () =>
+        IEnumerable<bool> Steps()
+        {
+            foreach (bool tick in Next(app)) yield return tick;
+            t.ContentA.SetFocus();
+            foreach (bool tick in Next(app)) yield return tick;
+            // The application-modal path: the message box is the top runnable while it is open, so its properties are read then.
+            Watch(app, () => app.TopRunnable is Dialog, () =>
             {
-                Confirm.Choose(app, t.ContentA, "Close", "Save changes?", choices, _ => { });
-                hosted = Describe((Dialog)DialogScope.Of(t.ContentA)!.TopDialog!);
-                Press(app, Key.Esc);
-            },
-            () =>
-            {
-                Assert.True(fallbackClosed);
-                Assert.Equal(-1, fallbackResult);
-                Assert.NotNull(fallback);
-                Assert.Equal(fallback, hosted);
+                var box = (Dialog)app.TopRunnable!;
+                fallback = Describe(box);
+                box.RequestStop();
             });
+            Confirm.Choose(app, null, "Close", "Save changes?", choices, r => fallbackResult = r ?? -1);
+            fallbackClosed = true;
+            foreach (bool tick in Next(app)) yield return tick;
+            Confirm.Choose(app, t.ContentA, "Close", "Save changes?", choices, _ => { });
+            hosted = Describe((Dialog)DialogScope.Of(t.ContentA)!.TopDialog!);
+            Press(app, Key.Esc);
+            foreach (bool tick in Next(app, () => !DialogScope.Of(t.ContentA)!.HasOpenDialog, "Esc closing the hosted dialog")) yield return tick;
+            Assert.True(fallbackClosed);
+            Assert.Equal(-1, fallbackResult);
+            Assert.NotNull(fallback);
+            Assert.Equal(fallback, hosted);
+        }
     }
 
     [Fact]
@@ -762,29 +777,28 @@ public sealed class DialogScopeTests
         int closedCount = 0;
         View? remembered = null;
 
-        Drive(app, t.Top,
-            () => t.ContentA.SetFocus(),
-            () =>
-            {
-                DialogScope.Show(app, t.ContentA, lower, _ => { });
-                lower.First.SetFocus();
-            },
-            () =>
-            {
-                remembered = t.Top.MostFocused;
-                Confirm.Error(app, lower, "Value", "Not a number.", () => closedCount++);
-                var error = (Dialog)DialogScope.Of(t.ContentA)!.TopDialog!;
-                Assert.NotSame(lower, error);
-                Assert.Equal(SchemeManager.SchemesToSchemeName(Schemes.Error), error.SchemeName);
-                Assert.Equal(0, closedCount);
-                Press(app, Key.Enter);
-            },
-            () =>
-            {
-                Assert.Equal(1, closedCount);
-                Assert.Same(lower, DialogScope.Of(t.ContentA)!.TopDialog);
-                Assert.Same(remembered, t.Top.MostFocused);
-            });
+        UiScenario.Run(app, t.Top, Steps);
+
+        IEnumerable<bool> Steps()
+        {
+            foreach (bool tick in Next(app)) yield return tick;
+            t.ContentA.SetFocus();
+            foreach (bool tick in Next(app)) yield return tick;
+            DialogScope.Show(app, t.ContentA, lower, _ => { });
+            lower.First.SetFocus();
+            foreach (bool tick in Next(app)) yield return tick;
+            remembered = t.Top.MostFocused;
+            Confirm.Error(app, lower, "Value", "Not a number.", () => closedCount++);
+            var error = (Dialog)DialogScope.Of(t.ContentA)!.TopDialog!;
+            Assert.NotSame(lower, error);
+            Assert.Equal(SchemeManager.SchemesToSchemeName(Schemes.Error), error.SchemeName);
+            Assert.Equal(0, closedCount);
+            Press(app, Key.Enter);
+            foreach (bool tick in Next(app, () => closedCount >= 1, "Enter closing the error")) yield return tick;
+            Assert.Equal(1, closedCount);
+            Assert.Same(lower, DialogScope.Of(t.ContentA)!.TopDialog);
+            Assert.Same(remembered, t.Top.MostFocused);
+        }
     }
 
     [Fact]
@@ -796,35 +810,30 @@ public sealed class DialogScopeTests
         string? hosted = null;
         int closedCount = 0;
 
-        Drive(app, t.Top,
-            () => t.ContentA.SetFocus(),
-            () =>
-            {
-                app.AddTimeout(TimeSpan.FromMilliseconds(50), () =>
-                {
-                    if (app.TopRunnable is Dialog box)
-                    {
-                        fallback = Describe(box);
-                        box.RequestStop();
-                    }
+        UiScenario.Run(app, t.Top, Steps);
 
-                    return false;
-                });
-                Confirm.Error(app, null, "Value", "Not a number.", () => closedCount++);
-            },
-            () =>
+        IEnumerable<bool> Steps()
+        {
+            foreach (bool tick in Next(app)) yield return tick;
+            t.ContentA.SetFocus();
+            foreach (bool tick in Next(app)) yield return tick;
+            Watch(app, () => app.TopRunnable is Dialog, () =>
             {
-                Assert.Equal(1, closedCount);
-                Confirm.Error(app, t.ContentA, "Value", "Not a number.", () => closedCount++);
-                hosted = Describe((Dialog)DialogScope.Of(t.ContentA)!.TopDialog!);
-                Press(app, Key.Enter);
-            },
-            () =>
-            {
-                Assert.Equal(2, closedCount);
-                Assert.NotNull(fallback);
-                Assert.Equal(fallback, hosted);
+                var box = (Dialog)app.TopRunnable!;
+                fallback = Describe(box);
+                box.RequestStop();
             });
+            Confirm.Error(app, null, "Value", "Not a number.", () => closedCount++);
+            foreach (bool tick in Next(app)) yield return tick;
+            Assert.Equal(1, closedCount);
+            Confirm.Error(app, t.ContentA, "Value", "Not a number.", () => closedCount++);
+            hosted = Describe((Dialog)DialogScope.Of(t.ContentA)!.TopDialog!);
+            Press(app, Key.Enter);
+            foreach (bool tick in Next(app, () => closedCount >= 2, "Enter closing the hosted error")) yield return tick;
+            Assert.Equal(2, closedCount);
+            Assert.NotNull(fallback);
+            Assert.Equal(fallback, hosted);
+        }
     }
 
     [Fact]
@@ -834,21 +843,26 @@ public sealed class DialogScopeTests
         var t = new Tabs();
         ScopedDialog dialog = new("Redraw");
 
-        Drive(app, t.Top,
-            () => t.ContentA.SetFocus(),
-            () => DialogScope.Show(app, t.ContentA, dialog, _ => { }),
-            () =>
-            {
-                string[] before = Rows(app);
-                Assert.Contains(before, row => row.Contains("Redraw", StringComparison.Ordinal));
+        UiScenario.Run(app, t.Top, Steps);
 
-                t.ContentA.SetNeedsDraw();
-                app.LayoutAndDraw();
+        IEnumerable<bool> Steps()
+        {
+            foreach (bool tick in Next(app)) yield return tick;
+            t.ContentA.SetFocus();
+            foreach (bool tick in Next(app)) yield return tick;
+            DialogScope.Show(app, t.ContentA, dialog, _ => { });
+            foreach (bool tick in Next(app)) yield return tick;
+            string[] before = Rows(app);
+            Assert.Contains(before, row => row.Contains("Redraw", StringComparison.Ordinal));
 
-                string[] after = Rows(app);
-                Assert.True(before.SequenceEqual(after), string.Join("\n", after));
-                Press(app, Key.Esc);
-            });
+            t.ContentA.SetNeedsDraw();
+            app.LayoutAndDraw();
+
+            string[] after = Rows(app);
+            Assert.True(before.SequenceEqual(after), string.Join("\n", after));
+            Press(app, Key.Esc);
+            foreach (bool tick in Next(app, () => dialog.Disposed, "The dialog's teardown")) yield return tick;
+        }
     }
 
     [Fact]
@@ -858,23 +872,28 @@ public sealed class DialogScopeTests
         var t = new Tabs();
         ScopedDialog dialog = new("Redraw");
 
-        Drive(app, t.Top,
-            () => t.ContentA.SetFocus(),
-            () => DialogScope.Show(app, t.ContentA, dialog, _ => { }),
-            () =>
-            {
-                string before = Area(app, dialog);
-                Assert.Contains("Redraw", before, StringComparison.Ordinal);
-                Assert.StartsWith("A00", RowText(app, 0), StringComparison.Ordinal);
+        UiScenario.Run(app, t.Top, Steps);
 
-                t.ContentA.Text = string.Join("\n", Enumerable.Range(0, H).Select(i => $"C{i:00} " + new string(':', 60)));
-                t.ContentA.SetNeedsDraw();
-                app.LayoutAndDraw();
+        IEnumerable<bool> Steps()
+        {
+            foreach (bool tick in Next(app)) yield return tick;
+            t.ContentA.SetFocus();
+            foreach (bool tick in Next(app)) yield return tick;
+            DialogScope.Show(app, t.ContentA, dialog, _ => { });
+            foreach (bool tick in Next(app)) yield return tick;
+            string before = Area(app, dialog);
+            Assert.Contains("Redraw", before, StringComparison.Ordinal);
+            Assert.StartsWith("A00", RowText(app, 0), StringComparison.Ordinal);
 
-                Assert.StartsWith("C00", RowText(app, 0), StringComparison.Ordinal);
-                Assert.True(before == Area(app, dialog), string.Join("\n", Rows(app)));
-                Press(app, Key.Esc);
-            });
+            t.ContentA.Text = string.Join("\n", Enumerable.Range(0, H).Select(i => $"C{i:00} " + new string(':', 60)));
+            t.ContentA.SetNeedsDraw();
+            app.LayoutAndDraw();
+
+            Assert.StartsWith("C00", RowText(app, 0), StringComparison.Ordinal);
+            Assert.True(before == Area(app, dialog), string.Join("\n", Rows(app)));
+            Press(app, Key.Esc);
+            foreach (bool tick in Next(app, () => dialog.Disposed, "The dialog's teardown")) yield return tick;
+        }
     }
 
     [Fact]
@@ -885,23 +904,30 @@ public sealed class DialogScopeTests
         ScopedDialog lower = new("Lower");
         ScopedDialog upper = new("Upper") { X = Pos.Center() + 8, Y = Pos.Center() + 3 };
 
-        Drive(app, t.Top,
-            () => t.ContentA.SetFocus(),
-            () => DialogScope.Show(app, t.ContentA, lower, _ => { }),
-            () => DialogScope.Show(app, lower, upper, _ => { }),
-            () =>
-            {
-                string before = Area(app, upper);
-                Assert.Contains("Upper", before, StringComparison.Ordinal);
-                Assert.True(lower.Border.FrameToScreen().IntersectsWith(upper.Border.FrameToScreen()));
+        UiScenario.Run(app, t.Top, Steps);
 
-                lower.SetNeedsDraw();
-                app.LayoutAndDraw();
+        IEnumerable<bool> Steps()
+        {
+            foreach (bool tick in Next(app)) yield return tick;
+            t.ContentA.SetFocus();
+            foreach (bool tick in Next(app)) yield return tick;
+            DialogScope.Show(app, t.ContentA, lower, _ => { });
+            foreach (bool tick in Next(app)) yield return tick;
+            DialogScope.Show(app, lower, upper, _ => { });
+            foreach (bool tick in Next(app)) yield return tick;
+            string before = Area(app, upper);
+            Assert.Contains("Upper", before, StringComparison.Ordinal);
+            Assert.True(lower.Border.FrameToScreen().IntersectsWith(upper.Border.FrameToScreen()));
 
-                Assert.True(before == Area(app, upper), string.Join("\n", Rows(app)));
-                Press(app, Key.Esc);
-            },
-            () => Press(app, Key.Esc));
+            lower.SetNeedsDraw();
+            app.LayoutAndDraw();
+
+            Assert.True(before == Area(app, upper), string.Join("\n", Rows(app)));
+            Press(app, Key.Esc);
+            foreach (bool tick in Next(app, () => upper.Disposed, "The upper dialog's teardown")) yield return tick;
+            Press(app, Key.Esc);
+            foreach (bool tick in Next(app, () => lower.Disposed, "The lower dialog's teardown")) yield return tick;
+        }
     }
 
     [Fact]
@@ -910,8 +936,14 @@ public sealed class DialogScopeTests
         using IApplication app = NewApp();
         var t = new Tabs();
 
-        Drive(app, t.Top,
-            () => t.ContentA.SetFocus(),
-            () => Assert.True(DialogScope.Of(t.ContentA)!.CancelAll()));
+        UiScenario.Run(app, t.Top, Steps);
+
+        IEnumerable<bool> Steps()
+        {
+            foreach (bool tick in Next(app)) yield return tick;
+            t.ContentA.SetFocus();
+            foreach (bool tick in Next(app)) yield return tick;
+            Assert.True(DialogScope.Of(t.ContentA)!.CancelAll());
+        }
     }
 }

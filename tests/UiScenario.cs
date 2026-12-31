@@ -1,6 +1,6 @@
+using System.Runtime.ExceptionServices;
 using Terminal.Gui.App;
 using Terminal.Gui.ViewBase;
-using Terminal.Gui.Views;
 
 namespace Shared.Tui.TestSupport;
 
@@ -14,7 +14,7 @@ internal static class UiScenario
     private const int MaxWaitTicks = 400;
 
     /// <summary>Runs the steps while <paramref name="root"/> runs, and rethrows what a step threw.</summary>
-    public static void Run(IApplication app, Window root, Func<IEnumerable<bool>> steps)
+    public static void Run(IApplication app, IRunnable root, Func<IEnumerable<bool>> steps)
     {
         IEnumerator<bool> scenario = steps().GetEnumerator();
         Exception? error = null;
@@ -36,7 +36,7 @@ internal static class UiScenario
             return false;
         });
         app.Run(root);
-        if (error is not null) throw error;
+        if (error is not null) ExceptionDispatchInfo.Capture(error).Throw();
     }
 
     /// <summary>Waits, one tick at a time, until the condition is true.</summary>

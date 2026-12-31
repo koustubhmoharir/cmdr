@@ -14,6 +14,7 @@ public sealed class ConfirmTests
 {
     private const int W = 80;
     private const int H = 24;
+    private const int MaxTicks = 500;
     private const string Title = "Question";
     private const string Message = "Remove these files?";
 
@@ -203,35 +204,41 @@ public sealed class ConfirmTests
         return app;
     }
 
-    // Runs the application-modal confirmation with the steps, each in its own timer while the dialog is open, and returns its answer. A
-    // step that fails stops the dialog, and its exception is rethrown after the dialog has closed.
+    // Runs the application-modal confirmation with the steps and returns its answer. The steps start once the dialog is the top
+    // runnable, one a tick of the loop. A step that fails, or a dialog that stays open for too many ticks, stops the dialog, and the
+    // exception is rethrown after the dialog has closed.
     private static int? ChooseWhile(IApplication app, string[] choices, params Action[] steps)
     {
         Exception? failure = null;
-        for (int i = 0; i < steps.Length; i++)
+        int next = 0;
+        int ticks = 0;
+        object? timer = app.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
         {
-            Action step = steps[i];
-            app.AddTimeout(TimeSpan.FromMilliseconds(100 + (100 * i)), () =>
+            try
             {
-                if (failure is null)
+                if (++ticks > MaxTicks) throw new TimeoutException("The confirmation did not close.");
+
+                if (app.TopRunnableView is Dialog && next < steps.Length)
                 {
-                    try
-                    {
-                        app.LayoutAndDraw();
-                        step();
-                    }
-                    catch (Exception ex)
-                    {
-                        failure = ex;
-                        app.RequestStop();
-                    }
+                    app.LayoutAndDraw();
+                    steps[next++]();
                 }
 
+                return true;
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+                app.RequestStop();
+
                 return false;
-            });
-        }
+            }
+        });
 
         int? answer = Confirm.Choose(app, Title, Message, choices);
+
+        // Removed so that it does not run the rest of its steps in a later confirmation.
+        app.RemoveTimeout(timer!);
         if (failure is not null)
         {
             ExceptionDispatchInfo.Capture(failure).Throw();

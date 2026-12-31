@@ -32,6 +32,7 @@
   <ItemGroup>
     <Compile Include="..\SharedTuiLoader.cs" Link="SharedTuiLoader.cs" />
     <Compile Include="..\TabOrder.cs" Link="TabOrder.cs" />
+    <Compile Include="..\UiScenario.cs" Link="UiScenario.cs" />
   </ItemGroup>
 
 </Project>
