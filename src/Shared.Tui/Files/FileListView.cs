@@ -613,6 +613,9 @@ public sealed partial class FileListView : View
         if (IsSearching)
         {
             RepeatSearch(CursorKey, _cursor);
+
+            // The results found again keep the details they had, so those are read again here, after the search has ended the earlier reads.
+            QueueDetails(again: true);
             Notify();
             return;
         }

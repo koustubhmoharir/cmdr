@@ -87,6 +87,7 @@ internal sealed partial class BrowserView
             change.Add(new PaletteCommand(moveText, () => CopyOrMove(FileJobKind.Move), "Alt+M"));
             if (single) change.Add(new PaletteCommand("Rename…", Rename, "^R / F2"));
             if (IsArchive(list.Current)) change.Add(new PaletteCommand("Extract…", Extract, "Alt+X"));
+            if (targets.Any(IsBlocked)) change.Add(new PaletteCommand("Unblock", UnblockSelected));
             change.Add(new PaletteCommand("Delete", () => Delete(false), "Del"));
         }
 
@@ -831,6 +832,42 @@ internal sealed partial class BrowserView
         if (dialog.Result is not { } answer) { return; }
 
         _host.StartFileJob(this, new FileJobRequest(FileJobKind.Extract, [path], answer.Target) { CreateDestination = answer.CreateParents, Extract = answer.Options });
+    }
+
+    private static bool IsBlocked(FolderEntry entry) => entry.Details?.IsBlocked == true;
+
+    // Unblock: the blocked files of the marked entries, or the cursor's, and the files whose details are not read yet, which may be blocked. It runs
+    // off the UI thread, since a network drive can be slow. It changes no content, so it asks nothing and open files are not guarded.
+    private void UnblockSelected()
+    {
+        FolderEntry[] targets = [.. _active.List.Selected.Where(entry => !entry.IsFolder && (entry.Details is null || IsBlocked(entry)))];
+        if (targets.Length == 0) return;
+        Func<string, string?> unblock = UnblockFile;
+        _ = Task.Run(() =>
+        {
+            (string Name, string? Problem)[] results = [.. targets.Select(entry => (entry.Name, unblock(entry.FullPath)))];
+            if (!_disposed) _app.Invoke(() => FinishUnblock(results));
+        });
+    }
+
+    // The panes are read again, which reads the details again, so that the column follows. The marks stay.
+    private void FinishUnblock((string Name, string? Problem)[] results)
+    {
+        if (_disposed) return;
+        Refresh();
+        string[] failed = [.. results.Where(result => result.Problem is not null).Select(result => $"{TextWidth.Clean(result.Name)}: {result.Problem}")];
+        int done = results.Length - failed.Length;
+        string count = done == 1 ? "1 file" : $"{done:N0} files";
+        if (failed.Length == 0)
+        {
+            _host.ShowInfo(results.Length == 1 ? $"Unblocked {TextWidth.Clean(results[0].Name)}." : $"Unblocked {count}.");
+            return;
+        }
+
+        const int listed = 5;
+        IEnumerable<string> lines = [$"Unblocked {count}. Could not unblock:", .. failed.Take(listed)];
+        if (failed.Length > listed) lines = lines.Append($"and {failed.Length - listed:N0} more");
+        _host.ShowError(this, string.Join('\n', lines));
     }
 
     // The first refusal is shown, and no entry is changed. True when every entry may go ahead.

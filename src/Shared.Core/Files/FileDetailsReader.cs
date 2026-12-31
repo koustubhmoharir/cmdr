@@ -284,8 +284,9 @@ public static class FileDetailsReader
     private readonly record struct LookupResult(int Status, nint Name);
 
     // NOT VERIFIED ON WINDOWS: written without a Windows machine to run it on. The stream is opened by the file's path with ":Zone.Identifier".
-    [SupportedOSPlatform("windows")]
-    private static bool? ReadBlocked(string path)
+    // Also used by FileUnblocker to check its work. It is not limited to Windows, so that both can be tested elsewhere, where the stream's path
+    // names an ordinary file; Read calls it on Windows only.
+    internal static bool? ReadBlocked(string path)
     {
         try
         {

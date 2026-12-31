@@ -172,7 +172,10 @@ last for the current process. Recent files are stored separately for termex.
 
 On Linux the list shows the mode and the owner of each entry. In the owner, the user and the group are coloured apart:
 your own user and the groups you are in are in the normal colour, another user or group is orange, and root is red.
-On Windows a Blocked column appears when a file in the folder is marked as downloaded from the internet. The name column is as wide as the longest name on screen,
+On Windows a Blocked column appears when a file in the folder is marked as downloaded from the internet. **Unblock**, in the item menu and
+the palette when a marked entry, or the one under the cursor, is blocked, removes the mark from all the blocked ones at once, and from marked
+files whose details are not read yet. Folders are left as they are, and a link's target is unblocked. It asks nothing, and a file it cannot
+unblock, such as a read-only one, is named with the reason. The name column is as wide as the longest name on screen,
 plus a margin, so the other columns stay where they are while the list scrolls.
 
 The extension of a file's name, the last dot and what follows it, is in the colour of its kind, so the kind shows without a
@@ -199,7 +202,7 @@ Each command has one main menu, chosen by what it acts on. A right click on blan
 
 - Open, which does what Enter does on the row (on a matching line of Find in files it opens the file at that line), Open with…, Preview
   for a file that can be previewed there, and Go to link target for a link;
-- Copy…, Move… (Copy to other side and Move to other side in a split), Rename…, Extract… for an archive, and Delete;
+- Copy…, Move… (Copy to other side and Move to other side in a split), Rename…, Extract… for an archive, Unblock for blocked files, and Delete;
 - the three copy path items;
 - Pin or Unpin, for the entry under the cursor;
 - in a find, Remove from recent files, Show folder and Hide folder from the search, where they apply.

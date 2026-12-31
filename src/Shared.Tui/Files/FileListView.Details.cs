@@ -16,7 +16,8 @@ public sealed partial class FileListView
     // How often the results of the reads are published while they run. The last results are published when the reads end.
     private static readonly TimeSpan DetailsPublishInterval = TimeSpan.FromMilliseconds(100);
 
-    // The reader given to the list, or null when the list shows no details. The queue, its paths and the running flag are guarded by _detailGate.
+    // The reader given to the list, or null when the list shows no details. The queue, the running flag and the
+    // paths that are queued, or read and not yet applied, are guarded by _detailGate.
     private readonly Func<FolderEntry, FileDetails>? _readDetails;
     private readonly object _detailGate = new();
     private readonly Queue<FolderEntry> _detailQueue = new();
@@ -25,7 +26,7 @@ public sealed partial class FileListView
     private bool _detailRunning;
 
     // Queues the entries shown that have no details, and starts the reads when none are running. Called whenever the entries shown are put in place.
-    // With again, the entries that have details are read again too, after a refresh.
+    // With again, the entries that have details are read again too, after a refresh, also those under a collapsed row, which can be marked.
     private void QueueDetails(bool again = false)
     {
         if (_readDetails is null || _disposed)
@@ -36,8 +37,14 @@ public sealed partial class FileListView
         int generation;
         lock (_detailGate)
         {
+            // The reads of before a refresh are dropped, as what they read may be old by now.
+            if (again)
+            {
+                EndDetailGeneration();
+            }
+
             // A header with no folder has no entry, so it has no details to read.
-            foreach (FolderEntry entry in _entries.OfType<FolderEntry>())
+            foreach (FolderEntry entry in (again ? _listed.Select(row => row.Entry) : _entries).OfType<FolderEntry>())
             {
                 if ((again || entry.Details is null) && _queuedDetails.Add(entry.FullPath))
                 {
@@ -62,11 +69,17 @@ public sealed partial class FileListView
     {
         lock (_detailGate)
         {
-            _detailGeneration++;
-            _detailQueue.Clear();
-            _queuedDetails.Clear();
-            _detailRunning = false;
+            EndDetailGeneration();
         }
+    }
+
+    // The caller holds the gate.
+    private void EndDetailGeneration()
+    {
+        _detailGeneration++;
+        _detailQueue.Clear();
+        _queuedDetails.Clear();
+        _detailRunning = false;
     }
 
     // The worker on the thread pool: reads the queued entries of its generation, and publishes the results in batches and then the rest. A
@@ -120,9 +133,7 @@ public sealed partial class FileListView
                 return null;
             }
 
-            FolderEntry entry = _detailQueue.Dequeue();
-            _queuedDetails.Remove(entry.FullPath);
-            return entry;
+            return _detailQueue.Dequeue();
         }
     }
 
@@ -147,6 +158,11 @@ public sealed partial class FileListView
         lock (_detailGate)
         {
             current = generation == _detailGeneration;
+            if (current)
+            {
+                // Only now, so that rows published between the read and this do not queue the entry again.
+                _queuedDetails.ExceptWith(batch.Select(item => item.Path));
+            }
         }
 
         if (_disposed || !current)

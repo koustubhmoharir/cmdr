@@ -232,6 +232,66 @@ public sealed class FileListViewDetailsTests
     }
 
     [Fact]
+    public void Results_published_after_a_read_and_before_its_details_are_applied_do_not_read_the_entry_again()
+    {
+        using var temp = new TempFolder();
+        string first = Path.Combine(temp.Root, "first.txt");
+        string second = Path.Combine(temp.Root, "second.txt");
+        var reader = new RecordingReader();
+        var search = new ManualResetEventSlim(false);
+        var read = new ManualResetEventSlim(false);
+        var queue = new UiQueue();
+        int posts = 0;
+        IEnumerable<FolderEntry> Found()
+        {
+            yield return new FolderEntry("first.txt", first, false, false, 1, null);
+            search.Wait();
+            yield return new FolderEntry("second.txt", second, false, false, 1, null);
+        }
+
+        FileDetails Gated(FolderEntry entry)
+        {
+            read.Wait();
+            return reader.Read(entry);
+        }
+
+        // Nothing is drained while this waits, so the posts stay queued in the order they came.
+        void AwaitPostAfter(ManualResetEventSlim gate)
+        {
+            int before = Volatile.Read(ref posts);
+            gate.Set();
+            Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref posts) > before, TimeSpan.FromSeconds(10)), "No post arrived.");
+        }
+
+        using IApplication app = Host.Start(80, 12);
+        FileListView view = Make.View(
+            app,
+            search: Search.Over(new EnumeratedSource(Found)),
+            post: action =>
+            {
+                queue.Post(action);
+                Interlocked.Increment(ref posts);
+            },
+            details: Gated,
+            publishInterval: TimeSpan.FromMilliseconds(1));
+
+        Host.Run(
+            app,
+            80,
+            12,
+            [view],
+            () => view.Open(temp.Root),
+            () => view.Search("txt"),
+            () => queue.DrainUntil(() => view.Entries.Count == 1),
+            () => AwaitPostAfter(search),
+            () => AwaitPostAfter(read),
+            () => queue.DrainUntil(() => !view.IsSearchRunning && view.Entries.Count == 2 && AllHaveDetails(view)));
+
+        Assert.Equal(1, reader.Calls["first.txt"]);
+        Assert.Equal(1, reader.Calls["second.txt"]);
+    }
+
+    [Fact]
     public void A_reader_that_throws_leaves_its_entry_without_details_and_the_others_are_still_read()
     {
         using var temp = new TempFolder();

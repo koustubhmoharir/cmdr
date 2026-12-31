@@ -89,6 +89,15 @@ internal sealed partial class BrowserView : View
     /// <summary>Why an item cannot go to the Trash, or null when it can. Its exceptions are no warning. Replaced by tests.</summary>
     internal Func<string, string?> TrashUnavailable { get; set; } = TrashBin.Unavailable;
 
+    /// <summary>Reads the details of the entries of the lists. Called off the UI thread. Replaced by tests.</summary>
+    internal Func<FolderEntry, FileDetails> ReadDetails { get; set; } = FileDetailsReader.Read;
+
+    /// <summary>Removes a file's download mark, and returns why it could not (see <see cref="FileUnblocker"/>). Replaced by tests.</summary>
+    internal Func<string, string?> UnblockFile { get; set; } = FileUnblocker.Unblock;
+
+    // Read by the work off the UI thread, whose result a disposed view drops.
+    private volatile bool _disposed;
+
     /// <summary>Shows a context menu beside an anchor. Replaced by tests.</summary>
     internal Action<System.Drawing.Rectangle, IReadOnlyList<PaletteCommand>[]> ShowMenu { get; set; }
 
@@ -487,7 +496,7 @@ internal sealed partial class BrowserView : View
     // A new pane: it is wired to the host, and reports its changes to the browser, and it becomes the active pane when it takes the focus.
     private BrowserPane CreatePane()
     {
-        var pane = new BrowserPane(_app, _columns, FileDetailsReader.Read, () => _host.RecentFiles(Folder).Store)
+        var pane = new BrowserPane(_app, _columns, entry => ReadDetails(entry), () => _host.RecentFiles(Folder).Store)
         {
             X = 0,
             Y = 0,
@@ -749,6 +758,13 @@ internal sealed partial class BrowserView : View
         }
 
         PaneHints.Show(_hints, left, stateHints, beforeTabs, PaneHints.ItemMenu, PaneHints.FolderMenu);
+    }
+
+    /// <inheritdoc/>
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _disposed = true;
+        base.Dispose(disposing);
     }
 
     // The line between the two panes of a split: a dim bar in each row above the hints.
