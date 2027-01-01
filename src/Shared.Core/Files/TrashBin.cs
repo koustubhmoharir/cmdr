@@ -50,7 +50,7 @@ public static partial class TrashBin
         }
 
         RequireItem(fullPath);
-        return ChooseTrash(fullPath) is null ? NoTrashOnThisFileSystem : null;
+        return ChooseTrash(fullPath, out string reason) is null ? reason : null;
     }
 
     /// <summary>
@@ -74,10 +74,10 @@ public static partial class TrashBin
         }
 
         RequireItem(fullPath);
-        string? root = ChooseTrash(fullPath);
+        string? root = ChooseTrash(fullPath, out string reason);
         if (root is null)
         {
-            return NoTrashOnThisFileSystem;
+            return reason;
         }
 
         string filesFolder = Path.Join(root, "files");
@@ -171,33 +171,50 @@ public static partial class TrashBin
     /// <summary>
     /// The trash folder in a top directory for a user: <c>$topdir/.Trash/$uid</c> when <c>$topdir/.Trash</c> is a real folder with the sticky
     /// bit, otherwise <c>$topdir/.Trash-$uid</c>. A missing one is created with mode 0700. One that exists is used only when it is a real
-    /// folder that belongs to the user and that group and others cannot write. Null when none can be used.
+    /// folder that belongs to the user and that others can write no more than the folder it is in. Null when none can be used.
     /// </summary>
+    /// <param name="topdir">The top directory of the file system.</param>
+    /// <param name="uid">The user.</param>
+    /// <param name="reason">Why none can be used, when the result is null.</param>
     [UnsupportedOSPlatform("windows")]
-    internal static string? TopdirTrash(string topdir, uint uid)
+    internal static string? TopdirTrash(string topdir, uint uid, out string reason)
     {
         string shared = Path.Join(topdir, ".Trash");
         string id = uid.ToString(CultureInfo.InvariantCulture);
         if (IsStickyFolder(shared))
         {
-            return EnsureFolder(Path.Join(shared, id), uid);
+            return EnsureFolder(Path.Join(shared, id), uid, out reason);
         }
 
-        return EnsureFolder(Path.Join(topdir, ".Trash-" + id), uid);
+        return EnsureFolder(Path.Join(topdir, ".Trash-" + id), uid, out reason);
     }
 
     /// <summary>
-    /// Whether a top directory's trash folder can be trusted with the user's files: it belongs to the user, or to
-    /// <paramref name="newItemUid"/>, to whom root gives what it creates there, and group and others cannot write it.
+    /// Whether a top directory's trash folder is the user's: it belongs to the user, or to <paramref name="newItemUid"/>, to whom root
+    /// gives what it creates there.
+    /// </summary>
+    internal static bool IsOwnTrashFolder(uint owner, uint uid, uint? newItemUid) => owner == uid || owner == newItemUid;
+
+    /// <summary>
+    /// Whether those who can write a trash folder can write the folder it is in too. They could then replace the trash folder, and the
+    /// items before they are deleted, so a trash that is closed to them would protect nothing. Shared folders with a umask of 002 have
+    /// such a trash. In a sticky folder only the owner can replace it, so there nobody else may write the trash.
     /// </summary>
     [UnsupportedOSPlatform("windows")]
-    internal static bool IsOwnTrashFolder(uint owner, UnixFileMode mode, uint uid, uint? newItemUid) =>
-        (owner == uid || owner == newItemUid) && (mode & (UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)) == 0;
-
-    /// <summary>The trash that the item goes to, with its folders created, or null when there is none it can use.</summary>
-    [UnsupportedOSPlatform("windows")]
-    private static string? ChooseTrash(string fullPath)
+    internal static bool IsNoMoreOpen(UnixOwnership.FileOwnership trash, UnixOwnership.FileOwnership parent)
     {
+        bool sticky = (parent.Mode & UnixFileMode.StickyBit) != 0;
+        bool othersCan = !sticky && (parent.Mode & UnixFileMode.OtherWrite) != 0;
+        bool groupCan = !sticky && (parent.Mode & UnixFileMode.GroupWrite) != 0 && parent.Gid == trash.Gid;
+        return ((trash.Mode & UnixFileMode.OtherWrite) == 0 || othersCan)
+            && ((trash.Mode & UnixFileMode.GroupWrite) == 0 || groupCan);
+    }
+
+    /// <summary>The trash that the item goes to, with its folders created, or null, with the reason, when there is none it can use.</summary>
+    [UnsupportedOSPlatform("windows")]
+    private static string? ChooseTrash(string fullPath, out string reason)
+    {
+        reason = NoTrashOnThisFileSystem;
         long? device = FileEntry.Device(fullPath);
         if (device is null)
         {
@@ -216,7 +233,7 @@ public static partial class TrashBin
             return null;
         }
 
-        string? root = TopdirTrash(topdir, LinuxNative.GetEffectiveUserId());
+        string? root = TopdirTrash(topdir, LinuxNative.GetEffectiveUserId(), out reason);
         return root is not null && MakeTrashFolders(root) ? root : null;
     }
 
@@ -312,12 +329,13 @@ public static partial class TrashBin
     }
 
     /// <summary>
-    /// Returns the path when it is a trash folder of the user (see <see cref="IsOwnTrashFolder"/>), creating it with mode 0700 when it
-    /// is missing. Null when it is anything else.
+    /// Returns the path when it is a trash folder of the user (see <see cref="IsOwnTrashFolder"/> and <see cref="IsNoMoreOpen"/>),
+    /// creating it with mode 0700 when it is missing. Null, with the reason, when it is anything else.
     /// </summary>
     [UnsupportedOSPlatform("windows")]
-    private static string? EnsureFolder(string path, uint uid)
+    private static string? EnsureFolder(string path, uint uid, out string reason)
     {
+        reason = NoTrashOnThisFileSystem;
         try
         {
             EntryKind kind = FileEntry.Kind(path);
@@ -336,8 +354,22 @@ public static partial class TrashBin
                 return kind == EntryKind.Missing ? path : null;
             }
 
-            uint? newItemUid = UnixOwnership.NewItemOwner(Path.GetDirectoryName(path)!)?.Uid;
-            return IsOwnTrashFolder(folder.Uid, folder.Mode, uid, newItemUid) ? path : null;
+            string parentPath = Path.GetDirectoryName(path)!;
+            if (!IsOwnTrashFolder(folder.Uid, uid, UnixOwnership.NewItemOwner(parentPath)?.Uid))
+            {
+                reason = $"its Trash folder '{path}' belongs to another user";
+                return null;
+            }
+
+            // Without the parent's permissions the folder has to be closed to others.
+            UnixOwnership.FileOwnership parent = UnixOwnership.TryReadOwnership(parentPath, followLink: true) ?? default;
+            if (!IsNoMoreOpen(folder, parent))
+            {
+                reason = $"other users can write to its Trash folder '{path}'";
+                return null;
+            }
+
+            return path;
         }
         catch (Exception ex) when (FolderListing.IsExpectedFailure(ex))
         {

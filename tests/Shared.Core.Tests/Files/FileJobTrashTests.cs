@@ -298,7 +298,7 @@ public class FileJobTrashTests
         File.SetUnixFileMode(work.At("top/.Trash"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.StickyBit);
         uint uid = LinuxNative.GetEffectiveUserId();
 
-        string? chosen = TrashBin.TopdirTrash(work.At("top"), uid);
+        string? chosen = TrashBin.TopdirTrash(work.At("top"), uid, out _);
 
         Assert.Equal(work.At($"top/.Trash/{uid}"), chosen);
         Assert.True(Directory.Exists(work.At($"top/.Trash/{uid}")));
@@ -318,7 +318,7 @@ public class FileJobTrashTests
         File.SetUnixFileMode(work.At("top/.Trash"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         uint uid = LinuxNative.GetEffectiveUserId();
 
-        string? chosen = TrashBin.TopdirTrash(work.At("top"), uid);
+        string? chosen = TrashBin.TopdirTrash(work.At("top"), uid, out _);
 
         Assert.Equal(work.At($"top/.Trash-{uid}"), chosen);
         Assert.True(Directory.Exists(work.At($"top/.Trash-{uid}")));
@@ -340,7 +340,7 @@ public class FileJobTrashTests
         File.SetUnixFileMode(work.At("elsewhere"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.StickyBit);
         uint uid = LinuxNative.GetEffectiveUserId();
 
-        string? chosen = TrashBin.TopdirTrash(work.At("top"), uid);
+        string? chosen = TrashBin.TopdirTrash(work.At("top"), uid, out _);
 
         Assert.Equal(work.At($"top/.Trash-{uid}"), chosen);
         Assert.True(Directory.Exists(work.At($"top/.Trash-{uid}")));
@@ -348,12 +348,16 @@ public class FileJobTrashTests
     }
 
     [Theory]
-    [InlineData(".Trash-{0}", false, "700", true)]
-    [InlineData(".Trash-{0}", false, "777", false)]
-    [InlineData(".Trash-{0}", false, "770", false)]
-    [InlineData(".Trash/{0}", true, "777", false)]
-    [InlineData(".Trash/{0}", true, "755", true)]
-    public void TopdirTrash_UsesAnExistingFolderOnlyWhenOthersCannotWriteIt(string folder, bool shared, string mode, bool used)
+    [InlineData(".Trash-{0}", "755", "700", true)]
+    [InlineData(".Trash-{0}", "755", "777", false)]
+    [InlineData(".Trash-{0}", "755", "770", false)]
+    [InlineData(".Trash-{0}", "2775", "2775", true)]
+    [InlineData(".Trash-{0}", "775", "777", false)]
+    [InlineData(".Trash-{0}", "777", "777", true)]
+    [InlineData(".Trash-{0}", "1777", "770", false)]
+    [InlineData(".Trash/{0}", "777", "777", false)]
+    [InlineData(".Trash/{0}", "777", "755", true)]
+    public void TopdirTrash_UsesAnExistingFolderOnlyWhenItIsNoMoreOpenThanItsParent(string folder, string topMode, string mode, bool used)
     {
         if (!OperatingSystem.IsLinux()) return;
 
@@ -361,14 +365,27 @@ public class FileJobTrashTests
         uint uid = LinuxNative.GetEffectiveUserId();
         string trash = work.At("top/" + string.Format(CultureInfo.InvariantCulture, folder, uid));
         Directory.CreateDirectory(trash);
-        if (shared)
+        File.SetUnixFileMode(work.At("top"), (UnixFileMode)Convert.ToInt32(topMode, 8));
+        if (folder.StartsWith(".Trash/", StringComparison.Ordinal))
         {
             File.SetUnixFileMode(work.At("top/.Trash"), (UnixFileMode)Convert.ToInt32("1777", 8));
         }
 
         File.SetUnixFileMode(trash, (UnixFileMode)Convert.ToInt32(mode, 8));
 
-        Assert.Equal(used ? trash : null, TrashBin.TopdirTrash(work.At("top"), uid));
+        Assert.Equal(used ? trash : null, TrashBin.TopdirTrash(work.At("top"), uid, out string reason));
+        if (!used) Assert.Equal($"other users can write to its Trash folder '{trash}'", reason);
+    }
+
+    [Fact]
+    public void IsNoMoreOpen_AllowsTheGroupOnlyWhenItIsTheParentsGroup()
+    {
+        if (OperatingSystem.IsWindows()) return;
+
+        UnixOwnership.FileOwnership Of(uint group) => new(1000, group, UnixFileMode.UserWrite | UnixFileMode.GroupWrite);
+        Assert.True(TrashBin.IsNoMoreOpen(Of(5), Of(5)));
+        Assert.False(TrashBin.IsNoMoreOpen(Of(6), Of(5)));
+        Assert.False(TrashBin.IsNoMoreOpen(Of(5), default));
     }
 
     [Fact]
@@ -380,7 +397,8 @@ public class FileJobTrashTests
         uint other = LinuxNative.GetEffectiveUserId() + 1;
         Directory.CreateDirectory(work.At($"top/.Trash-{other}"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 
-        Assert.Null(TrashBin.TopdirTrash(work.At("top"), other));
+        Assert.Null(TrashBin.TopdirTrash(work.At("top"), other, out string reason));
+        Assert.Equal($"its Trash folder '{work.At($"top/.Trash-{other}")}' belongs to another user", reason);
     }
 
     [Fact]
@@ -388,9 +406,9 @@ public class FileJobTrashTests
     {
         if (OperatingSystem.IsWindows()) return;
 
-        Assert.True(TrashBin.IsOwnTrashFolder(owner: 1000, UnixFileMode.UserRead, uid: 0, newItemUid: 1000));
-        Assert.False(TrashBin.IsOwnTrashFolder(owner: 1001, UnixFileMode.UserRead, uid: 0, newItemUid: 1000));
-        Assert.False(TrashBin.IsOwnTrashFolder(owner: 1000, UnixFileMode.UserRead, uid: 0, newItemUid: null));
+        Assert.True(TrashBin.IsOwnTrashFolder(owner: 1000, uid: 0, newItemUid: 1000));
+        Assert.False(TrashBin.IsOwnTrashFolder(owner: 1001, uid: 0, newItemUid: 1000));
+        Assert.False(TrashBin.IsOwnTrashFolder(owner: 1000, uid: 0, newItemUid: null));
     }
 
     [Fact]
@@ -414,7 +432,7 @@ public class FileJobTrashTests
                 }
             });
 
-            string topdir = TrashBin.TopdirTrash(work.At("top"), LinuxNative.GetEffectiveUserId())!;
+            string topdir = TrashBin.TopdirTrash(work.At("top"), LinuxNative.GetEffectiveUserId(), out _)!;
             Assert.Equal(group, LinuxMetadata.Gid(topdir));
         }
         finally
