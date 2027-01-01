@@ -605,6 +605,25 @@ server's clock and query text, and the visibility the login has (`ActivityVisibi
 - **Limits.** Without `VIEW SERVER STATE`, `dm_exec_sessions` returns only the asking session (the monitor's, which is
   left out), so the list is empty, and `dm_exec_sql_text` is refused; the view says so in the status row.
 
+### The Transaction logs tab
+
+Offered for SQL Server. The core is `TransactionLogLoader` (Dbx.Core), which the window passes in as
+`ITransactionLogLoader`; the view is `TransactionLogsView` with the pure `TransactionLogRows`, modelled on the Sessions tab.
+
+- **Chain.** `sys.database_recovery_status.last_log_backup_lsn` tells whether a log backup chain has started. Without one a
+  FULL database truncates on checkpoint, so its recovery model is not touched. A full backup alone starts a chain.
+- **Not `BACKUP LOG … TO DISK = 'NUL'`.** It loses the same records, but the chain still looks intact.
+- **Shrink.** `DBCC SHRINKFILE` with a target of 1 MB: a target of 0 stops at the size the file was created with. One pass
+  often frees little or nothing, so checkpoint and shrink repeat until two passes in a row free nothing, at most four times.
+- **Setting the model back.** `TruncateProcedure` owns the order of the steps, over `ITruncateSteps` so that each failure is
+  tested without a server. Once the model may have changed, no exception leaves it: it sets the model back without the
+  caller's cancellation, on a new connection when needed, checks `sys.databases`, and else returns the statement to run.
+  When the change to SIMPLE did not report its end, the model is set even when it reads as unchanged, as the server may be
+  about to apply it.
+- **Consent.** The core breaks a chain only for a database that the question named; a chain started since is refused.
+- **Closing.** `BuiltInTabView.RunningWork` makes the window ask, and `StopWork` cancels the current database. The window
+  waits in `StoppingWorkDialog`, where Enter does nothing, so that a second Enter on the question does not skip the wait.
+
 ## Projects
 
 - `src/Dbx.Core`: config, edits, masking, secrets, templates, providers, sessions, execution, built-in queries. No

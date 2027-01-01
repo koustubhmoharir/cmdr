@@ -89,7 +89,7 @@ public sealed class AccessViewTests : IDisposable
         Assert.Equal("secret", result);
     }
 
-    private BuiltInTabContext Context() => new(_app, null!, null!, null!, null!, null!, null!, null!, null!, null!);
+    private BuiltInTabContext Context() => new(_app, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!);
     private sealed class FakeList : ManagementList
     {
         public int? Opened; public int Created; public bool Applied;

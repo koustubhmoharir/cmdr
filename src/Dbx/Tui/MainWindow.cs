@@ -8,6 +8,7 @@ using Dbx.Core.Connections;
 using Dbx.Core.Language;
 using Dbx.Core.Providers;
 using Dbx.Core.Schema;
+using Dbx.Core.TransactionLogs;
 using Shared.Tui;
 using Shared.Tui.Grid;
 using Terminal.Gui.App;
@@ -54,6 +55,8 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
     private ICatalogLoader _catalogLoader = null!;
     private readonly Func<DbxConfig, IActivityLoader> _activityLoaders;
     private IActivityLoader _activityLoader = null!;
+    private readonly Func<DbxConfig, ITransactionLogLoader> _transactionLogLoaders;
+    private ITransactionLogLoader _transactionLogLoader = null!;
     private readonly View _editorArea = new();
     private readonly ResultsDivider _divider = new();
     private readonly ResultsPane _results;
@@ -82,6 +85,7 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
     /// <param name="builtInTabs">The built-in tabs a provider offers, for the connections of the window. Null for <see cref="BuiltInTabs.For"/>. Tests pass their own.</param>
     /// <param name="catalogs">Makes the catalog loader of a configuration, for the Tables and views tab: a view keeps the loader it was made with. Null for <see cref="CoreCatalogLoader"/> over a <see cref="CatalogLoader"/> that shares the configuration's <see cref="ConnectionOpener"/>.</param>
     /// <param name="activities">Makes the activity loader of a configuration, for the Sessions tab: a view keeps the loader it was made with. Null for <see cref="CoreActivityLoader"/> over an <see cref="ActivityLoader"/> that shares the configuration's <see cref="ConnectionOpener"/>.</param>
+    /// <param name="transactionLogs">Makes the transaction log loader of a configuration, for the Transaction logs tab, as <paramref name="activities"/> does. Null for <see cref="CoreTransactionLogLoader"/>.</param>
     /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
     public MainWindow(
         IApplication app,
@@ -95,7 +99,8 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         Action<string>? writeRaw = null,
         Func<ProviderInfo, IReadOnlyList<BuiltInTabDefinition>>? builtInTabs = null,
         Func<DbxConfig, ICatalogLoader>? catalogs = null,
-        Func<DbxConfig, IActivityLoader>? activities = null)
+        Func<DbxConfig, IActivityLoader>? activities = null,
+        Func<DbxConfig, ITransactionLogLoader>? transactionLogs = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(config);
@@ -110,10 +115,12 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         _builtInTabs = builtInTabs ?? BuiltInTabs.For;
         _catalogLoaders = catalogs ?? (configuration => new CoreCatalogLoader(new CatalogLoader(OpenerFor(configuration))));
         _activityLoaders = activities ?? (configuration => new CoreActivityLoader(new ActivityLoader(OpenerFor(configuration))));
+        _transactionLogLoaders = transactionLogs ?? (configuration => new CoreTransactionLogLoader(new TransactionLogLoader(OpenerFor(configuration))));
         _runnerFactory = _runnerFactories(config);
         _schemaLoader = _schemaLoaders(config);
         _catalogLoader = _catalogLoaders(config);
         _activityLoader = _activityLoaders(config);
+        _transactionLogLoader = _transactionLogLoaders(config);
         _clock = clock ?? ProcessClock;
         WriteRaw = writeRaw ?? (sequence => _app.Driver?.WriteRaw(sequence));
         _results = new ResultsPane(app);
@@ -595,6 +602,17 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
             }
         }
 
+        List<BuiltInTabView> working = Working([connection.Tabs[index]]);
+        if (working.Count > 0)
+        {
+            if (Confirm.Choose(_app, "Close tab", $"{working[0].RunningWork} Stop it and close the tab?", "Close", "Keep") != 0)
+            {
+                return;
+            }
+
+            StopWorkOf(working);
+        }
+
         Workspace.CloseTab(index);
         Refresh();
     }
@@ -625,16 +643,20 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         var affected = affectedTabs.OfType<QueryTab>().ToList();
         int running = affected.Count(HasRunningQuery);
         int modified = affected.Count(query => query.IsModified);
-        if (running > 0 || modified > 0)
+        List<BuiltInTabView> working = Working(affectedTabs);
+        if (running > 0 || modified > 0 || working.Count > 0)
         {
             string runningText = running == 1 ? "1 query is running." : $"{running} queries are running.";
             string modifiedText = modified == 1 ? "1 query tab has changes that are not saved." : $"{modified} query tabs have changes that are not saved.";
-            string risks = running > 0 && modified > 0 ? $"{runningText} {modifiedText}" : running > 0 ? runningText : modifiedText;
+            string risks = running > 0 && modified > 0 ? $"{runningText} {modifiedText}" : running > 0 ? runningText : modified > 0 ? modifiedText : string.Empty;
             string action = running == 1 ? " Cancel the query and close these tabs?" : running > 1 ? " Cancel the queries and close these tabs?" : " Close these tabs anyway?";
-            if (Confirm.Choose(_app, "Close tabs", risks + action, "Close", running > 0 ? "Keep" : "Cancel") != 0)
+            string question = string.Join(" ", new[] { WorkText(working), risks, action.Trim() }.Where(part => part.Length > 0));
+            if (Confirm.Choose(_app, "Close tabs", question, "Close", running > 0 || working.Count > 0 ? "Keep" : "Cancel") != 0)
             {
                 return;
             }
+
+            StopWorkOf(working);
         }
 
         for (int index = connection.Tabs.Count - 1; index >= 0; index--)
@@ -687,14 +709,19 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         if (!CanCloseDrafts(connection.Tabs.OfType<TableDraftTab>())) return;
         int running = connection.QueryTabs.Count(HasRunningQuery);
         int modified = connection.QueryTabs.Count(query => query.IsModified);
-        if (running > 0 || modified > 0)
+        List<BuiltInTabView> working = Working(connection.Tabs);
+        if (running > 0 || modified > 0 || working.Count > 0)
         {
-            string message = ConnectionCloseMessage(connection.Title, running, modified);
-            string[] choices = running > 0 ? ["Close", "Keep"] : ["Close", "Cancel"];
+            string message = running > 0 || modified > 0
+                ? (WorkText(working) + " " + ConnectionCloseMessage(connection.Title, running, modified)).Trim()
+                : WorkText(working) + " Close the connection?";
+            string[] choices = running > 0 || working.Count > 0 ? ["Close", "Keep"] : ["Close", "Cancel"];
             if (Confirm.Choose(_app, "Close connection", message, choices) != 0)
             {
                 return;
             }
+
+            StopWorkOf(working);
         }
 
         Workspace.CloseConnection();
@@ -729,9 +756,15 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         if (!CanCloseDrafts(Workspace.ConnectionTabs.SelectMany(c => c.Tabs).OfType<TableDraftTab>())) return;
         int modified = Workspace.ModifiedQueries.Count;
         int running = RunningQueries().Count;
-        if (modified > 0 || running > 0)
+        List<BuiltInTabView> working = Working(Workspace.ConnectionTabs.SelectMany(connection => connection.Tabs));
+        if (modified > 0 || running > 0 || working.Count > 0)
         {
             var parts = new List<string>();
+            if (working.Count > 0)
+            {
+                parts.Add(WorkText(working));
+            }
+
             if (modified > 0)
             {
                 parts.Add($"{modified} {(modified == 1 ? "query tab has" : "query tabs have")} changes that are not saved.");
@@ -746,6 +779,8 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
             {
                 return;
             }
+
+            StopWorkOf(working);
         }
 
         QuitRequested = true;
@@ -948,6 +983,7 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         _schemaLoader = _schemaLoaders(config);
         _catalogLoader = _catalogLoaders(config);
         _activityLoader = _activityLoaders(config);
+        _transactionLogLoader = _transactionLogLoaders(config);
     }
 
     // The file loader for a config after a save: the config, or the message of the error.
@@ -1197,6 +1233,7 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         ShowMessage,
         OpenGeneratedQuery,
         _activityLoader,
+        _transactionLogLoader,
         session => FindSessionTab(connection, session),
         GoToTab,
         OpenerFor(Config),

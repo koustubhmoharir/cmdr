@@ -321,7 +321,7 @@ public sealed class ActivityViewTests : IDisposable
         var other = new ProviderInfo("Example.Other", "Other", [], null, KnownProviders.SqlServer.Factory);
 
         Assert.Equal(["Tables and views", "Sessions", "Roles and users"], BuiltInTabs.For(KnownProviders.PostgreSql).Select(definition => definition.Kind.Name));
-        Assert.Equal(["Tables and views", "Sessions", "Logins and users"], BuiltInTabs.For(KnownProviders.SqlServer).Select(definition => definition.Kind.Name));
+        Assert.Equal(["Tables and views", "Sessions", "Transaction logs", "Logins and users"], BuiltInTabs.For(KnownProviders.SqlServer).Select(definition => definition.Kind.Name));
         Assert.Equal(["Tables and views", "Users and roles"], BuiltInTabs.For(KnownProviders.Oracle).Select(definition => definition.Kind.Name));
         Assert.Equal(["Tables and views"], BuiltInTabs.For(other).Select(definition => definition.Kind.Name));
         Assert.Equal("activity", BuiltInTabs.Activity.Id);

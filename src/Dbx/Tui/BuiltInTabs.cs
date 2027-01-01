@@ -39,6 +39,23 @@ internal abstract class BuiltInTabView : View
     }
 
     /// <summary>
+    /// A sentence that says what work of the view is running, which closing would stop; null for none. The window asks before it closes a
+    /// tab with work running.
+    /// </summary>
+    public virtual string? RunningWork => null;
+
+    /// <summary>What the window shows while <see cref="StopWork"/> runs, with what leaving without waiting means; null for no work.</summary>
+    public virtual string? StoppingText => null;
+
+    /// <summary>Stops the running work: no further step starts. The task ends when the work has ended, and never faults.</summary>
+    public virtual Task StopWork() => Task.CompletedTask;
+
+    /// <summary>Called after <see cref="StopWork"/>, before the tab goes: the view shows what the user must know of the work.</summary>
+    public virtual void ReportStoppedWork()
+    {
+    }
+
+    /// <summary>
     /// Called once when the tab closes, or the window closes. The view cancels its loads here, so that a late result finds nothing to change.
     /// It does nothing by default.
     /// </summary>
@@ -55,6 +72,7 @@ internal abstract class BuiltInTabView : View
 /// <param name="ShowMessage">Shows a message on the hints row, until the next key.</param>
 /// <param name="OpenQuery">Opens a query tab with generated text (its title, then its text) after the selected tab, and shows it with the focus.</param>
 /// <param name="Activity">The activity loader of the window's configuration, as it is when the view is made.</param>
+/// <param name="TransactionLogs">The transaction log loader of the window's configuration, as it is when the view is made.</param>
 /// <param name="FindSessionTab">Finds the query tab of this window that runs a server session (by its id) on the same server as the connection, or null.</param>
 /// <param name="GoToTab">Selects a query tab of this window (its connection and tab) and gives its editor the focus.</param>
 /// <param name="Opener">Opens connections using the window configuration.</param>
@@ -68,6 +86,7 @@ internal sealed record BuiltInTabContext(
     Action<string> ShowMessage,
     Action<string, string> OpenQuery,
     IActivityLoader Activity,
+    ITransactionLogLoader TransactionLogs,
     Func<int, TabOwner?> FindSessionTab,
     Action<TabOwner> GoToTab,
     ConnectionOpener Opener,
@@ -90,7 +109,8 @@ internal sealed record BuiltInTabDefinition(BuiltInTabKind Kind, string Descript
 /// <summary>
 /// The built-in tabs of the application: the kinds, and the definitions a provider offers. Tables and views is offered for every provider, through
 /// the provider's catalog (<see cref="ICatalogLoader"/>). The Sessions tab (kind <c>activity</c>) is offered for a provider with an activity view
-/// (<see cref="ActivityMonitors"/>), through the activity loader (<see cref="IActivityLoader"/>).
+/// (<see cref="ActivityMonitors"/>), through the activity loader (<see cref="IActivityLoader"/>). Transaction logs is offered for SQL Server,
+/// through the transaction log loader (<see cref="ITransactionLogLoader"/>).
 /// </summary>
 internal static class BuiltInTabs
 {
@@ -99,6 +119,9 @@ internal static class BuiltInTabs
 
     /// <summary>The Sessions tab: the sessions on the server, what each runs and for how long. Offered only for a provider with an activity view.</summary>
     public static BuiltInTabKind Activity { get; } = new("activity", "Sessions");
+
+    /// <summary>The Transaction logs tab: the size of each database's log, and truncating them. Offered for SQL Server only.</summary>
+    public static BuiltInTabKind TransactionLogs { get; } = new("transaction-logs", "Transaction logs");
 
     /// <summary>The built-in tabs a provider offers, in the order the Open list shows them.</summary>
     /// <param name="provider">The provider of the connection.</param>
@@ -123,6 +146,8 @@ internal static class BuiltInTabs
 
         if (string.Equals(provider.InvariantName, KnownProviders.SqlServer.InvariantName, StringComparison.OrdinalIgnoreCase))
         {
+            tabs.Add(new(TransactionLogs, "The size of each database's transaction log, and truncating them.",
+                context => new TransactionLogsView(context)));
             tabs.Add(new(new("sql-server-access", "Logins and users"), "Manage server logins, database users, mappings and role memberships.",
                 context => new SqlServerAccessView(context)));
         }
