@@ -29,6 +29,7 @@ public sealed class TransactionLogsViewTests : IDisposable
     private readonly FakeTransactionLogLoader _loader = new();
     private readonly List<TransactionLogsView> _views = [];
     private readonly List<string> _written = [];
+    private readonly List<string> _messages = [];
     private readonly MainWindow _window;
     private int _width = 140;
 
@@ -96,7 +97,7 @@ public sealed class TransactionLogsViewTests : IDisposable
         Assert.Contains("☑", screen.Text(4), StringComparison.Ordinal);
         Assert.Contains("☐", screen.Text(5), StringComparison.Ordinal);
         Assert.StartsWith("1 marked · 55.2 GB of logs · 4 databases · updated ", screen.Text(Height - 2), StringComparison.Ordinal);
-        Assert.StartsWith("Space Mark  ^A All  F5 Truncate", screen.Text(Height - 1), StringComparison.Ordinal);
+        Assert.StartsWith("Space Mark  ^A All  Del Truncate", screen.Text(Height - 1), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -189,32 +190,65 @@ public sealed class TransactionLogsViewTests : IDisposable
     [Fact]
     public void Cancel_in_the_question_does_nothing()
     {
-        string? message = null;
+        string? screen = null;
         Run([
             .. Open(),
-            Step(() => Press(Key.F5)),
+            Step(() => Press(Key.Delete)),
             InDialog("Truncate transaction logs", dialog =>
             {
-                message = dialog.Text;
+                screen = ScreenReader.AllText(Snapshot());
                 Assert.Equal(["Truncate", "Cancel"], dialog.Buttons.Select(button => button.Text));
                 Choose(dialog, "Cancel");
             }),
             Step(() => Assert.Null(View.RunningWork)),
         ]);
 
-        Assert.Equal(TransactionLogRows.ConfirmMessage([Sales]), message);
+        Assert.Contains(TransactionLogRows.ConfirmQuestion([Sales]), screen, StringComparison.Ordinal);
         Assert.Empty(_loader.Truncations);
     }
 
     [Fact]
-    public void F5_on_a_row_that_cannot_be_truncated_says_why()
+    public void Delete_on_a_row_that_cannot_be_truncated_says_why()
     {
         Run([
             .. Open(),
             Step(() => Press(Key.CursorDown)),
             Step(() => Press(Key.CursorDown)),
-            Step(() => Press(Key.F5)),
+            Step(() => Press(Key.Delete)),
             Step(() => Assert.Contains("archive cannot be truncated: read-only", View.StatusLine, StringComparison.Ordinal)),
+        ]);
+
+        Assert.Empty(_loader.Truncations);
+    }
+
+    [Fact]
+    public void F5_does_nothing_in_the_tab()
+    {
+        Run([
+            .. Open(),
+            Step(() => Press(Key.A.WithCtrl)),
+            Step(() => Press(Key.F5)),
+            Step(() => Assert.Null(View.RunningWork)),
+        ]);
+
+        Assert.Empty(_loader.Truncations);
+    }
+
+    [Fact]
+    public void Delete_in_the_filter_edits_the_text_and_truncates_nothing()
+    {
+        Run([
+            .. Open(),
+            Step(() => Press(Key.A.WithCtrl)),
+            Step(() => View.FilterBox.SetFocus()),
+            Step(() => Type("sa")),
+            Step(() => Press(Key.Home)),
+            Step(() => Press(Key.Delete)),
+            Step(() =>
+            {
+                Assert.Equal("a", View.FilterBox.Text);
+                Assert.Null(View.RunningWork);
+            }),
         ]);
 
         Assert.Empty(_loader.Truncations);
@@ -234,7 +268,7 @@ public sealed class TransactionLogsViewTests : IDisposable
                 Assert.Equal("truncating…", View.Rows[0].Result!.Text);
                 Assert.Equal("The transaction log of 'sales' is being truncated.", View.RunningWork);
             }),
-            Step(() => Press(Key.F5)),
+            Step(() => Press(Key.Delete)),
             Step(() => Assert.Contains("already running", View.StatusLine, StringComparison.Ordinal)),
             Step(() => Press(Key.R.WithAlt)),
             Step(() => Assert.Contains("A truncation is running", View.StatusLine, StringComparison.Ordinal)),
@@ -253,15 +287,24 @@ public sealed class TransactionLogsViewTests : IDisposable
                 Truncation(2).Complete(new(TruncateKind.Truncated, GB, 8 * MB));
             }),
             Wait(() => _loader.Loads.Count == 2),
+            Results(dialog =>
+            {
+                string text = ScreenReader.AllText(Snapshot());
+                Assert.Contains("1 truncated, 1016.0 MB freed, 2 failed", text, StringComparison.Ordinal);
+                Assert.Contains("sales", text, StringComparison.Ordinal);
+                Assert.Contains("failed: boom", text, StringComparison.Ordinal);
+                Assert.Contains("1.0 GB → 8.0 MB", text, StringComparison.Ordinal);
+                Press(Key.Esc);
+            }),
             Step(() =>
             {
                 Assert.Null(View.RunningWork);
                 Assert.Equal(8 * MB, View.Rows[2].Info.TotalBytes);
                 Assert.Equal(["hr", "sales"], View.Marks.Order());
-                Assert.Contains("1 truncated, 1016.0 MB freed, 2 failed", View.StatusLine, StringComparison.Ordinal);
+                Assert.Null(View.Rows[0].Result);
             }),
             Step(() => _loader.Loads[1].Complete(databases)),
-            Step(() => Assert.Equal("failed: boom", View.Rows[0].Result!.Text)),
+            Step(() => Assert.Null(View.Rows[0].Result)),
         ]);
 
         Assert.Equal(["sales", "hr", "ops"], _loader.Truncations.Select(truncation => truncation.Database));
@@ -287,7 +330,11 @@ public sealed class TransactionLogsViewTests : IDisposable
                 Truncation(0).Complete(new(TruncateKind.Truncated, Sales.TotalBytes, 8 * MB));
             }),
             Wait(() => _loader.Loads.Count == 2),
-            Step(() => Assert.Contains("1 not started", View.StatusLine, StringComparison.Ordinal)),
+            Results(dialog =>
+            {
+                Assert.Contains("1 not started", ScreenReader.AllText(Snapshot()), StringComparison.Ordinal);
+                Press(Key.Esc);
+            }),
         ]);
 
         Assert.Single(_loader.Truncations);
@@ -307,16 +354,17 @@ public sealed class TransactionLogsViewTests : IDisposable
             Step(() => Truncation(0).Complete(new(kind, GB, 8 * MB, Message: "boom", ChainBroken: true, RestoreStatement: Statement))),
             Wait(() => _loader.Truncations.Count == 2),
             Step(() => Truncation(1).Complete(new(TruncateKind.Truncated, GB, 8 * MB))),
-            InDialog("Recovery model not set back", dialog =>
+            Results(_ =>
             {
                 screen = Snapshot();
-                Assert.Equal(["OK"], dialog.Buttons.Select(button => button.Text));
-                Choose(dialog, "OK");
+                Press(Key.Esc);
             }),
             Step(() =>
             {
-                Assert.StartsWith("recovery model not set back, run: " + Statement, View.Rows[0].Result!.Text, StringComparison.Ordinal);
-                Assert.Equal(GridCellStyle.Edited, View.Grid.Model!.Layout.Data.Style(0, TransactionLogRows.ResultColumn));
+                // The results are not kept, but the statement stays in the row until a load shows the model again.
+                Assert.Null(View.Rows[0].Result);
+                Assert.StartsWith("recovery model not set back, run: " + Statement, View.Grid.Model!.Layout.Data.CellText(0, TransactionLogRows.StatusColumn), StringComparison.Ordinal);
+                Assert.Equal(GridCellStyle.Edited, View.Grid.Model!.Layout.Data.Style(0, TransactionLogRows.StatusColumn));
             }),
         ]);
 
@@ -360,7 +408,7 @@ public sealed class TransactionLogsViewTests : IDisposable
         Run([
             .. Open(),
             Step(() => Assert.Equal(
-                ["Space", "^A", "F5", "Shift+F5", "^F", "Enter", "^C", "Alt+R"],
+                ["Space", "^A", "Del", "Shift+F5", "^F", "Enter", "^C", "Alt+R"],
                 View.PaletteCommands.Select(command => command.KeyText))),
         ]);
     }
@@ -493,6 +541,70 @@ public sealed class TransactionLogsViewTests : IDisposable
         ]);
     }
 
+    [Fact]
+    public void A_run_that_ends_while_the_tab_is_not_shown_waits_for_the_tab()
+    {
+        Run([
+            .. Open(),
+            // No mark: the cursor's database alone is truncated, so the run has one target.
+            .. Truncate(),
+            Wait(() => _loader.Truncations.Count == 1),
+            // Another tab takes the focus and this one is hidden, as when the user switches tabs.
+            Step(() =>
+            {
+                View.Visible = false;
+                View.SuperView!.SubViews.First(other => other != View && other.CanFocus).SetFocus();
+                Assert.False(View.HasFocus);
+            }),
+            Step(() => Truncation(0).Complete(new(TruncateKind.Truncated, GB, 8 * MB))),
+            Wait(() => _messages.Any(message => message.StartsWith("Truncation finished: ", StringComparison.Ordinal))),
+            Step(() =>
+            {
+                Assert.Contains("Truncation finished: 1 truncated, 1016.0 MB freed", _messages[^1], StringComparison.Ordinal);
+                // The window shows the tab and gives it the focus, as it does when the tab is chosen.
+                View.Visible = true;
+                View.SetFocus();
+            }),
+            Results(dialog =>
+            {
+                string text = ScreenReader.AllText(Snapshot());
+                Assert.Contains("1 truncated, 1016.0 MB freed", text, StringComparison.Ordinal);
+                Assert.Contains("1.0 GB → 8.0 MB", text, StringComparison.Ordinal);
+                Press(Key.Esc);
+            }),
+            Step(() => Assert.Null(View.Rows[0].Result)),
+        ]);
+    }
+
+    [Fact]
+    public void A_statement_stays_in_the_row_until_a_load_shows_the_recovery_model_again()
+    {
+        var restored = Sales with { RecoveryModel = RecoveryModel.Full };
+        Run([
+            .. Open(),
+            .. Truncate(),
+            Wait(() => _loader.Truncations.Count == 1),
+            Step(() => Truncation(0).Complete(new(TruncateKind.Failed, Message: "boom", RestoreStatement: Statement))),
+            Wait(() => _loader.Loads.Count == 2),
+            Results(dialog => Press(Key.Esc)),
+            Step(() => Assert.StartsWith("recovery model not set back, run: " + Statement, StatusOf(0), StringComparison.Ordinal)),
+            // A load that still has the changed model keeps the statement.
+            Step(() => Press(Key.R.WithAlt)),
+            Wait(() => _loader.Loads.Count == 3),
+            Step(() => _loader.Loads[2].Complete(Sales with { RecoveryModel = RecoveryModel.Simple }, Hr)),
+            Wait(() => View.Rows.Count > 0 && View.Rows[0].Restore is not null),
+            Step(() => Assert.StartsWith("recovery model not set back", StatusOf(0), StringComparison.Ordinal)),
+            // A load with the model it had before the run drops it.
+            Step(() => Press(Key.R.WithAlt)),
+            Wait(() => _loader.Loads.Count == 4),
+            Step(() => _loader.Loads[3].Complete(restored, Hr)),
+            Wait(() => View.Rows.Count > 0 && View.Rows[0].Restore is null),
+            Step(() => Assert.DoesNotContain("recovery model not set back", StatusOf(0), StringComparison.Ordinal)),
+        ]);
+    }
+
+    private string StatusOf(int row) => View.Grid.Model!.Layout.Data.CellText(row, TransactionLogRows.StatusColumn);
+
     // The question of a closing path, answered with the action the user started.
     private PlayerStep[] Close(string path, Action<string> question)
     {
@@ -566,7 +678,7 @@ public sealed class TransactionLogsViewTests : IDisposable
 
     private PlayerStep[] Truncate() =>
     [
-        Step(() => Press(Key.F5)),
+        Step(() => Press(Key.Delete)),
         InDialog("Truncate transaction logs", dialog => Choose(dialog, "Truncate")),
     ];
 
@@ -575,6 +687,13 @@ public sealed class TransactionLogsViewTests : IDisposable
     private static PlayerStep Wait(Func<bool> condition) => new(_ => condition(), _ => { });
 
     private static PlayerStep InDialog(string title, Action<Dialog> act) => PlayerStep.Titled(title, act);
+
+    // The results of a run: a value dialog titled so, closed by the step's own action.
+    private static PlayerStep Results(Action<ValueDialog> act) => PlayerStep.On<ValueDialog>(dialog =>
+    {
+        Assert.Equal("Truncation results", dialog.Title);
+        act(dialog);
+    });
 
     private static void Choose<T>(Dialog<T> dialog, string label) =>
         dialog.Buttons.Single(button => button.Text.Replace("_", "") == label).InvokeCommand(Command.Accept);
@@ -599,7 +718,8 @@ public sealed class TransactionLogsViewTests : IDisposable
         {
             Create = context =>
             {
-                BuiltInTabView view = definition.Create(context);
+                // The messages of the tab are kept, so that a test can read what the tab said when the window had another tab shown.
+                BuiltInTabView view = definition.Create(context with { ShowMessage = message => { _messages.Add(message); context.ShowMessage(message); } });
                 if (view is TransactionLogsView logs)
                 {
                     _views.Add(logs);

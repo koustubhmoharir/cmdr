@@ -11,12 +11,12 @@ namespace Dbx.Tui;
 
 /// <summary>
 /// The Transaction logs tab: the log of each database of a SQL Server, in a grid below a filter field, with the status row last. Marked logs are
-/// truncated one at a time (F5). The keys are in TransactionLogsView.Keys.cs, the truncation run in TransactionLogsView.Truncate.cs.
+/// truncated one at a time (Delete). The keys are in TransactionLogsView.Keys.cs, the truncation run in TransactionLogsView.Truncate.cs.
 /// </summary>
 /// <remarks>
 /// A load runs on the view's token and its generation, and is applied only while the view is not shut down and the generation is the current one.
 /// The view loads when it is made, on Alt+R and after a run; there is no timer. A failed load keeps the rows. A load keeps the marks (by name,
-/// while the database can still be truncated), the results and the cursor's database.
+/// while the database can still be truncated), the statements to run and the cursor's database. The results of a run are not kept.
 /// </remarks>
 internal sealed partial class TransactionLogsView : BuiltInTabView
 {
@@ -26,6 +26,7 @@ internal sealed partial class TransactionLogsView : BuiltInTabView
     private readonly ConnectionTab _connection;
     private readonly ITransactionLogLoader _loader;
     private readonly Action<string> _copy;
+    private readonly Action<string> _showMessage;
     private readonly TransactionLogGridModel _model = new();
     private readonly DataGrid _grid = new();
     private readonly LogPane _pane;
@@ -42,6 +43,12 @@ internal sealed partial class TransactionLogsView : BuiltInTabView
     private List<TransactionLogInfo> _databases = [];
     private readonly HashSet<string> _marks = new(StringComparer.Ordinal);
     private readonly Dictionary<string, TransactionLogResult> _results = new(StringComparer.Ordinal);
+
+    // The databases whose recovery model could not be set back by a run. Each stays until a load shows its model again, or is gone.
+    private readonly Dictionary<string, TransactionLogRestore> _unrestored = new(StringComparer.Ordinal);
+
+    // The results of a run that ended while the tab was not shown: shown when the tab is shown next.
+    private StyledText? _pendingResults;
     private IReadOnlyList<TransactionLogRow> _rows = [];
     private DateTimeOffset? _updated;
     private string? _error;
@@ -57,6 +64,7 @@ internal sealed partial class TransactionLogsView : BuiltInTabView
         _connection = context.Connection;
         _loader = context.TransactionLogs;
         _copy = context.Copy;
+        _showMessage = context.ShowMessage;
 
         _grid.Show(_model);
         _grid.Width = Dim.Fill();
@@ -91,7 +99,7 @@ internal sealed partial class TransactionLogsView : BuiltInTabView
     public override Hint? Hints => KeyHints.Join(
         KeyHints.Bound(Key.Space, "Space Mark"),
         KeyHints.Bound(Key.A.WithCtrl, "^A All"),
-        KeyHints.Bound(Key.F5, "F5 Truncate"),
+        KeyHints.Bound(Key.Delete, "Del Truncate"),
         KeyHints.Bound(Key.F5.WithShift, "⇧F5 Stop"),
         KeyHints.Bound(Key.F.WithCtrl, "^F Filter"),
         KeyHints.Bound(Key.Enter, "Enter Details"),
@@ -102,7 +110,7 @@ internal sealed partial class TransactionLogsView : BuiltInTabView
     [
         new PaletteCommand("Mark or unmark", ToggleCursor, "Space"),
         new PaletteCommand("Mark all shown", ToggleAll, "^A"),
-        new PaletteCommand("Truncate…", Truncate, "F5"),
+        new PaletteCommand("Truncate…", Truncate, "Del"),
         new PaletteCommand("Stop after this database", StopAfterCurrent, "Shift+F5"),
         new PaletteCommand("Filter", FocusFilter, "^F"),
         new PaletteCommand("Show details", ShowDetails, "Enter"),
@@ -153,6 +161,7 @@ internal sealed partial class TransactionLogsView : BuiltInTabView
 
         _shutdown = true;
         _cancel.Cancel();
+        _pendingResults = null;
         AbandonRun();
     }
 
@@ -165,6 +174,18 @@ internal sealed partial class TransactionLogsView : BuiltInTabView
         if (newHasFocus)
         {
             _pane.SetFocus();
+            // The results of a run that ended while the tab was hidden are shown once, now that it is shown.
+            if (_pendingResults is { } pending)
+            {
+                _pendingResults = null;
+                _app.Invoke(() =>
+                {
+                    if (!_shutdown)
+                    {
+                        ShowResults(pending);
+                    }
+                });
+            }
         }
     }
 
@@ -226,6 +247,16 @@ internal sealed partial class TransactionLogsView : BuiltInTabView
 
         string? selected = SelectedRow()?.Info.Database;
         _databases = TransactionLogRows.Sort(done.Result).ToList();
+        // A database that is gone, or that has the model it had before the run again, has no statement to run any more.
+        foreach (string name in _unrestored.Keys.ToList())
+        {
+            TransactionLogInfo? info = _databases.FirstOrDefault(other => other.Database == name);
+            if (info is null || info.RecoveryModel == _unrestored[name].Before)
+            {
+                _unrestored.Remove(name);
+            }
+        }
+
         _marks.IntersectWith(_databases.Where(info => info.Reason is null).Select(info => info.Database));
         _updated = DateTimeOffset.Now;
         _error = null;
@@ -240,7 +271,11 @@ internal sealed partial class TransactionLogsView : BuiltInTabView
         int previous = _model.Position.Row;
         _rows = _databases
             .Where(info => TransactionLogRows.Matches(info.Database, _filter.Text))
-            .Select(info => new TransactionLogRow(info, _marks.Contains(info.Database), _results.GetValueOrDefault(info.Database)))
+            .Select(info => new TransactionLogRow(
+                info,
+                _marks.Contains(info.Database),
+                _results.GetValueOrDefault(info.Database),
+                _unrestored.GetValueOrDefault(info.Database)))
             .ToList();
         _model.Show(_rows);
 

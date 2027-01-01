@@ -391,33 +391,37 @@ logs, the largest first, and truncates the ones you choose. System databases are
 
 ```
  Filter:
-       │ Database │ Recovery    │ Log size │    Used │ Log backups │ Waiting for │ Result
+       │ Database │ Recovery    │ Log size │    Used │ Log backups │ Waiting for │ Status
  1 ☑   │ sales    │ FULL        │  48.2 GB │  1.0 GB │ in use      │ LOG_BACKUP  │
- 2 ☐   │ hr       │ SIMPLE      │   6.0 GB │ 12.0 MB │ -           │             │ 9.5 GB → 6.0 GB
+ 2 ☐   │ hr       │ SIMPLE      │   6.0 GB │ 12.0 MB │ -           │             │
  3     │ archive  │ BULK_LOGGED │   1.0 GB │  5.0 MB │ none        │             │ read-only
 ```
 
-- **What happens.** F5 asks, then takes one database at a time: a checkpoint, and a shrink of its log files as far as
+- **What happens.** Del asks, then takes one database at a time: a checkpoint, and a shrink of its log files as far as
   they go. A log grows again when the database needs it.
 - **Log backups.** `in use` means that SQL Server keeps the log until it is backed up. Truncating such a log sets the
   recovery model to SIMPLE and back. **This ends the chain of log backups: there is no point-in-time restore from then
   until the next full or differential backup.** The question names these databases. With `none`, or in SIMPLE, nothing is
   lost and the recovery model is not touched. `unknown` is treated as `in use`.
+- **Results.** When the run ends, a dialog titled Truncation results lists each database with its result and the
+  summary. If the tab is not shown then, the dialog waits until you show the tab again, and a message says the run
+  finished. The list keeps no results, except for a recovery model that could not be set back: its Status shows the
+  statement to run until a load shows the earlier model again.
 - **The recovery model is always set back**, also after an error or when you close the tab. If the server does not allow it,
   dbx shows the `ALTER DATABASE` statement to run. Ending the dbx process during a truncation can leave the database in SIMPLE.
 - **Waiting for** is what SQL Server last reported to hold the log, such as `ACTIVE_TRANSACTION` or `REPLICATION`. While
   something holds it, the log may not get smaller. The result then says what. dbx ends no transaction.
 - **Not possible** for a database that is offline, read-only, a snapshot, in an availability group or mirrored, or in which
-  you are not `db_owner`. Its Result says why and it cannot be marked. Azure SQL Database is not supported.
+  you are not `db_owner`. Its Status says why and it cannot be marked. Azure SQL Database is not supported.
 
 | Key | Action |
 |---|---|
 | Space | Mark or unmark the database (also a double click on its box) |
 | Ctrl+A | Mark all shown, or clear them when all are marked |
-| F5 | Truncate the marked databases, or the one at the cursor when none is marked |
+| Del | Truncate the marked databases, or the one at the cursor when none is marked |
 | Shift+F5 | Stop after the current database |
 | Ctrl+F, or typing | Filter by name. Marked databases that the filter hides stay marked |
-| Enter | Show everything about the database and its last result |
+| Enter | Show everything about the database and its status |
 | Ctrl+C | Copy the cell |
 | Alt+R | Load the list again |
 

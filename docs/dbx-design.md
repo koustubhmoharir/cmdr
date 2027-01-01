@@ -623,6 +623,15 @@ Offered for SQL Server. The core is `TransactionLogLoader` (Dbx.Core), which the
 - **Consent.** The core breaks a chain only for a database that the question named; a chain started since is refused.
 - **Closing.** `BuiltInTabView.RunningWork` makes the window ask, and `StopWork` cancels the current database. The window
   waits in `StoppingWorkDialog`, where Enter does nothing, so that a second Enter on the question does not skip the wait.
+- **Results are not kept in the rows.** When a run ends, its per-database results go into one `ValueDialog` titled
+  Truncation results, sized to its text (`ValueDialog` takes a `StyledText`), and the rows drop them. A run that ends while
+  the tab is hidden keeps its text in `_pendingResults` and shows it when the tab gets the focus again; the hints row says that
+  the run finished. A dialog shown from a tab is app-level, as the other dialogs of the tab, not a `DialogScope`.
+- **The unrestored model is kept.** A model that could not be set back stays in `_unrestored` with the model it had before
+  the run (`TransactionLogRestore`), so the Status cell keeps the statement to run. A later load drops it once the database is
+  gone or shows that model again, so a database changed by hand is not shown as a problem.
+- **Colours.** Each recovery model, log backup value and size has its own tone (`TextTone`); the grid asks the row for the
+  tone of a cell under the cursor too (`TransactionLogGrid.CellForeground`), so the tone reads on the cursor's background.
 
 ## Projects
 

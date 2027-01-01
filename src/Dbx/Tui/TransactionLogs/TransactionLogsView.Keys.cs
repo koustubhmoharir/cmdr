@@ -6,7 +6,7 @@ namespace Dbx.Tui;
 /// <summary>The keys of the Transaction logs tab: the marks, the details, the copy, and the way between the filter and the grid.</summary>
 internal sealed partial class TransactionLogsView
 {
-    // The filter field: Down moves to the grid, Esc clears the text, and the keys of the run work as in the grid. Ctrl+A is the grid's only while
+    // The filter field: Down moves to the grid, Esc clears the text, and Shift+F5 works as in the grid. Delete edits the text. Ctrl+A is the grid's only while
     // the field is empty; with text it selects the text.
     private bool OnFilterKey(Key key)
     {
@@ -32,14 +32,9 @@ internal sealed partial class TransactionLogsView
         return OnRunKey(key);
     }
 
+    // Shift+F5 stops the run after its current database, in the filter as in the grid. Truncating is Delete, in the grid only.
     private bool OnRunKey(Key key)
     {
-        if (key == Key.F5)
-        {
-            Truncate();
-            return true;
-        }
-
         if (key == Key.F5.WithShift)
         {
             StopAfterCurrent();
@@ -61,6 +56,13 @@ internal sealed partial class TransactionLogsView
 
         if (OnRunKey(key))
         {
+            return true;
+        }
+
+        // Delete truncates the marked databases, or the cursor's one; in the grid only, as the filter edits its text.
+        if (key == Key.Delete)
+        {
+            Truncate();
             return true;
         }
 

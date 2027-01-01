@@ -1,5 +1,6 @@
 using Dbx.Core.TransactionLogs;
 using Shared.Tui;
+using Terminal.Gui.ViewBase;
 
 namespace Dbx.Tui;
 
@@ -47,7 +48,7 @@ internal sealed partial class TransactionLogsView
     /// <inheritdoc/>
     public override void ReportStoppedWork() => ShowUnrestored();
 
-    // F5: the marked databases, or the cursor's row when none is marked; asks, then runs.
+    // Delete: the marked databases, or the cursor's row when none is marked; asks, then runs.
     private void Truncate()
     {
         if (_run is not null)
@@ -71,7 +72,7 @@ internal sealed partial class TransactionLogsView
             return;
         }
 
-        if (Confirm.Choose(_app, "Truncate transaction logs", TransactionLogRows.ConfirmMessage(targets), "Truncate", "Cancel") != 0
+        if (Confirm.Choose(_app, "Truncate transaction logs", ConfirmFields(targets), "Truncate", "Cancel") != 0
             || _shutdown)
         {
             return;
@@ -81,6 +82,19 @@ internal sealed partial class TransactionLogsView
         CancelLoad();
         _run = new Run(targets);
         StartNext(_run);
+    }
+
+    // The question: the databases and their size, and after a blank row the paragraph about the chains of log backups, in the warning colour.
+    private static List<DialogField> ConfirmFields(IReadOnlyList<TransactionLogInfo> targets)
+    {
+        var fields = new List<DialogField> { new("", TransactionLogRows.ConfirmQuestion(targets)) };
+        if (TransactionLogRows.ConfirmChain(targets) is { } chain)
+        {
+            fields.Add(new("", ""));
+            fields.Add(new("", chain, FieldKind.Warning));
+        }
+
+        return fields;
     }
 
     // Shift+F5: no further database starts.
@@ -143,6 +157,9 @@ internal sealed partial class TransactionLogsView
         }
 
         _run = null;
+        // The results are shown once, in the dialog; the rows keep none of them after the run (see Apply for the statements that stay).
+        var lines = run.Targets.Select(info => (info.Database, _results.GetValueOrDefault(info.Database))).ToList();
+        _results.Clear();
         ApplyRows();
         run.Done.TrySetResult();
         if (run.Closing)
@@ -150,9 +167,46 @@ internal sealed partial class TransactionLogsView
             return;
         }
 
-        _notice = TransactionLogRows.Summary(run.Summary with { NotStarted = run.Targets.Count - run.Next });
+        string summary = TransactionLogRows.Summary(run.Summary with { NotStarted = run.Targets.Count - run.Next });
         StartLoad();
+        Report(summary, lines);
+    }
+
+    // The end of a run that is not closing: its results in a dialog now when the tab is shown, else when it is shown next. A statement to run
+    // is shown at once when the tab is not shown, and the results then leave it out; when they are shown, they include it.
+    private void Report(string summary, IReadOnlyList<(string Database, TransactionLogResult? Result)> lines)
+    {
+        if (IsShown())
+        {
+            _unreported.Clear();
+            ShowResults(TransactionLogRows.Results(summary, lines, statements: true));
+            return;
+        }
+
         ShowUnrestored();
+        _pendingResults = TransactionLogRows.Results(summary, lines, statements: false);
+        _showMessage($"Truncation finished: {summary}");
+    }
+
+    // The results of a run, in a dialog of their own.
+    private void ShowResults(StyledText text)
+    {
+        using var dialog = new ValueDialog(_app, "Truncation results", text, _copy);
+        _app.Run(dialog);
+    }
+
+    // Whether the tab is shown: it and each view it is in are visible.
+    private bool IsShown()
+    {
+        for (View? view = this; view is not null; view = view.SuperView)
+        {
+            if (!view.Visible)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     // Puts an outcome in its row: the result, the sizes, the mark, and the counts of the run.
@@ -175,6 +229,8 @@ internal sealed partial class TransactionLogsView
         {
             summary = summary with { NotSetBack = summary.NotSetBack + 1 };
             _unreported.Add(statement);
+            // The model the database had before the run is the one a later load must show again for the statement to go.
+            _unrestored[database] = new TransactionLogRestore(statement, run.Current.RecoveryModel);
         }
 
         run.Summary = summary;

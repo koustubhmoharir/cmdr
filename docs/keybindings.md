@@ -147,7 +147,7 @@ Of Ctrl+digit only the one that is taken is listed.
 | F2 | Edit | browser: rename | Edit table cell | Edit caption | Edit cell; formula: point mode | Edit; multi-line editor: apply | | query list, connections: rename or edit; designer: edit cell | | | | | grid cell field: multi-line |
 | F3 | Find next | document, preview: find next | Find next | Find next | Find next | Find next | Find next older | Find next | | | | | search bar: next match |
 | F4 | Edit config | | | | formula: cycle reference | Embedded: back; field: multi-line | Edit config | Edit config | | | | Edit config | |
-| F5 | Run environment scripts again (run mode) | browser: refresh; archive: read again; preview: reload | | | | Text mode: parse | journal: load older | Run; designer: create table; transaction logs: truncate | | Refresh | Read again | Check again | dialogs: passes to the application; Open file dialog: refresh |
+| F5 | Run environment scripts again (run mode) | browser: refresh; archive: read again; preview: reload | | | | Text mode: parse | journal: load older | Run; designer: create table | | Refresh | Read again | Check again | dialogs: passes to the application; Open file dialog: refresh |
 | F6 | | browser: split or close side; temporary browser, references: switch to and from the document | | | | | | Switch pane; designer: preview SQL | | | | | dialogs: passes to the application |
 | F7 | | | | | | | | | | | | | |
 | F8 | | | | | | Next problem | | table designer: next problem | | | | | |
@@ -307,7 +307,8 @@ Of Ctrl+digit only the one that is taken is listed.
 ## Bare keys
 
 Letters, digits, punctuation and Space without Ctrl or Alt (a capital is the letter with Shift). They are commands only
-where no text is typed. Arrows, Home, End, PgUp, PgDn, Enter, Esc, Tab and Del do what they usually do and are left out.
+where no text is typed. Arrows, Home, End, PgUp, PgDn, Enter, Esc, Tab and Del do what they usually do and are left out, except
+where Del has a meaning of its own.
 
 | App and place | Keys |
 |---|---|
@@ -330,7 +331,7 @@ where no text is typed. Arrows, Home, End, PgUp, PgDn, Enter, Esc, Tab and Del d
 | dbx, catalog | a typed character starts the filter |
 | dbx, table designer | a typed character edits the cell; Space toggles Nullable and Key |
 | dbx, activity | a typed character goes to the filter |
-| dbx, transaction logs | a typed character goes to the filter; Space mark |
+| dbx, transaction logs | a typed character goes to the filter; Space mark; Del truncate (not in the filter) |
 | services | `j` `k` down, up; `g` `G` first, last; `1` `2` `3` view mode; `0` `s` scope (not on Windows); `o` sort; `i` details; `c` copy name; `/` find; other letters type into an open find |
 | processes, list | typed characters open Find and go to it; Space mark |
 | cleanup | Space tick; on the notice of an elevated smgr, continue |
