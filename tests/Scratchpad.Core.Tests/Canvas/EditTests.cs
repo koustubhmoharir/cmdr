@@ -336,7 +336,7 @@ public class EditTests
     {
         PadEditor editor = Open(Grid(0, 0, [null, null], false, ["a\nb", "say \"x\""], ["", ""])).Into();
         editor.Move(PadDirection.Right, extend: true);
-        string copied = editor.Copy()!;
+        string copied = editor.CopySource()!;
         editor.Move(PadDirection.Down);
         editor.Paste(copied);
         editor.Move(PadDirection.Down);
@@ -449,20 +449,20 @@ public class EditTests
     public void Copy_gives_text_items_cells_or_the_block_without_its_place()
     {
         PadEditor list = ListOf((0, "a"), (1, "b\nc"), (0, "d")).Into();
-        Assert.Equal("a\n  b\n  c", list.Copy());
+        Assert.Equal("a\n  b\n  c", list.CopySource());
         list.Enter();
-        Assert.Null(list.Copy());
+        Assert.Null(list.CopySource());
         list.Home(extend: true);
-        Assert.Equal("a", list.Copy());
+        Assert.Equal("a", list.CopySource());
 
         PadEditor grid = Open(Grid(0, 0, [null, null], false, ["a\tb", "say \"x\""], ["c\nd", "e"])).Into();
         grid.Move(PadDirection.Down, extend: true);
         grid.Move(PadDirection.Right, extend: true);
-        Assert.Equal("\"a\tb\"\t\"say \"\"x\"\"\"\n\"c\nd\"\te", grid.Copy());
+        Assert.Equal("\"a\tb\"\t\"say \"\"x\"\"\"\n\"c\nd\"\te", grid.CopySource());
 
         PadEditor block = Open(Text("body", 3, 4, w: 20, caption: "Cap"));
         block.PlaceAt(new PadPoint(5, 5));
-        Assert.Equal(".Cap\n[w=20]\n****\nbody\n****", block.Copy());
+        Assert.Equal(".Cap\n[w=20]\n****\nbody\n****", block.CopySource());
     }
 
     [Fact]

@@ -94,7 +94,7 @@ public class PointerTests
         text.DragTo(At(3, 40));
         Assert.True(text.Cursor is TextCursor { Anchor: 1, Offset: 13 });
         text.DoubleClickAt(At(6, 1));
-        Assert.Equal("two", text.Copy());
+        Assert.Equal("two", text.CopySource());
     }
 
     [Theory]

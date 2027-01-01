@@ -22,6 +22,15 @@ public sealed partial class PadEditor
         _ => false,
     };
 
+    /// <summary>Inserts an item above or below the item that the cursor is on or in.</summary>
+    public bool NewItem(bool above) => Owner(Cursor) is ItemCursor item && Command(Run.None, () => InsertItem(item, above));
+
+    /// <summary>Removes the item that the cursor is on or in, with the items under it.</summary>
+    public bool RemoveItem() => Owner(Cursor) is ItemCursor item && Command(Run.None, () => RemoveItems(item));
+
+    /// <summary>Moves the item that the cursor is on or in down or up by one, with the items under it.</summary>
+    public bool MoveItem(bool down) => Owner(Cursor) is ItemCursor item && Command(Run.None, () => MoveItems(item, down));
+
     /// <summary>The item after the last one under an item.</summary>
     private static int SubtreeEnd(ImmutableArray<ListItem> items, int item)
     {

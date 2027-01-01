@@ -177,7 +177,7 @@ internal sealed partial class PadWindow
         }
     }
 
-    // The commands of the place under the pointer. A selection that is there stays.
+    // The context menu of the place under the pointer. A selection that is there stays.
     private void ShowMenuAt(System.Drawing.Point position, System.Drawing.Point screen)
     {
         ClearMessage();
@@ -187,6 +187,6 @@ internal sealed partial class PadWindow
             ByMouse(_editor.PressAt, position);
         }
 
-        CommandPalette.ShowContext(Ui, new System.Drawing.Rectangle(screen, new System.Drawing.Size(1, 1)), Commands());
+        ShowContextMenu(new System.Drawing.Rectangle(screen, new System.Drawing.Size(1, 1)));
     }
 }

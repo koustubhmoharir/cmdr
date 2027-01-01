@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mdedit.Core.Tables;
 using Shared.Core;
 
 namespace Scratchpad.Core.Canvas;
@@ -80,18 +81,51 @@ public sealed partial class PadEditor
     /// <summary>Makes the first row a header, or no header.</summary>
     public bool ToggleHeader() => OnCell((grid, _) => Apply(Pad.With(grid with { HasHeader = !grid.HasHeader }), Cursor));
 
+    /// <summary>
+    /// Ctrl+D: copies the selected rows of a grid, or the row of the cell that the cursor is on or in, and puts the copies below
+    /// them. The cursor and the selection stay where they are. The header row is not copied: that is refused with a message.
+    /// </summary>
+    public bool DuplicateRows() => OnCell((grid, cursor) =>
+    {
+        (int top, int bottom, _, _) = Selected(grid, cursor);
+        if (grid.HasHeader && top == 0)
+        {
+            LastEditError = TableEdit.HeaderCannotBeDuplicated;
+            return false;
+        }
+
+        int count = bottom - top + 1;
+        GridBlock changed = grid with { Rows = grid.Rows.InsertRange(bottom + 1, grid.Rows.Skip(top).Take(count)) };
+        return Apply(Pad.With(changed), Cursor);
+    });
+
+    /// <summary>Empties the selected cells of a grid, or the cell that the cursor is on or in.</summary>
+    public bool ClearCells() => OnCell((_, cursor) => ClearCells(cursor));
+
+    /// <summary>Moves the selected rows of a grid, or the row of the cell that the cursor is on or in, down or up by one.</summary>
+    public bool MoveRow(bool down) => OnCell((_, cursor) => MoveRows(cursor, down ? 1 : -1));
+
+    /// <summary>Moves the selected columns of a grid, or the column of the cell that the cursor is on or in, right or left by one.</summary>
+    public bool MoveColumn(bool right) => OnCell((_, cursor) => MoveColumns(cursor, right ? 1 : -1));
+
     /// <summary>Runs a command on the grid cell that the cursor is on or in.</summary>
     private bool OnCell(Func<GridBlock, GridCursor, bool> action)
     {
-        GridCursor? cell = Cursor switch
-        {
-            GridCursor on => on,
-            TextCursor { Place.Kind: TextPlaceKind.Cell } text =>
-                new GridCursor(text.Block, text.Place.Row, text.Place.Column, text.Place.Row, text.Place.Column) { Entry = text.Entry },
-            _ => null,
-        };
+        GridCursor? cell = Owner(Cursor) as GridCursor;
         return cell is not null && Command(Run.None, () => action((GridBlock)Find(cell.Block)!, cell));
     }
+
+    /// <summary>
+    /// The item or the cell that a cursor inside its text is in, as the cursor on it: the commands that act on whole items and cells
+    /// take it. Any other cursor is returned as it is.
+    /// </summary>
+    private static PadCursor Owner(PadCursor cursor) => cursor switch
+    {
+        TextCursor { Place.Kind: TextPlaceKind.Item } text => new ItemCursor(text.Block, text.Place.Row, text.Place.Row) { Entry = text.Entry },
+        TextCursor { Place.Kind: TextPlaceKind.Cell } text =>
+            new GridCursor(text.Block, text.Place.Row, text.Place.Column, text.Place.Row, text.Place.Column) { Entry = text.Entry },
+        _ => cursor,
+    };
 
     private static GridCursor At(GridCursor cursor, int row, int column) =>
         cursor with { Row = row, Column = column, EndRow = row, EndColumn = column, All = false, ShowsCurrent = false };

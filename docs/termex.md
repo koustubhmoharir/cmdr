@@ -665,11 +665,11 @@ The last but one row shows the keys that matter where it is, and Ctrl+P lists ev
 | Edge | Shift+arrows move the edge (resize). Shift+Enter on a right or bottom edge fits the block to its content. Enter goes onto the block |
 | Block | Enter goes in. Shift+arrows move the block. Delete removes it. Tab and Shift+Tab go to the next and previous block |
 | Item | Enter edits. Alt+; adds an item below, Alt+Shift+; above. Delete removes. Alt+Up/Down move, Alt+Left/Right or Shift+Tab/Tab change the level. Esc goes out |
-| Cell | Enter edits. A pasted block starts at the top left selected cell and adds the rows and columns it needs; a single value fills the selected cells. Alt+; adds a row below, Alt+Shift+; above. Ctrl+; adds a column right, Ctrl+Shift+; left. Delete clears. Alt+Delete removes the row, Ctrl+Delete the column. Alt+arrows move the row or column. Tab goes to the next cell. Esc goes out |
+| Cell | Enter edits. A pasted block starts at the top left selected cell and adds the rows and columns it needs; a single value fills the selected cells. Alt+; adds a row below, Alt+Shift+; above. Ctrl+; adds a column right, Ctrl+Shift+; left. Delete clears. Alt+Delete removes the row, Ctrl+Delete the column. Ctrl+D copies the rows below them. Alt+arrows move the row or column. Tab goes to the next cell. Esc goes out |
 | Inside a text | Esc goes out. Shift+Enter starts a new line. In an item, Enter adds an item; in a cell, Enter goes to the cell below, and Alt+; adds a row and Ctrl+; a column. Tab indents, changes the level or goes to the next cell |
 
 Everywhere: arrows move (with Shift to select, with Ctrl to jump), Home, End, Ctrl+Home, Ctrl+End, PageUp and PageDown
-travel, Ctrl+A selects all of the text, items or cells, Ctrl+C, Ctrl+X and Ctrl+V copy, cut and paste, Ctrl+Z and Ctrl+Y
+travel, Ctrl+A selects all of the text, items or cells, Ctrl+C copies the text as shown and Alt+C its source, Ctrl+X and Ctrl+V cut and paste, F10 opens the context menu, Ctrl+Z and Ctrl+Y
 undo and redo, F2 edits the caption of the block in a field on its top border (Enter writes it, Esc keeps the old one), and Alt+O lists the captions to go to one. The palette also has column width,
 new column, remove row and column, header row and fit to content.
 

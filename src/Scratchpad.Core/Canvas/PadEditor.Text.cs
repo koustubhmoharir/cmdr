@@ -101,44 +101,72 @@ public sealed partial class PadEditor
     }
 
     /// <summary>
-    /// The text to put on the clipboard, or null: the selected text inside, the items with 2 blanks for each level, the
-    /// cells separated by tabs, or the source of the block without its place.
+    /// The source to put on the clipboard, or null: the selected source inside a text, the items with 2 blanks for each level,
+    /// the cells separated by tabs and quoted, or the source of the block without its place. Cut takes this.
     /// </summary>
-    public string? Copy()
+    public string? CopySource() => CopyOf(plain: false);
+
+    /// <summary>
+    /// The plain text to put on the clipboard, or null: the same parts as <see cref="CopySource"/> as they are shown, without
+    /// the markup of the source. A block is its shown content, without its caption. A text in source view is copied as source.
+    /// </summary>
+    public string? CopyText() => CopyOf(plain: true);
+
+    private string? CopyOf(bool plain)
     {
         switch (Cursor)
         {
             case TextCursor { } text when text.Offset != text.Anchor:
-                return TextOf(Find(text.Block)!, text.Place)
-                    [Math.Min(text.Offset, text.Anchor)..Math.Max(text.Offset, text.Anchor)];
+                int from = Math.Min(text.Offset, text.Anchor), to = Math.Max(text.Offset, text.Anchor);
+                string value = TextOf(Find(text.Block)!, text.Place);
+                return plain && !text.Source ? _formatted.Plain(KindOf(text.Place), value, from, to) : value[from..to];
 
             case ItemCursor item:
                 var list = (ListBlock)Find(item.Block)!;
                 (int first, int end) = Group(list, item.Item, item.Anchor);
-                return string.Join('\n', list.Items.Skip(first).Take(end - first).Select(entry =>
-                {
-                    string indent = new(' ', 2 * entry.Level);
-                    return indent + entry.Text.Replace("\n", "\n" + indent, StringComparison.Ordinal);
-                }));
+                return Items(list.Items.Skip(first).Take(end - first), plain);
 
             case GridCursor cell:
                 var grid = (GridBlock)Find(cell.Block)!;
                 (int top, int bottom, int left, int right) = Selected(grid, cell);
-                return string.Join('\n', Enumerable.Range(top, bottom - top + 1).Select(row =>
-                    string.Join('\t', Enumerable.Range(left, right - left + 1).Select(column => Quoted(grid.Rows[row][column])))));
+                return Rows(grid, top, bottom, left, right, plain);
 
             case EdgeCursor or OnBlockCursor:
-                return WithoutPlace(Find(((BlockBoundCursor)Cursor).Block)!);
+                PadBlock block = Find(((BlockBoundCursor)Cursor).Block)!;
+                return plain ? ShownContent(block) : WithoutPlace(block);
 
             default:
                 return null;
         }
     }
 
-    /// <summary>Copies and then deletes, or empties the cells; null when nothing was cut.</summary>
+    // The items, one line each with 2 blanks for each level.
+    private string Items(IEnumerable<ListItem> items, bool plain) => string.Join('\n', items.Select(entry =>
+    {
+        string indent = new(' ', 2 * entry.Level);
+        string text = plain ? _formatted.Plain(FormattedKind.Item, entry.Text, 0, entry.Text.Length) : entry.Text;
+        return indent + text.Replace("\n", "\n" + indent, StringComparison.Ordinal);
+    }));
+
+    // The cells of the rows, separated by tabs.
+    private string Rows(GridBlock grid, int top, int bottom, int left, int right, bool plain) => string.Join('\n',
+        Enumerable.Range(top, bottom - top + 1).Select(row => string.Join('\t',
+            Enumerable.Range(left, right - left + 1).Select(column => Quoted(plain ? CellText(grid.Rows[row][column]) : grid.Rows[row][column])))));
+
+    private string CellText(string cell) => _formatted.Plain(FormattedKind.Cell, cell, 0, cell.Length);
+
+    // What a block shows, without its caption.
+    private string ShownContent(PadBlock block) => block switch
+    {
+        TextBlock text => _formatted.Plain(FormattedKind.Block, text.Content, 0, text.Content.Length),
+        ListBlock list => Items(list.Items, plain: true),
+        _ => Rows((GridBlock)block, 0, ((GridBlock)block).Rows.Length - 1, 0, ((GridBlock)block).ColumnWidths.Length - 1, plain: true),
+    };
+
+    /// <summary>Copies and then deletes, or empties the cells; null when nothing was cut. What is cut is the source.</summary>
     public string? Cut()
     {
-        string? copy = Copy();
+        string? copy = CopySource();
         bool cut = copy is not null && Cursor switch
         {
             TextCursor text => Command(Run.None, () => DeleteBack(text)),

@@ -53,7 +53,7 @@ internal sealed partial class PadWindow
 
                 if (_editor.CanFitEdge)
                 {
-                    Add("Fit edge to content", () => _editor.FitEdge(), "⇧Enter");
+                    commands.Add(FitEdgeCommand());
                 }
 
                 break;
@@ -66,30 +66,30 @@ internal sealed partial class PadWindow
                 Add("Move block down", () => _editor.Move(PadDirection.Down, true), "⇧↓");
                 if (block is GridBlock { Rows.Length: 0 })
                 {
-                    Add("New row", () => _editor.Insert(), "Alt+;");
+                    commands.Add(EmptyGridRowCommand());
                 }
 
-                Add("Remove block", () => _editor.Delete(), "Del");
+                commands.Add(RemoveBlockCommand());
                 break;
 
             case ItemCursor:
                 Add("Edit item", () => _editor.Enter(), "Enter");
-                Add("New item below", () => _editor.Insert(), "Alt+;");
-                Add("New item above", () => _editor.Insert(above: true), "Alt+⇧;");
-                Add("Remove item", () => _editor.Delete(), "Del");
-                Add("Move item up", () => _editor.Rearrange(PadDirection.Up), "Alt+↑");
-                Add("Move item down", () => _editor.Rearrange(PadDirection.Down), "Alt+↓");
-                Add("Level in", () => _editor.Tab(), "Tab");
-                Add("Level out", () => _editor.Tab(back: true), "⇧Tab");
+                commands.Add(NewItemCommand(above: false, "Alt+;"));
+                commands.Add(NewItemCommand(above: true, "Alt+⇧;"));
+                commands.Add(RemoveItemCommand("Del"));
+                commands.Add(MoveItemCommand(down: false, "Alt+↑"));
+                commands.Add(MoveItemCommand(down: true, "Alt+↓"));
+                commands.Add(LevelInCommand());
+                commands.Add(LevelOutCommand());
                 break;
 
             case GridCursor:
                 Add("Edit cell", () => _editor.Enter(), "Enter");
-                Add("Clear cells", () => _editor.Delete(), "Del");
-                Add("Move row up", () => _editor.Rearrange(PadDirection.Up), "Alt+↑");
-                Add("Move row down", () => _editor.Rearrange(PadDirection.Down), "Alt+↓");
-                Add("Move column left", () => _editor.Rearrange(PadDirection.Left), "Alt+←");
-                Add("Move column right", () => _editor.Rearrange(PadDirection.Right), "Alt+→");
+                commands.Add(ClearCellsCommand("Del"));
+                commands.Add(MoveRowCommand(down: false, "Alt+↑"));
+                commands.Add(MoveRowCommand(down: true, "Alt+↓"));
+                commands.Add(MoveColumnCommand(right: false, "Alt+←"));
+                commands.Add(MoveColumnCommand(right: true, "Alt+→"));
                 Add("Next cell", () => _editor.Tab(), "Tab");
                 Add("Previous cell", () => _editor.Tab(back: true), "⇧Tab");
                 break;
@@ -118,68 +118,72 @@ internal sealed partial class PadWindow
 
         if (cursor is GridCursor || inCell)
         {
-            Add("Column width…", EditColumnWidth);
-            Add("New row below", () => _editor.Insert(), "Alt+;");
-            Add("New row above", () => _editor.Insert(above: true), "Alt+⇧;");
-            Add("New column right", () => _editor.InsertColumn(), "^;");
-            Add("New column left", () => _editor.InsertColumn(left: true), "^⇧;");
-            Add("Remove row", () => _editor.RemoveRow(), inCell ? "" : "Alt+Del");
-            Add("Remove column", () => _editor.RemoveColumn(), inCell ? "" : "^Del");
-            Add("Header row", () => _editor.ToggleHeader());
+            commands.Add(ColumnWidthCommand());
+            commands.Add(NewRowCommand(above: false));
+            commands.Add(NewRowCommand(above: true));
+            commands.Add(DuplicateRowsCommand());
+            commands.Add(NewColumnCommand(left: false));
+            commands.Add(NewColumnCommand(left: true));
+            commands.Add(RemoveRowCommand(inCell ? string.Empty : "Alt+Del"));
+            commands.Add(RemoveColumnCommand(inCell ? string.Empty : "^Del"));
+            commands.Add(HeaderRowCommand());
         }
 
         if (cursor is TextCursor or ItemCursor or GridCursor)
         {
-            Add("Bold", () => Format(_editor.ToggleBold), "^B");
-            Add("Italic", () => Format(_editor.ToggleItalic), "^I");
-            Add("Inline code…", () => WriteInlineCode(), "^'");
-            Add("Text color…", ShowColorMenu, "Alt+B");
+            commands.Add(BoldCommand());
+            commands.Add(ItalicCommand());
+            commands.Add(InlineCodeCommand());
+            commands.Add(TextColorCommand());
             if (_editor.Cursor is TextCursor)
-                Add(_editor.IsSource ? "Formatted text" : "Edit source", () => _editor.ToggleSource(), "Alt+E");
+            {
+                commands.Add(SourceCommand());
+            }
         }
 
         if (cursor is ContentCursor)
         {
             Add("Back out", () => _editor.Esc(), "Esc");
-            Add("Select all", () => _editor.SelectAll(), "^A");
+            commands.Add(SelectAllCommand());
         }
 
         if (block is not null)
         {
-            Add("Caption", EditCaption, "F2");
+            commands.Add(CaptionCommand());
             if (block.Width is not null || block.Height is not null)
             {
-                Add("Fit to content", () => _editor.FitToContent());
+                commands.Add(FitToContentCommand());
             }
         }
 
-        if (!string.IsNullOrEmpty(_editor.Copy()))
+        if (!string.IsNullOrEmpty(_editor.CopyText()))
         {
-            Add("Copy", Copy, "^C");
+            commands.Add(CopyTextCommand());
+            commands.Add(CopySourceCommand());
             if (cursor is not EdgeCursor)
             {
-                Add("Cut", Cut, "^X");
+                commands.Add(CutCommand());
             }
         }
 
         if (cursor is CanvasCursor or GridCursor or TextCursor)
         {
-            Add("Paste", PasteFromClipboard, "^V");
+            commands.Add(PasteCommand());
         }
 
         if (_editor.CanUndo)
         {
-            Add("Undo", () => _editor.Undo(), "^Z");
+            commands.Add(UndoCommand());
         }
 
         if (_editor.CanRedo)
         {
-            Add("Redo", () => _editor.Redo(), "^Y");
+            commands.Add(RedoCommand());
         }
 
-        Add("New text", () => NewBlock(_editor.NewText));
-        Add("New list", () => NewBlock(_editor.NewList));
-        Add("New grid", () => NewBlock(_editor.NewGrid));
+        commands.Add(NewBlockCommand("New text", _editor.NewText));
+        commands.Add(NewBlockCommand("New list", _editor.NewList));
+        commands.Add(NewBlockCommand("New grid", _editor.NewGrid));
         if (cursor is CanvasCursor or EdgeCursor or OnBlockCursor && !_editor.Pad.Blocks.IsEmpty)
         {
             Add("Next block", () => NextBlockOrLevel(back: false), "Tab");
@@ -187,6 +191,7 @@ internal sealed partial class PadWindow
         }
 
         Add("Outline", ShowOutline, "Alt+O");
+        commands.Add(ContextMenuCommand());
         commands.Add(new PaletteCommand("Save", Key.S.WithCtrl, "^S"));
         commands.Add(new PaletteCommand("Browse files", Key.O.WithCtrl, "^O"));
         commands.Add(IEditorHostFilePath.Command(() => (_host as IEditorHostFilePath)?.ShowFilePathMenu()));
@@ -194,6 +199,91 @@ internal sealed partial class PadWindow
         commands.Add(new PaletteCommand("Quit", Key.Q.WithCtrl, "^Q"));
         return commands;
     }
+
+    // The commands that the palette and the context menu share. Each is made in one place, so that its name and key text are the
+    // same in both.
+
+    private PaletteCommand CutCommand() => new("Cut", Cut, "^X");
+
+    private PaletteCommand CopyTextCommand() => new("Copy text", () => CopyTo(source: false), "^C");
+
+    private PaletteCommand CopySourceCommand() => new("Copy source", () => CopyTo(source: true), "Alt+C");
+
+    private PaletteCommand PasteCommand() => new("Paste", PasteFromClipboard, "^V");
+
+    private PaletteCommand UndoCommand() => new("Undo", () => _editor.Undo(), "^Z");
+
+    private PaletteCommand RedoCommand() => new("Redo", () => _editor.Redo(), "^Y");
+
+    private PaletteCommand BoldCommand() => new("Bold", () => Format(_editor.ToggleBold), "^B");
+
+    private PaletteCommand ItalicCommand() => new("Italic", () => Format(_editor.ToggleItalic), "^I");
+
+    private PaletteCommand InlineCodeCommand() => new("Inline code…", () => WriteInlineCode(), "^'");
+
+    private PaletteCommand TextColorCommand() => new("Text color…", ShowColorMenu, "Alt+B");
+
+    private PaletteCommand SourceCommand() => new(_editor.IsSource ? "Formatted text" : "Edit source", () => _editor.ToggleSource(), "Alt+E");
+
+    private PaletteCommand CaptionCommand() => new("Caption", EditCaption, "F2");
+
+    private PaletteCommand FitToContentCommand() => new("Fit to content", () => _editor.FitToContent());
+
+    private PaletteCommand FitEdgeCommand() => new("Fit edge to content", () => _editor.FitEdge(), "⇧Enter");
+
+    private PaletteCommand RemoveBlockCommand() => new("Remove block", () => _editor.Delete(), "Del");
+
+    private PaletteCommand NewBlockCommand(string name, Func<bool> make) => new(name, () => NewBlock(make));
+
+    private PaletteCommand SelectAllCommand() => new("Select all", () => _editor.SelectAll(), "^A");
+
+    private PaletteCommand ContextMenuCommand() => new("Context menu", ShowContextMenuAtCursor, "F10");
+
+    // A row of an empty grid, which has no cell to add one from.
+    private PaletteCommand EmptyGridRowCommand() => new("New row", () => _editor.Insert(), "Alt+;");
+
+    private PaletteCommand NewRowCommand(bool above) => above
+        ? new("New row above", () => _editor.Insert(above: true), "Alt+⇧;")
+        : new("New row below", () => _editor.Insert(), "Alt+;");
+
+    private PaletteCommand DuplicateRowsCommand() => new("Duplicate rows", DuplicateRows, "^D");
+
+    // The key texts are given by the caller: inside a text, some of these keys do something else (see HandleEditing).
+    private PaletteCommand NewItemCommand(bool above, string keyText) => above
+        ? new("New item above", () => _editor.NewItem(above: true), keyText)
+        : new("New item below", () => _editor.NewItem(above: false), keyText);
+
+    private PaletteCommand RemoveItemCommand(string keyText) => new("Remove item", () => _editor.RemoveItem(), keyText);
+
+    private PaletteCommand MoveItemCommand(bool down, string keyText) => down
+        ? new("Move item down", () => _editor.MoveItem(down: true), keyText)
+        : new("Move item up", () => _editor.MoveItem(down: false), keyText);
+
+    private PaletteCommand LevelInCommand() => new("Level in", () => _editor.Tab(), "Tab");
+
+    private PaletteCommand LevelOutCommand() => new("Level out", () => _editor.Tab(back: true), "⇧Tab");
+
+    private PaletteCommand ClearCellsCommand(string keyText) => new("Clear cells", () => _editor.ClearCells(), keyText);
+
+    private PaletteCommand MoveRowCommand(bool down, string keyText) => down
+        ? new("Move row down", () => _editor.MoveRow(down: true), keyText)
+        : new("Move row up", () => _editor.MoveRow(down: false), keyText);
+
+    private PaletteCommand MoveColumnCommand(bool right, string keyText) => right
+        ? new("Move column right", () => _editor.MoveColumn(right: true), keyText)
+        : new("Move column left", () => _editor.MoveColumn(right: false), keyText);
+
+    private PaletteCommand RemoveRowCommand(string keyText) => new("Remove row", () => _editor.RemoveRow(), keyText);
+
+    private PaletteCommand RemoveColumnCommand(string keyText) => new("Remove column", () => _editor.RemoveColumn(), keyText);
+
+    private PaletteCommand NewColumnCommand(bool left) => left
+        ? new("New column left", () => _editor.InsertColumn(left: true), "^⇧;")
+        : new("New column right", () => _editor.InsertColumn(), "^;");
+
+    private PaletteCommand ColumnWidthCommand() => new("Column width…", EditColumnWidth);
+
+    private PaletteCommand HeaderRowCommand() => new("Header row", () => _editor.ToggleHeader());
 
     private void NewBlock(Func<bool> make)
     {

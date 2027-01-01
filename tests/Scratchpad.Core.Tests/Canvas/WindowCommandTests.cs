@@ -29,7 +29,7 @@ public sealed class WindowCommandTests
         editor.GoTo(editor.Pad.Blocks[0].Id);
         editor.Enter();
         Assert.True(editor.SelectAll());
-        Assert.Equal("abc", editor.Copy());
+        Assert.Equal("abc", editor.CopySource());
 
         editor.GoTo(editor.Pad.Blocks[1].Id);
         editor.Enter();
@@ -40,17 +40,17 @@ public sealed class WindowCommandTests
         editor.GoTo(editor.Pad.Blocks[2].Id);
         editor.Enter();
         editor.Move(PadDirection.Down);
-        string? one = editor.Copy();
+        string? one = editor.CopySource();
         Assert.True(editor.SelectAll());
         Assert.True(editor.Cursor is GridCursor { All: true, Row: 1, Column: 0 });
-        Assert.Contains('\n', editor.Copy()!);
+        Assert.Contains('\n', editor.CopySource()!);
 
         // Extending starts at the current cell again, which had stayed.
         Assert.True(editor.Move(PadDirection.Up, extend: true));
         Assert.True(editor.Cursor is GridCursor { All: false, Row: 1, Column: 0, EndRow: 0, EndColumn: 0 });
         editor.SelectAll();
         editor.Home();
-        Assert.Equal(one, editor.Copy());
+        Assert.Equal(one, editor.CopySource());
         editor.SelectAll();
         editor.Delete();
         Assert.All(((GridBlock)editor.Pad.Blocks[2]).Rows, row => Assert.All(row, cell => Assert.Empty(cell)));

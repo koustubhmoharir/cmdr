@@ -159,6 +159,34 @@ internal sealed class FormattedText
         };
     }
 
+    /// <summary>
+    /// The plain text of the part <c>[from, to)</c> of a text, as mdedit's <see cref="TextExtraction.PlainText"/> gives it for the
+    /// same part of its document: the shown characters, without the markup of the source.
+    /// </summary>
+    public string Plain(FormattedKind kind, string text, int from, int to)
+    {
+        Entry entry = Find(kind, text);
+        return TextExtraction.PlainText(entry.Document, DocumentOffset(entry, kind, from), DocumentOffset(entry, kind, to));
+    }
+
+    // The offset in the parsed document of an offset in the text. An item or a cell is parsed from its encoded source, so the
+    // first offset of the source that reads the text from that offset is taken.
+    private int DocumentOffset(Entry entry, FormattedKind kind, int offset)
+    {
+        if (entry.Offsets is not { } offsets)
+        {
+            return _prefix.Length + offset;
+        }
+
+        int index = kind == FormattedKind.Item ? ItemStart.Length : CellStart.Length;
+        while (index < offsets.Length - 1 && offsets[index] < offset)
+        {
+            index++;
+        }
+
+        return _prefix.Length + index;
+    }
+
     /// <summary>A text as inline code is written into it (see <see cref="CodeText"/>).</summary>
     public CodeText Code(FormattedKind kind, string text) => new(_prefix, kind, text);
 

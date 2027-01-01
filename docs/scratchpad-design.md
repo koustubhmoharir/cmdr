@@ -174,6 +174,13 @@ The cursor is always at one of these places. Enter goes one level in and Esc one
 - **Removing** does not ask. Ctrl+Z brings the block back.
 - **Menu and palette:** column width, new and removed rows and columns, header row, fit to content, and a new line in an item
   or cell, for terminals that report Shift+Enter as Enter.
+- **Context menu.** The right button and F10 open a menu of what acts on the place under the pointer or the cursor: the
+  copies, the formats, the rows, columns or items there, and Undo and Redo. It has no moves of the cursor or a block, and no
+  Save, Browse files, Outline, Close or Quit. The palette has every command, and Context menu too.
+- **Copy.** Ctrl+C copies the text as it is shown, without its markup, and Alt+C the source, as mdedit does. Pasted text is
+  read as source, so a plain copy that looks like markup becomes markup, as in mdedit. Cut takes the source. A block copies its shown content, without its caption, as text.
+- **Duplicate rows.** Ctrl+D copies the selected rows of a grid, or the row of the cell that the caret is in, below them. The
+  cursor and the selection stay. The header row cannot be copied: the copy is refused with a message, as in mdedit.
 - **Growing.** A block that grows overlaps its neighbours. It never moves them.
 
 **A new scratchpad** comes from "New scratchpad…" in the browser, or from `termex --as pad notes.adoc`.

@@ -36,6 +36,15 @@ internal sealed partial class PadWindow
     /// <summary>The menu of colours for text.</summary>
     internal static readonly Key ColorKey = Key.B.WithAlt;
 
+    /// <summary>Ctrl+D: copies the selected rows of a grid, or the row of the cell, below them.</summary>
+    internal static readonly Key DuplicateKey = Key.D.WithCtrl;
+
+    /// <summary>Alt+C: copies the source, where Ctrl+C copies the text as it is shown.</summary>
+    internal static readonly Key CopySourceKey = Key.C.WithAlt;
+
+    /// <summary>F10: the context menu at the cursor.</summary>
+    internal static readonly Key ContextMenuKey = Key.F10;
+
     /// <summary>The message when a new block is asked for where there is something.</summary>
     internal const string NotEmptyPlace = "Not on an empty place";
 
@@ -73,6 +82,12 @@ internal sealed partial class PadWindow
         if (key == CommandPalette.OpenKey)
         {
             ShowPalette();
+            return true;
+        }
+
+        if (key == ContextMenuKey)
+        {
+            ShowContextMenuAtCursor();
             return true;
         }
 
@@ -285,7 +300,15 @@ internal sealed partial class PadWindow
         }
         else if (key == Key.C.WithCtrl)
         {
-            Copy();
+            CopyTo(source: false);
+        }
+        else if (key == CopySourceKey)
+        {
+            CopyTo(source: true);
+        }
+        else if (key == DuplicateKey && _editor.Cursor is GridCursor or TextCursor { Place.Kind: TextPlaceKind.Cell })
+        {
+            DuplicateRows();
         }
         else if (key == Key.X.WithCtrl)
         {
@@ -331,9 +354,10 @@ internal sealed partial class PadWindow
         }
     }
 
-    private void Copy()
+    // Ctrl+C copies the text as it is shown, Alt+C the source.
+    private void CopyTo(bool source)
     {
-        string? text = _editor.Copy();
+        string? text = source ? _editor.CopySource() : _editor.CopyText();
         if (string.IsNullOrEmpty(text))
         {
             ShowMessage(NothingToCopy, error: true);
@@ -347,7 +371,7 @@ internal sealed partial class PadWindow
     // Nothing is cut that cannot be copied.
     private void Cut()
     {
-        string? text = _editor.Copy();
+        string? text = _editor.CopySource();
         if (text is not null && !Osc52.Fits(text))
         {
             ShowMessage(MainWindow.TooLargeToCopy, error: true);
@@ -359,6 +383,14 @@ internal sealed partial class PadWindow
         else
         {
             ShowMessage(NothingToCut, error: true);
+        }
+    }
+
+    private void DuplicateRows()
+    {
+        if (!_editor.DuplicateRows())
+        {
+            ShowMessage(_editor.LastEditError ?? TooLargeForPad, error: true);
         }
     }
 

@@ -26,8 +26,8 @@ How to read the tables:
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Ctrl+A | Mark all in group | conflict review: check all matching | | Select all | Select all | | | Select all columns (results) | | | | | file list: mark all |
 | Ctrl+B | | browser list and name find: pin | Bold | Bold | | | | | | | | | |
-| Ctrl+C | Stop (run mode) | preview with cursor: copy | Copy text | Copy | Copy | | | Copy; catalog: copy line; activity: stop session; designer: copy cells | | Stop | | | value viewer: copy all |
-| Ctrl+D | | browser find: hide folder | | | Duplicate rows | | | | | | | | file list find: hide folder |
+| Ctrl+C | Stop (run mode) | preview with cursor: copy | Copy text | Copy text | Copy | | | Copy; catalog: copy line; activity: stop session; designer: copy cells | | Stop | | | value viewer: copy all |
+| Ctrl+D | | browser find: hide folder | | Duplicate rows | Duplicate rows | | | | | | | | file list find: hide folder |
 | Ctrl+E | | | | | | | | | | | | | |
 | Ctrl+F | Find | browser, archive: find; document, preview: find; conflict review: filter | Find | | Find | Find | Find | Find; management lists: filter | | Find | Find | | Open file dialog: find |
 | Ctrl+G | New group (edit mode) | document, preview: go to line | Go to line | | Go to | | | activity: go to tab | | | | | |
@@ -88,7 +88,7 @@ How to read the tables:
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Alt+A | | | | | | | | | | | | | |
 | Alt+B | | | AsciiDoc: text color | Text color | | | | | | | | | |
-| Alt+C | | browser: copy; archive: copy out; find in files: match case | Copy source | | Copy as CSV | | | catalog: column search | | | | | search bar: match case |
+| Alt+C | | browser: copy; archive: copy out; find in files: match case | Copy source | Copy source | Copy as CSV | | | catalog: column search | | | | | search bar: match case |
 | Alt+D | | browser: go to path | | | | | | Connection menu | | | | | Open file dialog: go to path |
 | Alt+E | Run or edit mode | browser: file types | Edit source or view | Show source of the text | | Text or tree mode | | | | | | | search bar: passes to the window |
 | Alt+F | | browser: find in files | | | Formula area | | | Freeze columns (results) | | | | | |
@@ -152,7 +152,7 @@ Of Ctrl+digit only the one that is taken is listed.
 | F7 | | | | | | | | | | | | | |
 | F8 | | | | | | Next problem | | table designer: next problem | | | | | |
 | F9 | | | | | Recalculate formulas | | | | | | | | |
-| F10 | | browser, archive: item menu; preview: its menu; document: context menu | Context menu | | | | | Context menu; catalog: table statements; designer: column menu | | Context menu | Item menu | | context menu in text boxes and file lists |
+| F10 | | browser, archive: item menu; preview: its menu; document: context menu | Context menu | Context menu | | | | Context menu; catalog: table statements; designer: column menu | | Context menu | Item menu | | context menu in text boxes and file lists |
 | F11 | | | | | | | | | | | | | |
 | F12 | | code: go to definition | | | | | | Show definition | | | | | |
 
