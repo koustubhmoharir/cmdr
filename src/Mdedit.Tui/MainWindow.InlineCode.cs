@@ -31,7 +31,8 @@ internal sealed partial class MainWindow
     /// <summary>The message for a code that holds a tab: the dialog's field would drop it.</summary>
     internal const string TabInCode = "This code has a tab, which the field can't hold; change it in the source";
 
-    private const string InlineCodeTitle = "Inline code";
+    /// <summary>The title of the dialog that asks for the text of a code.</summary>
+    internal const string InlineCodeTitle = "Inline code";
 
     private void WriteInlineCode()
     {

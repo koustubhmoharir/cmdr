@@ -159,6 +159,9 @@ internal sealed class FormattedText
         };
     }
 
+    /// <summary>A text as inline code is written into it (see <see cref="CodeText"/>).</summary>
+    public CodeText Code(FormattedKind kind, string text) => new(_prefix, kind, text);
+
     /// <summary>The innermost inline span containing the exact source caret.</summary>
     public (int Start, int End)? ActiveSpan(FormattedKind kind, string text, int caret)
     {
@@ -466,6 +469,116 @@ internal sealed class FormattedText
         }
 
         return name;
+    }
+
+    /// <summary>
+    /// A text as inline code is written into it: its document, parsed from its source behind the header without included files, and the
+    /// offsets between the text and that document. Inline code is one line, so each offset maps exactly. A change is read back: it is refused
+    /// when the new text would not read as the edited source, apart from the <c>{empty}</c> that a text's line gets at its end.
+    /// </summary>
+    public sealed class CodeText
+    {
+        private const string Empty = "{empty}";
+
+        private readonly string _header;
+        private readonly FormattedKind _kind;
+        private readonly string _text;
+        private readonly string _source;
+        private readonly int _head;
+        private readonly int[]? _offsets;
+        private readonly int[] _index;
+
+        internal CodeText(string header, FormattedKind kind, string text)
+        {
+            _header = header;
+            _kind = kind;
+            _text = text;
+            _source = Source(kind, text);
+            _head = kind switch
+            {
+                FormattedKind.Item => ItemStart.Length,
+                FormattedKind.Cell => CellStart.Length,
+                _ => 0,
+            };
+            _offsets = Offsets(kind, text);
+            _index = IndexesOf(text, _source, _head, _offsets);
+            Document = AsciidocSyntax.Instance.Parse(header + _source);
+        }
+
+        /// <summary>The document, as the source of the text is read.</summary>
+        public RenderDocument Document { get; }
+
+        /// <summary>The document's offset of an offset of the text, where the character at it is, or the end of the text.</summary>
+        public int Offset(int textOffset) => _header.Length + _index[Math.Clamp(textOffset, 0, _text.Length)];
+
+        /// <summary>
+        /// Writes what <paramref name="write"/> writes into the document, as a change of the text. A refusal is given as it is.
+        /// </summary>
+        /// <param name="write">Writes the code into the document, with the offsets of <see cref="Offset"/>.</param>
+        /// <returns>A replacement of the text, with the caret where the edit leaves it, after the code; or a refusal.</returns>
+        public ViewEditResult Write(Func<RenderDocument, ViewEditResult> write)
+        {
+            ViewEditResult result = write(Document);
+            if (result is not ViewEditResult.Replacement edit)
+            {
+                return result;
+            }
+
+            int start = edit.Start - _header.Length;
+            int end = start + edit.Length;
+            if (start < _head || end < start || end > _source.Length)
+            {
+                return new ViewEditResult.Refusal(InlineCode.CantWrite);
+            }
+
+            string source = _source[..start] + edit.Text + _source[end..];
+            int from = TextAt(_offsets, _head, start, _text.Length);
+            int to = TextAt(_offsets, _head, end, _text.Length);
+            string text = _text[..from] + edit.Text + _text[to..];
+            if (Plain(Source(_kind, text)) != Plain(source))
+            {
+                return new ViewEditResult.Refusal(InlineCode.CantWrite);
+            }
+
+            // The caret is where the edit leaves it, which a minimal edit does not show as the end of its own text.
+            int caret = TextAt(_kind == FormattedKind.Block ? null : Offsets(_kind, text), _head, edit.Caret - _header.Length, text.Length);
+            return new ViewEditResult.Replacement(from, to - from, edit.Text, caret);
+        }
+
+        /// <summary>The text offset of a source index, where the source has a line's <c>{empty}</c> the text does not.</summary>
+        private static int TextAt(int[]? offsets, int head, int index, int length) =>
+            offsets is null ? Math.Clamp(index, 0, length) : offsets[Math.Clamp(index, head, offsets.Length - 1)];
+
+        /// <summary>The source index of each text offset: where its character is, and after the last one for the end.</summary>
+        private static int[] IndexesOf(string text, string source, int head, int[]? offsets)
+        {
+            var index = new int[text.Length + 1];
+            if (offsets is null)
+            {
+                for (int offset = 0; offset <= text.Length; offset++)
+                {
+                    index[offset] = offset;
+                }
+
+                return index;
+            }
+
+            int last = head;
+            for (int at = head; at < source.Length; at++)
+            {
+                // A character is taken from the text where the offset moves past it.
+                if (offsets[at + 1] == offsets[at] + 1)
+                {
+                    index[offsets[at]] = at;
+                    last = at + 1;
+                }
+            }
+
+            index[text.Length] = last;
+            return index;
+        }
+
+        private static string Plain(string source) => source.Replace(Empty, string.Empty, StringComparison.Ordinal);
     }
 
     private sealed class Entry(RenderDocument document, int[]? offsets, int sourceLength)

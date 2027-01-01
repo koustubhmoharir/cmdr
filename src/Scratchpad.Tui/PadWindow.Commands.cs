@@ -132,6 +132,7 @@ internal sealed partial class PadWindow
         {
             Add("Bold", () => Format(_editor.ToggleBold), "^B");
             Add("Italic", () => Format(_editor.ToggleItalic), "^I");
+            Add("Inline code…", () => WriteInlineCode(), "^'");
             Add("Text color…", ShowColorMenu, "Alt+B");
             if (_editor.Cursor is TextCursor)
                 Add(_editor.IsSource ? "Formatted text" : "Edit source", () => _editor.ToggleSource(), "Alt+E");

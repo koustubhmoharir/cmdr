@@ -641,6 +641,119 @@ public sealed class KeyTests
     }
 
     [Fact]
+    public void Ctrl_apostrophe_writes_inline_code_over_a_selection_and_the_palette_offers_it()
+    {
+        PadRig.Run(Three, Steps, width: 80);
+
+        static IEnumerable<bool> Steps(PadRig rig)
+        {
+            rig.Press(Key.Enter, Key.End, Key.CursorLeft.WithCtrl.WithShift, PadWindow.InlineCodeKey);
+            Assert.Equal("alpha `beta`", Text(rig));
+            rig.Press(Key.Z.WithCtrl);
+            Assert.Equal("alpha beta", Text(rig));
+
+            // Without a selection the palette entry asks for the code.
+            rig.Press(Key.End);
+            rig.Window.Commands().Single(command => command.Name == "Inline code…").Execute!();
+            foreach (bool tick in rig.Dialog()) yield return tick;
+            rig.Enter("x");
+            foreach (bool tick in rig.NoDialog()) yield return tick;
+            Assert.Equal("alpha beta``x``", Text(rig));
+        }
+    }
+
+    [Fact]
+    public void Ctrl_apostrophe_without_a_selection_asks_for_the_code_and_Esc_writes_nothing()
+    {
+        PadRig.Run(Three, Steps, width: 80);
+
+        static IEnumerable<bool> Steps(PadRig rig)
+        {
+            rig.Press(Key.Enter, Key.End, PadWindow.InlineCodeKey);
+            foreach (bool tick in rig.Dialog()) yield return tick;
+            rig.Press(Key.Esc);
+            foreach (bool tick in rig.NoDialog()) yield return tick;
+            Assert.Equal("alpha beta", Text(rig));
+            Assert.False(rig.Editor.CanUndo);
+
+            rig.Press(PadWindow.InlineCodeKey);
+            foreach (bool tick in rig.Dialog()) yield return tick;
+            rig.Enter("two");
+            foreach (bool tick in rig.NoDialog()) yield return tick;
+            Assert.Equal("alpha beta``two``", Text(rig));
+        }
+    }
+
+    [Fact]
+    public void The_formatting_keys_are_hinted_together_at_the_end_of_an_item_and_a_narrow_window_cuts_that_group_first()
+    {
+        PadRig.Run(Three, Steps, width: 60);
+
+        static IEnumerable<bool> Steps(PadRig rig)
+        {
+            On(rig, 1);
+            rig.Press(Key.Enter);
+            string screen = Screen(rig);
+            Assert.Contains("Enter Edit", screen);
+            Assert.DoesNotContain("^' Code", screen);
+            yield break;
+        }
+    }
+
+    [Fact]
+    public void The_formatting_keys_are_hinted_together_in_a_text_and_in_an_item_and_a_cell()
+    {
+        PadRig.Run(Three, Steps, width: 200);
+
+        static IEnumerable<bool> Steps(PadRig rig)
+        {
+            rig.Press(Key.Enter);
+            Assert.Contains("^B Bold  ^I Italic  ^' Code  Alt+B Color", Screen(rig));
+            yield break;
+        }
+    }
+
+    [Fact]
+    public void The_formatting_keys_are_hinted_in_an_item_and_in_a_cell_when_the_window_is_wide()
+    {
+        PadRig.Run(Three, Steps, width: 200);
+
+        static IEnumerable<bool> Steps(PadRig rig)
+        {
+            On(rig, 1);
+            rig.Press(Key.Enter);
+            Assert.Contains("Enter Edit", Screen(rig));
+            Assert.Contains("Tab Level  Esc Back  ^B Bold  ^I Italic  ^' Code  Alt+B Color", Screen(rig));
+            rig.Press(Key.Esc);
+            On(rig, 1);
+            rig.Press(Key.Enter);
+            Assert.Contains("Alt+←↑→↓ Move  Esc Back  ^B Bold  ^I Italic  ^' Code  Alt+B Color", Screen(rig));
+            yield break;
+        }
+    }
+
+    [Fact]
+    public void In_a_narrow_window_the_formatting_group_is_cut_from_its_end_in_a_text_and_in_a_cell()
+    {
+        PadRig.Run(Three, Steps, width: 60);
+
+        static IEnumerable<bool> Steps(PadRig rig)
+        {
+            rig.Press(Key.Enter);
+            Assert.Contains("Esc Back  ^B Bold  ^I Italic  ^' Code", Screen(rig));
+            Assert.DoesNotContain("Alt+B Color", Screen(rig));
+            rig.Press(Key.Esc);
+            On(rig, 2);
+            rig.Press(Key.Enter);
+            Assert.Contains("Enter Edit", Screen(rig));
+            Assert.DoesNotContain("^' Code", Screen(rig));
+            yield break;
+        }
+    }
+
+    private static string Screen(PadRig rig) => rig.Screen().Cells.Select((_, row) => rig.Line(row)).Aggregate(string.Concat);
+
+    [Fact]
     public void The_column_width_is_asked_with_the_rule_for_a_wrong_one()
     {
         PadRig.Run(Three, Steps, width: 80);

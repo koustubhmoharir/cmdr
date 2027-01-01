@@ -675,8 +675,9 @@ new column, remove row and column, header row and fit to content.
 
 **Formatting.** Ctrl+B makes text bold, Ctrl+I italic, and Alt+B previews the eight text colors.
 Choose No color to clear one. These keys affect the selection or set the style for the next characters.
-On selected items or cells they format the entire contents. Text stays formatted while editing. Left and Right
-cross hidden markup, and the active phrase is underlined. Alt+E toggles source for the current text, item or cell.
+On selected items or cells they format the entire contents. Ctrl+' makes the selection inline code, or with no selection asks
+for the code, as in mdedit; the palette has it too. Ctrl+' needs a terminal that sends it as a key of its own.
+Text stays formatted while editing. Left and Right cross hidden markup, and the active phrase is underlined. Alt+E toggles source for the current text, item or cell.
 Colors are saved as AsciiDoc roles such as `[.red]#late#`.
 
 On the canvas an arrow goes one cell, and faster while you hold it down. It stops at the edge of each block. In a terminal

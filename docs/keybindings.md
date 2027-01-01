@@ -285,7 +285,7 @@ Of Ctrl+digit only the one that is taken is listed.
 | Ctrl+Shift+; | | | | New column left | Insert column left | | | | | | | | InsertKeys: new column left |
 | Alt+; | | | | New row, item or block | Insert row below | | | designer: insert row | | | | | InsertKeys: new row |
 | Alt+Shift+; | | | | New row or item above | Insert row above | | | designer: insert row above | | | | | InsertKeys: new row above |
-| Ctrl+' | | | Inline code | | | | | | | | | | |
+| Ctrl+' | | | Inline code | Inline code | | | | | | | | | |
 | Ctrl+/ | | document: undo (the text area's own) | | | | | | | | | | | |
 | Ctrl+[ | | | | | | | | Previous query tab | | | | | |
 | Ctrl+] | | | | | | | | Next query tab | | | | | |

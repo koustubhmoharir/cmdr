@@ -30,6 +30,9 @@ internal sealed partial class PadWindow
     internal static readonly Key BoldKey = Key.B.WithCtrl;
     internal static readonly Key ItalicKey = Key.I.WithCtrl;
 
+    /// <summary>The key that writes inline code, as mdedit's <see cref="MainWindow.InlineCodeKey"/>. It is declared here for the key table.</summary>
+    internal static readonly Key InlineCodeKey = new Key('\'').WithCtrl;
+
     /// <summary>The menu of colours for text.</summary>
     internal static readonly Key ColorKey = Key.B.WithAlt;
 
@@ -227,6 +230,10 @@ internal sealed partial class PadWindow
         else if (key == BoldKey)
         {
             Format(_editor.ToggleBold);
+        }
+        else if (key == InlineCodeKey)
+        {
+            WriteInlineCode();
         }
         else if (key == Key.E.WithAlt && _editor.Cursor is TextCursor)
         {

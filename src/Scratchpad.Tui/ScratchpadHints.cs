@@ -11,6 +11,13 @@ internal static class ScratchpadHints
     private static readonly Hint Back = KeyHints.Bound(Key.Esc, "Esc Back");
     private static readonly Hint Caption = KeyHints.Bound(Key.F2, "F2 Caption");
 
+    /// <summary>The keys that format a text, an item or a cell: wherever they work, as the same group.</summary>
+    private static readonly Hint Formatting = KeyHints.Join(
+        KeyHints.Bound(PadWindow.BoldKey, "^B Bold"),
+        KeyHints.Bound(PadWindow.ItalicKey, "^I Italic"),
+        KeyHints.Bound(PadWindow.InlineCodeKey, "^' Code"),
+        KeyHints.Bound(PadWindow.ColorKey, "Alt+B Color"));
+
     public static Hint Canvas { get; } = KeyHints.Join(
         KeyHints.Plain("Type to write"),
         KeyHints.Bound(PadWindow.NewKey, "Alt+; New block"),
@@ -44,7 +51,8 @@ internal static class ScratchpadHints
         KeyHints.Bound(Key.Delete, "Del Remove"),
         KeyHints.Plain("Alt+↑↓ Move"),
         KeyHints.Bound(Key.Tab, "Tab Level"),
-        Back);
+        Back,
+        Formatting);
 
     public static Hint Cell { get; } = KeyHints.Join(
         KeyHints.Bound(Key.Enter, "Enter Edit"),
@@ -53,13 +61,12 @@ internal static class ScratchpadHints
         KeyHints.Bound(Key.Delete, "Del Clear"),
         KeyHints.Bound(PadWindow.RemoveRowKey, "Alt+Del Remove row"),
         KeyHints.Plain("Alt+←↑→↓ Move"),
-        Back);
+        Back,
+        Formatting);
 
     public static Hint InText { get; } = KeyHints.Join(
         Back,
-        KeyHints.Bound(PadWindow.BoldKey, "^B Bold"),
-        KeyHints.Bound(PadWindow.ItalicKey, "^I Italic"),
-        KeyHints.Bound(PadWindow.ColorKey, "Alt+B Color"),
+        Formatting,
         KeyHints.Bound(Key.Tab, "Tab Indent"),
         Caption);
 
@@ -67,13 +74,15 @@ internal static class ScratchpadHints
         KeyHints.Bound(Key.Enter, "Enter New item"),
         KeyHints.Bound(Key.Enter.WithShift, "⇧Enter New line"),
         KeyHints.Bound(Key.Tab, "Tab Level"),
-        Back);
+        Back,
+        Formatting);
 
     public static Hint InCell { get; } = KeyHints.Join(
         KeyHints.Bound(Key.Enter, "Enter Cell below"),
         KeyHints.Bound(Key.Enter.WithShift, "⇧Enter New line"),
         KeyHints.Bound(Key.Tab, "Tab Next cell"),
-        Back);
+        Back,
+        Formatting);
 
     /// <summary>The field of a caption: Enter writes the caption, and Esc keeps the one it had.</summary>
     public static Hint CaptionField { get; } = KeyHints.Join(

@@ -143,6 +143,10 @@ The cursor is always at one of these places. Enter goes one level in and Esc one
 - **Alt+Shift+;** on an item adds one above.
 - **Bold, italic and colours.** Ctrl+B, Ctrl+I and Alt+B format a selection or set the style for subsequent typing.
   On items and cells they change the whole text of the selected ones. Each colour in the menu previews its foreground and background.
+- **Inline code.** Ctrl+' (and Inline code… in the palette and menu) makes the selection inline code, as mdedit does. On items
+  and cells it makes the whole text of the selected ones code. With no selection inside a text it asks for the code, and writes
+  it at the caret, or over the code the caret is in. The marks are the ones the code needs, and the result is read back before
+  it is kept. The caret goes after the code, and what is typed next is plain text.
 - **Source and formatted text.** Text stays formatted when the cursor enters a block, item or cell. Alt+E toggles its source.
   Left and Right cross hidden delimiters at the same screen column. An underline marks the active phrase. Completing markup
   creates a separate undo step so the first undo restores the literal characters. Autosave reads the current serializable pad.
