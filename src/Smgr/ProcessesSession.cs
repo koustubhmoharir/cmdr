@@ -675,7 +675,7 @@ internal sealed class ProcessesSession : ElevatingSession, IEditorRunningWork
         });
     }
 
-    private void ShowDetails(ProcessRow row, ProcessDetails details, string text)
+    private void ShowDetails(ProcessRow row, ProcessDetails details, StyledText text)
     {
         var dialog = new ValueDialog(Host.App, TextWidth.Clean(row.Title), text, Copy)
         {
@@ -801,7 +801,7 @@ internal sealed class ProcessesSession : ElevatingSession, IEditorRunningWork
     }
 
     // The figures of a distro or of the cache.
-    private void ShowText(string title, string text)
+    private void ShowText(string title, StyledText text)
     {
         if (Disposed || Host.Active != this) return;
         var dialog = new ValueDialog(Host.App, title, text, Copy) { HotKeySpecifier = new System.Text.Rune('\uffff') };

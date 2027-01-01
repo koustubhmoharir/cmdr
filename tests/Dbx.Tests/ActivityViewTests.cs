@@ -976,10 +976,27 @@ public sealed class ActivityViewTests : IDisposable
         Run([
             .. OpenActivityOf("alpha"),
             () => _loader.Loads[0].Complete(Four()),
-            () => PressAndPlay(Key.Enter, PlayerStep.On<ValueDialog>(_ =>
+            () => PressAndPlay(Key.Enter, PlayerStep.On<ValueDialog>(viewer =>
             {
+                // The viewer is as small as its text, so the grid behind it, which has the query too, is on the screen.
                 TerminalScreen screen = Snapshot();
-                Assert.NotEqual(screen.At("orders"), screen.At("select"));
+                var frame = viewer.FrameToScreen();
+                Terminal.Gui.Drawing.Attribute Shown(string word)
+                {
+                    for (int row = frame.Top + 1; row < frame.Bottom - 1; row++)
+                    {
+                        var cells = screen.Cells[row].Skip(frame.Left).Take(frame.Width).ToList();
+                        int at = string.Concat(cells.Select(cell => cell.Grapheme)).IndexOf(word, StringComparison.Ordinal);
+                        if (at >= 0)
+                        {
+                            return cells[at].Attribute;
+                        }
+                    }
+
+                    throw new InvalidOperationException($"The viewer does not show '{word}'.");
+                }
+
+                Assert.NotEqual(Shown("orders"), Shown("select"));
                 Press(Key.Esc);
             })),
         ]);

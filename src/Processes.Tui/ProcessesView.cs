@@ -119,17 +119,17 @@ public sealed partial class ProcessesView : View
 
     /// <summary>The text of the details of a process from the last read, or null when it has ended.</summary>
     /// <param name="info">What to show in place of the process as the list has it, when more was read about it.</param>
-    public string? DetailsText(ProcessKey key, ProcessDetails details, ProcessInfo? info = null)
+    public StyledText? DetailsText(ProcessKey key, ProcessDetails details, ProcessInfo? info = null)
     {
         if (Find(key) is not { Ended: false } row) return null;
         var tracker = key.System.Length == 0 ? _tracker : _trackers.GetValueOrDefault(key.System);
-        string text = ProcessDetailsText.Build(info is null ? row : row with { Info = info }, _rows, details, tracker?.History(key) ?? [],
+        StyledText text = ProcessDetailsText.Build(info is null ? row : row with { Info = info }, _rows, details, tracker?.History(key) ?? [],
             _clock.GetUtcNow(), _clock.LocalTimeZone, _windows && key.System.Length == 0);
-        return key == VirtualMachine ? text + DistroLines() : text;
+        return key == VirtualMachine ? new StyledTextBuilder().Add(text).Add(DistroLines()).Build() : text;
     }
 
     /// <summary>The text of the details of the system from the last read, or null before the first.</summary>
-    public string? SystemDetails() => _snapshot is { } snapshot ? SystemDetailsText.Build(snapshot, _own, _windows) : null;
+    public StyledText? SystemDetails() => _snapshot is { } snapshot ? SystemDetailsText.Build(snapshot, _own, _windows) : null;
 
     private ProcessRow? Find(ProcessKey key) => _rows.FirstOrDefault(row => row.Key == key);
 

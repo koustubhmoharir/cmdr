@@ -401,7 +401,7 @@ public class ProcessesWslTests(ITestOutputHelper output)
         view.Update(Windows(1), [Fedora(), Not("docker", WslState.Failed)]);
         var shown = new List<(string Title, string Text)>();
         var details = new List<string>();
-        view.TextRequested += (title, text) => shown.Add((title, text));
+        view.TextRequested += (title, text) => shown.Add((title, text.Text));
         view.DetailsRequested += row => details.Add(row.Title);
         Open(app, view);
 
@@ -435,13 +435,13 @@ public class ProcessesWslTests(ITestOutputHelper output)
     {
         view.Update(Windows(1), [Fedora(), Not("docker", WslState.Idle)]);
 
-        string text = view.DetailsText(Machine, new ProcessDetails(null, null) { FilesUnsupported = true })!;
+        string text = view.DetailsText(Machine, new ProcessDetails(null, null) { FilesUnsupported = true })!.Text;
 
         // Windows' own figures, the private working set among them.
         Assert.Matches(@"Private +900 MB\n", text);
         Assert.Matches(@"Working set +4\.9 GB\n", text);
         Assert.EndsWith("Distro          fedora · 3 processes\nDistro          docker · idle, not read", text);
-        Assert.DoesNotContain("Distro", view.DetailsText(new ProcessKey("", 200, 200), new ProcessDetails(null, null))!);
+        Assert.DoesNotContain("Distro", view.DetailsText(new ProcessKey("", 200, 200), new ProcessDetails(null, null))!.Text);
     });
 
     [Fact]
@@ -449,7 +449,7 @@ public class ProcessesWslTests(ITestOutputHelper output)
     {
         view.Update(Windows(1), [Fedora()]);
 
-        string text = view.DetailsText(new ProcessKey("fedora", 101, 101), new ProcessDetails("/srv", ["/dev/null"]))!;
+        string text = view.DetailsText(new ProcessKey("fedora", 101, 101), new ProcessDetails("/srv", ["/dev/null"]))!.Text;
 
         Assert.Contains("Resident", text);
         Assert.DoesNotContain("Working set", text);
@@ -483,6 +483,6 @@ public class ProcessesWslTests(ITestOutputHelper output)
     {
         view.Update(Windows(1), [Fedora(), Docker()]);
 
-        Assert.Matches(@"Processes +4\n", view.SystemDetails()!);
+        Assert.Matches(@"Processes +4\n", view.SystemDetails()!.Text);
     });
 }

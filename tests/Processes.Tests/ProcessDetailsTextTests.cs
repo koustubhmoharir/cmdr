@@ -1,6 +1,8 @@
 using System.Globalization;
 using Processes.Core;
 using Processes.Tui;
+using Shared.Tui;
+using Shared.Tui.Files;
 using static Processes.Tests.Sample;
 
 namespace Processes.Tests;
@@ -21,7 +23,7 @@ public class ProcessDetailsTextTests(Xunit.Abstractions.ITestOutputHelper output
         var row = Row(Process(9, "node", parent: 7, memory: 410 * Mega, arguments: ["node", "my server.js", ""], ports: [80, 3000],
             program: "/usr/bin/node") with { StartTime = Now - TimeSpan.FromMinutes(125), Threads = 11, Service = "web" });
         string text = ProcessDetailsText.Build(row, [systemd, bash, npm, row], new("/srv/app", ["/dev/null", "socket:[1]"]),
-            [(0, 100 * Mega), (8, 420 * Mega), (4, 410 * Mega)], Now, TimeZoneInfo.Utc);
+            [(0, 100 * Mega), (8, 420 * Mega), (4, 410 * Mega)], Now, TimeZoneInfo.Utc).Text;
 
         Assert.Equal(
             """
@@ -67,7 +69,7 @@ public class ProcessDetailsTextTests(Xunit.Abstractions.ITestOutputHelper output
             KernelTime = TimeSpan.FromSeconds(123), Read = 3 * Mega, Written = Mega,
         });
         string text = ProcessDetailsText.Build(row, [row], new(null, null) { FilesUnsupported = true, Windows = ["main.cs", "Settings"] },
-            [], Now, TimeZoneInfo.Utc, windows: true);
+            [], Now, TimeZoneInfo.Utc, windows: true).Text;
 
         Assert.Equal(
             """
@@ -113,7 +115,7 @@ public class ProcessDetailsTextTests(Xunit.Abstractions.ITestOutputHelper output
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
         var snapshot = Systems.Windows(1);
         var rows = new ProcessTracker().Update(snapshot);
-        string text = SystemDetailsText.Build(snapshot, rows, windows: true);
+        string text = SystemDetailsText.Build(snapshot, rows, windows: true).Text;
 
         Assert.Contains("Committed            22.8 GB of 43.5 GB (52%)\n", text);
         Assert.Contains("Free to commit       20.7 GB\n", text);
@@ -132,7 +134,7 @@ public class ProcessDetailsTextTests(Xunit.Abstractions.ITestOutputHelper output
     {
         var snapshot = Systems.Windows(1);
         snapshot = snapshot with { System = snapshot.System with { CommitUsed = Mega } };
-        string text = SystemDetailsText.Build(snapshot, new ProcessTracker().Update(snapshot), windows: true);
+        string text = SystemDetailsText.Build(snapshot, new ProcessTracker().Update(snapshot), windows: true).Text;
         Assert.Contains("Commit of processes", text);
         Assert.DoesNotContain("Commit of the rest", text);
     }
@@ -144,7 +146,7 @@ public class ProcessDetailsTextTests(Xunit.Abstractions.ITestOutputHelper output
         var snapshot = Systems.Linux(1);
         var share = new PressureShares(3, 2, 1, TimeSpan.FromSeconds(65));
         snapshot = snapshot with { System = snapshot.System with { Pressure = new(share, share) } };
-        string text = SystemDetailsText.Build(snapshot, new ProcessTracker().Update(snapshot), windows: false);
+        string text = SystemDetailsText.Build(snapshot, new ProcessTracker().Update(snapshot), windows: false).Text;
         output.WriteLine(text);
         foreach (string part in new[]
         {
@@ -155,14 +157,38 @@ public class ProcessDetailsTextTests(Xunit.Abstractions.ITestOutputHelper output
         foreach (string part in new[] { "Handles", "Commit of", "Kernel", "Page file", "Highest" })
             Assert.DoesNotContain(part, text);
         snapshot = snapshot with { System = snapshot.System with { CommitEnforced = null } };
-        Assert.DoesNotContain("enforced", SystemDetailsText.Build(snapshot, [], windows: false));
+        Assert.DoesNotContain("enforced", SystemDetailsText.Build(snapshot, [], windows: false).Text);
+    }
+
+    [Fact]
+    public void LabelsSizesPathsAndWithheldValuesHaveTheirTones()
+    {
+        CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+        var row = Row(Process(9, "node", parent: 0, memory: 410 * Mega, program: "/usr/bin/node", user: null) with { Arguments = null });
+        StyledText styled = ProcessDetailsText.Build(row, [row], new("/srv/app", null), [], Now, TimeZoneInfo.Utc);
+
+        Assert.Same(TextTone.Label, styled.SpanAt(styled.Text.IndexOf("PID".PadRight(16), StringComparison.Ordinal))?.Tone);
+        Assert.Same(TextTone.Dim, ToneOf(styled, "User", "withheld"));
+        Assert.Same(TextTone.Directory, ToneOf(styled, "Program", "/usr/bin/node"));
+        Assert.Same(TextTone.Name, ToneOf(styled, "Program", "/usr/bin/node", offset: "/usr/bin/".Length));
+        var memory = ToneOf(styled, "Private", ProcessFormat.Size(410 * Mega));
+        Assert.Equal(SizeColors.Of(410 * Mega), memory!.On(new Terminal.Gui.Drawing.Color(0x10, 0x10, 0x10)));
+    }
+
+    // The tone of the character at an offset into the value of a label's line, which the line must have.
+    private static TextTone? ToneOf(StyledText styled, string label, string value, int offset = 0)
+    {
+        string start = label.PadRight(16);
+        int line = styled.Text.IndexOf(start + value, StringComparison.Ordinal);
+        Assert.True(line >= 0, $"No line of {label} with {value}.");
+        return styled.SpanAt(line + start.Length + offset)?.Tone;
     }
 
     [Fact]
     public void WithheldValuesSaySoAndUnknownOnesAreLeftOut()
     {
         var row = Row(Process(9, "node", parent: 0, user: null) with { Arguments = null });
-        string text = ProcessDetailsText.Build(row, [row], new(null, null), [], Now, TimeZoneInfo.Utc);
+        string text = ProcessDetailsText.Build(row, [row], new(null, null), [], Now, TimeZoneInfo.Utc).Text;
         foreach (string label in new[] { "Command", "Program", "Folder", "User", "Open files" })
             Assert.Contains(text.Split('\n'), line => line.StartsWith(label, StringComparison.Ordinal) && line.EndsWith("withheld", StringComparison.Ordinal));
         foreach (string label in new[] { "Started", "Threads", "Service", "Ports", "Parents", "history" })

@@ -293,8 +293,8 @@ public class ProcessesViewTests
         view.Update(Snapshot(1, Process(10, "alpha")));
         var row = view.Selected!;
         var more = row.Info with { Program = "/opt/more/alpha" };
-        Assert.Contains("/opt/more/alpha", view.DetailsText(row.Key, new ProcessDetails("/", []), more));
-        Assert.DoesNotContain("/opt/more/alpha", view.DetailsText(row.Key, new ProcessDetails("/", [])));
+        Assert.Contains("/opt/more/alpha", view.DetailsText(row.Key, new ProcessDetails("/", []), more)!.Text);
+        Assert.DoesNotContain("/opt/more/alpha", view.DetailsText(row.Key, new ProcessDetails("/", []))!.Text);
     });
 
     [Fact]

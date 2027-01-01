@@ -160,7 +160,7 @@ public class ProcessesColumnsTests
         view.SystemDetailsRequested += () => asked++;
         Screen.Click(view, 3, 0);
         Assert.Equal(1, asked);
-        Assert.Contains("Committed", view.SystemDetails());
+        Assert.Contains("Committed", view.SystemDetails()!.Text);
     }, windows: true);
 
     [Theory]

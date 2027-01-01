@@ -1,4 +1,3 @@
-using System.Text;
 using Processes.Core;
 using Shared.Tui;
 
@@ -16,7 +15,7 @@ public sealed partial class ProcessesView
     public ProcessKey? VirtualMachine { get; private set; }
 
     /// <summary>The figures of a line that is no process are to be shown: a title and a text.</summary>
-    public event Action<string, string>? TextRequested;
+    public event Action<string, StyledText>? TextRequested;
 
     /// <summary>The user asks to shut down a distro, or all of WSL when it is null.</summary>
     public event Action<string?>? ShutDownRequested;
@@ -84,11 +83,12 @@ public sealed partial class ProcessesView
         {
             if (_own.FirstOrDefault(row => row.Key == VirtualMachine)?.Info.Resident is not { } machine) return;
             long processes = _rows.Where(row => !row.Ended && row.Key.System.Length > 0).Sum(row => row.Info.Memory);
-            TextRequested?.Invoke(title, $"""
-                Working set of WSL                        {ProcessFormat.Size(machine)}
-                Private memory of the distros' processes  {ProcessFormat.Size(processes)}
-                Linux cache and system                    {ProcessFormat.Size(line.Memory)}
-                """.ReplaceLineEndings("\n"));
+            // The values are in one column, at the width of the longest label.
+            var figures = new StyledTextBuilder()
+                .Add("Working set of WSL".PadRight(42), TextTone.Label).Add(ProcessFormat.Size(machine), TextTone.Size(machine)).Add("\n")
+                .Add("Private memory of the distros' processes  ", TextTone.Label).Add(ProcessFormat.Size(processes), TextTone.Size(processes)).Add("\n")
+                .Add("Linux cache and system".PadRight(42), TextTone.Label).Add(ProcessFormat.Size(line.Memory), TextTone.Size(line.Memory));
+            TextRequested?.Invoke(title, figures.Build());
             return;
         }
 
@@ -98,26 +98,29 @@ public sealed partial class ProcessesView
             return;
         }
 
-        string text = distro is { State: WslState.Current, Snapshot: { } snapshot }
+        StyledText text = distro is { State: WslState.Current, Snapshot: { } snapshot }
             ? SystemDetailsText.Build(snapshot, [.. _rows.Where(row => row.Key.System == distro.Name)], windows: false)
             : distro.State == WslState.Failed
-                ? $"State  cannot be read\n\n{TextWidth.Clean(distro.Error ?? "")}\n\nF5 tries again."
-                : $"State  {State(distro)}";
+                ? new StyledTextBuilder().Add("State", TextTone.Label).Add("  cannot be read", TextTone.Error)
+                    .Add($"\n\n{TextWidth.Clean(distro.Error ?? "")}\n\nF5 tries again.").Build()
+                : new StyledTextBuilder().Add("State", TextTone.Label).Add("  " + State(distro)).Build();
         TextRequested?.Invoke(title, text);
     }
 
     // What the details of the virtual machine say of each distro.
-    private string DistroLines()
+    private StyledText DistroLines()
     {
-        var text = new StringBuilder();
+        var text = new StyledTextBuilder();
         foreach (var distro in _distros ?? [])
         {
             int processes = _rows.Count(row => !row.Ended && row.Key.System == distro.Name);
             string state = distro.State != WslState.Current ? State(distro) : processes == 1 ? "1 process" : $"{processes} processes";
-            text.Append('\n').Append("Distro".PadRight(16)).Append(TextWidth.Clean(distro.Name)).Append(" · ").Append(state);
+            text.Add("\n").Add("Distro".PadRight(16), TextTone.Label).Add(TextWidth.Clean(distro.Name), TextTone.Name).Add(" · ")
+                .Add(state, distro.State == WslState.Failed ? TextTone.Error : null);
         }
 
-        return text.Length == 0 ? "" : "\n" + text;
+        // The lines are after a line break of their own, as they always were.
+        return text.Length == 0 ? StyledText.Plain("") : new StyledTextBuilder().Add("\n").Add(text.Build()).Build();
     }
 
     // The menu of a distro and of the cache.

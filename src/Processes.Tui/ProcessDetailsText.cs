@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using Processes.Core;
 using Shared.Tui;
 
@@ -11,8 +10,12 @@ public static class ProcessDetailsText
     private const string Withheld = "withheld";
     private const string Bars = "▁▂▃▄▅▆▇█";
 
+    // A CPU share from this one, of a processor, is worth the warning colour.
+    private const double BusyShare = 95;
+
     /// <summary>
-    /// The details, one value on a line, in groups. A value that the system does not give has no line, and a withheld one says so.
+    /// The details, one value on a line, in groups. A value that the system does not give has no line, and a withheld one says so. The text is
+    /// coloured by what the values are (see <see cref="TextTone"/>); its plain text is the same whatever the colours.
     /// </summary>
     /// <param name="row">The process.</param>
     /// <param name="rows">All processes, to name the parents.</param>
@@ -21,49 +24,73 @@ public static class ProcessDetailsText
     /// <param name="now">The time the age is counted from.</param>
     /// <param name="zone">The time zone the start time is shown in.</param>
     /// <param name="windows">The process is one of Windows, which has other names for some values.</param>
-    public static string Build(ProcessRow row, IReadOnlyList<ProcessRow> rows, ProcessDetails details,
+    public static StyledText Build(ProcessRow row, IReadOnlyList<ProcessRow> rows, ProcessDetails details,
         IReadOnlyList<(double Cpu, long Memory)> history, DateTimeOffset now, TimeZoneInfo zone, bool windows = false)
     {
         var info = row.Info;
-        var groups = new List<StringBuilder>();
-        var text = new StringBuilder();
-        void Line(string label, string value) => text.Append(label.PadRight(16)).Append(value).Append('\n');
-        void Group()
+        var groups = new List<StyledText>();
+        var text = new StyledTextBuilder();
+        void Line(string label, StyledText value)
         {
-            if (text.Length > 0) groups.Add(text);
-            text = new StringBuilder();
+            text.Add(label.PadRight(16), TextTone.Label).Add(value).Add("\n");
         }
 
-        void Number(string label, long? value)
+        void Plain(string label, string value, TextTone? tone = null) => Line(label, Styled(value, tone));
+        void Missing(string label) => Plain(label, Withheld, TextTone.Dim);
+        void Group()
         {
-            if (value is { } number) Line(label, number.ToString(CultureInfo.InvariantCulture));
+            if (text.Length > 0) groups.Add(text.Build());
+            text = new StyledTextBuilder();
+        }
+
+        void Number(string label, long? value, TextTone? tone = null)
+        {
+            if (value is { } number) Plain(label, number.ToString(CultureInfo.InvariantCulture), tone);
         }
 
         void Bytes(string label, long? value, long? highest = null)
         {
             if (value is not { } bytes) return;
-            Line(label, highest is { } peak ? $"{ProcessFormat.Size(bytes)} (highest {ProcessFormat.Size(peak)})" : ProcessFormat.Size(bytes));
+            var size = new StyledTextBuilder().Add(ProcessFormat.Size(bytes), TextTone.Size(bytes));
+            if (highest is { } peak) size.Add(" (highest ").Add(ProcessFormat.Size(peak), TextTone.Size(peak)).Add(")");
+            Line(label, size.Build());
         }
 
         // What it is.
-        if (info.Exited) Line("State", "exited, waiting for its parent to take notice");
-        else Line("Command", info.CommandLine is { } command ? TextWidth.Clean(command)
-            : info.Arguments is { } arguments ? ProcessFormat.Command(arguments) : Withheld);
-        Line("Program", info.Program is { } program ? TextWidth.Clean(program) : Withheld);
-        Line("Folder", details.Folder is { } folder ? TextWidth.Clean(folder) : Withheld);
-        for (int i = 0; i < details.Windows.Count; i++) Line(i == 0 ? "Window" : "", TextWidth.Clean(details.Windows[i]));
-        Line("User", info.User is { } user ? TextWidth.Clean(user) : Withheld);
-        if (info.Service is { Length: > 0 } service) Line("Service", TextWidth.Clean(service));
+        if (info.Exited) Plain("State", "exited, waiting for its parent to take notice", TextTone.Dim);
+        else if (info.CommandLine is { } command) Plain("Command", TextWidth.Clean(command));
+        else if (info.Arguments is { } arguments) Plain("Command", ProcessFormat.Command(arguments));
+        else Missing("Command");
+        if (info.Program is { } program) Line("Program", Path(TextWidth.Clean(program)));
+        else Missing("Program");
+        if (details.Folder is { } folder) Line("Folder", Path(TextWidth.Clean(folder)));
+        else Missing("Folder");
+        for (int i = 0; i < details.Windows.Count; i++) Plain(i == 0 ? "Window" : "", TextWidth.Clean(details.Windows[i]), TextTone.Name);
+        if (info.User is { } user) Plain("User", TextWidth.Clean(user), TextTone.Name);
+        else Missing("User");
+        if (info.Service is { Length: > 0 } service) Plain("Service", TextWidth.Clean(service), TextTone.Name);
         Number("Session", info.Session);
         Group();
 
-        Line("PID", info.Key.Pid.ToString(CultureInfo.InvariantCulture));
-        Line("Parent PID", info.ParentPid.ToString(CultureInfo.InvariantCulture));
-        if (Parents(row, rows) is { Count: > 0 } parents) Line("Parents", TextWidth.Clean(string.Join(" › ", parents)));
+        Plain("PID", info.Key.Pid.ToString(CultureInfo.InvariantCulture));
+        Plain("Parent PID", info.ParentPid.ToString(CultureInfo.InvariantCulture));
+        if (Parents(row, rows) is { Count: > 0 } parents)
+        {
+            var names = new StyledTextBuilder();
+            for (int i = 0; i < parents.Count; i++)
+            {
+                if (i > 0) names.Add(" › ", TextTone.Dim);
+                names.Add(TextWidth.Clean(parents[i]), TextTone.Name);
+            }
+
+            Line("Parents", names.Build());
+        }
+
         if (info.StartTime is { } started)
         {
             var local = TimeZoneInfo.ConvertTime(started, zone);
-            Line("Started", $"{local.ToString("dd-MMM-yyyy HH:mm", CultureInfo.InvariantCulture)} ({Ago(now - started)})");
+            Line("Started", new StyledTextBuilder().Add(local.ToString("dd-MMM-yyyy HH:mm", CultureInfo.InvariantCulture) + " ")
+                .Add($"({Ago(now - started)})", TextTone.Dim).Build());
         }
 
         if (info.Threads > 0) Number("Threads", info.Threads);
@@ -81,48 +108,70 @@ public static class ProcessDetailsText
         Number("Page faults", info.PageFaults);
         Group();
 
-        Line("CPU", ProcessFormat.Percent(row.CpuShare) + "%");
-        Line("CPU time", ProcessFormat.Time(info.Cpu));
-        if (info.UserTime is { } own) Line("User time", ProcessFormat.Time(own));
-        if (info.KernelTime is { } kernel) Line("Kernel time", ProcessFormat.Time(kernel));
+        Plain("CPU", ProcessFormat.Percent(row.CpuShare) + "%", Busy(row.CpuShare));
+        Plain("CPU time", ProcessFormat.Time(info.Cpu));
+        if (info.UserTime is { } own) Plain("User time", ProcessFormat.Time(own));
+        if (info.KernelTime is { } kernel) Plain("Kernel time", ProcessFormat.Time(kernel));
         Group();
 
         string disk = windows ? "I/O" : "Disk";
         // Not "withheld": the button of the details reads no disk use, so it would stay after it.
-        if (row.DiskRate is null && info.Read is null && info.Written is null) Line(disk, "—");
+        if (row.DiskRate is null && info.Read is null && info.Written is null) Plain(disk, "—", TextTone.Dim);
         else
         {
-            if (row.DiskRate is { } rate) Line(disk, rate < 1 ? "–" : ProcessFormat.Rate(rate));
+            if (row.DiskRate is { } rate)
+            {
+                if (rate < 1) Plain(disk, "–", TextTone.Dim);
+                else Plain(disk, ProcessFormat.Rate(rate));
+            }
+
             Bytes("Read", info.Read);
             Bytes("Written", info.Written);
         }
 
         Group();
 
-        if (info.Ports.Count > 0) Line("Ports", string.Join(", ", info.Ports));
+        if (info.Ports.Count > 0) Plain("Ports", string.Join(", ", info.Ports), TextTone.Count);
         Group();
 
         if (history.Count > 0)
         {
             double cpu = history.Max(read => read.Cpu);
             long memory = history.Max(read => read.Memory);
-            Line("CPU history", $"{Graph(history.Select(read => read.Cpu), cpu)}  highest {ProcessFormat.Percent(cpu)}%");
-            Line("Memory history", $"{Graph(history.Select(read => (double)read.Memory), memory)}  highest {ProcessFormat.Size(memory)}");
+            Line("CPU history", new StyledTextBuilder().Add(Graph(history.Select(read => read.Cpu), cpu), TextTone.Folder)
+                .Add("  highest ").Add(ProcessFormat.Percent(cpu) + "%", Busy(cpu)).Build());
+            Line("Memory history", new StyledTextBuilder().Add(Graph(history.Select(read => (double)read.Memory), memory), TextTone.Folder)
+                .Add("  highest ").Add(ProcessFormat.Size(memory), TextTone.Size(memory)).Build());
         }
 
         Group();
 
         if (details.Files is { } files)
         {
-            text.Append($"Open files ({files.Count})\n");
-            foreach (string file in files) text.Append(TextWidth.Clean(file)).Append('\n');
+            text.Add($"Open files ({files.Count})", TextTone.Heading).Add("\n");
+            foreach (string file in files) text.Add(Path(TextWidth.Clean(file))).Add("\n");
         }
-        else Line("Open files", details.FilesUnsupported ? "not read on Windows" : Withheld);
+        else if (details.FilesUnsupported) Plain("Open files", "not read on Windows", TextTone.Dim);
+        else Missing("Open files");
 
         Group();
 
-        return string.Join("\n", groups.Select(group => group.ToString())).TrimEnd('\n');
+        var all = new StyledTextBuilder();
+        for (int i = 0; i < groups.Count; i++)
+        {
+            if (i > 0) all.Add("\n");
+            all.Add(groups[i]);
+        }
+
+        return all.Build().TrimEnd('\n');
     }
+
+    // The colour of a CPU share: the warning colour from a whole processor on, otherwise the normal one.
+    private static TextTone? Busy(double share) => share >= BusyShare ? TextTone.Warning : null;
+
+    private static StyledText Styled(string text, TextTone? tone) => new StyledTextBuilder().Add(text, tone).Build();
+
+    private static StyledText Path(string path) => new StyledTextBuilder().AddPath(path).Build();
 
     private static string Graph(IEnumerable<double> values, double highest) => new([.. values.Select(value =>
         Bars[highest <= 0 ? 0 : (int)Math.Clamp(Math.Round(value / highest * (Bars.Length - 1)), 0, Bars.Length - 1)])]);
