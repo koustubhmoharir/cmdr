@@ -64,7 +64,7 @@ public sealed partial class BrowserViewTests
     }
 
     [Fact]
-    public void A_click_on_the_row_right_of_the_status_types_the_path_and_one_on_the_status_opens_the_file_types()
+    public void A_click_right_of_the_status_gives_the_list_the_focus_and_one_on_the_status_opens_the_file_types()
     {
         Scenario(root => Touch(System.IO.Path.Combine(root, "a.cs")), Body, width: 160);
 
@@ -79,17 +79,27 @@ public sealed partial class BrowserViewTests
             Assert.Equal(status, Assert.Single(menus).Anchor);
             Assert.False(h.Path.HasFocus);
 
+            // The blank column after the last folder, before the status, types the path.
+            Click(h, new System.Drawing.Point(status.Left - 1, 0));
+            yield return true;
+            Assert.True(h.Path.HasFocus);
+            Assert.Equal(h.Root, h.Path.SelectedText);
+            Press(h, Key.Esc);
+            yield return true;
+
+            // Right of the status, near it and at the far edge, is not the path's: the list takes the focus.
             foreach (int column in new[] { status.Right, 159 })
             {
                 Click(h, new System.Drawing.Point(column, 0));
                 yield return true;
-                Assert.True(h.Path.HasFocus, $"Column {column}");
-                Assert.Equal(h.Root, h.Path.SelectedText);
-                Press(h, Key.Esc);
-                yield return true;
+                Assert.False(h.Path.HasFocus, $"Column {column}");
+                Assert.True(h.List.HasFocus, $"Column {column}");
+                Assert.Single(menus);
             }
 
-            // Both sides of a split have their status after their own path, and a click beside the other side's types its path.
+            // Both sides of a split have their status after their own path. A click right of the other side's status makes it the active one, with its
+            // list focused; a click right of this side's status makes this side active again.
+            BrowserPane first = h.Browser.Active;
             Press(h, Key.F6);
             foreach (bool tick in WaitFor(() => h.Browser.Other is not null && !h.List.IsLoading && h.List.Entries.Count > 0, "The split")) yield return tick;
             yield return true;
@@ -99,7 +109,98 @@ public sealed partial class BrowserViewTests
             Click(h, new System.Drawing.Point(other.StatusLabel.FrameToScreen().Right + 1, 0));
             yield return true;
             Assert.Same(other, h.Browser.Active);
-            Assert.True(other.PathBox.HasFocus);
+            Assert.True(other.List.HasFocus);
+            Assert.False(other.PathBox.HasFocus);
+            Click(h, new System.Drawing.Point(first.StatusLabel.FrameToScreen().Right + 1, 0));
+            yield return true;
+            Assert.Same(first, h.Browser.Active);
+            Assert.False(first.PathBox.HasFocus);
+            Assert.True(first.List.HasFocus);
+        }
+    }
+
+    [Fact]
+    public void The_branch_and_the_gap_after_it_edit_the_path_and_the_count_opens_the_file_types()
+    {
+        Scenario(root =>
+        {
+            Directory.CreateDirectory(System.IO.Path.Combine(root, ".git"));
+            File.WriteAllText(System.IO.Path.Combine(root, ".git", "HEAD"), "ref: refs/heads/my_main\n");
+            Touch(System.IO.Path.Combine(root, "a.cs"));
+        }, Body, width: 160);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            foreach (bool tick in WaitFor(() => h.Browser.StatusLabel.Text.StartsWith("(my_main)  ", StringComparison.Ordinal), "The branch")) yield return tick;
+            yield return true;
+            System.Drawing.Rectangle status = h.Browser.StatusLabel.FrameToScreen();
+            int branch = "(my_main)".Length;
+            Assert.Equal(status.Left + branch + 2, h.Browser.Active.StatusBounds.Left);
+            Assert.Equal(status.Right, h.Browser.Active.StatusBounds.Right);
+            List<FileTypeMenu> menus = CatchFileTypes(h);
+
+            // The first and the last column of the branch, and the two of the gap, edit the path.
+            foreach (int column in new[] { status.Left, status.Left + branch - 1, status.Left + branch, status.Left + branch + 1 })
+            {
+                Click(h, new System.Drawing.Point(column, status.Top));
+                yield return true;
+                Assert.True(h.Path.HasFocus, $"Column {column}");
+                Assert.Equal(h.Root, h.Path.SelectedText);
+                Press(h, Key.Esc);
+                yield return true;
+            }
+
+            // The first column of the count opens the file types, with the anchor after the branch.
+            Click(h, new System.Drawing.Point(status.Left + branch + 2, status.Top));
+            yield return true;
+            Assert.False(h.Path.HasFocus);
+            Assert.Equal(new System.Drawing.Rectangle(status.Left + branch + 2, status.Top, status.Width - branch - 2, 1), Assert.Single(menus).Anchor);
+            menus.Clear();
+
+            // Right of the status, near it and at the far edge, the list takes the focus and nothing opens.
+            foreach (int column in new[] { status.Right, 159 })
+            {
+                Click(h, new System.Drawing.Point(column, status.Top));
+                yield return true;
+                Assert.False(h.Path.HasFocus, $"Column {column}");
+                Assert.True(h.List.HasFocus, $"Column {column}");
+                Assert.Empty(menus);
+            }
+        }
+    }
+
+    [Fact]
+    public void In_the_name_find_the_branch_in_the_header_is_the_headers_path_and_its_count_opens_the_file_types()
+    {
+        Scenario(root =>
+        {
+            Directory.CreateDirectory(System.IO.Path.Combine(root, ".git"));
+            File.WriteAllText(System.IO.Path.Combine(root, ".git", "HEAD"), "ref: refs/heads/my_main\n");
+            Touch(System.IO.Path.Combine(root, "a.cs"));
+        }, Body, width: 160);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            foreach (bool tick in WaitFor(() => h.Browser.StatusLabel.Text.StartsWith("(my_main)  ", StringComparison.Ordinal), "The branch")) yield return tick;
+            Press(h, Key.F.WithCtrl);
+            foreach (bool tick in WaitFor(() => h.Browser.Active.PreviewHeaderView.Visible, "The name find")) yield return tick;
+            yield return true;
+            System.Drawing.Rectangle status = h.Browser.Active.PreviewHeaderView.StatusBounds;
+            int branch = "(my_main)".Length;
+            Assert.StartsWith("(my_main)  ", Row(h, status.Top)[status.Left..]);
+            Assert.Equal(status.Left + branch + 2, h.Browser.Active.StatusBounds.Left);
+            List<FileTypeMenu> menus = CatchFileTypes(h);
+
+            // The branch and the gap are the header's path, which takes no click for the file types.
+            Click(h, new System.Drawing.Point(status.Left, status.Top));
+            Click(h, new System.Drawing.Point(status.Left + branch + 1, status.Top));
+            yield return true;
+            Assert.Empty(menus);
+
+            Click(h, new System.Drawing.Point(status.Left + branch + 2, status.Top));
+            yield return true;
+            Assert.Equal(h.Browser.Active.StatusBounds, Assert.Single(menus).Anchor);
+            Assert.Equal(status.Left + branch + 2, Assert.Single(menus).Anchor.Left);
         }
     }
 

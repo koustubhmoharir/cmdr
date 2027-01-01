@@ -22,6 +22,12 @@ public sealed class PathBreadcrumbs : View
     /// <summary>Raised by a click on the row outside the folders.</summary>
     public event Action? EditRequested;
 
+    /// <summary>
+    /// The column from which on a click is left to the view that the row is in, or null when the whole row is the path's. For a row that has
+    /// something else drawn over its blank end.
+    /// </summary>
+    public int? ClickEnd { get; set; }
+
     /// <summary>Creates an empty row. It never takes the focus.</summary>
     public PathBreadcrumbs() => CanFocus = false;
 
@@ -132,7 +138,7 @@ public sealed class PathBreadcrumbs : View
 
     protected override bool OnMouseEvent(Mouse mouse)
     {
-        if (!mouse.Flags.HasFlag(MouseFlags.LeftButtonClicked) || mouse.Position is not { } p) return base.OnMouseEvent(mouse);
+        if (!mouse.Flags.HasFlag(MouseFlags.LeftButtonClicked) || mouse.Position is not { } p || p.X >= ClickEnd) return base.OnMouseEvent(mouse);
         var piece = Layout(_path, Viewport.Width, _root).FirstOrDefault(item =>
             item.Path is not null && p.X >= item.X && p.X < item.X + TextWidth.Columns(item.Text));
         if (piece?.Path is { } path) Navigate?.Invoke(path); else EditRequested?.Invoke();

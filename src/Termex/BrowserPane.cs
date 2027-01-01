@@ -196,8 +196,11 @@ internal sealed class BrowserPane : View
     /// <summary>Raised when the status is clicked, to show the file types it names. Not while a preview shows or is read.</summary>
     public event Action? FileTypesRequested;
 
-    /// <summary>The place of the status on the screen: the label's, or that of the header's status while the header takes the path row.</summary>
-    internal System.Drawing.Rectangle StatusBounds => _previewHeader.Visible ? _previewHeader.StatusBounds : _status.FrameToScreen();
+    /// <summary>
+    /// The place of the count, the marks and the filter on the screen, which the file types menu is anchored at: the status's place, or the header's
+    /// while the header takes the path row, less the branch and its gap.
+    /// </summary>
+    internal System.Drawing.Rectangle StatusBounds => CountOf(_previewHeader.Visible ? _previewHeader.StatusBounds : _status.FrameToScreen());
 
     /// <summary>The folder shown, or an empty string before the first folder is opened.</summary>
     public string Folder => _list.Folder;
@@ -556,29 +559,44 @@ internal sealed class BrowserPane : View
         _preview.CheckDisk();
     }
 
-    // A click on the status, the label or the header's part of it. In a pane that is not the active one, the list takes the focus first, which makes
-    // the pane active. Other clicks, and any while a preview shows or is read, are left to the pane.
+    // A click on the status, the label or the header's part of it. The branch and the gap after it edit the path, as a click after the last folder does.
+    // The count, the marks and the filter open the file types. In a pane that is not the active one, the list takes the focus first, which makes the
+    // pane active. In the header a click on the branch is left to the pane, as one on the header's path is. Other clicks, and any while a preview
+    // shows or is read, are left to the pane.
     private void OnStatusMouse(object? sender, Mouse mouse)
     {
         if (!mouse.Flags.HasFlag(MouseFlags.LeftButtonClicked) || _preview.IsShown || _preview.IsPending) return;
-        if (sender == _previewHeader && !_previewHeader.StatusBounds.Contains(mouse.ScreenPosition)) return;
+        bool inHeader = sender == _previewHeader;
+        System.Drawing.Rectangle status = inHeader ? _previewHeader.StatusBounds : _status.FrameToScreen();
+        if (inHeader && !status.Contains(mouse.ScreenPosition)) return;
+        if (!CountOf(status).Contains(mouse.ScreenPosition))
+        {
+            if (inHeader) return;
+            mouse.Handled = true;
+            EditPath();
+            return;
+        }
+
         mouse.Handled = true;
         if (!HasFocus) _list.SetFocus();
         FileTypesRequested?.Invoke();
     }
 
+    // The part of a status's place after its branch and the gap, which a header may have cut shorter than the branch.
+    private System.Drawing.Rectangle CountOf(System.Drawing.Rectangle status)
+    {
+        int branch = Math.Min(_status.Status.BranchColumns, status.Width);
+        return new System.Drawing.Rectangle(status.X + branch, status.Y, status.Width - branch, status.Height);
+    }
+
     /// <summary>
-    /// A click that no part of the pane used, such as on the dimmed path, gives the list the focus, so that a click anywhere makes the
-    /// pane the active one.
+    /// A click that no part of the pane used, such as on the dimmed path or right of the status, gives the list the focus, so that a click anywhere
+    /// makes the pane the active one.
     /// </summary>
     protected override bool OnMouseEvent(Mouse mouse)
     {
         if (!mouse.Flags.HasFlag(MouseFlags.LeftButtonClicked)) return base.OnMouseEvent(mouse);
-
-        // Right of the status the row is beyond the breadcrumbs' view, and a click there does what one after the last folder does.
-        System.Drawing.Point at = ScreenToViewport(mouse.ScreenPosition);
-        if (_crumbs.Visible && at.Y == 0 && at.X >= _status.Frame.Right) EditPath();
-        else _list.SetFocus();
+        _list.SetFocus();
         return true;
     }
 
@@ -739,6 +757,9 @@ internal sealed class BrowserPane : View
     {
         int right = Viewport.Width - _statusWidth;
         int column = _crumbs.Visible ? Math.Min(_crumbs.ContentEnd(right - 1) + StatusGap, right) : right;
+
+        // The breadcrumbs reach under and beyond the status, where a click is not the path's.
+        _crumbs.ClickEnd = column;
         if (column == _statusColumn) return;
         _statusColumn = column;
         _status.X = column;

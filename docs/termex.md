@@ -115,7 +115,8 @@ The temporary browser supports navigation, New file, New scratchpad and Open wit
 | Esc, while a prefix shows | Clear the prefix |
 | Alt+D or Ctrl+L | Select the location for typing |
 | Click a folder in the location row | Go directly to that folder |
-| Click before the first folder or after the last one | Select the full path for editing |
+| Click before the first folder, in the blank after the last one, or on the branch and the gap after it | Select the full path for editing |
+| Click right of the status | Only the list takes the focus |
 | Type a name, with no separator, in the location | List the pinned files and folders whose own name matches, with their full paths; the current folder's names are not listed. A completed pin replaces the typed text |
 | Clear the location | List all the pins, by name |
 | Type a path with a separator, such as `./`, in the location | List the names in the folder that the path names; `./` is the current folder |
@@ -157,7 +158,7 @@ The temporary browser supports navigation, New file, New scratchpad and Open wit
 | Click a column header | Sort by it, and again to reverse |
 | Alt+S | Sort by: a menu of Name, Type, Size and Modified, with a dot at the column the list is sorted by. Choosing another column sorts by it, and choosing the current one reverses it. It does nothing during a search |
 | Right-click the Name header | The sort menu, as Alt+S. Not during a name find, whose rows are not sorted |
-| Alt+E, or a click on the status (count and filter) in the top row | File types: a menu that limits the list to a kind of file (see below) |
+| Alt+E, or a click on the count, the marks or the filter in the status of the top row | File types: a menu that limits the list to a kind of file (see below). A click on the branch edits the path instead |
 | Right-click a Size, Modified or Mode header | The format of that column |
 | Right-click a row, or F10 or the Menu key | Open the item menu (see [Menus and hints](#menus-and-hints)) |
 | Right-click blank space, or Shift+F10 | Open the folder menu |
@@ -458,7 +459,8 @@ folder menu, or choose Size format…, Date format… or Mode format… in the p
 - Size: Automatic, which picks the unit that keeps the number under 1,024, or a fixed unit: B, KB, MB or GB.
 - Modified: Automatic, one of the presets, or Custom…, which takes a .NET date format such as `dd.MM.yyyy HH:mm`.
   Each preset shows how 31 December of this year is written in it. A format that .NET does not know, or that has no
-  date or time in it, is refused and asked again.
+  date or time in it, is refused and asked again. A single hour is written with two digits, as `04:05 PM`, so that
+  the times of a column line up, and a format saved with an older preset is still marked as that preset.
 - Mode: text, as `- rw- r-- r--`, or numeric, as `644`.
 
 With no locale (`LANG` and `LC_ALL` unset), Automatic dates are `yyyy-MM-dd HH:mm`. Otherwise they follow the
@@ -522,10 +524,10 @@ move never loses a file: each is complete in the old place, the new place or bot
 Delete moves the marked entries, or the one under the cursor, to the Trash. A folder goes there as one item. The
 confirmation names what will go, and says which items cannot go to the Trash, such as an item on a drive with none.
 It offers Move to Trash, Delete permanently and Cancel. Shift+Delete offers the same, with Delete permanently as the
-default. When the job ends, termex asks once about the items that could not go to the Trash: delete them
+default. It does not mention the Trash in its text, and leaves out Move to Trash when none of the items can go there. When the job ends, termex asks once about the items that could not go to the Trash: delete them
 permanently, or leave them where they are. On Linux the Trash is the freedesktop.org one: `~/.local/share/Trash`, or
 `.Trash-<uid>` at the top of another file system. A trash folder there that belongs to someone else, or that
-others can write, is not used.
+others can write though they cannot write the folder it is in, is not used, and the warning names it.
 
 ### Extract an archive
 
@@ -930,16 +932,22 @@ termex chooses by itself. There is no setting.
 
 1. In **zellij**: a new pane beside termex. It closes when its shell exits. For a command, termex types it into the pane once the shell
    shows its prompt, or after about two seconds.
-2. In **Windows Terminal** on Windows: a new tab in the same window, with the profile of termex's tab.
-3. In **WSL** in Windows Terminal: a new tab in the same window, which starts your distribution again.
+2. In **Windows Terminal** on Windows: a new tab in the window termex runs in, with the profile of termex's tab. The tab is opened by the
+   `wt.exe` of that Terminal, or its `WindowsTerminal.exe` when there is no `wt.exe` beside it. A packaged Terminal is started by its
+   app execution alias, as is one that is not found.
+3. In **WSL** in Windows Terminal: a new tab in the window termex runs in, which starts your distribution again. Windows PowerShell finds
+   that Terminal, which takes about a second. The path is kept while its file exists. Where it cannot be found, or a step fails, the
+   `wt.exe` of the PATH is used.
 4. Otherwise: termex's own terminal. This is also used under `sudo`, and when zellij or `wt.exe` cannot be started or fails before it
    opens anything.
 
 Beside termex, Open shell asks nothing, and a busy document does not stop it. A command is never run twice. If zellij does not answer,
-or fails after it opened a pane, termex shows an error and does nothing else.
+or fails after it opened a pane, termex shows an error and does nothing else. When the launcher opens nothing and Open shell continues in
+termex's own terminal, the question says why on a line of its own before the working directory: `No new tab:` with the reason, or `No new
+pane:` for zellij.
 
-Windows Terminal, on Windows and in WSL, has not yet been tested in a real terminal. There, Up does not bring back the command termex
-ran first.
+Windows Terminal, on Windows and in WSL, has not yet been tested in a real terminal. Open shell was tried once on a standalone Terminal and
+did not open a tab; the fix for that is not yet tested. There, Up does not bring back the command termex ran first.
 
 ### The shell
 

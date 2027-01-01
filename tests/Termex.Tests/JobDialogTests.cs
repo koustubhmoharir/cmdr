@@ -109,7 +109,7 @@ public sealed class JobDialogTests
             {
                 "/dest/report.txt",
                 "1.5 KB  13/12/2026 10:05 AM",
-                "2.0 KB  02/11/2026 8:30 AM",
+                "2.0 KB  02/11/2026 08:30 AM",
             },
             lines.Select(f => f.Value));
     }

@@ -14,7 +14,9 @@ namespace Termex;
 internal sealed partial class BrowserView
 {
     /// <summary>Keep the selected names and the consequences of deletion visually separate.</summary>
-    internal static List<DialogField> DeleteQuestion(IReadOnlyList<FolderEntry> entries)
+    /// <param name="entries">The entries to delete.</param>
+    /// <param name="permanent">Whether the user asked for the permanent delete, whose question does not speak of the Trash.</param>
+    internal static List<DialogField> DeleteQuestion(IReadOnlyList<FolderEntry> entries, bool permanent = false)
     {
         var fields = new List<DialogField>();
         if (entries.Count > 1) fields.Add(new("Selected", $"{entries.Count:N0} items"));
@@ -24,11 +26,15 @@ internal sealed partial class BrowserView
             fields.Add(new(label, entry.Name, entry.IsFolder ? FieldKind.Folder : FieldKind.File));
         }
         if (entries.Count > 3) fields.Add(new("", $"and {entries.Count - 3:N0} more"));
-        if (entries.Any(entry => entry.IsFolder && !entry.IsReparsePoint))
-            fields.Add(new("", "Deleting a folder also deletes its contents.", FieldKind.Warning));
+        bool folder = entries.Any(entry => entry.IsFolder && !entry.IsReparsePoint);
+        if (folder && !permanent) fields.Add(new("", "Deleting a folder also deletes its contents.", FieldKind.Warning));
         if (entries.Any(entry => entry.IsReparsePoint))
             fields.Add(new("", "Deleting a link leaves its target intact."));
-        fields.Add(new("", "Permanent deletion bypasses the " + TrashBin.Name + ".", FieldKind.Warning));
+        string consequence = !permanent ? $"Permanent deletion bypasses the {TrashBin.Name}."
+            : !folder ? "This can't be undone."
+            : entries.Count == 1 ? "The folder and everything in it will be deleted. This can't be undone."
+            : "Folders are deleted with everything in them. This can't be undone.";
+        fields.Add(new("", consequence, FieldKind.Warning));
         return fields;
     }
 
@@ -538,8 +544,10 @@ internal sealed partial class BrowserView
         {
             FileListMenus.Choice($"Automatic ({ModifiedText.Pattern(null, culture)})", Sample(null), current is null, () => Apply(null)),
         };
-        items.AddRange(ModifiedText.Presets.Select(preset => FileListMenus.Choice(preset, Sample(preset), preset == current, () => Apply(preset))));
-        if (current is not null && !ModifiedText.Presets.Contains(current))
+        // The formats are compared as patterns, so that a preset saved before the hours were doubled is still the one marked.
+        bool Current(string preset) => current is not null && ModifiedText.SamePattern(preset, current, culture);
+        items.AddRange(ModifiedText.Presets.Select(preset => FileListMenus.Choice(preset, Sample(preset), Current(preset), () => Apply(preset))));
+        if (current is not null && !ModifiedText.Presets.Any(Current))
         {
             items.Add(FileListMenus.Choice(current, Sample(current), current: true, () => Apply(current)));
         }
@@ -770,8 +778,9 @@ internal sealed partial class BrowserView
     }
 
     // Every entry is guarded first: one refusal refuses all. Del offers the Trash first and Shift+Del the permanent delete, each as the default, since the
-    // user started it with that key. The Trash is offered even when no entry can go to it: the warning says which cannot. The job runs as the choice
-    // says, and the panes are read again when it ends.
+    // user started it with that key. Del offers the Trash even when no entry can go to it: the warning says which cannot. Shift+Del gives no such
+    // warning, since the user did not ask for the Trash, and leaves the Trash out when no entry can go to it. The job runs as the choice says, and the
+    // panes are read again when it ends.
     private void Delete(bool permanent)
     {
         IReadOnlyList<FolderEntry> targets = Outermost(_active.List.Selected);
@@ -780,12 +789,14 @@ internal sealed partial class BrowserView
 
         string trash = $"Move to _{TrashBin.Name}";
         const string deleteForever = "Delete _permanently";
-        string[] choices = permanent ? [deleteForever, trash, "_Cancel"] : [trash, deleteForever, "_Cancel"];
-        var message = DeleteQuestion(targets);
+        var message = DeleteQuestion(targets, permanent);
         List<(FolderEntry Entry, string Reason)> unavailable = CannotGoToTrash(targets);
-        if (unavailable.Count > 0) message.Add(new("", TrashWarning(unavailable, targets.Count, TrashBin.Name), FieldKind.Warning));
+        string[] choices = !permanent ? [trash, deleteForever, "_Cancel"]
+            : unavailable.Count == targets.Count ? [deleteForever, "_Cancel"]
+            : [deleteForever, trash, "_Cancel"];
+        if (unavailable.Count > 0 && !permanent) message.Add(new("", TrashWarning(unavailable, targets.Count, TrashBin.Name), FieldKind.Warning));
 
-        Choose("Delete", message, choices, choice =>
+        Choose(permanent ? "Delete permanently" : "Delete", message, choices, choice =>
         {
             string pressed = choice is { } index ? choices[index] : "_Cancel";
             if (pressed == trash) StartJob(FileJobKind.Trash, targets, null);

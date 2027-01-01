@@ -516,7 +516,7 @@ public sealed partial class BrowserViewTests
 
         IEnumerable<bool> Body(Harness h)
         {
-            foreach (int x in new[] { 0, h.Path.Viewport.Width - 1 })
+            foreach (int x in new[] { 0, h.Browser.StatusLabel.Frame.Left - 1 })
             {
                 h.List.SetFocus();
                 yield return true;
@@ -1481,6 +1481,42 @@ public sealed partial class BrowserViewTests
     }
 
     [Fact]
+    public void Shift_Del_says_nothing_of_the_trash_and_offers_it_only_when_something_can_go_there()
+    {
+        Scenario(root =>
+        {
+            Directory.CreateDirectory(System.IO.Path.Combine(root, "a"));
+            Touch(System.IO.Path.Combine(root, "b.txt"));
+        }, Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            h.Browser.TrashUnavailable = path => path.EndsWith("b.txt") ? null : "a reason";
+            var asked = new List<(string Title, IReadOnlyList<DialogField> Text, string[] Choices)>();
+            h.Browser.Choose = (title, text, choices, chosen) => { asked.Add((title, text, choices)); chosen(choices.Length - 1); };
+            Press(h, Key.Delete.WithShift);
+            Press(h, Key.Space);
+            Press(h, Key.CursorDown);
+            Press(h, Key.Space);
+            Press(h, Key.Delete.WithShift);
+            yield return true;
+
+            Assert.Equal(2, asked.Count);
+            Assert.All(asked, question =>
+            {
+                Assert.Equal("Delete permanently", question.Title);
+                Assert.DoesNotContain(question.Text, field => field.Value.Contains(TrashBin.Name));
+            });
+            Assert.Equal("The folder and everything in it will be deleted. This can't be undone.", asked[0].Text[^1].Value);
+            Assert.Equal(["Delete _permanently", "_Cancel"], asked[0].Choices);
+            Assert.Equal("Folders are deleted with everything in them. This can't be undone.", asked[1].Text[^1].Value);
+            Assert.Equal(["Delete _permanently", $"Move to _{TrashBin.Name}", "_Cancel"], asked[1].Choices);
+        }
+
+        Assert.Equal("This can't be undone.", BrowserView.DeleteQuestion([EntryNamed("a.txt")], permanent: true)[^1].Value);
+    }
+
+    [Fact]
     public void An_item_whose_trash_check_throws_gets_no_warning()
     {
         Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
@@ -1940,6 +1976,23 @@ public sealed partial class BrowserViewTests
             Assert.Equal(ModifiedText.Sample("dd.MM.yyyy", DateTime.Now.Year, CultureInfo.CurrentCulture), menu[^2].KeyText);
             Assert.Equal("  Custom…", menu[^1].Name);
             Assert.DoesNotContain(menu, command => command.Name.Contains("Automatic (dd.MM"));
+        }
+    }
+
+    [Fact]
+    public void A_date_format_saved_with_one_digit_hours_is_marked_as_the_preset_with_two()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            h.Host.SetFormats(h.Host.Formats with { Modified = "dd/MM/yyyy h:mm tt" });
+            List<PaletteCommand> menu = MenuOf(h, "Date format…");
+            yield return true;
+            Assert.Equal("● " + ModifiedText.Presets[2], menu[3].Name);
+            Assert.Equal("  " + ModifiedText.Presets[3], menu[4].Name);
+            Assert.Equal(ModifiedText.Presets.Count + 2, menu.Count);
+            Assert.StartsWith("  Automatic", menu[0].Name, StringComparison.Ordinal);
         }
     }
 

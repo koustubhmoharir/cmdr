@@ -43,6 +43,9 @@ internal sealed record BrowserStatus(string Branch, string Body, string Filter)
     /// <summary>The status as one text.</summary>
     internal string Full => (Branch.Length > 0 ? Branch + BranchGap : string.Empty) + Body + Filter;
 
+    /// <summary>The columns of the branch and the gap after it, where a click edits the path. Zero without a branch. Counted as columns, since a name can hold wide characters.</summary>
+    internal int BranchColumns => Branch.Length > 0 ? TextWidth.Columns(Branch) + BranchGap.Length : 0;
+
     /// <summary>Draws the status, or the start of it that a narrow row shows, from the driver's position.</summary>
     /// <param name="view">The view that is drawing.</param>
     /// <param name="shown">The full text, or its cut start.</param>

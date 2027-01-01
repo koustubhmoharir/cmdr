@@ -27,15 +27,16 @@ public static class ModifiedText
     [
         "yyyy-MM-dd HH:mm",
         "dd/MM/yyyy HH:mm",
-        "dd/MM/yyyy h:mm tt",
-        "MM/dd/yyyy h:mm tt",
+        "dd/MM/yyyy hh:mm tt",
+        "MM/dd/yyyy hh:mm tt",
         "dd MMM yyyy HH:mm",
         "dd-MMM-yyyy HH:mm",
     ];
 
     /// <summary>
     /// The .NET format string in use. Null gives the Automatic pattern: yyyy-MM-dd HH:mm in the invariant culture, else the culture's short date and
-    /// short time. A single standard format letter (such as "g") is expanded to the pattern the culture gives it.
+    /// short time. A single standard format letter (such as "g") is expanded to the pattern the culture gives it. A single hour letter is doubled, so
+    /// that the hours of a column align (see <see cref="TwoDigitHours"/>).
     /// </summary>
     /// <param name="format">The format, or null for Automatic. Must be usable (see <see cref="Problem"/>).</param>
     /// <param name="culture">The culture of Automatic and of the names in the format.</param>
@@ -45,11 +46,19 @@ public static class ModifiedText
 
         if (format is null)
         {
-            return IsInvariant(culture) ? IsoDateTime : culture.DateTimeFormat.ShortDatePattern + " " + culture.DateTimeFormat.ShortTimePattern;
+            return IsInvariant(culture) ? IsoDateTime : TwoDigitHours(culture.DateTimeFormat.ShortDatePattern + " " + culture.DateTimeFormat.ShortTimePattern);
         }
 
-        return format.Length == 1 ? culture.DateTimeFormat.GetAllDateTimePatterns(format[0])[0] : format;
+        return TwoDigitHours(format.Length == 1 ? culture.DateTimeFormat.GetAllDateTimePatterns(format[0])[0] : format);
     }
+
+    /// <summary>
+    /// Whether two formats give the same pattern. A format saved with one-digit hours is the preset with two-digit hours, so the menu compares patterns.
+    /// </summary>
+    /// <param name="format">A format, or null for Automatic.</param>
+    /// <param name="other">Another format, or null for Automatic.</param>
+    /// <param name="culture">The culture both are applied in.</param>
+    public static bool SamePattern(string? format, string? other, CultureInfo culture) => Pattern(format, culture) == Pattern(other, culture);
 
     /// <summary>
     /// Why a format cannot be used, or null when it can. A format is not usable when it is blank, when .NET refuses it, or when it has no date or time
@@ -208,6 +217,50 @@ public static class ModifiedText
 
         int close = pattern.IndexOf(pattern[start], start + 1);
         return close < 0 ? pattern.Length : close + 1;
+    }
+
+    // The pattern with each single hour letter doubled, so that a column of times has two digits in every hour and the times align. A letter in quotes
+    // or after a backslash is text. A doubled letter stays, and %h is the h that a custom format reads as a standard one, so it becomes hh.
+    private static string TwoDigitHours(string pattern)
+    {
+        var result = new StringBuilder(pattern.Length + 2);
+        int i = 0;
+        while (i < pattern.Length)
+        {
+            char c = pattern[i];
+            if (c == '\\' || c is '\'' or '"')
+            {
+                int end = QuotedEnd(pattern, i);
+                result.Append(pattern, i, end - i);
+                i = end;
+                continue;
+            }
+
+            bool percent = c == '%' && i + 1 < pattern.Length && pattern[i + 1] is 'h' or 'H';
+            int letter = percent ? i + 1 : i;
+            if (pattern[letter] is not ('h' or 'H'))
+            {
+                result.Append(c);
+                i++;
+                continue;
+            }
+
+            int run = 1;
+            while (letter + run < pattern.Length && pattern[letter + run] == pattern[letter]) run++;
+            if (run == 1)
+            {
+                result.Append(pattern[letter], 2);
+            }
+            else
+            {
+                if (percent) result.Append('%');
+                result.Append(pattern, letter, run);
+            }
+
+            i = letter + run;
+        }
+
+        return result.ToString();
     }
 
     private static ModifiedRunKind KindOf(char c) => c switch

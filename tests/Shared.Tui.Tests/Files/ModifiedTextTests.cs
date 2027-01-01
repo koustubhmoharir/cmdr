@@ -25,18 +25,79 @@ public sealed class ModifiedTextTests
     [InlineData("en-US")]
     [InlineData("en-GB")]
     [InlineData("de-DE")]
-    public void Automatic_with_a_locale_is_the_short_date_and_time_that_g_gives(string name)
+    public void Automatic_with_a_locale_is_the_short_date_and_time_with_two_digit_hours(string name)
     {
         CultureInfo culture = new(name);
 
-        Assert.Equal(When.ToString("g", culture), Show(When, null, culture));
+        // The short time's hour is written with two digits, as the times of a column align.
+        string time = culture.DateTimeFormat.ShortTimePattern.Replace("h:", "hh:", StringComparison.Ordinal);
+        Assert.Equal(When.ToString(culture.DateTimeFormat.ShortDatePattern + " " + time, culture), Show(When, null, culture));
+    }
+
+    [Fact]
+    public void Automatic_in_en_US_and_the_g_format_show_the_hour_with_two_digits()
+    {
+        // The short time of the culture has its own space before AM and PM, so the expected text is built from the culture's patterns.
+        CultureInfo culture = new("en-US");
+        string pattern = culture.DateTimeFormat.ShortDatePattern + " " + culture.DateTimeFormat.ShortTimePattern.Replace("h:", "hh:", StringComparison.Ordinal);
+
+        Assert.Equal(pattern, ModifiedText.Pattern(null, culture));
+        Assert.Equal(pattern, ModifiedText.Pattern("g", culture));
+        Assert.Equal(When.ToString(pattern, culture), Show(When, null, culture));
+        Assert.Equal(When.ToString(pattern, culture), Show(When, "g", culture));
+        Assert.Contains("04:05", Show(When, null, culture), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("h:mm", "hh:mm")]
+    [InlineData("H:mm", "HH:mm")]
+    [InlineData("hh:mm", "hh:mm")]
+    [InlineData("HH:mm", "HH:mm")]
+    [InlineData("hhh:mm", "hhh:mm")]
+    [InlineData("'h' h:mm", "'h' hh:mm")]
+    [InlineData("\"H\"H:mm", "\"H\"HH:mm")]
+    [InlineData("HH\\h", "HH\\h")]
+    [InlineData("\\h h", "\\h hh")]
+    [InlineData("%h:mm", "hh:mm")]
+    [InlineData("dd MMM yyyy h:mm tt", "dd MMM yyyy hh:mm tt")]
+    public void A_single_hour_letter_is_doubled_and_the_quoted_escaped_and_doubled_ones_stay(string format, string pattern)
+    {
+        Assert.Equal(pattern, ModifiedText.Pattern(format, Invariant));
+    }
+
+    [Fact]
+    public void A_24_hour_culture_keeps_its_hours_and_a_single_custom_H_is_doubled()
+    {
+        CultureInfo culture = new("de-DE");
+
+        Assert.Equal("dd.MM.yyyy HH:mm", ModifiedText.Pattern(null, culture));
+        Assert.Equal("HH:mm", ModifiedText.Pattern("t", culture));
+        Assert.Equal("HH:mm", ModifiedText.Pattern("H:mm", culture));
+        Assert.Equal("16:05", Show(When, "H:mm", culture));
+        Assert.Equal("09:05", Show(new DateTime(2026, 12, 13, 9, 5, 0), "H:mm", culture));
+    }
+
+    [Fact]
+    public void A_one_digit_hour_in_a_12_hour_format_shows_two_digits_so_the_times_align()
+    {
+        Assert.Equal("13/12/2026 09:05 AM", Show(new DateTime(2026, 12, 13, 9, 5, 0), "dd/MM/yyyy h:mm tt", Invariant));
+        Assert.Equal("13/12/2026 04:05 PM", Show(When, "dd/MM/yyyy h:mm tt", Invariant));
+        Assert.Equal("09:05 AM", Show(new DateTime(2026, 12, 13, 9, 5, 0), "h:mm tt", Invariant));
+    }
+
+    [Fact]
+    public void A_format_saved_with_one_digit_hours_is_the_same_pattern_as_the_preset_with_two()
+    {
+        Assert.True(ModifiedText.SamePattern("dd/MM/yyyy h:mm tt", "dd/MM/yyyy hh:mm tt", Invariant));
+        Assert.True(ModifiedText.SamePattern("MM/dd/yyyy h:mm tt", ModifiedText.Presets[3], Invariant));
+        Assert.False(ModifiedText.SamePattern("dd/MM/yyyy HH:mm", "dd/MM/yyyy hh:mm tt", Invariant));
     }
 
     [Theory]
     [InlineData("yyyy-MM-dd HH:mm", "2026-12-13 16:05")]
     [InlineData("dd/MM/yyyy HH:mm", "13/12/2026 16:05")]
-    [InlineData("dd/MM/yyyy h:mm tt", "13/12/2026 4:05 PM")]
-    [InlineData("MM/dd/yyyy h:mm tt", "12/13/2026 4:05 PM")]
+    [InlineData("dd/MM/yyyy hh:mm tt", "13/12/2026 04:05 PM")]
+    [InlineData("MM/dd/yyyy hh:mm tt", "12/13/2026 04:05 PM")]
     [InlineData("dd MMM yyyy HH:mm", "13 Dec 2026 16:05")]
     [InlineData("dd-MMM-yyyy HH:mm", "13-Dec-2026 16:05")]
     public void Each_preset_gives_its_text_in_the_invariant_culture(string format, string expected)
@@ -86,7 +147,7 @@ public sealed class ModifiedTextTests
     [Fact]
     public void A_single_standard_format_letter_is_expanded_to_the_pattern_of_the_culture()
     {
-        Assert.Equal(When.ToString("g", EnUs), Show(When, "g", EnUs));
+        Assert.Equal(When.ToString(ModifiedText.Pattern("g", EnUs), EnUs), Show(When, "g", EnUs));
     }
 
     [Fact]
