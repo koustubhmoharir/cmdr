@@ -150,7 +150,8 @@ The cursor is always at one of these places. Enter goes one level in and Esc one
   including its colour. Leaving the run, explicit save or switching to source accepts the current projection.
 - **Typing** on the empty canvas starts a text block with its first character at the cursor. Pasting there does the same. On a grid cell it replaces the text, as in csvedit. On a list item
   and on a block it does nothing, so that a stray key does not wipe out text.
-- **F2** on a block edits its caption.
+- **F2** on a block edits its caption in a field on the block's top border, with the text selected. Enter or Tab writes it,
+  Esc keeps the old one, and clicking elsewhere writes it too. The canvas scrolls to show the field, and comes back after Enter, Tab or Esc.
 - **Lists in a text block.** Formatted list lines behave as in mdedit, by the same code (`AsciidocStructure`). Enter adds an item
   and on an empty one ends the list; Backspace at an item's start moves it a level out or makes it a paragraph. An empty item is
   `* {empty}` in the source, and typing replaces the `{empty}`. The caret does not stop inside a marker.

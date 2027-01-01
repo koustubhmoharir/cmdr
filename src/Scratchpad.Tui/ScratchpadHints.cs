@@ -75,6 +75,11 @@ internal static class ScratchpadHints
         KeyHints.Bound(Key.Tab, "Tab Next cell"),
         Back);
 
+    /// <summary>The field of a caption: Enter writes the caption, and Esc keeps the one it had.</summary>
+    public static Hint CaptionField { get; } = KeyHints.Join(
+        KeyHints.Bound(Key.Enter, "Enter Apply"),
+        KeyHints.Bound(Key.Esc, "Esc Cancel"));
+
     /// <summary>The palette's key and the quit key, at the right edge.</summary>
     public static Hint Right { get; } = KeyHints.Join(CommandPalette.Hint, KeyHints.Bound(Key.Q.WithCtrl, "^Q Quit"));
 

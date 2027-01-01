@@ -3,6 +3,8 @@ using Scratchpad.Core;
 using Scratchpad.Core.Canvas;
 using Scratchpad.Tui;
 using Shared.Tui;
+using Shared.Tui.Grid;
+using Shared.Tui.TestSupport;
 using Terminal.Gui.Input;
 
 namespace Scratchpad.Tests;
@@ -338,6 +340,9 @@ public sealed class KeyTests
         }
     }
 
+    // The caption field over the top border of a block, which is open.
+    private static CellField Field(PadRig rig) => rig.Window.SubViews.OfType<CellField>().Single();
+
     [Fact]
     public void F2_sets_the_caption_from_a_block_from_an_item_and_from_inside_a_cell()
     {
@@ -346,31 +351,261 @@ public sealed class KeyTests
         static IEnumerable<bool> Steps(PadRig rig)
         {
             rig.Press(Key.F2);
-            foreach (bool tick in rig.Dialog()) yield return tick;
-            rig.Enter("Block");
-            foreach (bool tick in rig.NoDialog()) yield return tick;
+            Assert.False(rig.Scope.HasOpenDialog);
+            rig.Type("Block");
+            rig.Press(Key.Enter);
             Assert.Equal("Block", Block(rig, 0).Caption);
+            Assert.Empty(rig.Window.SubViews.OfType<CellField>());
 
             On(rig, 1);
             rig.Press(Key.Enter, Key.F2);
-            foreach (bool tick in rig.Dialog()) yield return tick;
-            rig.Enter("Items");
-            foreach (bool tick in rig.NoDialog()) yield return tick;
+            rig.Type("Items");
+            rig.Press(Key.Enter);
             Assert.Equal("Items", Block(rig, 1).Caption);
             Assert.IsType<ItemCursor>(rig.Cursor);
 
             rig.Press(Key.Esc, Key.Tab, Key.Enter, Key.Enter, Key.F2);
-            foreach (bool tick in rig.Dialog()) yield return tick;
-            rig.Enter("Table");
-            foreach (bool tick in rig.NoDialog()) yield return tick;
+            rig.Type("Table");
+            rig.Press(Key.Enter);
             Assert.Equal("Table", Block(rig, 2).Caption);
             Assert.IsType<TextCursor>(rig.Cursor);
 
             rig.Press(Key.F2);
-            foreach (bool tick in rig.Dialog()) yield return tick;
+            rig.Type("X");
             rig.Press(Key.Esc);
-            foreach (bool tick in rig.NoDialog()) yield return tick;
             Assert.Equal("Table", Block(rig, 2).Caption);
+            yield break;
+        }
+    }
+
+    [Fact]
+    public void The_caption_is_a_field_on_the_top_border_with_its_text_selected()
+    {
+        PadRig.Run(Three, Steps, width: 80);
+
+        static IEnumerable<bool> Steps(PadRig rig)
+        {
+            PadCursor before = rig.Cursor;
+            PadPoint origin = rig.Window.Canvas.Origin;
+            rig.Press(Key.F2);
+            CellField field = Field(rig);
+            Assert.False(rig.Scope.HasOpenDialog);
+            Assert.True(field.HasFocus);
+            Assert.Equal("Note", field.Text);
+            Assert.Equal("Note", field.SelectedText);
+
+            // The caption text starts two columns into the block, on its top row.
+            Assert.Equal(2 - origin.X, field.Frame.X);
+            Assert.Equal(0 - origin.Y, field.Frame.Y);
+            Assert.Equal(before, rig.Cursor);
+            Assert.Contains("Enter Apply", rig.Line(rig.Height - 1));
+            Assert.Contains("Esc Cancel", rig.Line(rig.Height - 1));
+            yield break;
+        }
+    }
+
+    [Fact]
+    public void Esc_keeps_the_caption_and_the_cursor_stays()
+    {
+        PadRig.Run(Three, Steps, width: 80);
+
+        static IEnumerable<bool> Steps(PadRig rig)
+        {
+            PadCursor before = rig.Cursor;
+            rig.Press(Key.F2);
+            rig.Type("Other");
+            rig.Press(Key.Esc);
+            Assert.Equal("Note", Block(rig, 0).Caption);
+            Assert.Empty(rig.Window.SubViews.OfType<CellField>());
+            Assert.True(rig.Window.Canvas.HasFocus);
+            Assert.Equal(before, rig.Cursor);
+            Assert.Contains("F2 Caption", rig.Line(rig.Height - 1));
+            yield break;
+        }
+    }
+
+    [Fact]
+    public void Tab_and_Shift_Tab_write_the_caption_and_the_cursor_stays()
+    {
+        PadRig.Run(Three, Steps, width: 80);
+
+        static IEnumerable<bool> Steps(PadRig rig)
+        {
+            PadCursor before = rig.Cursor;
+            rig.Press(Key.F2);
+            rig.Type("Tabbed");
+            rig.Press(Key.Tab);
+            Assert.Equal("Tabbed", Block(rig, 0).Caption);
+            Assert.Equal(before, rig.Cursor);
+            Assert.True(rig.Window.Canvas.HasFocus);
+
+            rig.Press(Key.F2);
+            rig.Type("Back");
+            rig.Press(Key.Tab.WithShift);
+            Assert.Equal("Back", Block(rig, 0).Caption);
+            Assert.Equal(before, rig.Cursor);
+            yield break;
+        }
+    }
+
+    [Fact]
+    public void An_empty_caption_removes_it_and_F2_Up_and_Down_do_nothing_in_the_field()
+    {
+        PadRig.Run(Three, Steps, width: 80);
+
+        static IEnumerable<bool> Steps(PadRig rig)
+        {
+            rig.Press(Key.F2);
+            rig.Press(Key.F2, Key.CursorUp, Key.CursorDown);
+            Assert.Equal("Note", Field(rig).Text);
+            Assert.Equal("Note", Field(rig).SelectedText);
+
+            rig.Press(Key.Backspace, Key.Enter);
+            Assert.Null(Block(rig, 0).Caption);
+            yield break;
+        }
+    }
+
+    [Fact]
+    public void A_caption_that_is_not_changed_makes_no_undo_step()
+    {
+        PadRig.Run(Three, Steps, width: 80);
+
+        static IEnumerable<bool> Steps(PadRig rig)
+        {
+            bool undo = rig.Editor.CanUndo;
+            string text = rig.Pad.Text;
+            rig.Press(Key.F2, Key.Enter);
+            Assert.Equal(undo, rig.Editor.CanUndo);
+            Assert.Equal(text, rig.Pad.Text);
+            yield break;
+        }
+    }
+
+    [Fact]
+    public void A_changed_caption_is_one_undo_step()
+    {
+        PadRig.Run(Three, Steps, width: 80);
+
+        static IEnumerable<bool> Steps(PadRig rig)
+        {
+            rig.Press(Key.F2);
+            rig.Type("New");
+            rig.Press(Key.Enter);
+            Assert.Equal("New", Block(rig, 0).Caption);
+
+            rig.Press(Key.Z.WithCtrl);
+            Assert.Equal("Note", Block(rig, 0).Caption);
+            yield break;
+        }
+    }
+
+    [Fact]
+    public void A_caption_above_the_view_scrolls_to_its_border_and_back_when_it_closes()
+    {
+        string lines = string.Join("\n", Enumerable.Range(1, 30).Select(i => $"* item {i}"));
+        PadRig.Run(PadRig.Text($".Tall\n[x=0,y=10]\n{lines}"), Steps);
+
+        static IEnumerable<bool> Steps(PadRig rig)
+        {
+            rig.Press(Key.Enter);
+            for (int i = 0; i < 25; i++)
+            {
+                rig.Press(Key.CursorDown);
+            }
+
+            Assert.IsType<ItemCursor>(rig.Cursor);
+            PadCursor cursor = rig.Cursor;
+            PadPoint origin = rig.Window.Canvas.Origin;
+            Assert.True(origin.Y > 10);
+
+            rig.Press(Key.F2);
+            Assert.Equal(0, Field(rig).Frame.Y);
+            Assert.Equal(new PadPoint(origin.X, 10), rig.Window.Canvas.Origin);
+
+            rig.Type("Top");
+            rig.Press(Key.Enter);
+            Assert.Equal("Top", Block(rig, 0).Caption);
+            Assert.Equal(origin, rig.Window.Canvas.Origin);
+            Assert.Equal(cursor, rig.Cursor);
+            yield break;
+        }
+    }
+
+    [Fact]
+    public void A_caption_near_the_right_edge_scrolls_so_that_the_field_fits()
+    {
+        PadRig.Run(PadRig.Text(PadRig.Note(50, 0, "end", "Right")), Steps, width: 60);
+
+        static IEnumerable<bool> Steps(PadRig rig)
+        {
+            rig.Press(Key.F2);
+            CellField field = Field(rig);
+            Assert.Equal(20, field.Frame.Width);
+            Assert.True(field.Frame.X >= 0 && field.Frame.X + field.Frame.Width <= 60);
+            Assert.Contains("Right", rig.Line(field.Frame.Y));
+            rig.Press(Key.Esc);
+            Assert.Empty(rig.Window.SubViews.OfType<CellField>());
+            yield break;
+        }
+    }
+
+    [Fact]
+    public void A_resized_view_places_an_open_caption_again()
+    {
+        PadRig.Run(PadRig.Text(PadRig.Note(50, 0, "end", "Right")), Steps, width: 60);
+
+        static IEnumerable<bool> Steps(PadRig rig)
+        {
+            rig.Press(Key.F2);
+            rig.App.Driver!.SetScreenSize(40, 15);
+            rig.App.LayoutAndDraw();
+            CellField field = Field(rig);
+            foreach (bool tick in UiScenario.Until(() => field.Frame.X >= 0 && field.Frame.X + field.Frame.Width <= 40, "The field in view")) yield return tick;
+            Assert.Equal(20, field.Frame.Width);
+        }
+    }
+
+    [Fact]
+    public void Save_and_leaving_the_tab_write_an_open_caption()
+    {
+        PadRig.Run(Three, Steps, width: 80);
+
+        static IEnumerable<bool> Steps(PadRig rig)
+        {
+            rig.Press(Key.F2);
+            rig.Type("Saved");
+            bool? saved = null;
+            rig.Session.Save(ok => saved = ok);
+            foreach (bool tick in UiScenario.Until(() => saved is not null, "The save")) yield return tick;
+            Assert.True(saved);
+            Assert.Equal("Saved", Block(rig, 0).Caption);
+            Assert.Empty(rig.Window.SubViews.OfType<CellField>());
+            foreach (bool tick in rig.Saved()) yield return tick;
+            Assert.Contains("Saved", rig.File());
+
+            rig.Press(Key.F2);
+            rig.Type("Away");
+            rig.Session.Deactivate();
+            Assert.Equal("Away", Block(rig, 0).Caption);
+            Assert.Empty(rig.Window.SubViews.OfType<CellField>());
+        }
+    }
+
+    [Fact]
+    public void The_caption_opens_from_the_palette_and_keeps_the_focus_after_it_closes()
+    {
+        PadRig.Run(Three, Steps, width: 80);
+
+        static IEnumerable<bool> Steps(PadRig rig)
+        {
+            rig.Menu(CommandPalette.OpenKey, "Caption".Select(c => new Key(c)).Append(Key.Enter).ToArray());
+            CellField field = Field(rig);
+            Assert.True(field.HasFocus);
+            rig.Type("Palette");
+            rig.Press(Key.Enter);
+            Assert.Equal("Palette", Block(rig, 0).Caption);
+            yield break;
         }
     }
 

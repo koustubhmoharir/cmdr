@@ -1,4 +1,6 @@
+using Scratchpad.Core;
 using Scratchpad.Core.Canvas;
+using Shared.Tui.Grid;
 using Terminal.Gui.Input;
 
 namespace Scratchpad.Tests;
@@ -10,6 +12,85 @@ public sealed class MouseTests
     private static readonly string Pad = PadRig.Text(
         PadRig.Note(0, 0, "one two\nthree", more: ",w=14"),
         PadRig.Table(30, 0, "4,4", "|a |b", "|c |d"));
+
+    [Fact]
+    public void A_click_elsewhere_writes_an_open_caption_and_then_moves_the_cursor()
+    {
+        PadRig.Run(Pad, Steps);
+
+        static IEnumerable<bool> Steps(PadRig rig)
+        {
+            rig.Press(Key.F2);
+            rig.Type("Clicked");
+            rig.Click(31, 1);
+            Assert.Equal("Clicked", rig.Pad.Blocks[0].Caption);
+            Assert.Empty(rig.Window.SubViews.OfType<CellField>());
+            Assert.Equal(rig.Pad.Blocks[1].Id, Assert.IsType<OnBlockCursor>(rig.Cursor).Block);
+            yield break;
+        }
+    }
+
+    [Fact]
+    public void A_click_that_closes_a_scrolled_caption_goes_to_what_was_under_the_pointer()
+    {
+        string lines = string.Join("\n", Enumerable.Range(1, 30).Select(i => $"* item {i}"));
+        PadRig.Run(PadRig.Text($".Tall\n[x=0,y=10]\n{lines}"), Steps);
+
+        static IEnumerable<bool> Steps(PadRig rig)
+        {
+            rig.Press(Key.Enter);
+            for (int i = 0; i < 25; i++)
+            {
+                rig.Press(Key.CursorDown);
+            }
+
+            rig.Press(Key.F2);
+            rig.Type("Top");
+            PadPoint origin = rig.Window.Canvas.Origin;
+            Assert.Equal(10, origin.Y);
+
+            // The third item, which shows on the fourth row of the canvas now.
+            rig.Click(4, 13);
+            Assert.Equal("Top", rig.Pad.Blocks[0].Caption);
+            Assert.Equal(origin, rig.Window.Canvas.Origin);
+            Assert.Equal(2, Assert.IsType<ItemCursor>(rig.Cursor).Item);
+            yield break;
+        }
+    }
+
+    [Fact]
+    public void The_wheel_does_nothing_while_a_caption_is_open()
+    {
+        PadRig.Run(Pad, Steps);
+
+        static IEnumerable<bool> Steps(PadRig rig)
+        {
+            rig.Press(Key.F2);
+            PadPoint origin = rig.Window.Canvas.Origin;
+            rig.Mouse(MouseFlags.WheeledDown, 31, 6);
+            rig.Mouse(MouseFlags.WheeledRight, 31, 6);
+            Assert.Equal(origin, rig.Window.Canvas.Origin);
+            Assert.Single(rig.Window.SubViews.OfType<CellField>());
+            yield break;
+        }
+    }
+
+    [Fact]
+    public void A_caption_opens_from_the_menu_of_a_block_and_keeps_the_focus()
+    {
+        PadRig.Run(Pad, Steps);
+
+        static IEnumerable<bool> Steps(PadRig rig)
+        {
+            rig.Menu(() => rig.Mouse(MouseFlags.RightButtonClicked, 5, 1), "Caption".Select(c => new Key(c)).Append(Key.Enter).ToArray());
+            CellField field = rig.Window.SubViews.OfType<CellField>().Single();
+            Assert.True(field.HasFocus);
+            rig.Type("Menu");
+            rig.Press(Key.Enter);
+            Assert.Equal("Menu", rig.Pad.Blocks[0].Caption);
+            yield break;
+        }
+    }
 
     [Fact]
     public void A_held_arrow_goes_faster_on_the_canvas_only_and_one_press_a_single_cell()

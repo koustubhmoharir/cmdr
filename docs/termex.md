@@ -670,7 +670,7 @@ The last but one row shows the keys that matter where it is, and Ctrl+P lists ev
 
 Everywhere: arrows move (with Shift to select, with Ctrl to jump), Home, End, Ctrl+Home, Ctrl+End, PageUp and PageDown
 travel, Ctrl+A selects all of the text, items or cells, Ctrl+C, Ctrl+X and Ctrl+V copy, cut and paste, Ctrl+Z and Ctrl+Y
-undo and redo, F2 sets the caption of the block, and Alt+O lists the captions to go to one. The palette also has column width,
+undo and redo, F2 edits the caption of the block in a field on its top border (Enter writes it, Esc keeps the old one), and Alt+O lists the captions to go to one. The palette also has column width,
 new column, remove row and column, header row and fit to content.
 
 **Formatting.** Ctrl+B makes text bold, Ctrl+I italic, and Alt+B previews the eight text colors.

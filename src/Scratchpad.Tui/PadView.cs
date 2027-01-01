@@ -114,6 +114,28 @@ internal sealed class PadView : View
         Show();
     }
 
+    /// <summary>
+    /// Scrolls as little as needed so that the row of a cell and the given number of columns from it are shown, where the view is
+    /// large enough. Nothing moves when they are shown already.
+    /// </summary>
+    public void Reveal(PadPoint cell, int columns)
+    {
+        int width = Viewport.Width;
+        int height = Viewport.Height;
+        if (width <= 0 || height <= 0)
+        {
+            return;
+        }
+
+        columns = Math.Min(Math.Max(columns, 1), width);
+        int x = Within(_origin.X, cell.X + columns - width, cell.X);
+        int y = Within(_origin.Y, cell.Y - height + 1, cell.Y);
+        if (x != _origin.X || y != _origin.Y)
+        {
+            Origin = new PadPoint(x, y);
+        }
+    }
+
     private static int Within(int value, int least, int most) => Math.Min(Math.Max(value, least), most);
 
     /// <summary>Draws the pad and the cursor again, without scrolling.</summary>

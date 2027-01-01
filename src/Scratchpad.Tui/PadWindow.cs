@@ -91,7 +91,11 @@ internal sealed partial class PadWindow : Window
 
     private IApplication Ui => _host.App;
 
-    internal void PrepareLeave() => _saver.Wait(LeaveLimit);
+    internal void PrepareLeave()
+    {
+        CloseCaption(commit: true, refocus: false);
+        _saver.Wait(LeaveLimit);
+    }
 
     internal void ActivateSession()
     {
@@ -106,6 +110,7 @@ internal sealed partial class PadWindow : Window
 
     internal void DeactivateSession()
     {
+        CloseCaption(commit: true, refocus: false);
         _active = false;
         StopTimer();
     }
@@ -124,6 +129,7 @@ internal sealed partial class PadWindow : Window
 
     internal void SaveSession(Action<bool> completed)
     {
+        CommitCaption();
         if (_saver.Pause != PadPause.None)
         {
             Ask(completed);
@@ -180,7 +186,7 @@ internal sealed partial class PadWindow : Window
     {
         get
         {
-            if (!_active || DialogScope.Of(this)?.HasOpenDialog == true)
+            if (!_active || _caption is not null || DialogScope.Of(this)?.HasOpenDialog == true)
             {
                 return false;
             }
@@ -255,7 +261,9 @@ internal sealed partial class PadWindow : Window
         _ => _saver.Failure is { } reason ? $"Not saved: {reason}" : null,
     };
 
-    private void ShowHints() => _hints.Show(ScratchpadHints.For(_editor.Cursor, _editor.CanFitEdge), ScratchpadHints.Right);
+    private void ShowHints() => _hints.Show(
+        _caption is null ? ScratchpadHints.For(_editor.Cursor, _editor.CanFitEdge) : ScratchpadHints.CaptionField,
+        ScratchpadHints.Right);
 
     private void ShowMessage(string text, bool error)
     {

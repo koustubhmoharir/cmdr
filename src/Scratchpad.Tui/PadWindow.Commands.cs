@@ -9,12 +9,11 @@ using Terminal.Gui.Input;
 
 namespace Scratchpad.Tui;
 
-/// <summary>The command palette, the menu of new blocks, the dialogs for a caption and a column width, and the outline.</summary>
+/// <summary>The command palette, the menu of new blocks, the dialog for a column width, and the outline.</summary>
 internal sealed partial class PadWindow
 {
     internal const string NoCaptions = "No captions";
 
-    private const string CaptionTitle = "Caption";
     private const string WidthTitle = "Column width";
 
     internal static readonly string WidthRule =
@@ -146,7 +145,7 @@ internal sealed partial class PadWindow
 
         if (block is not null)
         {
-            Add("Caption…", EditCaption, "F2");
+            Add("Caption", EditCaption, "F2");
             if (block.Width is not null || block.Height is not null)
             {
                 Add("Fit to content", () => _editor.FitToContent());
@@ -230,23 +229,6 @@ internal sealed partial class PadWindow
         System.Drawing.Point at = _view.CursorScreenPosition;
         CommandPalette.ShowContext(Ui, new System.Drawing.Rectangle(at.X, at.Y, 1, 1),
             AsciidocPalette.Commands(name => Format(() => _editor.SetColor(name))));
-    }
-
-    private void EditCaption()
-    {
-        if (_editor.Cursor is not BlockBoundCursor bound)
-        {
-            return;
-        }
-
-        string current = _editor.Pad.Blocks.First(block => block.Id == bound.Block).Caption ?? string.Empty;
-        TextInputDialog.Ask(Ui, this, CaptionTitle, current, caption =>
-        {
-            if (caption is not null)
-            {
-                _editor.SetCaption(caption);
-            }
-        });
     }
 
     private void EditColumnWidth()

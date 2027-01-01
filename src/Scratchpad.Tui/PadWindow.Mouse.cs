@@ -83,8 +83,14 @@ internal sealed partial class PadWindow
         return true;
     }
 
-    private void ScrollView(int columns, int rows) =>
-        _view.Origin = new PadPoint(_view.Origin.X + columns, _view.Origin.Y + rows);
+    // The canvas does not move while a caption is edited: the field stays over its block.
+    private void ScrollView(int columns, int rows)
+    {
+        if (_caption is null)
+        {
+            _view.Origin = new PadPoint(_view.Origin.X + columns, _view.Origin.Y + rows);
+        }
+    }
 
     private bool ByMouse(Func<PadPoint, bool> command, System.Drawing.Point position)
     {
