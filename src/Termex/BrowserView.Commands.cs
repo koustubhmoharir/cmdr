@@ -135,12 +135,23 @@ internal sealed partial class BrowserView
     private PaletteCommand[] TerminalCommands()
     {
         string folder = _active.List.Folder;
+        string? file = FileToRun();
         return
         [
             new("Open shell here", () => _host.RunTerminalAction(TerminalAction.OpenShell, folder)),
-            new("Run command…", () => _host.RunTerminalAction(TerminalAction.RunCommand, folder)),
+            new("Run command…", () => _host.RunTerminalAction(TerminalAction.RunCommand, folder, file)),
         ];
     }
+
+    // What Run command starts with: the previewed file, or else the one entry that Open with would take, when it is a file.
+    private string? FileToRun()
+    {
+        if (_active.IsPreviewing) return File.Exists(_active.PreviewPath) ? _active.PreviewPath : null;
+        return _active.List.Selected is { Count: 1 } targets && IsRunnable(targets[0]) ? targets[0].FullPath : null;
+    }
+
+    // A file, or a link to one.
+    private static bool IsRunnable(FolderEntry entry) => !entry.IsFolder && entry.Link != EntryLink.Broken;
 
     // Expanding and collapsing all the rows of a find. Alt+0 does the one of the two that it would do now, so only that one has its key.
     private static IEnumerable<PaletteCommand> FoldCommands(FileListView list)
@@ -336,8 +347,10 @@ internal sealed partial class BrowserView
         BrowserPane pane = _active;
         string path = entry.FullPath;
         Action? goToTarget = entry.Link == EntryLink.None ? null : () => GoToLinkTarget(pane, path);
-        if (pane.IsNameFind && !entry.IsFolder) OpenFindFile(pane, path, file => _host.OpenWith(file, CursorAnchor(list), goToTarget));
-        else _host.OpenWith(path, CursorAnchor(list), goToTarget);
+        string folder = list.Folder;
+        Action? Run(string file) => IsRunnable(entry) ? () => _host.RunTerminalAction(TerminalAction.RunCommand, folder, file) : null;
+        if (pane.IsNameFind && !entry.IsFolder) OpenFindFile(pane, path, file => _host.OpenWith(file, CursorAnchor(list), goToTarget, Run(file)));
+        else _host.OpenWith(path, CursorAnchor(list), goToTarget, Run(path));
     }
 
     // Shows the folder of a link's target in the link's pane, with the cursor on the target. The target is resolved now, since the link may have changed

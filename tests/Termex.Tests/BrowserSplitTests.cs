@@ -23,11 +23,11 @@ public sealed class BrowserSplitTests
         public List<string> Scratchpads { get; } = [];
         public bool OpenFileAt(string path, SearchQuery query, int line, int column) { OpenedAt.Add((path, query, line, column)); return true; }
         public List<(string Path, SearchQuery Query, int Line, int Column)> OpenedAt { get; } = [];
-        public bool OpenWith(string path, System.Drawing.Rectangle? anchor, Action? goToTarget = null) => true;
+        public bool OpenWith(string path, System.Drawing.Rectangle? anchor, Action? goToTarget = null, Action? run = null) => true;
         public FileListFormats Formats { get; private set; } = FileListFormats.Default;
         public void SetFormats(FileListFormats formats) => Formats = formats;
         public string? GuardFileOperation(string operation, string path) => null;
-        public void RunTerminalAction(TerminalAction action, string directory) { }
+        public void RunTerminalAction(TerminalAction action, string directory, string? file = null) { }
         public void ShowInfo(string text) => Info.Add(text);
         public void ShowError(BrowserView browser, string message, Action? closed = null) { Errors.Add(message); closed?.Invoke(); }
         public List<BrowserView> NewTabs { get; } = [];

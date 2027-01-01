@@ -1,7 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using Services.Core;
+using Shared.Core;
 
 namespace Smgr;
 
@@ -19,15 +19,12 @@ internal sealed record AdminTarget(FixedTab? Tab, string? Argument)
 /// in a new window of Windows Terminal when this one runs in Windows Terminal. The commands are made by pure functions, and what
 /// asks the system or starts a program can be replaced.
 /// </summary>
-internal sealed partial class AdminStart
+internal sealed class AdminStart
 {
     /// <summary>The option of the command line, which goes before the name of the tab.</summary>
     internal const string Option = "--admin";
 
-    private const string TerminalWindowClass = "CASCADIA_HOSTING_WINDOW_CLASS";
     private const int RefusedByUser = 1223;
-    private const uint RootOwner = 3;
-    private const int ClassNameLength = 256;
 
     /// <summary>Whether this smgr already has the rights.</summary>
     public required bool Elevated { get; init; }
@@ -65,7 +62,7 @@ internal sealed partial class AdminStart
         CurrentFolder = () => Environment.CurrentDirectory,
         LocalData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify),
         TerminalSession = () => Environment.GetEnvironmentVariable("WT_SESSION"),
-        ConsoleOwnerClass = ReadConsoleOwnerClass,
+        ConsoleOwnerClass = WindowsTerminal.ConsoleOwnerClass,
         RunAndWait = RunInThisTerminal,
         Start = StartOfShell,
     };
@@ -110,7 +107,7 @@ internal sealed partial class AdminStart
             {
                 try
                 {
-                    string terminal = Path.Combine(LocalData, "Microsoft", "WindowsApps", "wt.exe");
+                    string terminal = WindowsTerminal.ProgramPath(LocalData);
                     Start(TerminalCommand(terminal, folder, launch, target.Arguments));
                     return null;
                 }
@@ -134,7 +131,7 @@ internal sealed partial class AdminStart
     }
 
     /// <summary>True also when Windows Terminal is the default terminal, which does not set its variable then.</summary>
-    internal bool InWindowsTerminal() => !string.IsNullOrEmpty(TerminalSession()) || ConsoleOwnerClass() == TerminalWindowClass;
+    internal bool InWindowsTerminal() => WindowsTerminal.Detected(TerminalSession(), ConsoleOwnerClass);
 
     private IReadOnlyList<string> Launch() =>
         ServiceElevation.Launch(ProgramPath ?? throw new InvalidOperationException("Unknown executable."), Assembly);
@@ -152,9 +149,8 @@ internal sealed partial class AdminStart
     internal static ProcessStartInfo TerminalCommand(string terminal, string folder, IReadOnlyList<string> launch, IReadOnlyList<string> arguments)
     {
         var start = new ProcessStartInfo(terminal) { UseShellExecute = true, Verb = "runas" };
-        // A semicolon separates the commands of Windows Terminal, also inside an argument.
         foreach (string argument in (IEnumerable<string>)["-w", "new", "new-tab", "-d", folder, "--", .. launch, .. arguments])
-            start.ArgumentList.Add(argument.Replace(";", "\\;"));
+            start.ArgumentList.Add(WindowsTerminal.Escape(argument));
         return start;
     }
 
@@ -186,25 +182,4 @@ internal sealed partial class AdminStart
         // No process is returned when the shell hands the start to one that runs, which is a success too.
         using var process = Process.Start(start);
     }
-
-    private static unsafe string? ReadConsoleOwnerClass()
-    {
-        if (!OperatingSystem.IsWindows()) return null;
-        nint console = GetConsoleWindow();
-        if (console == 0) return null;
-        nint owner = GetAncestor(console, RootOwner);
-        if (owner == 0) return null;
-        char* name = stackalloc char[ClassNameLength];
-        int length = GetClassName(owner, name, ClassNameLength);
-        return length > 0 ? new string(name, 0, length) : null;
-    }
-
-    [LibraryImport("kernel32.dll")]
-    private static partial nint GetConsoleWindow();
-
-    [LibraryImport("user32.dll")]
-    private static partial nint GetAncestor(nint window, uint flags);
-
-    [LibraryImport("user32.dll", EntryPoint = "GetClassNameW")]
-    private static unsafe partial int GetClassName(nint window, char* name, int size);
 }

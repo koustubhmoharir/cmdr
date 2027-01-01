@@ -11,7 +11,7 @@ using Termex;
 namespace Termex.Tests;
 
 /// <summary>The browser tab in the real workspace: tabs, switching, closing, the menus, and the commands the browser runs on real folders.</summary>
-public sealed class WorkspaceBrowserTests
+public sealed partial class WorkspaceBrowserTests
 {
     private sealed class Factory : IEditorFactory
     {
@@ -735,7 +735,7 @@ public sealed class WorkspaceBrowserTests
             Touch(System.IO.Path.Combine(root, "sub", "x.txt"));
         }, c =>
         {
-            c.Workspace.TerminalActionRequested = (action, directory, _) => started.Add((action, directory));
+            c.Workspace.TerminalActionRequested = (action, directory, _, _) => started.Add((action, directory));
             c.Workspace.Browse();
             c.Browser.List.Open(System.IO.Path.Combine(c.Root, "sub"));
             c.App.LayoutAndDraw();
@@ -826,7 +826,7 @@ public sealed class WorkspaceBrowserTests
         System.Drawing.Rectangle? shownAt = null;
         Run(root => Touch(System.IO.Path.Combine(root, "notes.bin")), c =>
         {
-            c.Workspace.EditorPrompt = (editors, area, _) =>
+            c.Workspace.EditorPrompt = (editors, area, _, _) =>
             {
                 offered.Add(editors);
                 shownAt = area;
@@ -838,7 +838,7 @@ public sealed class WorkspaceBrowserTests
             Assert.Single(other.Opened);
             Assert.Empty(plain.Opened);
 
-            c.Workspace.EditorPrompt = (editors, _, _) =>
+            c.Workspace.EditorPrompt = (editors, _, _, _) =>
             {
                 offered.Add(editors);
                 return null;
@@ -855,7 +855,7 @@ public sealed class WorkspaceBrowserTests
         var other = new Editor("other", "Other", _ => true);
         Run(root => Touch(System.IO.Path.Combine(root, "notes.txt")), c =>
         {
-            c.Workspace.EditorPrompt = (_, _, _) => null;
+            c.Workspace.EditorPrompt = (_, _, _, _) => null;
             Assert.False(((IBrowserHost)c.Workspace).OpenWith(System.IO.Path.Combine(c.Root, "notes.txt"), null));
             Assert.Empty(c.Workspace.Sessions);
             Assert.Empty(plain.Opened);
@@ -871,7 +871,7 @@ public sealed class WorkspaceBrowserTests
         var other = new Editor("other", "Other", _ => true);
         Run(root => Touch(System.IO.Path.Combine(root, "notes.bin")), c =>
         {
-            c.Workspace.EditorPrompt = (_, _, _) => throw new InvalidOperationException("The default editor is asked for without a question.");
+            c.Workspace.EditorPrompt = (_, _, _, _) => throw new InvalidOperationException("The default editor is asked for without a question.");
             Assert.True(c.Workspace.Open(System.IO.Path.Combine(c.Root, "notes.bin")));
             Assert.Single(plain.Opened);
             Assert.Empty(other.Opened);

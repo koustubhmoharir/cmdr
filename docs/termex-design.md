@@ -53,7 +53,8 @@ Only **Open with** asks for an editor.
 
 **Open with** is a menu of every editor. The default editor comes first, then the others in registration
 order. The browser opens it beside the cursor's row, from Ctrl+Enter or the context menu, and centred after a
-failed open of the file.
+failed open of the file. From the browser, the menu of a file (also a link to one) has **Run command…** after the editors
+and before Go to link target. It opens the same field as the other Run command….
 
 | Match | Editor |
 | --- | --- |
@@ -529,17 +530,34 @@ undoing back to it clears the dirty marker. Use TextFile's conflict checks and a
 Offer **Open shell here** and **Run command…** from both workspace and browser. Use the active document's
 parent or the browser's displayed directory. Show the working directory before running. Reject a missing
 directory. Run only at the user's request. Unsaved documents stay in memory and programs see disk contents.
-Show that distinction when there are pending changes. Never implicitly save or substitute filenames
-into shell text.
+Show that distinction when there are pending changes. Never implicitly save. The Run command field may start
+with the selected file, quoted for the shell and all selected. The user sees it before it runs.
 
-Open shell starts the configured interactive shell, falling back to the platform shell. Run command
-passes the user's explicit command to a platform interpreter using its command option. Use POSIX sh
-and Windows cmd for command strings and identify the interpreter in the prompt. Keep the executable,
-arguments and working directory separate. Inherit standard input, output and error. After a one-shot
-command show exit status and wait for Enter so output remains readable. Leaving an interactive shell
-returns immediately. The child cannot change the parent process's working directory.
+Where to run is chosen without a setting, in this order:
 
-This needs exclusive foreground ownership of the real terminal. The managed process machinery in
+1. zellij, when `ZELLIJ` is set: `new-pane` with an explicit shell (without a command zellij ignores `--cwd`). For a command,
+   wait for text on the screen, about two seconds at most, then type it and Enter. Focus the pane.
+2. Windows Terminal on Windows: `wt -w 0 new-tab`, with the profile of `WT_PROFILE_ID`. PowerShell gets `-NoExit
+   -EncodedCommand`. cmd gets `/s /k` and the command with a trailing space, which makes Windows Terminal put the outer
+   quotes that `/s` strips.
+3. WSL in Windows Terminal: the same, running `wsl.exe ... sh -c`. The boot line has no double quote and no semicolon and
+   decodes the script. `set -m` and a trap let Ctrl+C end the command and keep the shell.
+4. The current terminal, which is also what sudo always gets.
+
+The shell is `$SHELL` or `/bin/sh` on Linux, and on Windows the nearest PowerShell or cmd above termex, else the command
+interpreter. A launcher that cannot be started, or fails before it opened anything, falls back to the current terminal. A
+zellij that does not answer, or a step after the new pane that fails, is an error and nothing else is done, so a command never
+runs twice. `wt.exe` still running after about five seconds counts as success. Launchers run off the UI thread with their
+streams redirected. Beside termex only the folder is checked, and Open shell asks nothing. Windows Terminal is not yet tested
+in a real terminal, on Windows or in WSL. Up does not bring back the first command there.
+
+In the current terminal, Open shell starts the interactive shell. Run command gives the command to the shell with its command
+option, without `-i`, since an interactive shell would take the terminal's foreground group from termex, so aliases are not
+available. Identify the shell in the prompt. Keep the executable, arguments and working directory separate. Inherit standard
+input, output and error. After a one-shot command show exit status and wait for Enter so output remains readable. Leaving an
+interactive shell returns immediately. The child cannot change the parent process's working directory.
+
+The current terminal needs exclusive foreground ownership of the real terminal. The managed process machinery in
 Shared.Processes serves a different use case. The fork's Driver.Suspend uses Unix job control on Unix.
 It does not supply a portable run-child-and-return operation.
 

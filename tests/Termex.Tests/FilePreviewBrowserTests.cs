@@ -50,7 +50,7 @@ public sealed class FilePreviewBrowserTests
         public bool OpenFileAt(string path, SearchQuery query, int line, int column) { OpenedAt.Add((path, query, line, column)); return true; }
 
         public Action? GoToTarget { get; private set; }
-        public bool OpenWith(string path, System.Drawing.Rectangle? anchor, Action? goToTarget = null)
+        public bool OpenWith(string path, System.Drawing.Rectangle? anchor, Action? goToTarget = null, Action? run = null)
         {
             OpenedWith.Add(path);
             GoToTarget = goToTarget;
@@ -59,7 +59,7 @@ public sealed class FilePreviewBrowserTests
         public FileListFormats Formats { get; private set; } = FileListFormats.Default;
         public void SetFormats(FileListFormats formats) => Formats = formats;
         public string? GuardFileOperation(string operation, string path) => null;
-        public void RunTerminalAction(TerminalAction action, string directory) { }
+        public void RunTerminalAction(TerminalAction action, string directory, string? file = null) { }
         public void ShowInfo(string text) => Info.Add(text);
         public void ShowError(BrowserView browser, string message, Action? closed = null) { Errors.Add(message); closed?.Invoke(); }
         public void NewBrowserTab(BrowserView source) { }

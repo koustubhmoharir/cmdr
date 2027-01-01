@@ -40,7 +40,8 @@ internal interface IBrowserHost
     /// <param name="path">The file, or a link to a folder when <paramref name="goToTarget"/> is given.</param>
     /// <param name="anchor">Where the menu opens.</param>
     /// <param name="goToTarget">Goes to the target of a link: the menu then lists it after the editors. Null for a path that is not a link.</param>
-    bool OpenWith(string path, System.Drawing.Rectangle? anchor, Action? goToTarget = null);
+    /// <param name="run">Runs the file: the menu then lists Run command… after the editors. Null for none.</param>
+    bool OpenWith(string path, System.Drawing.Rectangle? anchor, Action? goToTarget = null, Action? run = null);
 
     /// <summary>The formats of the browser's columns, as the settings give them.</summary>
     FileListFormats Formats { get; }
@@ -51,8 +52,8 @@ internal interface IBrowserHost
     /// <summary>Returns the reason an operation on the path is refused (an open document or its parent), or null to allow it.</summary>
     string? GuardFileOperation(string operation, string path);
 
-    /// <summary>Starts a program in the host terminal, in the directory.</summary>
-    void RunTerminalAction(TerminalAction action, string directory);
+    /// <summary>Opens a shell or runs a command, in the directory. <paramref name="file"/> is what Run command starts with, or null.</summary>
+    void RunTerminalAction(TerminalAction action, string directory, string? file = null);
 
     /// <summary>Shows a message on the last row until the next key or click.</summary>
     void ShowInfo(string text);

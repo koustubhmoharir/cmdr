@@ -222,7 +222,7 @@ Of Ctrl+digit only the one that is taken is listed.
 | Ctrl+PgDn | | anywhere: next tab | | | | | | Next query tab | next tab | | | | |
 | Ctrl+Del | | | Delete word after | Delete word after; grid: remove column | Delete columns | | | | | | | | |
 | Ctrl+Backspace | | | Delete word before; read mode: back | Delete word before | | | | | | | | | |
-| Ctrl+Enter | | browser: open with; conflict review: apply | Follow link; read mode: scroll down; fragment editor: apply | | Show value; formula column: fill down; value editor: apply | Multi-line edit | | designer: open SQL in a query | | | | | |
+| Ctrl+Enter | | browser: open with (and run command); conflict review: apply | Follow link; read mode: scroll down; fragment editor: apply | | Show value; formula column: fill down; value editor: apply | Multi-line edit | | designer: open SQL in a query | | | | | |
 | Ctrl+Space | | code: completion | | | Select column; formula: completion | Suggestions | | editor: complete; results: select column; designer: type list | | | | | |
 
 ## Ctrl+Shift with arrows and other named keys

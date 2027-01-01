@@ -32,7 +32,7 @@ public sealed class ScratchpadTabTests : IDisposable
             app,
             [new MarkdownEditorFactory(), new ScratchpadEditorFactory(), new AsciidocEditorFactory(), new TextEditorFactory()],
             _folder);
-        workspace.EditorPrompt = (_, _, _) => throw new InvalidOperationException("A question about the editor was asked.");
+        workspace.EditorPrompt = (_, _, _, _) => throw new InvalidOperationException("A question about the editor was asked.");
         workspace.ReportError = message => throw new InvalidOperationException(message);
         UiScenario.Run(app, workspace, () => steps(app, workspace));
     }

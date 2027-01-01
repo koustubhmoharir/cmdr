@@ -442,6 +442,7 @@ public sealed class TabDialogTests
             using var workspace = new Workspace(app, [new TextEditorFactory()], folder, null);
             var actions = new ForegroundActions(app, workspace)
             {
+                Host = new FakeTerminal().Host(),
                 ReportError = errors.Add,
 
                 // The terminal is released when the program starts: by then the question's layer is gone. The test driver cannot release it.

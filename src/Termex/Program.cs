@@ -119,7 +119,7 @@ internal static class Program
             // The configuration editor matches every JSON file, so the cmdr and logvu factories come before it: a config of theirs opens in them.
             var text = new TextEditorFactory();
             using var workspace = new Workspace(app, [new MarkdownEditorFactory(), new ScratchpadEditorFactory(), new AsciidocEditorFactory(), new CommandEditorFactory(), new LogEditorFactory(), new ArchiveEditorFactory(text.Display), new ConfigEditorFactory(checks), new CsvEditorFactory(), text], directory);
-            var foreground = new ForegroundActions(app, workspace);
+            var foreground = new ForegroundActions(app, workspace) { Host = TerminalHost.ForThisSystem() };
             workspace.TerminalActionRequested = foreground.Request;
             app.AddTimeout(TimeSpan.FromMilliseconds(1), () =>
             {

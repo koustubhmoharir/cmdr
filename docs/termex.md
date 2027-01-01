@@ -98,7 +98,7 @@ The temporary browser supports navigation, New file, New scratchpad and Open wit
 |---|---|
 | `^⇧L Servers (n)` (shown while servers run) or Ctrl+Shift+L | Open the language servers dialog. The key also works from an editor |
 | Enter or double-click | Open the file, or enter the folder |
-| Ctrl+Enter | Open with: choose the editor for the file under the cursor, from a menu beside its row. On a link the menu also has Go to link target, which is all it has for a link to a folder |
+| Ctrl+Enter | Open with: choose the editor for the file under the cursor, from a menu beside its row. For a file the menu also has [Run command…](#run-a-program). On a link it also has Go to link target, which is all it has for a link to a folder |
 | Right / Left or Alt+Up | Enter the folder / go up; on a file, Right shows its preview |
 | Space, while a preview shows | Show or hide the cursor in the preview |
 | Up / Down, PgUp, PgDn, Home, End, wheel | Scroll the preview; with the cursor, move it |
@@ -901,17 +901,50 @@ the message "Failure processing application bundle". Give the folder back with `
 
 ## Run a program
 
-Choose Open shell here or Run command from the workspace or browser menu. The working directory is
-the active document's parent, or the browser's folder when the browser is shown. termex shows the directory before
-starting and warns when documents have unsaved changes. Programs see the files on disk. Save first if
-they need the current edits.
+Choose **Open shell here** or **Run command…** from the workspace or browser menu. The working directory is the active document's
+parent, or the browser's folder when the browser is shown. The Run command dialog shows the directory and warns when documents have
+unsaved changes. Programs see the files on disk. Save first if they need the current edits.
 
-Open shell starts `$SHELL` on Linux, falling back to `/bin/sh`, or the configured command interpreter on
-Windows. Run command passes the entered command to `/bin/sh -c` on Linux or `cmd /c` on Windows. After
-a command exits, its status is shown and Enter returns to termex. Exiting an interactive shell returns
-to the workspace. The child cannot change termex's working directory. Terminal handoff requires an
-attached fullscreen ANSI driver. If the driver cannot release the terminal, termex reports an error.
-Terminal handoff on Windows has not yet been tested in a real terminal.
+### Where it runs
+
+termex chooses by itself. There is no setting.
+
+1. In **zellij**: a new pane beside termex. It closes when its shell exits. For a command, termex types it into the pane once the shell
+   shows its prompt, or after about two seconds.
+2. In **Windows Terminal** on Windows: a new tab in the same window, with the profile of termex's tab.
+3. In **WSL** in Windows Terminal: a new tab in the same window, which starts your distribution again.
+4. Otherwise: termex's own terminal. This is also used under `sudo`, and when zellij or `wt.exe` cannot be started or fails before it
+   opens anything.
+
+Beside termex, Open shell asks nothing, and a busy document does not stop it. A command is never run twice. If zellij does not answer,
+or fails after it opened a pane, termex shows an error and does nothing else.
+
+Windows Terminal, on Windows and in WSL, has not yet been tested in a real terminal. There, Up does not bring back the command termex
+ran first.
+
+### The shell
+
+On Linux it is `$SHELL`, or `/bin/sh`. On Windows it is the PowerShell or cmd that termex was started from, or else the command
+interpreter. The title of the Run command dialog names it. In Windows Terminal, Open shell starts that shell, or the shell of the
+profile when none was found.
+
+Beside termex, the shell stays open after a command. In zellij and WSL your aliases work.
+
+In termex's own terminal, Open shell starts the same shell. It asks first. Run command
+gives the command to the shell (`-c`, PowerShell's `-Command`, or `cmd /c`). Aliases are not available there. After a command exits,
+its status is shown and Enter returns to termex. Exiting an interactive shell returns to the workspace. The child cannot change
+termex's working directory. The handoff needs an attached fullscreen ANSI driver. If the driver cannot release the terminal, termex
+reports an error. The handoff on Windows has not yet been tested in a real terminal.
+
+### The command
+
+The field starts with the selected file, all of it selected, so typing replaces it. The path is relative to the working directory, such
+as `./build.sh` (`.\build.bat` for cmd), and full for a file outside it. It is quoted for the shell when needed. For cmd, a `.ps1`
+file gets `powershell -File` in front.
+
+The selected file is the one under the cursor or the one marked entry, the previewed file, or the document. The field is empty for a
+folder, for no or several marked entries, and for a name with a control character. In the browser, Ctrl+Enter's menu also has
+**Run command…** for a file.
 
 ## Build and publish
 

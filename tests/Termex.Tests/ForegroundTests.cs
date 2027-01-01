@@ -27,6 +27,7 @@ public class ForegroundTests
         string? error = null;
         var actions = new ForegroundActions(app, workspace)
         {
+            Host = new FakeTerminal().Host(),
             ConfirmShell = (_, answered) => answered(true),
             ReportError = message => error = message,
             ReleaseTerminal = () => throw new NotSupportedException("unsupported test driver")
@@ -35,14 +36,21 @@ public class ForegroundTests
         Assert.Contains("Could not run program", error);
     }
 
+    // The start in this terminal with the shell of the system the test runs on.
+    private static ProcessStartInfo Start(TerminalAction action, string directory, string? command)
+    {
+        var host = new FakeTerminal { Windows = OperatingSystem.IsWindows() }.Host();
+        return ForegroundActions.CreateStartInfo(host, action, directory, command, host.Shell());
+    }
+
     [Fact]
     public void CommandPreservesTextAsOneArgumentAndUsesRequestedDirectory()
     {
         const string command = "printf '%s' 'hello world'";
-        var start = ForegroundActions.CreateStartInfo(TerminalAction.RunCommand, Path.GetTempPath(), command);
+        var start = Start(TerminalAction.RunCommand, Path.GetTempPath(), command);
         Assert.Equal(Path.GetTempPath(), start.WorkingDirectory);
-        Assert.Equal(OperatingSystem.IsWindows() ? "/c" : "-c", start.ArgumentList[0]);
-        Assert.Equal(command, start.ArgumentList[1]);
+        if (OperatingSystem.IsWindows()) Assert.Equal($"/s /c \"{command}\"", start.Arguments);
+        else Assert.Equal(["-c", command], start.ArgumentList);
         Assert.False(start.UseShellExecute);
         Assert.False(start.RedirectStandardInput);
         Assert.False(start.RedirectStandardOutput);
@@ -52,7 +60,7 @@ public class ForegroundTests
     [Fact]
     public void ShellHasNoImplicitArguments()
     {
-        var start = ForegroundActions.CreateStartInfo(TerminalAction.OpenShell, Path.GetTempPath(), null);
+        var start = Start(TerminalAction.OpenShell, Path.GetTempPath(), null);
         Assert.Empty(start.ArgumentList);
     }
 
@@ -63,7 +71,7 @@ public class ForegroundTests
         Directory.CreateDirectory(dir);
         try
         {
-            var start = ForegroundActions.CreateStartInfo(TerminalAction.RunCommand, dir,
+            var start = Start(TerminalAction.RunCommand, dir,
                 OperatingSystem.IsWindows() ? "echo ok>result.txt" : "printf ok > result.txt");
             using var process = Process.Start(start)!;
             Assert.True(process.WaitForExit(10000));

@@ -84,8 +84,8 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFilePath
     private object? _recheck;
     private bool _quitting;
     private bool _disposed;
-    /// <summary>Receives terminal actions, their working directory, and the view of the tab they act for (the browser or the shown document).</summary>
-    internal Action<TerminalAction, string, View?>? TerminalActionRequested { get; set; }
+    /// <summary>Receives terminal actions, their working directory, the view of the tab they act for (the browser or the shown document), and the file to run.</summary>
+    internal Action<TerminalAction, string, View?, string?>? TerminalActionRequested { get; set; }
     public new IApplication App { get; }
     internal IReadOnlyList<IEditorSession> Sessions => _tabs.Select(t => t.Session).ToArray();
     internal IReadOnlyList<BrowserView> Browsers => _browsers;
@@ -115,7 +115,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFilePath
     /// Chooses the editor of a file from the editors offered, beside the anchor when there is one. Null when cancelled, or when the action given to go to a
     /// link's target was chosen and run instead. Replaced by tests.
     /// </summary>
-    internal Func<IReadOnlyList<IEditorFactory>, System.Drawing.Rectangle?, Action?, IEditorFactory?> EditorPrompt { get; set; }
+    internal Func<IReadOnlyList<IEditorFactory>, System.Drawing.Rectangle?, Action?, Action?, IEditorFactory?> EditorPrompt { get; set; }
 
     /// <summary>Asks about a running job on quit or a server losing its last document. Replaced by tests.</summary>
     internal Func<string, string, string[], int?> StopPrompt { get; set; }
@@ -928,7 +928,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFilePath
         _factories.TakeWhile(f => f != chosen).OfType<IEditorFactoryRefusal>().Select(f => f.Refusal(path)).FirstOrDefault(message => message != null);
 
     // Open with: the default editor comes first, then the others in registration order. A folder has no editors, only the target when it is a link.
-    private bool OpenWith(string path, System.Drawing.Rectangle? anchor, Action? goToTarget = null)
+    private bool OpenWith(string path, System.Drawing.Rectangle? anchor, Action? goToTarget = null, Action? run = null)
     {
         bool folder = Directory.Exists(path);
         if ((folder || _factories.Count == 0) && goToTarget is null) return false;
@@ -936,18 +936,19 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFilePath
         IReadOnlyList<IEditorFactory> editors = folder ? []
             : enter is null ? _factories
             : [enter, .. _factories.Where(f => f != enter)];
-        IEditorFactory? chosen = EditorPrompt(editors, anchor, goToTarget);
+        IEditorFactory? chosen = EditorPrompt(editors, anchor, goToTarget, run);
         return chosen is not null && Open(path, chosen.Id);
     }
 
     // The menu of the editors: beside the anchor when there is one, else centred. Cancelling chooses nothing.
-    private IEditorFactory? ChooseEditor(IReadOnlyList<IEditorFactory> editors, System.Drawing.Rectangle? anchor, Action? goToTarget)
+    private IEditorFactory? ChooseEditor(IReadOnlyList<IEditorFactory> editors, System.Drawing.Rectangle? anchor, Action? goToTarget, Action? run)
     {
         IEditorFactory? chosen = null;
         var items = editors.Select(editor => new PaletteCommand(editor.Name, () => chosen = editor)).ToArray();
+        PaletteCommand[] runs = run is null ? [] : [new("Run command…", run)];
         PaletteCommand[] link = goToTarget is null ? [] : [new("Go to link target", goToTarget)];
-        if (anchor is { } area) CommandPalette.ShowContext(App, area, items, link);
-        else CommandPalette.Show(App, [.. items, .. link], singleClickAccepts: true);
+        if (anchor is { } area) CommandPalette.ShowContext(App, area, items, runs, link);
+        else CommandPalette.Show(App, [.. items, .. runs, .. link], singleClickAccepts: true);
         return chosen;
     }
 
@@ -1000,10 +1001,10 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFilePath
             : $"{label} has an open find for \"{text}\". Replace it?";
     }
 
-    private void RunTerminalAction(TerminalAction action, string directory)
+    private void RunTerminalAction(TerminalAction action, string directory, string? file = null)
     {
         // The action is for the shown tab: its questions and errors are shown over it.
-        if (TerminalActionRequested != null) TerminalActionRequested(action, directory, _temporaryBrowser?.HasFocus == true ? _temporaryBrowser : _browserShown ? _browser : _active?.Session.View);
+        if (TerminalActionRequested != null) TerminalActionRequested(action, directory, _temporaryBrowser?.HasFocus == true ? _temporaryBrowser : _browserShown ? _browser : _active?.Session.View, file);
         else Error("Terminal actions are unavailable in this session.");
     }
 
@@ -1103,6 +1104,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFilePath
         if (_temporaryBrowser?.HasFocus != true) _active?.Session.View.SetFocus();
         string HereDirectory() => _active?.Session is ToolSession ? _browser.Folder
             : Path.GetDirectoryName(_active?.Session.Path) ?? _launchDirectory;
+        string? HereFile() => _active?.Session is ToolSession ? null : _active?.Session.Path;
         Tab? active = _active;
 
         // The browsers come first, in tab order, with their Find in files text when there are several.
@@ -1144,7 +1146,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFilePath
         List<PaletteCommand> terminal = inBrowser ? [] :
         [
             new("Open shell here", () => RunTerminalAction(TerminalAction.OpenShell, HereDirectory())),
-            new("Run command…", () => RunTerminalAction(TerminalAction.RunCommand, HereDirectory())),
+            new("Run command…", () => RunTerminalAction(TerminalAction.RunCommand, HereDirectory(), HereFile())),
         ];
         var quit = new List<PaletteCommand> { new("Quit", Quit, "^Q") };
         var anchor = _menu.ViewportToScreen(new System.Drawing.Point(0, _menu.Viewport.Height - 1));
@@ -1514,7 +1516,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFilePath
     }
 
     bool IBrowserHost.OpenNewScratchpad(string path) => OpenFromBrowser(path, "pad", newFile: true);
-    bool IBrowserHost.OpenWith(string path, System.Drawing.Rectangle? anchor, Action? goToTarget) => OpenWith(path, anchor, goToTarget);
+    bool IBrowserHost.OpenWith(string path, System.Drawing.Rectangle? anchor, Action? goToTarget, Action? run) => OpenWith(path, anchor, goToTarget, run);
     FileListFormats IBrowserHost.Formats => _formats;
 
     // The choice applies to every browser tab, each showing its columns in it, even when the file cannot be written, which the user is told about.
@@ -1527,7 +1529,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFilePath
         foreach (ArchiveSession archive in _tabs.Select(t => t.Session).OfType<ArchiveSession>()) archive.ArchiveView.SetFormats(formats);
     }
 
-    void IBrowserHost.RunTerminalAction(TerminalAction action, string directory) => RunTerminalAction(action, directory);
+    void IBrowserHost.RunTerminalAction(TerminalAction action, string directory, string? file) => RunTerminalAction(action, directory, file);
     void IBrowserHost.ShowInfo(string text) => ShowInfo(text);
     void IBrowserHost.ShowError(BrowserView browser, string message, Action? closed)
     {

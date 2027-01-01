@@ -63,6 +63,14 @@ internal static partial class WindowsNative
     [LibraryImport(Kernel32, EntryPoint = "CloseHandle", SetLastError = true)]
     internal static partial int CloseHandle(nint handle);
 
+    /// <summary>Reads what <paramref name="infoClass"/> names about a process into a caller-allocated buffer. Returns an NTSTATUS: 0 is success.</summary>
+    [LibraryImport("ntdll.dll")]
+    internal static partial int NtQueryInformationProcess(nint process, int infoClass, nint info, uint length, out uint returnLength);
+
+    /// <summary>The times of a process, as FILETIME values. Non-zero is success.</summary>
+    [LibraryImport(Kernel32, EntryPoint = "GetProcessTimes", SetLastError = true)]
+    internal static partial int GetProcessTimes(nint process, out long created, out long exited, out long kernel, out long user);
+
     [LibraryImport(Kernel32, EntryPoint = "FreeConsole", SetLastError = true)]
     internal static partial int FreeConsole();
 

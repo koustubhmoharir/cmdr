@@ -25,6 +25,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Cmdr.Tests" />
+    <InternalsVisibleTo Include="termex" />
   </ItemGroup>
 
   <PropertyGroup>
