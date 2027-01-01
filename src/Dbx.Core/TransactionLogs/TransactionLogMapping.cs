@@ -45,7 +45,8 @@ internal static class TransactionLogMapping
             return LogBackupChain.None;
         }
 
-        if (!row.HasRecoveryStatus)
+        // The server may hide the value of a database that the login cannot access, which would read as no chain.
+        if (!row.HasRecoveryStatus || !row.IsAccessible)
         {
             return LogBackupChain.Unknown;
         }

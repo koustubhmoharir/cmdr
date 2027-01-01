@@ -36,6 +36,12 @@ internal static class TruncateProcedure
 {
     public const int MaxPasses = 4;
 
+    /// <summary>
+    /// The passes in a row without progress that end the shrinking. One is not enough: when the active part of the log is at the end of the
+    /// file, a pass only moves it to the start, and the next one frees the space.
+    /// </summary>
+    public const int IdlePasses = 2;
+
     public const int RestoreAttempts = 5;
 
     /// <summary>The wait between two attempts to set the recovery model back.</summary>
@@ -83,17 +89,21 @@ internal static class TruncateProcedure
             }
 
             long? size = before;
+            int idle = 0;
             for (int pass = 0; pass < MaxPasses; pass++)
             {
                 token.ThrowIfCancellationRequested();
                 await steps.ShrinkPassAsync(token).ConfigureAwait(false);
                 (after, wait) = await steps.ReadLogAsync(token).ConfigureAwait(false);
-                if (!(after < size))
+                if (after < size)
+                {
+                    size = after;
+                    idle = 0;
+                }
+                else if (++idle == IdlePasses)
                 {
                     break;
                 }
-
-                size = after;
             }
 
             kind = after < before ? TruncateKind.Truncated : TruncateKind.NotTruncated;

@@ -16,7 +16,7 @@ public sealed class TruncateProcedureTests
         TruncateOutcome outcome = await RunAsync(server);
 
         Assert.Equal(new TruncateOutcome(TruncateKind.Truncated, 1000, 100, ChainBroken: true), outcome);
-        Assert.Equal(["state", "simple", "shrink", "size", "shrink", "size", "model", "restore Full", "model"], server.Calls);
+        Assert.Equal(["state", "simple", "shrink", "size", "shrink", "size", "shrink", "size", "model", "restore Full", "model"], server.Calls);
         Assert.Equal(RecoveryModel.Full, server.Model);
     }
 
@@ -55,7 +55,7 @@ public sealed class TruncateProcedureTests
 
         Assert.Equal(TruncateKind.Truncated, outcome.Kind);
         Assert.False(outcome.ChainBroken);
-        Assert.Equal(["state", "shrink", "size", "shrink", "size"], server.Calls);
+        Assert.Equal(["state", "shrink", "size", "shrink", "size", "shrink", "size"], server.Calls);
     }
 
     [Fact]
@@ -71,9 +71,10 @@ public sealed class TruncateProcedureTests
 
     [Theory]
     [InlineData(new long[] { 500, 300, 200, 100, 50 }, 4, 100L)]
-    [InlineData(new long[] { 500, 500 }, 2, 500L)]
-    [InlineData(new long[] { 1000 }, 1, 1000L)]
-    public async Task Passes_stop_when_the_size_stops_shrinking_and_after_four(long[] sizes, int passes, long after)
+    [InlineData(new long[] { 500, 500 }, 3, 500L)]
+    [InlineData(new long[] { 1000 }, 2, 1000L)]
+    [InlineData(new long[] { 1000, 100 }, 4, 100L)]
+    public async Task Passes_stop_after_two_without_progress_and_after_four(long[] sizes, int passes, long after)
     {
         var server = new FakeServer(chain: LogBackupChain.None) { Sizes = sizes };
 

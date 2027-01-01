@@ -36,6 +36,10 @@ public sealed class TransactionLogMappingTests
     public void The_recovery_model_number_is_mapped(int number, RecoveryModel expected) =>
         Assert.Equal(expected, TransactionLogMapping.Map(Good with { RecoveryModel = number }, Owner).RecoveryModel);
 
+    [Fact]
+    public void The_chain_of_a_database_without_access_is_unknown() =>
+        Assert.Equal(LogBackupChain.Unknown, TransactionLogMapping.Map(Good with { IsAccessible = false }, null).Chain);
+
     [Theory]
     [InlineData(1, true, false, LogBackupChain.None)]
     [InlineData(1, true, true, LogBackupChain.InUse)]
