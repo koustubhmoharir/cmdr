@@ -10,6 +10,7 @@ internal static class ScratchpadHints
     private static readonly Hint Outline = KeyHints.Bound(PadWindow.OutlineKey, "Alt+O Outline");
     private static readonly Hint Back = KeyHints.Bound(Key.Esc, "Esc Back");
     private static readonly Hint Caption = KeyHints.Bound(Key.F2, "F2 Caption");
+    private static readonly Hint Find = KeyHints.Bound(PadWindow.FindKey, "^F Find");
 
     /// <summary>The keys that format a text, an item or a cell: wherever they work, as the same group.</summary>
     private static readonly Hint Formatting = KeyHints.Join(
@@ -22,7 +23,8 @@ internal static class ScratchpadHints
         KeyHints.Plain("Type to write"),
         KeyHints.Bound(PadWindow.NewKey, "Alt+; New block"),
         KeyHints.Bound(Key.Tab, "Tab Next block"),
-        Outline);
+        Outline,
+        Find);
 
     public static Hint Edge { get; } = KeyHints.Join(
         KeyHints.Bound(Key.Enter, "Enter Onto block"),
@@ -43,7 +45,8 @@ internal static class ScratchpadHints
         KeyHints.Plain("⇧←↑→↓ Move"),
         Caption,
         KeyHints.Bound(Key.Delete, "Del Remove"),
-        Outline);
+        Outline,
+        Find);
 
     public static Hint Item { get; } = KeyHints.Join(
         KeyHints.Bound(Key.Enter, "Enter Edit"),

@@ -702,6 +702,13 @@ in that file returns to the scratchpad where it was. A `#id`, `<<id>>` or `<<Cap
 that it names, in this scratchpad. A URL is copied. Follow link is in the palette and the context menu where it works.
 The details are in [the scratchpad design](scratchpad-design.md#links).
 
+### Search
+
+Ctrl+F opens the search bar above the canvas, from anywhere in the scratchpad. It searches the shown text of the blocks, their
+captions, items and cells, in the order of Tab. Enter goes to the first match after the cursor, F3 and Shift+F3 to the next and
+previous one, and Esc closes the bar. The matches are highlighted, and the active one stands out. The details are in
+[the scratchpad design](scratchpad-design.md#search).
+
 ### Saving
 
 A scratchpad saves itself: every change is written at once, in the background. The tab is marked `*` only when a write

@@ -196,6 +196,9 @@ internal sealed partial class PadWindow
         }
 
         Add("Outline", ShowOutline, "Alt+O");
+        Add("Find", OpenSearch, "^F");
+        Add("Find next", () => _search.Find(next: true), "F3");
+        Add("Find previous", () => _search.Find(next: false), "⇧F3");
         commands.Add(ContextMenuCommand());
         commands.Add(new PaletteCommand("Save", Key.S.WithCtrl, "^S"));
         commands.Add(new PaletteCommand("Browse files", Key.O.WithCtrl, "^O"));

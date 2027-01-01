@@ -26,6 +26,19 @@ internal static class PadColors
     /// <param name="focused">Whether the view has the focus.</param>
     public static Attribute For(PadCell cell, Attribute normal, Color background, Attribute? terminal, bool focused)
     {
+        Attribute attribute = Shaded(cell, normal, background, terminal, focused);
+
+        // A match of the open search is drawn as mdedit draws one, whatever the cell is otherwise.
+        if ((cell.Flags & PadCellFlags.ActiveMatch) != 0)
+        {
+            return SearchColors.Active(attribute);
+        }
+
+        return (cell.Flags & PadCellFlags.Match) != 0 ? SearchColors.Match(attribute) : attribute;
+    }
+
+    private static Attribute Shaded(PadCell cell, Attribute normal, Color background, Attribute? terminal, bool focused)
+    {
         // A notch on a character is the accent colour reversed, whatever the character is.
         bool notch = (cell.Flags & PadCellFlags.Notch) != 0;
         Attribute attribute = notch ? new Attribute(MdColors.Accent, normal.Background, TextStyle.Bold | TextStyle.Reverse) : cell.Kind switch

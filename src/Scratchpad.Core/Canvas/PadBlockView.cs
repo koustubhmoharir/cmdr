@@ -15,13 +15,15 @@ public sealed class PadBlockView
     private readonly PadCursor? _cursor;
     private readonly int _scrollX;
     private readonly int _scrollY;
+    private readonly PadMarks _marks;
 
-    internal PadBlockView(BlockBody body, PadCursor? cursor, int scrollX, int scrollY)
+    internal PadBlockView(BlockBody body, PadCursor? cursor, int scrollX, int scrollY, PadMarks marks)
     {
         _body = body;
         _cursor = cursor;
         _scrollX = scrollX;
         _scrollY = scrollY;
+        _marks = marks;
     }
 
     /// <summary>The <see cref="PadBlock.Id"/>.</summary>
@@ -212,7 +214,16 @@ public sealed class PadBlockView
         int at = 0;
         if (_body.Block.Caption is { } caption && inner - reserved >= 3)
         {
-            List<(string Text, int Width)> parts = [.. Graphemes.Of(caption).Select(TextRows.Shown)];
+            // Each part keeps the offset of its first character in the caption, for the marks of a search.
+            var parts = new List<(string Text, int Width, int Start)>();
+            int offset = 0;
+            foreach (string grapheme in Graphemes.Of(caption))
+            {
+                (string shown, int width) = TextRows.Shown(grapheme);
+                parts.Add((shown, width, offset));
+                offset += grapheme.Length;
+            }
+
             int room = inner - reserved - 2;
             if (parts.Sum(part => part.Width) > room)
             {
@@ -224,13 +235,14 @@ public sealed class PadBlockView
                 }
 
                 parts.RemoveRange(count, parts.Count - count);
-                parts.Add(("…", 1));
+                parts.Add(("…", 1, -1));
             }
 
             columns[at++] = Border(" ", PadEdges.Top);
-            foreach ((string text, int width) in parts)
+            IReadOnlyList<PadMark> marks = _marks.Of(Id, TextPlace.Whole, caption: true);
+            foreach ((string text, int width, int start) in parts)
             {
-                columns[at] = new PadCell(text, width, Plain, PadCellKind.Caption, PadCellFlags.None);
+                columns[at] = new PadCell(text, width, Plain, PadCellKind.Caption, PadMarks.FlagsAt(marks, start));
                 for (int column = 1; column < width; column++)
                 {
                     columns[at + column] = null;
@@ -407,6 +419,7 @@ public sealed class PadBlockView
             return;
         }
 
+        IReadOnlyList<PadMark> matches = _marks.Of(Id, place, caption: false);
         int at = left;
         foreach (Glyph glyph in line.Glyphs)
         {
@@ -415,7 +428,7 @@ public sealed class PadBlockView
                 break;
             }
 
-            PadCellFlags marks = flags;
+            PadCellFlags marks = flags | PadMarks.FlagsAt(matches, glyph.Offset);
             if (inside is not null
                 && glyph.Offset >= Math.Min(inside.Offset, inside.Anchor) && glyph.Offset < Math.Max(inside.Offset, inside.Anchor))
             {

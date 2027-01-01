@@ -19,7 +19,7 @@ namespace Scratchpad.Tui;
 /// (<c>PadWindow.Mouse.cs</c>), the palette and the
 /// dialogs (<c>PadWindow.Commands.cs</c>) and the questions about the file (<c>PadWindow.Questions.cs</c>).
 /// </remarks>
-internal sealed partial class PadWindow : Window
+internal sealed partial class PadWindow : Window, ISearchHost
 {
     /// <summary>How often the file is checked for a change from outside while the tab is shown.</summary>
     internal static readonly TimeSpan CheckInterval = TimeSpan.FromSeconds(1);
@@ -28,6 +28,7 @@ internal sealed partial class PadWindow : Window
     private readonly PadEditor _editor;
     private readonly IEditorHost _host;
     private readonly PadView _view;
+    private readonly DocumentSearch _search;
     private readonly MessageLine _message = new() { X = 0, Y = Pos.AnchorEnd(2), Width = Dim.Fill(), Height = 1 };
     private readonly HintsLine _hints = new() { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1 };
 
@@ -52,7 +53,18 @@ internal sealed partial class PadWindow : Window
         BorderStyle = LineStyle.None;
         _view = new PadView(_editor) { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill(2), Keys = HandleKey, Pointer = HandleMouse };
         _view.TextPasted += text => PasteText(text);
-        Add(_view, _message, _hints);
+
+        // The search bar sits above the canvas, and is shown with the canvas one row shorter (see ShowSearchBar).
+        _search = new DocumentSearch(this, new PadSearchTarget(_editor));
+        _search.Bar.PassThroughKeys.Add(FindKey);
+        _search.Bar.EscapeCloses = true;
+        _search.Bar.X = 0;
+        _search.Bar.Y = 0;
+        _search.Bar.Width = Dim.Fill();
+        _search.Bar.Height = 1;
+        _search.Bar.Visible = false;
+        _hints.Follow(_search.Bar);
+        Add(_view, _search.Bar, _message, _hints);
         WriteRaw = sequence => App?.Driver?.WriteRaw(sequence);
 
         _editor.Changed += OnEdited;
@@ -209,6 +221,11 @@ internal sealed partial class PadWindow : Window
         {
             Revision++;
             _saver.Changed(_editor.Pad);
+            if (_search.IsOpen)
+            {
+                // The matches are those of the text as it is now, and the active one is dropped.
+                _search.Refresh();
+            }
         }
 
         ShowHints();

@@ -251,6 +251,23 @@ Links in the text are followed as mdedit follows them (see `docs/mdedit.md`, Lin
 - A fragment that nothing has says `No heading #name` on the message line, and the cursor stays.
 - Follow link is in the palette and in the context menu, only where it would do something.
 
+## Search
+
+- **Ctrl+F** opens the search bar above the canvas, with the focus in its field. It works on the canvas, on a block, an item, a
+  cell and in a text. An open caption is written first. Enter goes to the first match after the cursor and gives the focus back
+  to the canvas. F3 and Shift+F3 go to the next and previous match, with a message when the search wraps. Esc in the field
+  closes the bar. On the canvas, Esc closes an open bar before it does anything else.
+- The bar and its messages are mdedit's: the same options (Alt+C, Alt+W, Alt+R), the same history and the same no-match message.
+- A match is in what is shown. Markup is not searched, so a match can cross bold or link text. A caption is searched as plain
+  text, and the header of the file is not searched. A match never spans two texts, and a line break ends one.
+- The texts are searched in the order of Tab: each block's caption, then its text, its items or its cells row by row. A search
+  from the cursor goes on from there. From the canvas or an edge it goes on from the next block in that order.
+- A move puts the cursor into the text, with the match selected and the caret at its start. A match in a caption puts the
+  cursor on its block. The view follows, also into a text that is taller than its block. Moves make no undo step.
+- Every match that shows is highlighted, the active one in another colour, in formatted and source rows and in captions.
+- An edit, or a change from outside, searches again and drops the active match. The cursor does not move.
+- The palette has Find, Find next and Find previous. The hints of the canvas and of a block end with `^F Find`.
+
 ## Saving
 
 - Every change is written at once, in the background and atomically (`AtomicFile`). While a write is running, only the newest
@@ -274,5 +291,5 @@ mdedit's table view joins the lines of a cell into one, so grid cells need a lay
 
 ## Later
 
-Search, copying blocks, remembering the view, blocks inside items and cells, and csvedit's
+Replace, copying blocks, remembering the view, blocks inside items and cells, and csvedit's
 formulas in grids.

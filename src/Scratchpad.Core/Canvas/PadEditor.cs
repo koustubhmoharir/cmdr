@@ -420,14 +420,7 @@ public sealed partial class PadEditor
     /// <summary>The layout of a block, with the source of the text at <paramref name="inside"/>.</summary>
     private BlockBody Body(PadBlock block, TextPlace? inside = null, TextPlace? focus = null)
     {
-        if (Pad.Header != _header)
-        {
-            _header = Pad.Header;
-            _formatted = new FormattedText(_header, _colorizer, _includes);
-            _bodies = [];
-            _insideBody = null;
-        }
-
+        SyncHeader();
         if (inside is null && focus is null)
         {
             if (!_bodies.TryGetValue(block, out BlockBody? body))
@@ -445,6 +438,20 @@ public sealed partial class PadEditor
         }
 
         return _insideBody;
+    }
+
+    // The formatted texts are parsed behind the header of the pad, so they are made again when the header changed.
+    private void SyncHeader()
+    {
+        if (Pad.Header != _header)
+        {
+            _header = Pad.Header;
+            _formatted = new FormattedText(_header, _colorizer, _includes);
+            _bodies = [];
+            _insideBody = null;
+            _searched = [];
+            _searchedWith = null;
+        }
     }
 
     /// <summary>The layout of the cursor's block as the cursor shows it.</summary>
@@ -624,11 +631,11 @@ public sealed partial class PadEditor
         {
             if (block.Id == current)
             {
-                last = new PadBlockView(Body(block, Cursor), Cursor, _scroll.X, _scroll.Y);
+                last = new PadBlockView(Body(block, Cursor), Cursor, _scroll.X, _scroll.Y, _marks);
             }
             else
             {
-                views.Add(new PadBlockView(Body(block), null, 0, 0));
+                views.Add(new PadBlockView(Body(block), null, 0, 0, _marks));
             }
         }
 

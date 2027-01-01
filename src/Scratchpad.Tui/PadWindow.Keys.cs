@@ -91,6 +91,11 @@ internal sealed partial class PadWindow
             return true;
         }
 
+        if (HandleSearchKey(key))
+        {
+            return true;
+        }
+
         if (HandleArrow(key) || HandleTravel(key) || HandleEditing(key))
         {
             return true;

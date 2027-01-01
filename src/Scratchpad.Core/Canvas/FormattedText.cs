@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Mdedit.Core;
 using Mdedit.Core.Editing;
 using Mdedit.Core.Render;
+using Shared.Core;
 
 namespace Scratchpad.Core.Canvas;
 
@@ -191,6 +192,33 @@ internal sealed class FormattedText
         }
 
         return _prefix.Length + index;
+    }
+
+    /// <summary>
+    /// The matches of a pattern in the shown text of a text, as offsets of the text. Markup is not searched: a match is in what is
+    /// shown, as mdedit's search finds it. A match in the header of the file is left out.
+    /// </summary>
+    public RenderSearchResult Matches(FormattedKind kind, string text, SearchPattern pattern)
+    {
+        Entry entry = Find(kind, text);
+        RenderSearchResult found = RenderSearch.Find(entry.Document, pattern);
+        var matches = ImmutableArray.CreateBuilder<SourceRange>(found.Matches.Length);
+        foreach (SourceRange range in found.Matches)
+        {
+            if (range.Start < _prefix.Length)
+            {
+                continue;
+            }
+
+            int start = OffsetOf(entry, range.Start);
+            int end = OffsetOf(entry, range.End);
+            if (end > start)
+            {
+                matches.Add(new SourceRange(start, end));
+            }
+        }
+
+        return new RenderSearchResult(matches.ToImmutable(), found.TimedOut);
     }
 
     /// <summary>The links of a text, in the order of the text, as the offsets of the characters they show.</summary>

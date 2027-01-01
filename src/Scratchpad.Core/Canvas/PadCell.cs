@@ -48,6 +48,12 @@ public enum PadCellFlags
 
     /// <summary>A character of a caption or of an overflow mark where the border has a notch.</summary>
     Notch = 8,
+
+    /// <summary>A character of a match of the open search that is not the active one.</summary>
+    Match = 16,
+
+    /// <summary>A character of the active match of the open search.</summary>
+    ActiveMatch = 32,
 }
 
 /// <summary>One cell of a drawn row: one grapheme cluster and the columns it takes.</summary>

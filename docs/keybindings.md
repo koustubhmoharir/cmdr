@@ -29,7 +29,7 @@ How to read the tables:
 | Ctrl+C | Stop (run mode) | preview with cursor: copy | Copy text | Copy text | Copy | | | Copy; catalog: copy line; activity: stop session; designer: copy cells | | Stop | | | value viewer: copy all |
 | Ctrl+D | | browser find: hide folder | | Duplicate rows | Duplicate rows | | | | | | | | file list find: hide folder |
 | Ctrl+E | | | | | | | | | | | | | |
-| Ctrl+F | Find | browser, archive: find; document, preview: find; conflict review: filter | Find | | Find | Find | Find | Find; management lists: filter | | Find | Find | | Open file dialog: find |
+| Ctrl+F | Find | browser, archive: find; document, preview: find; conflict review: filter | Find | Find | Find | Find | Find | Find; management lists: filter | | Find | Find | | Open file dialog: find |
 | Ctrl+G | New group (edit mode) | document, preview: go to line | Go to line | | Go to | | | activity: go to tab | | | | | |
 | Ctrl+H | | | read mode: back | | Replace (alias of Ctrl+R) | | | | | | | | |
 | Ctrl+I | | | Italic | Italic | | | | | | | | | |
@@ -145,7 +145,7 @@ Of Ctrl+digit only the one that is taken is listed.
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | F1 | | | | | | Help | | | | | | | |
 | F2 | Edit | browser: rename | Edit table cell | Edit caption | Edit cell; formula: point mode | Edit; multi-line editor: apply | | query list, connections: rename or edit; designer: edit cell | | | | | grid cell field: multi-line |
-| F3 | Find next | document, preview: find next | Find next | | Find next | Find next | Find next older | Find next | | | | | search bar: next match |
+| F3 | Find next | document, preview: find next | Find next | Find next | Find next | Find next | Find next older | Find next | | | | | search bar: next match |
 | F4 | Edit config | | | | formula: cycle reference | Embedded: back; field: multi-line | Edit config | Edit config | | | | Edit config | |
 | F5 | Run environment scripts again (run mode) | browser: refresh; archive: read again; preview: reload | | | | Text mode: parse | journal: load older | Run; designer: create table | | Refresh | Read again | Check again | dialogs: passes to the application; Open file dialog: refresh |
 | F6 | | browser: split or close side; temporary browser, references: switch to and from the document | | | | | | Switch pane; designer: preview SQL | | | | | dialogs: passes to the application |
@@ -162,7 +162,7 @@ Of Ctrl+digit only the one that is taken is listed.
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Shift+F1 | | | | | | | | | | | | | |
 | Shift+F2 | | | | | Multi-line editor | | | | | | | | grid cell field: multi-line |
-| Shift+F3 | Find previous | document, preview: find previous | Find previous | | Find previous | Find previous | Find next newer | Find previous | | | | | search bar: previous match |
+| Shift+F3 | Find previous | document, preview: find previous | Find previous | Find previous | Find previous | Find previous | Find next newer | Find previous | | | | | search bar: previous match |
 | Shift+F4 | | | | | | | | | | | | | |
 | Shift+F5 | | | | | | | | Cancel query | | | | | |
 | Shift+F6 | | browser: new browser tab | | | | | | | | | | | dialogs: passes to the application |
