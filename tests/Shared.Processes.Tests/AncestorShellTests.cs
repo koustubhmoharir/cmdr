@@ -29,4 +29,34 @@ public class AncestorShellTests
 
     [Fact]
     public void A_process_that_cannot_be_read_ends_the_walk() => Assert.Null(Find((1, 2, "termex.exe", 10)));
+
+    [Fact]
+    public void The_nearest_ancestor_that_is_wanted_is_found_and_the_shells_are_passed_over()
+    {
+        var byId = new Dictionary<int, AncestorShell.ProcessFacts>
+        {
+            [1] = new(2, @"C:\termex.exe", 40),
+            [2] = new(3, @"C:\Windows\System32\OpenConsole.exe", 30),
+            [3] = new(4, @"C:\Program Files\PowerShell\7\pwsh.exe", 20),
+            [4] = new(0, @"C:\Program Files\WindowsApps\Terminal\WindowsTerminal.exe", 10),
+            [5] = new(0, @"C:\Windows\System32\cmd.exe", 1),
+        };
+        bool IsTerminal(string path) => path.EndsWith("WindowsTerminal.exe", StringComparison.OrdinalIgnoreCase);
+
+        Assert.Equal(@"C:\Program Files\WindowsApps\Terminal\WindowsTerminal.exe", AncestorShell.Find(1, id => byId.GetValueOrDefault(id), IsTerminal));
+        Assert.Null(AncestorShell.Find(1, id => byId.GetValueOrDefault(id), path => path.EndsWith("nothing.exe", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void The_wanted_walk_is_cut_at_a_parent_that_started_after_its_child()
+    {
+        var byId = new Dictionary<int, AncestorShell.ProcessFacts>
+        {
+            [1] = new(2, "termex.exe", 10),
+            [2] = new(3, "OpenConsole.exe", 20),
+            [3] = new(0, "WindowsTerminal.exe", 30),
+        };
+
+        Assert.Null(AncestorShell.Find(1, id => byId.GetValueOrDefault(id), path => path.EndsWith("WindowsTerminal.exe", StringComparison.Ordinal)));
+    }
 }

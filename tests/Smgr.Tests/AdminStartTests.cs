@@ -18,7 +18,8 @@ public sealed class AdminStartTests
         public string Program = Path.GetFullPath("smgr");
         public string Assembly = Path.GetFullPath("smgr.dll");
         public string Folder = Path.GetFullPath("work");
-        public string? Session, OwnerClass;
+        public string? Session, OwnerClass, Running;
+        public readonly HashSet<string> Absent = [];
         public int ExitCode;
         public Exception? Missing;
         /// <summary>What a start throws, by the number of the start.</summary>
@@ -35,6 +36,8 @@ public sealed class AdminStartTests
             LocalData = Path.GetFullPath("local"),
             TerminalSession = () => Session,
             ConsoleOwnerClass = () => OwnerClass,
+            RunningTerminal = () => Running,
+            FileExists = path => !Absent.Contains(path),
             RunAndWait = start =>
             {
                 Waited.Add(start);
@@ -65,6 +68,8 @@ public sealed class AdminStartTests
         LocalData = "",
         TerminalSession = () => null,
         ConsoleOwnerClass = () => null,
+        RunningTerminal = () => null,
+        FileExists = _ => false,
         RunAndWait = _ => throw new InvalidOperationException("Nothing is to be started."),
         Start = _ => throw new InvalidOperationException("Nothing is to be started."),
     };
@@ -182,6 +187,22 @@ public sealed class AdminStartTests
         Assert.Contains(start.ArgumentList, argument => argument.EndsWith("a\\; \"b\"", StringComparison.Ordinal));
         Assert.Empty(rig.Waited);
         Assert.Equal(string.Empty, rig.Errors.ToString());
+    }
+
+    [Theory]
+    [InlineData(@"C:\Apps\Terminal\WindowsTerminal.exe", false, @"C:\Apps\Terminal\wt.exe")]
+    [InlineData(@"C:\Apps\Terminal\WindowsTerminal.exe", true, @"C:\Apps\Terminal\WindowsTerminal.exe")]
+    [InlineData(@"C:\Program Files\WindowsApps\Terminal\WindowsTerminal.exe", false, "")]
+    [InlineData(null, false, "")]
+    public void The_new_window_is_opened_by_the_Terminal_that_runs_smgr(string? running, bool noWt, string expected)
+    {
+        var rig = new Rig { Windows = true, Session = "1", Running = running, Program = Path.GetFullPath("smgr.exe") };
+        if (noWt) rig.Absent.Add(@"C:\Apps\Terminal\wt.exe");
+
+        Assert.Equal(0, rig.Admin().Run(new(FixedTab.Cleanup, null), rig.Errors));
+
+        string alias = Path.Combine(Path.GetFullPath("local"), "Microsoft", "WindowsApps", "wt.exe");
+        Assert.Equal(expected.Length == 0 ? alias : expected, Assert.Single(rig.Started).FileName);
     }
 
     [Theory]

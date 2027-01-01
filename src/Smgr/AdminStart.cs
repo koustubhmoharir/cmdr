@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using Services.Core;
 using Shared.Core;
+using Shared.Processes;
 
 namespace Smgr;
 
@@ -47,6 +48,12 @@ internal sealed class AdminStart
     /// <summary>The class of the window that owns the console, or null when there is none.</summary>
     public required Func<string?> ConsoleOwnerClass { get; init; }
 
+    /// <summary>The full path of the running WindowsTerminal.exe, or null when it is not known (see <see cref="WindowsTerminal.ProgramPath"/>).</summary>
+    public required Func<string?> RunningTerminal { get; init; }
+
+    /// <summary>Whether a file exists, for the program of the tab.</summary>
+    public required Func<string, bool> FileExists { get; init; }
+
     /// <summary>Runs a program in the terminal, waits for it and gives its exit code.</summary>
     public required Func<ProcessStartInfo, int> RunAndWait { get; init; }
 
@@ -63,6 +70,8 @@ internal sealed class AdminStart
         LocalData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify),
         TerminalSession = () => Environment.GetEnvironmentVariable("WT_SESSION"),
         ConsoleOwnerClass = WindowsTerminal.ConsoleOwnerClass,
+        RunningTerminal = RunningWindowsTerminal.Find,
+        FileExists = File.Exists,
         RunAndWait = RunInThisTerminal,
         Start = StartOfShell,
     };
@@ -107,7 +116,7 @@ internal sealed class AdminStart
             {
                 try
                 {
-                    string terminal = WindowsTerminal.ProgramPath(LocalData);
+                    string terminal = WindowsTerminal.ProgramPath(LocalData, RunningTerminal(), FileExists);
                     Start(TerminalCommand(terminal, folder, launch, target.Arguments));
                     return null;
                 }

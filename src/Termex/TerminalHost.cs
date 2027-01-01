@@ -54,6 +54,9 @@ internal sealed class TerminalHost
     /// <summary>The full path of the shell termex was started from on Windows, or null.</summary>
     public required Func<string?> DetectShell { get; init; }
 
+    /// <summary>The full path of the running WindowsTerminal.exe on Windows, or null when it is not known.</summary>
+    public required Func<string?> RunningTerminal { get; init; }
+
     public required Func<string, bool> FileExists { get; init; }
 
     /// <summary>Starts a launcher with its streams kept off the screen and waits for it. Throws when it cannot be started.</summary>
@@ -61,6 +64,9 @@ internal sealed class TerminalHost
 
     /// <summary>How long a new shell of zellij is waited for before the command is typed into it all the same.</summary>
     public TimeSpan ShellWait { get; init; } = TimeSpan.FromSeconds(2);
+
+    // The program of the Terminal that a WSL session runs in, while its file exists (see WslTerminal).
+    private string? _wslTerminal;
 
     public static TerminalHost ForThisSystem() => new()
     {
@@ -71,9 +77,20 @@ internal sealed class TerminalHost
         LocalData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify),
         UserName = Environment.UserName,
         DetectShell = AncestorShell.Find,
+        RunningTerminal = RunningWindowsTerminal.Find,
         FileExists = IsFileOrLink,
         Launch = start => RunLauncher(start, LauncherTimeout),
     };
+
+    /// <summary>
+    /// The program of the Windows Terminal that this WSL session runs in: its wt.exe, else its WindowsTerminal.exe. It takes about a second to find, so
+    /// a found one is kept while its file exists. Nothing found is not kept, and null then means that wt.exe from PATH is used.
+    /// </summary>
+    internal string? WslTerminal()
+    {
+        if (_wslTerminal is null || !FileExists(_wslTerminal)) _wslTerminal = TerminalLaunch.FindWslTerminal(this);
+        return _wslTerminal;
+    }
 
     /// <summary>
     /// Where a program starts now. Under sudo it is always this terminal: the programs of the others would not be root's, or would be asked for by

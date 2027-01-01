@@ -51,7 +51,8 @@ ran sudo, whatever sudo makes of `HOME`, and new files are given to that user. T
 and Clean up disk [starts with a notice](cleanup.md#as-root-or-administrator), as it does on Windows.
 
 **On Windows** UAC asks, and the elevated smgr opens in a new window, after which the first one ends. From Windows Terminal it is a new window of
-Windows Terminal, and otherwise, or when Windows Terminal cannot be started, a window of the console. When the request is refused, smgr says so,
+Windows Terminal, opened by the Terminal that smgr runs in (its own `wt.exe`, or its `WindowsTerminal.exe`), and otherwise, or when Windows
+Terminal cannot be started, a window of the console. This is not yet tested with a standalone Windows Terminal. When the request is refused, smgr says so,
 and the command leaves it running. When another account approves the request, the elevated smgr runs as that account, and uses that account's
 settings and configs.
 

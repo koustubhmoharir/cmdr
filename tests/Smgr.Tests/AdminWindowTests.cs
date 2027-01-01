@@ -63,6 +63,7 @@ public class AdminWindowTests
         {
             Elevated = false, Windows = rig.Windows, ProgramPath = Path.GetFullPath("smgr"), Assembly = null,
             CurrentFolder = () => Path.GetFullPath("."), LocalData = "", TerminalSession = () => null, ConsoleOwnerClass = () => null,
+            RunningTerminal = () => null, FileExists = _ => false,
             RunAndWait = _ => throw new InvalidOperationException("Sudo runs after the interface."),
             Start = start =>
             {

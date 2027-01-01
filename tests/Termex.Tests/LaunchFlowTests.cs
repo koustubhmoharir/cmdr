@@ -167,6 +167,30 @@ public class LaunchFlowTests
     }
 
     [Theory]
+    [InlineData("zellij")]
+    [InlineData("Windows Terminal")]
+    public void The_question_of_a_fallback_says_why_the_launcher_opened_nothing(string surroundings)
+    {
+        var fake = surroundings == "zellij" ? new FakeTerminal().InZellij() : new FakeTerminal { Windows = true };
+        if (surroundings != "zellij") fake.Variables["WT_SESSION"] = "1";
+        fake.Answer = _ => new LauncherResult(true, 1, "", "no window\n");
+        Run(fake, Body);
+
+        IEnumerable<bool> Body(Rig rig)
+        {
+            rig.Request(TerminalAction.OpenShell);
+            foreach (bool tick in UiScenario.Until(() => rig.Handoffs == 1, "The handoff")) yield return tick;
+
+            string kind = surroundings == "zellij" ? "No new pane" : "No new tab";
+            string question = Assert.Single(rig.Questions);
+            Assert.StartsWith($"{kind}: ", question, StringComparison.Ordinal);
+            string[] lines = question.Split('\n');
+            Assert.Equal($"{kind}: {(surroundings == "zellij" ? "zellij" : "wt.exe")} exited with code 1: no window", lines[0]);
+            Assert.StartsWith("Working directory: ", lines[1], StringComparison.Ordinal);
+        }
+    }
+
+    [Theory]
     [InlineData("new-pane")]
     [InlineData("write-chars")]
     public void A_launcher_that_may_have_opened_something_shows_an_error_and_runs_nothing_else(string step)

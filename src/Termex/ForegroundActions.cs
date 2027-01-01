@@ -85,22 +85,29 @@ internal sealed class ForegroundActions(IApplication app, Workspace workspace)
             LaunchReport report;
             try { report = TerminalLaunch.Open(Host, target, shell, directory, command); }
             catch (Exception ex) { report = new LaunchReport(LaunchOutcome.Failed, ex.Message); }
-            app.Invoke(() => Launched(report, action, directory, command, shell, from));
+            app.Invoke(() => Launched(report, target, action, directory, command, shell, from));
         });
     }
 
-    private void Launched(LaunchReport report, TerminalAction action, string directory, string? command, HostShell shell, View? from)
+    private void Launched(LaunchReport report, LaunchTarget target, TerminalAction action, string directory, string? command, HostShell shell, View? from)
     {
         _launching = false;
         if (report.Outcome == LaunchOutcome.Failed) Error(report.Message, from);
         if (report.Outcome != LaunchOutcome.NotOpened) return;
 
-        // Nothing was opened, so it is done in this terminal, with what that asks and checks.
+        // Nothing was opened, so it is done in this terminal, with what that asks and checks. The question says why the launcher did not open it.
         if (command is not null) Start(action, directory, command, shell, from);
         else if (Ready(directory, from))
         {
             bool dirty = workspace.Sessions.Any(s => s.IsDirty);
-            AskToOpenShell(directory, Detail(directory, dirty), shell, from);
+            string detail = Detail(directory, dirty);
+            if (report.Message.Length > 0)
+            {
+                string kind = target == LaunchTarget.Zellij ? "No new pane" : "No new tab";
+                detail = $"{kind}: {report.Message}\n{detail}";
+            }
+
+            AskToOpenShell(directory, detail, shell, from);
         }
     }
 

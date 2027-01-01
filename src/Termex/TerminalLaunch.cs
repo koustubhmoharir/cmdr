@@ -20,7 +20,7 @@ internal enum LaunchOutcome
 }
 
 /// <param name="Outcome">What came of it.</param>
-/// <param name="Message">What to tell the user when it <see cref="LaunchOutcome.Failed"/>.</param>
+/// <param name="Message">What to tell the user when it is <see cref="LaunchOutcome.Failed"/>, or why it is <see cref="LaunchOutcome.NotOpened"/>.</param>
 internal sealed record LaunchReport(LaunchOutcome Outcome, string Message = "");
 
 /// <summary>
@@ -36,9 +36,12 @@ internal static class TerminalLaunch
     {
         LaunchTarget.Zellij => OpenInZellij(host, shell, folder, command),
         LaunchTarget.WindowsTerminal => OpenTab(host, () => WindowsTab(
-            WindowsTerminal.ProgramPath(host.LocalData), host.Variable("WT_PROFILE_ID"), folder, WindowsCommandLine(shell, command))),
+            WindowsTerminal.ProgramPath(host.LocalData, host.RunningTerminal(), host.FileExists),
+            host.Variable("WT_PROFILE_ID"),
+            folder,
+            WindowsCommandLine(shell, command))),
         LaunchTarget.Wsl => OpenTab(host, () => WslTab(
-            host.FindOnPath("wt.exe") ?? throw new FileNotFoundException("wt.exe is not in PATH."),
+            host.WslTerminal() ?? host.FindOnPath("wt.exe") ?? throw new FileNotFoundException("The running Windows Terminal was not found, and wt.exe is not in PATH."),
             host.Variable("WT_PROFILE_ID"),
             host.Variable("WSL_DISTRO_NAME") ?? "",
             host.UserName,
@@ -46,7 +49,7 @@ internal static class TerminalLaunch
         _ => new LaunchReport(LaunchOutcome.NotOpened),
     };
 
-    // A tab is opened by one command, so a wt.exe that fails has opened nothing.
+    // A tab is opened by one command, so a wt.exe that fails has opened nothing. What it says, when it fails, is the reason the user is told.
     private static LaunchReport OpenTab(TerminalHost host, Func<ProcessStartInfo> start)
     {
         try
@@ -54,12 +57,21 @@ internal static class TerminalLaunch
             LauncherResult result = host.Launch(start());
 
             // One that has not ended has taken the request, and is left to finish it.
-            return new LaunchReport(result.Exited && result.ExitCode != 0 ? LaunchOutcome.NotOpened : LaunchOutcome.Opened);
+            return result.Exited && result.ExitCode != 0
+                ? new LaunchReport(LaunchOutcome.NotOpened, ExitMessage("wt.exe", result))
+                : new LaunchReport(LaunchOutcome.Opened);
         }
         catch (Exception ex) when (IsLaunchError(ex))
         {
-            return new LaunchReport(LaunchOutcome.NotOpened);
+            return new LaunchReport(LaunchOutcome.NotOpened, ex.Message);
         }
+    }
+
+    // The exit code of a launcher that failed, with what it wrote to standard error.
+    private static string ExitMessage(string name, LauncherResult result)
+    {
+        string error = result.Error.Trim();
+        return error.Length > 0 ? $"{name} exited with code {result.ExitCode}: {error}" : $"{name} exited with code {result.ExitCode}.";
     }
 
     private static LaunchReport OpenInZellij(TerminalHost host, HostShell shell, string folder, string? command)
@@ -68,17 +80,18 @@ internal static class TerminalLaunch
         string? zellij;
         try
         {
-            zellij = host.FindOnPath(host.Windows ? "zellij.exe" : "zellij");
-            if (zellij is null) return new LaunchReport(LaunchOutcome.NotOpened);
+            string name = host.Windows ? "zellij.exe" : "zellij";
+            zellij = host.FindOnPath(name);
+            if (zellij is null) return new LaunchReport(LaunchOutcome.NotOpened, $"{name} is not in PATH.");
             opened = host.Launch(ZellijNewPane(zellij, folder, shell.Path));
         }
         catch (Exception ex) when (IsLaunchError(ex))
         {
-            return new LaunchReport(LaunchOutcome.NotOpened);
+            return new LaunchReport(LaunchOutcome.NotOpened, ex.Message);
         }
 
         if (!opened.Exited) return new LaunchReport(LaunchOutcome.Failed, "zellij did not answer in time. The pane may still open.");
-        if (opened.ExitCode != 0) return new LaunchReport(LaunchOutcome.NotOpened);
+        if (opened.ExitCode != 0) return new LaunchReport(LaunchOutcome.NotOpened, ExitMessage("zellij", opened));
         string pane = opened.Output.Trim();
         if (!pane.StartsWith("terminal_", StringComparison.Ordinal))
             return new LaunchReport(LaunchOutcome.Failed, "zellij opened a pane but did not name it.");
@@ -178,6 +191,91 @@ internal static class TerminalLaunch
         // With job control the command's shell gets the terminal's foreground, so Ctrl+C ends it; the trap keeps this sh, which then starts the
         // shell the user stays in. -i reads the file that defines the aliases.
         return script + $"trap : INT; set -m; {quoted} -l -i -c {CommandLineFormatter.QuotePosix(command)}; trap - INT; set +m; exec {quoted} -l";
+    }
+
+    // Windows PowerShell, where the system has it, for when it is not in PATH.
+    private const string SystemPowerShell = "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe";
+
+    /// <summary>
+    /// The script that finds the Windows Terminal this process runs in, for Windows PowerShell. It walks up from itself to a WindowsTerminal.exe, and
+    /// with none it takes the one WindowsTerminal.exe when all the running ones have the same program. It writes the path as base64 of UTF-8 and
+    /// nothing else, so that the console's encoding, and so the user's tab, is not changed.
+    /// </summary>
+    internal const string RunningTerminalScript = """
+        $ProgressPreference = 'SilentlyContinue'
+        $all = @{}
+        foreach ($p in Get-CimInstance -ClassName Win32_Process -Property ProcessId,ParentProcessId,CreationDate,Name,ExecutablePath) { $all[[int]$p.ProcessId] = $p }
+        $found = $null
+        $id = $PID
+        for ($step = 0; $step -lt 8 -and $all.ContainsKey($id); $step++) {
+            $child = $all[$id]
+            $parentId = [int]$child.ParentProcessId
+            if (-not $all.ContainsKey($parentId)) { break }
+            $parent = $all[$parentId]
+            if ($parent.CreationDate -gt $child.CreationDate) { break }
+            if ($parent.Name -ieq 'WindowsTerminal.exe') { $found = $parent.ExecutablePath; break }
+            $id = $parentId
+        }
+        if (-not $found) {
+            $paths = @($all.Values | Where-Object { $_.Name -ieq 'WindowsTerminal.exe' -and $_.ExecutablePath } | ForEach-Object { $_.ExecutablePath } | Sort-Object -Unique)
+            if ($paths.Count -eq 1) { $found = $paths[0] }
+        }
+        if ($found) { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]$found)) }
+        """;
+
+    /// <summary>The Windows path that <see cref="RunningTerminalScript"/> wrote, or null when it is not a base64 path of a WindowsTerminal.exe.</summary>
+    /// <param name="output">What the script wrote.</param>
+    internal static string? RunningTerminalOf(string output)
+    {
+        string text = output.Trim();
+        if (text.Length == 0) return null;
+        string path;
+        try
+        {
+            path = Encoding.UTF8.GetString(Convert.FromBase64String(text));
+        }
+        catch (FormatException)
+        {
+            return null;
+        }
+
+        bool absolute = path.Length > 3 && char.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] == '\\';
+        return absolute && WindowsTerminal.IsProgram(path) ? path : null;
+    }
+
+    /// <summary>
+    /// The program of the Windows Terminal that a WSL session runs in, as a path of WSL: its wt.exe in the folder, else its WindowsTerminal.exe. Null when
+    /// it is packaged, or a step fails, times out or gives nonsense, and then wt.exe from PATH is used.
+    /// </summary>
+    /// <remarks>NOT VERIFIED ON WINDOWS: the script and the steps were written without a Windows machine to run them on, and no WSL session has run them yet.</remarks>
+    internal static string? FindWslTerminal(TerminalHost host)
+    {
+        try
+        {
+            string? powerShell = host.FindOnPath("powershell.exe") ?? (host.FileExists(SystemPowerShell) ? SystemPowerShell : null);
+            string? wslpath = host.FindOnPath("wslpath");
+            if (powerShell is null || wslpath is null) return null;
+
+            string encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(RunningTerminalScript));
+            LauncherResult ran = host.Launch(Start(powerShell, "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded));
+            if (!ran.Exited || ran.ExitCode != 0 || RunningTerminalOf(ran.Output) is not { } windowsPath) return null;
+            if (WindowsTerminal.IsPackaged(windowsPath)) return null;
+
+            // The folder is the Windows one, which wslpath makes a path of WSL.
+            string folder = windowsPath[..windowsPath.LastIndexOf('\\')];
+            LauncherResult translated = host.Launch(Start(wslpath, "-u", folder));
+            string linuxFolder = translated.Output.Trim();
+            if (!translated.Exited || translated.ExitCode != 0 || !linuxFolder.StartsWith('/')) return null;
+
+            string wt = Path.Combine(linuxFolder, "wt.exe");
+            if (host.FileExists(wt)) return wt;
+            string terminal = Path.Combine(linuxFolder, "WindowsTerminal.exe");
+            return host.FileExists(terminal) ? terminal : null;
+        }
+        catch (Exception ex) when (IsLaunchError(ex))
+        {
+            return null;
+        }
     }
 
     private static ProcessStartInfo Start(string program, params string[] arguments)

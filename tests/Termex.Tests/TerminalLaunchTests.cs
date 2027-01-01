@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
 
@@ -228,12 +229,211 @@ public class TerminalLaunchTests
         Assert.EndsWith("wt.exe", windows.Starts.Single().FileName);
         Assert.Contains("{p}", windows.Starts.Single().ArgumentList);
 
+        // Without Windows PowerShell the Terminal is not looked for, so the tab is the only start.
         var wsl = new FakeTerminal { Answer = _ => new LauncherResult(exited, code) };
         wsl.Variables["PATH"] = Path.GetFullPath("bin");
         wsl.Variables["WSL_DISTRO_NAME"] = "Ubuntu";
+        wsl.Missing.Add("powershell.exe");
         Assert.Equal(expected, TerminalLaunch.Open(wsl.Host(), LaunchTarget.Wsl, Bash, "/work", "./a").Outcome.ToString());
         Assert.Equal(Path.Combine(Path.GetFullPath("bin"), "wt.exe"), wsl.Starts.Single().FileName);
         Assert.Contains("ana", wsl.Starts.Single().ArgumentList);
+    }
+
+    [Theory]
+    [InlineData(@"C:\Apps\Terminal\WindowsTerminal.exe", false, @"C:\Apps\Terminal\wt.exe")]
+    [InlineData(@"C:\Apps\Terminal\WindowsTerminal.exe", true, @"C:\Apps\Terminal\WindowsTerminal.exe")]
+    [InlineData(@"C:\Program Files\WindowsApps\Terminal\WindowsTerminal.exe", false, "")]
+    [InlineData(null, false, "")]
+    public void A_Windows_Terminal_tab_is_opened_by_the_Terminal_the_process_runs_in(string? running, bool noWt, string expected)
+    {
+        var windows = new FakeTerminal { Windows = true, Running = running };
+        if (noWt) windows.Absent.Add(@"C:\Apps\Terminal\wt.exe");
+        Assert.Equal(LaunchOutcome.Opened, TerminalLaunch.Open(windows.Host(), LaunchTarget.WindowsTerminal, Bash, "/work", null).Outcome);
+
+        string alias = Path.Combine(Path.GetFullPath("local"), "Microsoft", "WindowsApps", "wt.exe");
+        Assert.Equal(expected.Length == 0 ? alias : expected, windows.Starts.Single().FileName);
+    }
+
+    // A WSL session whose steps answer as the given results say: the results are null for a step that is not asked for.
+    private static FakeTerminal WslSession(LauncherResult? powerShell, LauncherResult? translated)
+    {
+        var fake = new FakeTerminal
+        {
+            Answer = start => Path.GetFileName(start.FileName) switch
+            {
+                "powershell.exe" => powerShell ?? new LauncherResult(true, 0),
+                "wslpath" => translated ?? new LauncherResult(true, 0),
+                _ => new LauncherResult(true, 0),
+            },
+        };
+        fake.Variables["PATH"] = Path.GetFullPath("bin");
+        fake.Variables["WSL_DISTRO_NAME"] = "Ubuntu";
+        fake.Variables["WT_PROFILE_ID"] = "{p}";
+        return fake;
+    }
+
+    // The Terminal of a Windows path with a space and a non-ASCII letter, and its folder as WSL has it.
+    private const string RunningPath = @"C:\Program Files\Terminal é\WindowsTerminal.exe";
+    private const string FolderOfWsl = "/mnt/c/Program Files/Terminal é";
+
+    private static string Encoded(string text) => Convert.ToBase64String(Encoding.UTF8.GetBytes(text)) + "\n";
+
+    [Fact]
+    public void A_WSL_tab_is_opened_by_the_wt_of_the_Terminal_the_session_runs_in_with_the_arguments_of_the_tab()
+    {
+        var fake = WslSession(new LauncherResult(true, 0, Encoded(RunningPath)), new LauncherResult(true, 0, FolderOfWsl + "\n"));
+        Assert.Equal(LaunchOutcome.Opened, TerminalLaunch.Open(fake.Host(), LaunchTarget.Wsl, Bash, "/work", "./a").Outcome);
+
+        var start = fake.Starts.Last();
+        Assert.Equal(FolderOfWsl + "/wt.exe", start.FileName);
+        string script = TerminalLaunch.WslScript("/work", Bash.Path, "./a");
+        Assert.Equal(TerminalLaunch.WslTab(FolderOfWsl + "/wt.exe", "{p}", "Ubuntu", "ana", script).ArgumentList, start.ArgumentList);
+
+        // The search is the Windows PowerShell of the PATH, with the script encoded for -EncodedCommand, and then wslpath for the folder.
+        Assert.EndsWith("powershell.exe", fake.Starts[0].FileName);
+        Assert.Equal(["-NoProfile", "-NonInteractive", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(TerminalLaunch.RunningTerminalScript))],
+            fake.Starts[0].ArgumentList);
+        Assert.Equal(["-u", @"C:\Program Files\Terminal é"], fake.Starts[1].ArgumentList);
+    }
+
+    [Fact]
+    public void A_WSL_tab_is_opened_by_the_WindowsTerminal_of_the_folder_when_it_has_no_wt()
+    {
+        var fake = WslSession(new LauncherResult(true, 0, Encoded(RunningPath)), new LauncherResult(true, 0, FolderOfWsl + "\n"));
+        fake.Absent.Add(FolderOfWsl + "/wt.exe");
+        Assert.Equal(LaunchOutcome.Opened, TerminalLaunch.Open(fake.Host(), LaunchTarget.Wsl, Bash, "/work", null).Outcome);
+        Assert.Equal(FolderOfWsl + "/WindowsTerminal.exe", fake.Starts.Last().FileName);
+    }
+
+    [Theory]
+    [InlineData("PowerShell fails")]
+    [InlineData("PowerShell does not end in time")]
+    [InlineData("PowerShell writes nothing")]
+    [InlineData("PowerShell writes no base64")]
+    [InlineData("PowerShell names another program")]
+    [InlineData("PowerShell names a packaged Terminal")]
+    [InlineData("wslpath fails")]
+    [InlineData("wslpath does not give a path")]
+    public void Each_failed_step_of_the_WSL_search_opens_the_tab_with_wt_from_PATH(string how)
+    {
+        LauncherResult powerShell = new(true, 0, Encoded(RunningPath));
+        LauncherResult translated = new(true, 0, FolderOfWsl + "\n");
+        switch (how)
+        {
+            case "PowerShell fails": powerShell = new(true, 1, ""); break;
+            case "PowerShell does not end in time": powerShell = new(false, 0); break;
+            case "PowerShell writes nothing": powerShell = new(true, 0, ""); break;
+            case "PowerShell writes no base64": powerShell = new(true, 0, "not base64!"); break;
+            case "PowerShell names another program": powerShell = new(true, 0, Encoded(@"C:\x\notterminal.exe")); break;
+            case "PowerShell names a packaged Terminal":
+                powerShell = new(true, 0, Encoded(@"C:\Program Files\WindowsApps\Terminal\WindowsTerminal.exe"));
+                break;
+            case "wslpath fails": translated = new(true, 1, ""); break;
+            default: translated = new(true, 0, @"C:\x" + "\n"); break;
+        }
+
+        var fake = WslSession(powerShell, translated);
+        Assert.Equal(LaunchOutcome.Opened, TerminalLaunch.Open(fake.Host(), LaunchTarget.Wsl, Bash, "/work", null).Outcome);
+        Assert.Equal(Path.Combine(Path.GetFullPath("bin"), "wt.exe"), fake.Starts.Last().FileName);
+    }
+
+    [Theory]
+    [InlineData("no PowerShell")]
+    [InlineData("no wslpath")]
+    [InlineData("no Terminal in the folder")]
+    public void A_WSL_search_that_cannot_start_or_find_a_program_opens_the_tab_with_wt_from_PATH(string how)
+    {
+        var fake = WslSession(new LauncherResult(true, 0, Encoded(RunningPath)), new LauncherResult(true, 0, FolderOfWsl + "\n"));
+        string bin = Path.GetFullPath("bin");
+        switch (how)
+        {
+            case "no PowerShell":
+                fake.Absent.Add(Path.Combine(bin, "powershell.exe"));
+                fake.Absent.Add("/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe");
+                break;
+            case "no wslpath":
+                fake.Absent.Add(Path.Combine(bin, "wslpath"));
+                break;
+            default:
+                fake.Absent.Add(FolderOfWsl + "/wt.exe");
+                fake.Absent.Add(FolderOfWsl + "/WindowsTerminal.exe");
+                break;
+        }
+
+        Assert.Equal(LaunchOutcome.Opened, TerminalLaunch.Open(fake.Host(), LaunchTarget.Wsl, Bash, "/work", null).Outcome);
+        Assert.Equal(Path.Combine(bin, "wt.exe"), fake.Starts.Last().FileName);
+        Assert.DoesNotContain(fake.Starts, start => start.FileName.EndsWith("WindowsTerminal.exe", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_found_WSL_Terminal_is_kept_while_its_file_exists_and_a_nothing_found_is_looked_for_again()
+    {
+        LauncherResult powerShell = new(true, 1, "");
+        var fake = WslSession(null, new LauncherResult(true, 0, FolderOfWsl + "\n"));
+        fake.Answer = start => Path.GetFileName(start.FileName) switch
+        {
+            "powershell.exe" => powerShell,
+            "wslpath" => new LauncherResult(true, 0, FolderOfWsl + "\n"),
+            _ => new LauncherResult(true, 0),
+        };
+        TerminalHost host = fake.Host();
+
+        // Nothing is found the first time, and so it is looked for again the second time, where it is found and then kept.
+        Assert.Equal(LaunchOutcome.Opened, TerminalLaunch.Open(host, LaunchTarget.Wsl, Bash, "/work", null).Outcome);
+        Assert.Equal(1, fake.Starts.Count(start => start.FileName.EndsWith("powershell.exe", StringComparison.Ordinal)));
+        powerShell = new LauncherResult(true, 0, Encoded(RunningPath));
+        Assert.Equal(LaunchOutcome.Opened, TerminalLaunch.Open(host, LaunchTarget.Wsl, Bash, "/work", null).Outcome);
+        Assert.Equal(FolderOfWsl + "/wt.exe", fake.Starts.Last().FileName);
+        Assert.Equal(2, fake.Starts.Count(start => start.FileName.EndsWith("powershell.exe", StringComparison.Ordinal)));
+
+        Assert.Equal(LaunchOutcome.Opened, TerminalLaunch.Open(host, LaunchTarget.Wsl, Bash, "/work", null).Outcome);
+        Assert.Equal(2, fake.Starts.Count(start => start.FileName.EndsWith("powershell.exe", StringComparison.Ordinal)));
+        Assert.Equal(FolderOfWsl + "/wt.exe", fake.Starts.Last().FileName);
+
+        // Once its file is gone it is looked for again.
+        fake.Absent.Add(FolderOfWsl + "/wt.exe");
+        fake.Absent.Add(FolderOfWsl + "/WindowsTerminal.exe");
+        Assert.Equal(LaunchOutcome.Opened, TerminalLaunch.Open(host, LaunchTarget.Wsl, Bash, "/work", null).Outcome);
+        Assert.Equal(3, fake.Starts.Count(start => start.FileName.EndsWith("powershell.exe", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void A_failed_tab_says_why_it_is_not_open()
+    {
+        var windows = new FakeTerminal { Windows = true, Answer = _ => new LauncherResult(true, 1, "", " Error: bad\n") };
+        Assert.Equal("wt.exe exited with code 1: Error: bad", TerminalLaunch.Open(windows.Host(), LaunchTarget.WindowsTerminal, Bash, "/work", null).Message);
+
+        var cannot = new FakeTerminal { Windows = true, Answer = _ => FakeTerminal.CannotStart() };
+        Assert.Equal(new Win32Exception(2).Message, TerminalLaunch.Open(cannot.Host(), LaunchTarget.WindowsTerminal, Bash, "/work", null).Message);
+
+        var wsl = new FakeTerminal();
+        Assert.Equal("The running Windows Terminal was not found, and wt.exe is not in PATH.", TerminalLaunch.Open(wsl.Host(), LaunchTarget.Wsl, Bash, "/work", null).Message);
+
+        var zellij = new FakeTerminal().InZellij();
+        zellij.Answer = _ => new LauncherResult(true, 1, "", "no session\n");
+        Assert.Equal("zellij exited with code 1: no session", TerminalLaunch.Open(zellij.Host(), LaunchTarget.Zellij, Bash, "/work", null).Message);
+    }
+
+    [Fact]
+    public void The_WSL_script_of_the_Terminal_writes_the_path_as_base64_and_nothing_else()
+    {
+        string script = TerminalLaunch.RunningTerminalScript;
+        Assert.Contains("ToBase64String([Text.Encoding]::UTF8.GetBytes", script, StringComparison.Ordinal);
+        Assert.Contains("$ProgressPreference = 'SilentlyContinue'", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("Write-Host", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("OutputEncoding", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("[Console]::", script, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(@"C:\Terminal é\WindowsTerminal.exe", true)]
+    [InlineData(@"C:\x\notterminal.exe", false)]
+    [InlineData(@"relative\WindowsTerminal.exe", false)]
+    public void A_path_the_script_writes_is_taken_only_when_it_is_an_absolute_WindowsTerminal_exe(string path, bool expected)
+    {
+        Assert.Equal(expected ? path : null, TerminalLaunch.RunningTerminalOf(Encoded(path)));
+        Assert.Null(TerminalLaunch.RunningTerminalOf(string.Empty));
+        Assert.Null(TerminalLaunch.RunningTerminalOf("not base64!"));
     }
 
     [Fact]

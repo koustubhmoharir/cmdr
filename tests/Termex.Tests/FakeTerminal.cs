@@ -14,7 +14,15 @@ internal sealed class FakeTerminal
     public Dictionary<string, string> Variables { get; } = [];
     public string? OwnerClass { get; set; }
     public string? Detected { get; set; }
+
+    /// <summary>The full path of the running WindowsTerminal.exe, or null.</summary>
+    public string? Running { get; set; }
+
+    /// <summary>The file names that do not exist, in any folder.</summary>
     public HashSet<string> Missing { get; } = [];
+
+    /// <summary>The full paths that do not exist, while the same name in another folder does.</summary>
+    public HashSet<string> Absent { get; } = [];
     public TimeSpan ShellWait { get; init; } = TimeSpan.Zero;
 
     /// <summary>Every launcher start, in order.</summary>
@@ -43,7 +51,8 @@ internal sealed class FakeTerminal
         LocalData = Path.GetFullPath("local"),
         UserName = "ana",
         DetectShell = () => Detected,
-        FileExists = path => !Missing.Contains(Path.GetFileName(path)),
+        RunningTerminal = () => Running,
+        FileExists = path => !Missing.Contains(Path.GetFileName(path)) && !Absent.Contains(path),
         ShellWait = ShellWait,
         Launch = start =>
         {

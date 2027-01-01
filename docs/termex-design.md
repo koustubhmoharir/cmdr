@@ -537,10 +537,17 @@ Where to run is chosen without a setting, in this order:
 
 1. zellij, when `ZELLIJ` is set: `new-pane` with an explicit shell (without a command zellij ignores `--cwd`). For a command,
    wait for text on the screen, about two seconds at most, then type it and Enter. Focus the pane.
-2. Windows Terminal on Windows: `wt -w 0 new-tab`, with the profile of `WT_PROFILE_ID`. PowerShell gets `-NoExit
+2. Windows Terminal on Windows: `wt -w 0 new-tab`, with the profile of `WT_PROFILE_ID`, by the `wt.exe` in the folder of the
+   running Terminal, else its `WindowsTerminal.exe`, which takes the same arguments. The running Terminal is the program of the
+   window that owns the console, else the nearest ancestor that is `WindowsTerminal.exe` (`RunningWindowsTerminal.Find`). A
+   packaged one, and an unknown one, take the app execution alias. PowerShell gets `-NoExit
    -EncodedCommand`. cmd gets `/s /k` and the command with a trailing space, which makes Windows Terminal put the outer
    quotes that `/s` strips.
-3. WSL in Windows Terminal: the same, running `wsl.exe ... sh -c`. The boot line has no double quote and no semicolon and
+3. WSL in Windows Terminal: the same, running `wsl.exe ... sh -c`, with the Terminal found through Windows PowerShell
+   (`-EncodedCommand`; one `Win32_Process` read, a walk up from the script to a `WindowsTerminal.exe` of at most eight steps
+   that did not start after its child, else the one `WindowsTerminal.exe` when all running ones agree). The script writes the
+   path as base64 of UTF-8 and nothing else. Its folder goes through `wslpath -u`. A found program is kept while its file
+   exists. A packaged one, or any step that fails, times out or gives nonsense, gives `wt.exe` from PATH. The boot line has no double quote and no semicolon and
    decodes the script. `set -m` and a trap let Ctrl+C end the command and keep the shell.
 4. The current terminal, which is also what sudo always gets.
 
@@ -548,8 +555,10 @@ The shell is `$SHELL` or `/bin/sh` on Linux, and on Windows the nearest PowerShe
 interpreter. A launcher that cannot be started, or fails before it opened anything, falls back to the current terminal. A
 zellij that does not answer, or a step after the new pane that fails, is an error and nothing else is done, so a command never
 runs twice. `wt.exe` still running after about five seconds counts as success. Launchers run off the UI thread with their
-streams redirected. Beside termex only the folder is checked, and Open shell asks nothing. Windows Terminal is not yet tested
-in a real terminal, on Windows or in WSL. Up does not bring back the first command there.
+streams redirected. Beside termex only the folder is checked, and Open shell asks nothing. A launcher that opens nothing gives its
+reason (its exception's message, or its exit code and trimmed standard error), and Open shell's question shows it as `No new tab:`
+or `No new pane:` on a line above the working directory. Windows Terminal is not yet tested in a real terminal, on Windows or in WSL.
+Open shell was tried once on a standalone Terminal and did not open a tab; the fix is untested. Up does not bring back the first command there.
 
 In the current terminal, Open shell starts the interactive shell. Run command gives the command to the shell with its command
 option, without `-i`, since an interactive shell would take the terminal's foreground group from termex, so aliases are not

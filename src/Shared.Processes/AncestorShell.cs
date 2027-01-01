@@ -19,10 +19,18 @@ public static class AncestorShell
     internal sealed record ProcessFacts(int ParentId, string Path, long Started);
 
     /// <summary>The full path of the shell this process was started from, or null when there is none. Always null off Windows.</summary>
-    public static string? Find() => OperatingSystem.IsWindows() ? Find(Environment.ProcessId, Read) : null;
+    public static string? Find() => FindWhere(IsShell);
 
-    /// <summary>The walk up from a process, over what <paramref name="read"/> gives; null for a process that cannot be read.</summary>
-    internal static string? Find(int processId, Func<int, ProcessFacts?> read)
+    /// <summary>The full path of the nearest ancestor of this process that <paramref name="wanted"/> accepts, or null. Always null off Windows.</summary>
+    /// <param name="wanted">Whether a program, by its full path, is the one looked for.</param>
+    public static string? FindWhere(Func<string, bool> wanted) =>
+        OperatingSystem.IsWindows() ? Find(Environment.ProcessId, Read, wanted) : null;
+
+    /// <summary>The walk up from a process, over what <paramref name="read"/> gives, to a shell; null for a process that cannot be read.</summary>
+    internal static string? Find(int processId, Func<int, ProcessFacts?> read) => Find(processId, read, IsShell);
+
+    /// <summary>The walk up from a process, over what <paramref name="read"/> gives, to the nearest one that <paramref name="wanted"/> accepts.</summary>
+    internal static string? Find(int processId, Func<int, ProcessFacts?> read, Func<string, bool> wanted)
     {
         ProcessFacts? child = read(processId);
         for (int step = 0; step < MaxSteps && child is not null; step++)
@@ -31,7 +39,7 @@ public static class AncestorShell
 
             // The parent's id is only a number: a process that started after its child has taken the id of the one that has ended.
             if (parent is null || parent.Started > child.Started) return null;
-            if (IsShell(parent.Path)) return parent.Path;
+            if (wanted(parent.Path)) return parent.Path;
             child = parent;
         }
 
