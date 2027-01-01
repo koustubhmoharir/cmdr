@@ -65,6 +65,12 @@ public interface ICleanupPlatform
     /// <summary>The device of the entry at the path, read without following a link, or null when nothing is there.</summary>
     string? DeviceOf(string path);
 
+    /// <summary>
+    /// The data and log folders that the installed SQL Server instances are set to use, on a system that records them. None where it does not,
+    /// or where they cannot be read.
+    /// </summary>
+    IReadOnlyList<string> SqlServerFolders => [];
+
     /// <summary>Walks the entry at the path, without following links and without leaving its device. See <see cref="TreeUsage.Measure"/>.</summary>
     TreeUsageReport Measure(string path, Func<string, bool>? onEntry, CancellationToken cancellation);
 }

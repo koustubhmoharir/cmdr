@@ -164,11 +164,16 @@ public sealed class CleanupModel
     {
         string id = category.Id;
         var key = new CleanupRowKey(refused ? CleanupRowKind.KeptCategory : CleanupRowKind.Category, id);
+        // A category shown for information only explains itself on both of its rows, in the two lines. Its message is about what it could not
+        // see, so it stays off the row of what it found.
+        string? message = refused && category.ProtectionReason != null ? null : category.Message;
+        (string note, string? cost) = category.ProtectionReason is { } protection ? CleanupTexts.TwoLines(protection)
+            : refused ? (CleanupTexts.KeptCategoryNote(category.Refused.Count), null)
+            : (category.Why, category.Cost);
         var root = new Node(new CleanupRow(key, 1, category.Title, false, false, FolderOf(category.Folders),
-            category.Message == null ? 0 : null, category.Message == null ? 0 : null, null, category.Message,
+            message == null ? 0 : null, message == null ? 0 : null, null, message,
             !category.Rebuildable, id, refused ? CleanupTexts.CategoryWarning(category.Refused) : null,
-            refused ? CleanupTexts.KeptCategoryNote(category.Refused.Count) : category.Why,
-            refused ? null : category.Cost));
+            note, cost));
         _nodes[key] = root;
         var ordered = entries.Where(e => !_leaves.ContainsKey(e.Path)).DistinctBy(e => e.Path, PathComparison.Comparer)
             .OrderBy(e => e.Path, PathComparison.Comparer);

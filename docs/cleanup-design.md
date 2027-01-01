@@ -40,6 +40,14 @@ Linux and Windows share `src/Cleanup.Core` and `src/Cleanup.Tui`. On 2026-12-19 
 - **Under sudo it stands for the user who ran it** (`SUDO_UID`): for the owner of an item and for `/tmp/claude-<uid>`.
 - **The deletion on Linux goes by folder handles**, elevated or not (see [Deletion](#deletion)).
 
+## Decisions (2027-01-02)
+
+- **SQL Server transaction logs are shown for information only.** They are often large, but deleting one damages its database.
+  The tab shows their sizes and says to truncate them with dbx. No category deletes a `*.ldf` file, on either system and on any
+  letter case.
+- **A closed folder is not an empty one.** This category says which folder it cannot read, as SQL Server's folders are usually
+  closed to ordinary users.
+
 ## Configuration
 
 `cleanup.json`, with `schemas/cleanup-config.schema.json`. Comments and trailing commas are allowed, an unknown member is an

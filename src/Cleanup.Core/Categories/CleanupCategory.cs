@@ -79,6 +79,13 @@ public abstract class CleanupCategory
     /// <summary>What <see cref="AcceptsFolder"/> expects, for the message about a folder that is not taken.</summary>
     internal virtual string ExpectedFolder => string.Empty;
 
+    /// <summary>
+    /// The message of the category about folders that keep it from seeing what is there, or null. The scan shows it with whatever the category
+    /// found. Most categories treat a folder that cannot be listed as empty.
+    /// </summary>
+    /// <param name="patterns">The folders as configured or by default, whether they exist or not.</param>
+    internal virtual string? FolderProblem(IReadOnlyList<string> patterns, CleanupEnvironment environment) => null;
+
     /// <summary>The paths that could be items in the existing folders. Nothing is checked here beyond finding them.</summary>
     internal abstract IEnumerable<string> Candidates(IReadOnlyList<string> folders, CleanupEnvironment environment);
 

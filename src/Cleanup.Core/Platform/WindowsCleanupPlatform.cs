@@ -1,8 +1,10 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.Versioning;
+using System.Security;
 using System.Security.AccessControl;
 using System.Security.Principal;
+using Microsoft.Win32;
 using Shared.Core;
 
 namespace Cleanup.Core;
@@ -47,6 +49,54 @@ internal sealed class WindowsCleanupPlatform : ICleanupPlatform
     public bool MayBeTakenFromAnyUser(string path) => !IsReparseOrOffline(File.GetAttributes(path));
 
     private static bool IsReparseOrOffline(FileAttributes attributes) => (attributes & (FileAttributes.ReparsePoint | FileAttributes.Offline)) != 0;
+
+    public IReadOnlyList<string> SqlServerFolders
+    {
+        get
+        {
+            const string key = @"SOFTWARE\Microsoft\Microsoft SQL Server";
+            var folders = new List<string>();
+            try
+            {
+                using RegistryKey machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+                using RegistryKey? names = machine.OpenSubKey(key + @"\Instance Names\SQL");
+                if (names is null)
+                {
+                    return folders;
+                }
+
+                foreach (string instance in names.GetValueNames())
+                {
+                    if (names.GetValue(instance) is not string id)
+                    {
+                        continue;
+                    }
+
+                    try
+                    {
+                        using RegistryKey? server = machine.OpenSubKey($@"{key}\{id}\MSSQLServer");
+                        foreach (string value in new[] { "DefaultLog", "DefaultData" })
+                        {
+                            if (server?.GetValue(value) is string folder && Path.IsPathFullyQualified(folder))
+                            {
+                                folders.Add(Path.TrimEndingDirectorySeparator(folder));
+                            }
+                        }
+                    }
+                    catch (Exception ex) when (ex is SecurityException or UnauthorizedAccessException or IOException)
+                    {
+                        // This instance gives no folder.
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is SecurityException or UnauthorizedAccessException or IOException)
+            {
+                // No folder, never an error.
+            }
+
+            return folders;
+        }
+    }
 
     public InUseAnswer InUse(string path) => WindowsTreeUsage.CheckUse(path);
 

@@ -81,6 +81,7 @@ permanently loses their troubleshooting history.
 | `windowsInstallerDownloads` | Visual Studio bootstrapper files under `VS\Setup\<GUID>` and VS Code update executables beside update metadata in `vscode-stable-system-x64`. Idle for 7 days |
 | `windowsDiagnosticLogs` | Excel primary logs in `Diagnostics\EXCEL` and Remote Desktop traces in `DiagOutputDir\RdClientAutoTrace`. Idle for 7 days |
 | `windowsSwap` | `%TEMP%\<GUID>\swap.vhdx` appears under **Not safe to delete** for information only. No override is available |
+| `sqlServerLogs` | [SQL Server transaction logs](#sql-server-transaction-logs) in the instances' data and log folders and in LocalDB's folders. For information only |
 | `goBuildTemp`, `msbuildTemp` | `go-build<digits>` and `MSBuildTemp<letters or digits>` under the Windows temporary folder |
 | `dotnetBundles` | Unpacked versions under `%TEMP%\.net` |
 | `goBuildCache` | `%LOCALAPPDATA%\go-build` or a configured `GOCACHE` folder named `go-build` |
@@ -93,7 +94,7 @@ and any candidate folder that contains one.
 Windows also supports configured `testOutput` and `dotnetBuildOutput` folders. For example, with
 `"allowed": ["C:/work"]` and `"dotnetBuildOutput": { "folders": ["C:/work/artifacts/bin"] }` under
 `categories`, the scanner looks for paths such as `C:/work/artifacts/bin/MyApp/Debug`. Other categories in
-the table below are Linux-only.
+the table below, apart from `sqlServerLogs`, are Linux-only.
 
 The scanner compares the owner SID with the current user and refuses trees containing reparse points
 (including junctions) or offline entries. It briefly requests exclusive delete access on each entry and
@@ -120,12 +121,22 @@ and applications that use the selected folders and refresh with F5 before deleti
 | `npmCache` | The npm download cache | 1 hour | no |
 | `claudeScratch` | Session folders of Claude in `/tmp`. Cannot be rebuilt | 7 days | no |
 | `workerLogs` | Logs of worker agents in `/tmp`. Cannot be rebuilt | 7 days | no |
+| `sqlServerLogs` | [SQL Server transaction logs](#sql-server-transaction-logs) in `/var/opt/mssql/data`. For information only | | never |
 
 `testOutput` and `dotnetBuildOutput` look only in the folders that the config names.
 
 In every category, an item is classified as safe only when it is yours (when [elevated](#as-root-or-administrator), anyone's), in an allowed folder, not excluded, not used by a process, and
 unused for the time above. In a git repository it must also be ignored by git, with no tracked file in it. A process of the host
 or of another container cannot be seen. A file that has another hard link elsewhere counts as freeing nothing.
+
+## SQL Server transaction logs
+
+The `*.ldf` files appear under **Not safe to delete** with their sizes, and cannot be ticked. No category ever deletes a `*.ldf`
+file, or a folder that holds one, also when `sqlServerLogs` is disabled. To shrink a log, run [dbx](dbx.md), open
+Transaction logs (Alt+T) and press F5. SQL Server's folders are usually closed to ordinary users. The category then says so:
+run smgr as root or administrator to see the sizes. Logs of SQL Server in a container, or on another path, are found only when
+`folders` names where they are. On Windows the folders are `MSSQL\DATA` of each instance under Program Files, the instances'
+default data and log folders from the registry, your home folder and the LocalDB instance folders.
 
 ## Config
 

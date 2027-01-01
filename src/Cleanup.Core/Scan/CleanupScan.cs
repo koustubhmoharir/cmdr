@@ -151,9 +151,11 @@ public static class CleanupScan
             return Empty(effective, "The config names no folder for it on this system.");
         }
 
+        // Asked first: below a closed folder, the wanted ones may not even be seen to exist.
+        string? problem = category.FolderProblem(effective.Patterns, environment);
         if (effective.Folders.Count == 0)
         {
-            return Empty(effective, $"None of its folders exists: {string.Join(", ", effective.Patterns)}");
+            return Empty(effective, problem ?? $"None of its folders exists: {string.Join(", ", effective.Patterns)}");
         }
 
         List<string> folders = effective.Folders.Where(category.AcceptsFolder).ToList();
@@ -211,7 +213,7 @@ public static class CleanupScan
 
             return Result(
                 effective,
-                null,
+                problem,
                 items.OrderByDescending(item => item.Size).ThenBy(item => item.Path, PathComparison.Comparer).ToList(),
                 refused.OrderBy(item => item.Path, PathComparison.Comparer).ToList());
         }
@@ -241,7 +243,10 @@ public static class CleanupScan
             category.Cost,
             category.Rebuildable,
             effective.Selected,
-            effective.Folders);
+            effective.Folders)
+        {
+            ProtectionReason = category.ProtectionReason,
+        };
     }
 
     /// <summary>

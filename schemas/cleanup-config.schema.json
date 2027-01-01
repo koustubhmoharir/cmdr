@@ -37,6 +37,7 @@
       "description": "The settings of each category, by its id. A category that the configuration does not mention keeps its defaults.",
       "properties": {
         "windowsSwap": { "$ref": "#/definitions/categoryNoIdle", "description": "Virtual machine swap disks in Windows temporary folders. Shown for information only and always protected, even if selected is true." },
+        "sqlServerLogs": { "$ref": "#/definitions/categoryNoIdle", "description": "SQL Server transaction log files (*.ldf) in SQL Server's data and log folders. Shown for information only and always protected, even if selected is true." },
         "visualStudioInstaller": { "$ref": "#/definitions/categoryIdle", "description": "Extracted Visual Studio installers in Windows temporary folders. Unticked by default. Wait until installation and updates finish." },
         "visualStudioPackages": { "$ref": "#/definitions/categoryIdle", "description": "Visual Studio and Windows SDK setup packages in temporary download folders. Unticked by default." },
         "windowsInstallerDownloads": { "$ref": "#/definitions/categoryIdle", "description": "Visual Studio setup bootstrapper and VS Code update downloads. Unticked by default." },
@@ -103,7 +104,7 @@
       "properties": {
         "enabled": { "type": "boolean", "default": true, "description": "Whether the category is scanned. Default true." },
         "selected": { "type": "boolean", "description": "Whether its items are ticked when the tab opens. The default depends on the category: most are ticked." },
-        "folders": { "$ref": "#/definitions/folders", "description": "The folders the category looks in. Default: the temporary folder." }
+        "folders": { "$ref": "#/definitions/folders", "description": "The folders the category looks in, replacing its default." }
       }
     },
     "categoryIdle": {

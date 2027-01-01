@@ -132,6 +132,8 @@ public class CleanupSchemaTests
         yield return [ "{ \"categories\": { \"testOutput\": { \"folders\": [\"/srv/?/bin\"] } } }", false ];
         yield return [ "{ \"categories\": { \"npmCache\": { \"enabled\": \"yes\" } } }", false ];
         yield return [ "{ \"categories\": { \"npmCache\": { \"enabled\": false, \"selected\": true } } }", true ];
+        yield return [ "{ \"categories\": { \"sqlServerLogs\": { \"enabled\": true, \"selected\": true, \"folders\": [\"/srv/sql\"] } } }", true ];
+        yield return [ "{ \"categories\": { \"sqlServerLogs\": { \"idle\": \"1d\" } } }", false ];
         yield return [ "{ \"version\": 1 }", true ];
         yield return [ "{ \"version\": 2 }", false ];
         yield return [ "{ \"$schema\": \"x\", \"alowed\": [] }", false ];

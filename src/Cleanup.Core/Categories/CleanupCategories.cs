@@ -10,6 +10,7 @@ public static class CleanupCategories
     public static IReadOnlyList<CleanupCategory> All { get; } =
     [
         new WindowsSwapCategory(),
+        new SqlServerLogsCategory(),
         new VisualStudioInstallerCategory(),
         new VisualStudioPackagesCategory(),
         new WindowsInstallerDownloadsCategory(),

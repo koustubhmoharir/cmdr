@@ -46,6 +46,27 @@ public sealed class CleanupModelTests
     }
 
     [Fact]
+    public void A_category_shown_for_information_explains_itself_on_its_rows_and_keeps_its_message_off_what_it_found()
+    {
+        const string reason = "The server manages this file. Use its own tool.";
+        var model = new CleanupModel();
+        CategoryResult logs = CleanupFixtures.Refusing("sqlServerLogs", "Logs", "/sql/a.ldf") with
+        {
+            ProtectionReason = reason,
+            Message = "/closed cannot be read.",
+        };
+
+        model.SetResult(CleanupFixtures.Scan([logs]));
+
+        CleanupRow found = model.Rows.Single(row => row.Key.Kind == CleanupRowKind.KeptCategory);
+        Assert.Null(found.Message);
+        Assert.Equal(5, found.Size);
+        Assert.Equal(("The server manages this file.", "Use its own tool."), CleanupTexts.Explain(found));
+        CleanupRow safe = model.Rows.Single(row => row.Key.Kind == CleanupRowKind.Category);
+        Assert.Equal(("/closed cannot be read.", "The server manages this file."), CleanupTexts.Explain(safe));
+    }
+
+    [Fact]
     public void Totals_follow_each_item_tick_and_untick()
     {
         var model = new CleanupModel();

@@ -81,6 +81,15 @@ public sealed class CleanupTextsTests
     }
 
     [Fact]
+    public void A_text_of_several_sentences_is_broken_between_them_into_two_lines_of_like_length()
+    {
+        Assert.Equal(
+            ("SQL Server manages this file. Never delete it.", "To shrink it, run dbx, open Transaction logs (Alt+T) and press F5."),
+            CleanupTexts.TwoLines("SQL Server manages this file. Never delete it. To shrink it, run dbx, open Transaction logs (Alt+T) and press F5."));
+        Assert.Equal(("One sentence.", null), CleanupTexts.TwoLines("One sentence."));
+    }
+
+    [Fact]
     public void The_explanation_of_an_item_is_its_path_and_the_reason_it_is_left()
     {
         CleanupRow plain = Row(CleanupRowKind.Item, "/work/a", showPath: "/work/a");

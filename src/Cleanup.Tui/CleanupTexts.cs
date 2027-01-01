@@ -149,7 +149,8 @@ public static class CleanupTexts
         (string first, string? second) = row.Key.Kind switch
         {
             CleanupRowKind.Item or CleanupRowKind.Refused or CleanupRowKind.MissingPath => (row.ShowPath ?? row.Title, row.Reason ?? row.Note),
-            CleanupRowKind.KeptCategory => (row.Note ?? row.Title, row.Reason),
+            // Only a category that is shown for information only has a second line of its own; see TwoLines.
+            CleanupRowKind.KeptCategory => (row.Note ?? row.Title, row.Cost ?? row.Reason),
             CleanupRowKind.Category when row.Progress is { } progress => (row.Title, progress),
             CleanupRowKind.Category when row.Message is { } message => (message, row.Note),
             _ => (row.Note ?? row.Title, row.Cost),
@@ -157,6 +158,29 @@ public static class CleanupTexts
         if (row.CannotBeRebuilt && row.Message is null)
             second = ("Cannot be rebuilt. " + second).TrimEnd();
         return (TextWidth.Clean(first), TextWidth.Clean(second ?? string.Empty));
+    }
+
+    /// <summary>
+    /// A text of several sentences over the two lines of the explanation, broken between sentences so that the longer line is as short as can
+    /// be. One sentence is the first line alone.
+    /// </summary>
+    public static (string First, string? Second) TwoLines(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        (string First, string? Second) best = (text, null);
+        int longest = text.Length;
+        for (int end = text.IndexOf(". ", StringComparison.Ordinal); end >= 0; end = text.IndexOf(". ", end + 2, StringComparison.Ordinal))
+        {
+            string first = text[..(end + 1)];
+            string second = text[(end + 2)..];
+            if (Math.Max(first.Length, second.Length) < longest)
+            {
+                longest = Math.Max(first.Length, second.Length);
+                best = (first, second);
+            }
+        }
+
+        return best;
     }
 
     /// <summary>The title of the notice of an elevated smgr, and the line that its questions have.</summary>

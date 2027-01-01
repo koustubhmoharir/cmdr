@@ -35,7 +35,11 @@ public sealed record CategoryResult(
     string Cost,
     bool Rebuildable,
     bool StartsTicked,
-    IReadOnlyList<string> Folders);
+    IReadOnlyList<string> Folders)
+{
+    /// <summary>Why nothing of the category can ever be deleted, when it is shown for information only; else null.</summary>
+    public string? ProtectionReason { get; init; }
+}
 
 /// <summary>A configured path of this system that does not exist, with the member of the configuration it is in (such as <c>allowed</c>).</summary>
 public sealed record MissingPath(string Path, string Member);

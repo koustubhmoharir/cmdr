@@ -28,6 +28,79 @@ internal static class FolderPatterns
         return found;
     }
 
+    /// <summary>
+    /// The folders that cannot be listed and so hide what a pattern names: the folders it matches, a folder whose names a <c>*</c> stands for,
+    /// and the nearest existing folder above one that is not seen. A folder that is only missing is not one of them.
+    /// </summary>
+    public static IEnumerable<string> Unlistable(string pattern)
+    {
+        var blocked = new List<string>();
+        string root = Path.GetPathRoot(pattern) ?? string.Empty;
+        var current = new List<string> { root };
+        foreach (string name in pattern[root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var next = new List<string>();
+            foreach (string folder in current)
+            {
+                if (name.Contains('*'))
+                {
+                    if (CanList(folder))
+                    {
+                        next.AddRange(Children(folder, name));
+                    }
+                    else
+                    {
+                        blocked.Add(folder);
+                    }
+                }
+                else
+                {
+                    string child = Path.Join(folder, name);
+                    if (!Directory.Exists(child))
+                    {
+                        if (!CanList(folder))
+                        {
+                            blocked.Add(folder);
+                        }
+                    }
+                    else if (!OperatingSystem.IsWindows() || IsPlainFolder(child))
+                    {
+                        next.Add(child);
+                    }
+                }
+            }
+
+            current = next;
+        }
+
+        blocked.AddRange(current.Where(folder => !CanList(folder)));
+        return blocked;
+    }
+
+    // Whether a folder that exists can be listed. One that is not there (an empty drive, say) hides nothing.
+    private static bool CanList(string folder)
+    {
+        if (folder.Length == 0)
+        {
+            return true;
+        }
+
+        try
+        {
+            using IEnumerator<string> entries = Directory.EnumerateFileSystemEntries(folder).GetEnumerator();
+            entries.MoveNext();
+            return true;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Whether a name matches a pattern, whose <c>*</c> stands for any characters and <c>?</c> for one. Case follows the file system.</summary>
     public static bool NameMatches(string name, string pattern)
     {

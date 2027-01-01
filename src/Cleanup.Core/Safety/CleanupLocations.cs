@@ -101,9 +101,10 @@ internal sealed record CleanupLocations(
 
     /// <summary>Whether the path, or a folder above it, has an excluded name.</summary>
     public bool IsBelowExcludedName(string path) =>
-        ExcludedNames.Count > 0 && path.Split(Path.DirectorySeparatorChar).Any(name => name.Length > 0 && NameIsExcluded(name));
+        path.Split(Path.DirectorySeparatorChar).Any(name => name.Length > 0 && NameIsExcluded(name));
 
     /// <summary>Whether a name matches one of the excluded name patterns, whose <c>*</c> and <c>?</c> stand for characters of the name.</summary>
     public bool NameIsExcluded(string name) =>
-        ExcludedNames.Any(pattern => FolderPatterns.NameMatches(name, pattern));
+        // SQL Server's logs are never deleted by any category, whatever the letter case, also when their category is disabled.
+        SqlServerLogsCategory.IsLogName(name) || ExcludedNames.Any(pattern => FolderPatterns.NameMatches(name, pattern));
 }
