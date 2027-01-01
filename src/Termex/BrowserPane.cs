@@ -35,7 +35,7 @@ internal sealed record RecentSession(
     HashSet<string> Collapsed);
 
 /// <summary>
-/// One side of the browser tab: the path row, with the status at its right, the folder's list, and the find row while finding. A pane has its
+/// One side of the browser tab: the path row, with the status after the path, the folder's list, and the find row while finding. A pane has its
 /// own folder, history, marks, search, sort and file type. The browser shows one pane, or two side by side, and decides which one is active.
 /// A file's preview takes the place of the list while it shows (see <see cref="FilePreview"/>), and its header takes the place of the path row
 /// (see <see cref="PreviewHeader"/>).
@@ -53,12 +53,15 @@ internal sealed record RecentSession(
 /// </remarks>
 internal sealed class BrowserPane : View
 {
+    // The blank columns between the last folder of the path and the status.
+    private const int StatusGap = 2;
+
     private readonly FileListView _list;
     private readonly TextField _path;
     private readonly PathBreadcrumbs _crumbs = new() { Height = 1 };
     private readonly PathListAutocomplete _completion;
     internal CompletionPopup PathPopup => _completion.Popup;
-    private readonly Label _status;
+    private readonly BrowserStatusLabel _status;
     private readonly IApplication _app;
     private object? _gitTimer;
     private string _gitFolder = string.Empty;
@@ -78,6 +81,7 @@ internal sealed class BrowserPane : View
     private bool _contentWasVisible;
     private ListState? _stateWhenRequested;
     private int _statusWidth = -1;
+    private int? _statusColumn;
     private int _listReserve;
     private FileTypeFilter? _fileType;
 
@@ -127,11 +131,7 @@ internal sealed class BrowserPane : View
         _path.KeyBindings.Remove(Key.F.WithCtrl);
         _completion = new PathListAutocomplete(_path, this, () => Folder, _names, PathCompletionMode.Locator, () => PinsOf(recentStore()));
         _path.Autocomplete = _completion;
-        _crumbs.EditRequested += () =>
-        {
-            if (!_isActive) _list.SetFocus();
-            FocusPath();
-        };
+        _crumbs.EditRequested += EditPath;
         _crumbs.Navigate += path =>
         {
             _list.SetFocus();
@@ -142,10 +142,11 @@ internal sealed class BrowserPane : View
             // The path shows the folder again once the user leaves it, whatever was typed.
             if (!e.NewValue) PutPath(Folder);
             _crumbs.Visible = _path.Visible && !e.NewValue;
+            PlaceStatus();
         };
         TextFieldCopy.SendToTerminal(_path);
 
-        _status = new Label { X = 0, Y = 0, Width = 0, Height = 1 };
+        _status = new BrowserStatusLabel { X = 0, Y = 0, Width = 0, Height = 1 };
         _status.MouseEvent += OnStatusMouse;
 
         // Shown in place of the path and the status while a preview shows or a name find does, so that the row is not taken for the file's first line.
@@ -171,7 +172,8 @@ internal sealed class BrowserPane : View
         _preview.OpenRequested += OnPreviewOpenRequested;
         _preview.CloseRequested += ClosePreview;
 
-        Add(new TabRule { X = 0, Y = 1, Width = Dim.Fill(), Height = 1 }, _path, _status, _previewHeader, _list, _findRow, _content, _preview, _preview.FindBar, _crumbs);
+        // The status comes after the crumbs, so that it draws over their blank end, and the completion's popup over both.
+        Add(new TabRule { X = 0, Y = 1, Width = Dim.Fill(), Height = 1 }, _path, _previewHeader, _list, _findRow, _content, _preview, _preview.FindBar, _crumbs, _status);
         _completion.AddPopup();
         UpdateStatus();
     }
@@ -273,6 +275,14 @@ internal sealed class BrowserPane : View
         _crumbs.ShowPath(text, _isActive);
         _path.Text = text;
         _path.MoveEnd();
+        PlaceStatus();
+    }
+
+    // A click on the row beside the folders: the path is typed, in this pane.
+    private void EditPath()
+    {
+        if (!_isActive) _list.SetFocus();
+        FocusPath();
     }
 
     /// <summary>
@@ -564,7 +574,11 @@ internal sealed class BrowserPane : View
     protected override bool OnMouseEvent(Mouse mouse)
     {
         if (!mouse.Flags.HasFlag(MouseFlags.LeftButtonClicked)) return base.OnMouseEvent(mouse);
-        _list.SetFocus();
+
+        // Right of the status the row is beyond the breadcrumbs' view, and a click there does what one after the last folder does.
+        System.Drawing.Point at = ScreenToViewport(mouse.ScreenPosition);
+        if (_crumbs.Visible && at.Y == 0 && at.X >= _status.Frame.Right) EditPath();
+        else _list.SetFocus();
         return true;
     }
 
@@ -692,50 +706,56 @@ internal sealed class BrowserPane : View
     internal static FolderEntry RecentEntryOf(string path, bool isFolder) => FolderListing.WithDetails(
         new FolderEntry(Path.GetFileName(Path.TrimEndingDirectorySeparator(path)), path, isFolder, false, null, null));
 
-    // The status at the right of the path row: loading, the search, or the count, then the marks and the type filter. The path field gets the width that
-    // is left. While the header of the name find shows, the status is the header's.
+    // The status in the path row: the branch, then loading, the search, or the count, then the marks and the type filter. The path field gets the width
+    // that is left. While the header of the name find shows, the status is the header's.
     private void UpdateStatus()
     {
-        string text = StatusText();
-        text = StatusWithBranch(text, _gitBranch, Viewport.Width);
-        int width = TextWidth.Columns(text);
+        var (body, filter) = StatusText();
+        BrowserStatus status = BrowserStatus.Of(body, filter, _gitBranch, Viewport.Width);
+        int width = TextWidth.Columns(status.Full);
         if (width != _statusWidth)
         {
             _statusWidth = width;
             _status.Width = width;
-            _status.X = Pos.AnchorEnd(width);
             _path.Width = _crumbs.Width = Dim.Fill(width == 0 ? 1 : width + 1);
         }
 
-        if (_status.Text != text) _status.Text = text;
+        _status.Status = status;
+        PlaceStatus();
 
         // While the preview shows, the header carries the same status and the file's path. In the name find it names the row under the cursor.
         if (_preview.IsShown)
         {
             string path = _preview.FilePath ?? string.Empty;
-            if (_preview.LinkTarget is { } target) _previewHeader.Set(target, isFolder: false, text, path);
-            else _previewHeader.Set(path, isFolder: false, text);
+            if (_preview.LinkTarget is { } target) _previewHeader.Set(target, isFolder: false, status, path);
+            else _previewHeader.Set(path, isFolder: false, status);
         }
-        else if (_recent is not null) _previewHeader.Set(_list.Current?.FullPath ?? string.Empty, _list.Current?.IsFolder ?? false, text);
+        else if (_recent is not null) _previewHeader.Set(_list.Current?.FullPath ?? string.Empty, _list.Current?.IsFolder ?? false, status);
     }
 
-    internal static string StatusWithBranch(string status, string? branch, int width)
+    // The status follows the last folder of the path. While the path is typed it is at the right edge, since the completion's border is drawn after the
+    // caret and would cut it. A row too narrow for the place after the folders has it at the right edge too.
+    private void PlaceStatus()
     {
-        int room = Math.Max(0, width - TextWidth.Columns(status) - 18);
-        return branch is null || room < 5 ? status : TextWidth.Truncate("⎇ " + branch, room - 2) + "  " + status;
+        int right = Viewport.Width - _statusWidth;
+        int column = _crumbs.Visible ? Math.Min(_crumbs.ContentEnd(right - 1) + StatusGap, right) : right;
+        if (column == _statusColumn) return;
+        _statusColumn = column;
+        _status.X = column;
     }
 
-    private string StatusText()
+    // The status without the branch: the text, and the name of the file type filter that ends it, or an empty name.
+    private (string Body, string Filter) StatusText()
     {
-        if (_preview.IsPending || _preview.IsShown) return _preview.StatusText();
+        if (_preview.IsPending || _preview.IsShown) return (_preview.StatusText(), string.Empty);
 
         // An empty find has no words, so its status counts the recent files alone.
         if (_recent is not null && _list.SearchTerms.Length == 0)
         {
-            return _recentFiles == 1 ? "Recent, 1 file" : $"Recent, {_recentFiles.ToString("N0", CultureInfo.InvariantCulture)} files";
+            return WithFilter(_recentFiles == 1 ? "Recent, 1 file" : $"Recent, {_recentFiles.ToString("N0", CultureInfo.InvariantCulture)} files");
         }
 
-        if (_list.IsLoading) return "Reading…";
+        if (_list.IsLoading) return ("Reading…", string.Empty);
         var parts = new List<string>();
         string count = _list.Entries.Count.ToString("N0", CultureInfo.InvariantCulture);
         if (_list.IsSearching && _list.SearchMode == FindMode.Content)
@@ -763,9 +783,11 @@ internal sealed class BrowserPane : View
         }
 
         if (_list.MarkedCount > 0) parts.Add($"{_list.MarkedCount.ToString("N0", CultureInfo.InvariantCulture)} marked");
-        if (_fileType is { } type) parts.Add(type.Name);
-        return string.Join(", ", parts);
+        return WithFilter(string.Join(", ", parts));
     }
+
+    private (string Body, string Filter) WithFilter(string counts) =>
+        _fileType is { } type ? (counts + ", ", type.Name) : (counts, string.Empty);
 
     // The counts of a content search: the matching lines and the files that the list keeps. One is said in the singular.
     private string ContentCounts()

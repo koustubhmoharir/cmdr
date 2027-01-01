@@ -707,10 +707,11 @@ internal sealed partial class BrowserView : View
 
         if (_active.IsPreviewing)
         {
-            Hint[] preview = FilePreview.PaneHintItems(_active.Preview.ShowsCursor, _active.Preview.ShowsMessage);
+            string? format = _active.Preview.FormatCommandName;
+            Hint[] preview = FilePreview.PaneHintItems(_active.Preview.ShowsCursor, _active.Preview.ShowsMessage, format);
 
-            // Alt+T comes after ^F Find, the second of the preview's hints.
-            int afterFind = left.Count + 2;
+            // Alt+T comes after ^F Find, the second of the preview's hints, and after the hint of Formatted that follows it.
+            int afterFind = left.Count + (format is null ? 2 : 3);
             left.AddRange(preview);
             PaneHints.Show(_hints, left, 0, afterFind, PaneHints.PreviewMenu);
             return;

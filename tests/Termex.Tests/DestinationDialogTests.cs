@@ -43,6 +43,39 @@ public sealed partial class BrowserViewTests
     }
 
     [Fact]
+    public void Copy_destination_down_reopens_the_list_that_escape_closed()
+    {
+        Scenario(root =>
+        {
+            Touch(System.IO.Path.Combine(root, "a.txt"));
+            Directory.CreateDirectory(System.IO.Path.Combine(root, "sub"));
+        }, Body, prepare: h => DialogScope.Mark(h.Window));
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            CursorTo(h, "a.txt");
+            Press(h, Key.C.WithAlt);
+            yield return true;
+            var dialog = Assert.IsType<BrowserPathDialog>(DialogScope.Of(h.Browser)!.TopDialog);
+            var field = Assert.Single(dialog.SubViews.OfType<TextField>());
+            var popup = Assert.Single(dialog.SubViews.OfType<CompletionPopup>());
+            Type(h, "su");
+            foreach (bool tick in WaitFor(() => popup.Visible, "Destination completions")) yield return tick;
+            Press(h, Key.Esc);
+            Assert.False(popup.Visible);
+            Press(h, Key.CursorDown);
+            foreach (bool tick in WaitFor(() => popup.Visible, "Destination completions again")) yield return tick;
+            Assert.Equal(-1, popup.Selected);
+            Assert.True(field.HasFocus);
+            Press(h, Key.Esc);
+            Assert.False(popup.Visible);
+            Assert.Same(dialog, DialogScope.Of(h.Browser)!.TopDialog);
+            Press(h, Key.Esc);
+            foreach (bool tick in WaitFor(() => DialogScope.Of(h.Browser)!.TopDialog == null, "Destination cancelled")) yield return tick;
+        }
+    }
+
+    [Fact]
     public void Copy_destination_mouse_completes_a_folder_and_enter_submits_it()
     {
         Scenario(root =>

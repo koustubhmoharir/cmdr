@@ -598,11 +598,13 @@ public sealed class ArchiveTabTests : IDisposable
             foreach (bool tick in MoveTo(c.View.List!, "part.xml")) yield return tick;
             Press(c, Key.CursorRight);
             foreach (bool tick in UiScenario.Until(() => c.View.IsPreviewing, "The preview")) yield return tick;
+            Assert.Contains("^F Find  Alt+⇧F Formatted", UiScenario.Row(c.App, c.View.Hints.FrameToScreen().Y), StringComparison.Ordinal);
 
             Press(c, Key.F.WithAlt.WithShift);
             foreach (bool tick in UiScenario.Until(() => c.View.Preview.Area.Text == "<a>\n  <b/>\n</a>", "The formatted entry")) yield return tick;
 
             Assert.Contains("formatted", c.View.Preview.StatusText());
+            Assert.Contains("^F Find  Alt+⇧F Original text", UiScenario.Row(c.App, c.View.Hints.FrameToScreen().Y), StringComparison.Ordinal);
         }
     }
 

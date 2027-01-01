@@ -50,6 +50,39 @@ public sealed class ReferencePreviewTests
     }
 
     [Fact]
+    public void Reference_preview_hints_name_formatted_for_xml_and_json()
+    {
+        string folder = Directory.CreateTempSubdirectory("termex-reference-format").FullName;
+        string file = Path.Combine(folder, "source.json");
+        File.WriteAllText(file, "[1]\n");
+        try
+        {
+            using IApplication app = Application.Create();
+            app.Init("ansi");
+            app.Driver!.SetScreenSize(100, 25);
+            using var workspace = new Workspace(app, [new TextEditorFactory()], folder, null);
+            UiScenario.Run(app, workspace, Steps);
+
+            IEnumerable<bool> Steps()
+            {
+                Assert.True(workspace.Open(file));
+                var references = new ReferenceView(folder, [new CodeLocation(file, new Position(0, 1))], ["[1]"]) { Symbol = "1" };
+                workspace.ShowReferences(references, file, 1, new CancellationTokenSource());
+                yield return true;
+                app.Keyboard.RaiseKeyDownEvent(Key.CursorRight);
+                var preview = references.SubViews.OfType<FilePreview>().Single();
+                foreach (bool tick in UiScenario.Until(() => preview.IsShown, "Reference preview")) yield return tick;
+                var hints = references.SubViews.OfType<HintsLine>().Single();
+                Assert.Contains("^F Find  Alt+⇧F Formatted  ^G", UiScenario.Row(app, hints.FrameToScreen().Y), StringComparison.Ordinal);
+                app.Keyboard.RaiseKeyDownEvent(Key.F.WithAlt.WithShift);
+                foreach (bool tick in UiScenario.Until(() => preview.Area.Text.StartsWith("[\n", StringComparison.Ordinal), "The formatted text")) yield return tick;
+                Assert.Contains("^F Find  Alt+⇧F Original text  ^G", UiScenario.Row(app, hints.FrameToScreen().Y), StringComparison.Ordinal);
+            }
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
+    [Fact]
     public void Preview_returns_to_references_jumps_and_survives_detaching()
     {
         string folder = Directory.CreateTempSubdirectory("termex-reference-preview").FullName;

@@ -493,8 +493,9 @@ internal sealed partial class ArchiveView : View
     {
         if (_preview.IsShown)
         {
-            // Alt+T comes after ^F Find, the second of the preview's hints.
-            PaneHints.Show(_hints, FilePreview.PaneHintItems(_preview.ShowsCursor), 0, 2, PaneHints.PreviewMenu);
+            // Alt+T comes after ^F Find, the second of the preview's hints, and after the hint of Formatted that follows it.
+            string? format = _preview.FormatCommandName;
+            PaneHints.Show(_hints, FilePreview.PaneHintItems(_preview.ShowsCursor, format: format), 0, format is null ? 2 : 3, PaneHints.PreviewMenu);
             return;
         }
 

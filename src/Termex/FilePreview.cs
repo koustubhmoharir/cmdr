@@ -498,6 +498,9 @@ internal sealed class FilePreview : View
 
     // The language chosen for the file shown, or null for the detected one, as the text is coloured.
     private string? _language;
+
+    // The kind found for the shown file and its language (see ShownKind).
+    private (PreviewFile File, string? Language, StructureKind? Kind)? _shownKind;
     private Func<string, CancellationToken, PreviewRead> _read = PreviewText.ReadFile;
 
     // The state of a path as the check of a shown file sees it, or null when there is none. The disk is the default; an entry of an archive is not on the disk.
@@ -622,7 +625,20 @@ internal sealed class FilePreview : View
 
     /// <summary>The name of the command that formats or unformats the file shown, or null when it is neither XML nor JSON.</summary>
     internal string? FormatCommandName =>
-        _shown is { IsMessage: false } file && KindOf(file) is not null ? _formatWanted ? "Original text" : "Formatted" : null;
+        _shown is { IsMessage: false } file && ShownKind(file) is not null ? _formatWanted ? "Original text" : "Formatted" : null;
+
+    // The kind of the shown file for its command's name, which the hints ask for at every change of the preview, such as a move of the caret. It goes
+    // by the language the text is coloured with, so that no folder is searched for the repository's choice, and is kept, since detection reads the
+    // first line of the file.
+    private StructureKind? ShownKind(PreviewFile file)
+    {
+        if (_shownKind is not { } kept || !ReferenceEquals(kept.File, file) || kept.Language != _language)
+        {
+            _shownKind = kept = (file, _language, StructureFormatter.KindOf(file.FilePath, file.Text, _language));
+        }
+
+        return kept.Kind;
+    }
 
     private StructureKind? KindOf(PreviewFile file) =>
         StructureFormatter.KindOf(file.FilePath, file.Text, _syntax.ChoiceFor(file.FilePath, OnDisk));
@@ -821,13 +837,15 @@ internal sealed class FilePreview : View
 
     /// <summary>The left part of the browser's hints while a file is shown, with or without the cursor.</summary>
     /// <param name="cursor">Whether the cursor is shown.</param>
-    internal static Hint Hints(bool cursor) => KeyHints.Join(HintItems(cursor, includeOpen: true));
+    /// <param name="format">The name of the command that formats or unformats the file, or null when there is none (see <see cref="FormatCommandName"/>).</param>
+    internal static Hint Hints(bool cursor, string? format = null) => KeyHints.Join(HintItems(cursor, includeOpen: true, format));
 
-    internal static Hint[] HintItems(bool cursor, bool includeOpen = false) =>
+    internal static Hint[] HintItems(bool cursor, bool includeOpen = false, string? format = null) =>
     [
         cursor ? KeyHints.Bound(Key.CursorDown, "↑↓←→ Move") : KeyHints.Bound(Key.CursorDown, "↑↓ Scroll"),
         KeyHints.Bound(CursorKey, cursor ? "Space Hide cursor" : "Space Cursor"),
         KeyHints.Bound(FindKey, "^F Find"),
+        .. FormatHints(format),
         KeyHints.Bound(GoToLineKey, "^G Go to line"),
         KeyHints.Bound(Key.W.WithAlt, "Alt+W Wrap"),
         .. cursor ? new[] { KeyHints.Bound(CopyKey, "^C Copy") } : Array.Empty<Hint>(),
@@ -838,13 +856,18 @@ internal sealed class FilePreview : View
     /// <summary>The left part of the hints of a preview in a pane of the browser or the archive tab: its actions, without Esc, Enter or arrows.</summary>
     /// <param name="cursor">Whether the cursor is shown.</param>
     /// <param name="message">Whether a message about a link is shown, which has no lines to go to and always wraps.</param>
-    internal static Hint[] PaneHintItems(bool cursor, bool message = false) =>
+    /// <param name="format">The name of the command that formats or unformats the file, or null when there is none (see <see cref="FormatCommandName"/>).</param>
+    internal static Hint[] PaneHintItems(bool cursor, bool message = false, string? format = null) =>
     [
         KeyHints.Bound(CursorKey, cursor ? "Space Hide cursor" : "Space Cursor"),
         KeyHints.Bound(FindKey, "^F Find"),
+        .. FormatHints(format),
         .. message ? Array.Empty<Hint>() : new[] { KeyHints.Bound(GoToLineKey, "^G Go to line"), KeyHints.Bound(Key.W.WithAlt, "Alt+W Wrap") },
         .. cursor ? new[] { KeyHints.Bound(CopyKey, "^C Copy") } : Array.Empty<Hint>()
     ];
+
+    // The hint of Formatted, named as its command is, when the file has one.
+    private static Hint[] FormatHints(string? name) => name is null ? [] : [KeyHints.Bound(FormatKey, "Alt+⇧F " + name)];
 
     /// <summary>
     /// Starts reading a file for the first time. The listing stays until the read is applied, and <see cref="IsPending"/> is true meanwhile. A
@@ -944,6 +967,7 @@ internal sealed class FilePreview : View
 
         _showCaret = false;
         _shown = null;
+        _shownKind = null;
         _content = null;
         _reported = null;
         _anchor = null;

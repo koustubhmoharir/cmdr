@@ -55,6 +55,7 @@ public sealed class PathListAutocomplete : AppendAutocomplete
         Popup.ItemClicked += index => Accept(_first + index);
         Popup.Scrolled += Move;
         field.HasFocusChanged += (_, e) => { if (!e.NewValue) ClearSuggestions(); };
+        field.KeyDown += OnFieldKeyDown;
         container.ViewportChanged += (_, _) => Layout();
         field.ViewportChanged += (_, _) => Layout();
     }
@@ -137,6 +138,21 @@ public sealed class PathListAutocomplete : AppendAutocomplete
         else if (key == Key.PageDown) Move(Math.Max(1, Popup.Rows.Length));
         else return false;
         return true;
+    }
+
+    // Down brings a closed list back, with no row highlighted. The field asks ProcessKey only while there are suggestions, so the key is taken from the
+    // field's own event. It is handled when the list shows, or will once its folder is read; otherwise it goes on to the owner. An owner that subscribes
+    // to the event after this one leaves a handled key alone.
+    private void OnFieldKeyDown(object? sender, Key key)
+    {
+        if (key.Handled || key != Key.CursorDown || Popup.Visible) return;
+
+        // The text may be the one that was suggested for last, which is not suggested for again until the suggestions are cleared.
+        ClearSuggestions();
+        List<Cell> line = Cell.ToCellList(_field.Text);
+        Context = new AutocompleteContext(line, Math.Min(_field.InsertionPoint, line.Count), Context?.Canceled ?? false);
+        GenerateSuggestions(Context);
+        key.Handled = Popup.Visible || _retry is not null;
     }
 
     private void Move(int delta)

@@ -223,7 +223,7 @@ while the user browses or searches elsewhere. The new tab copies the folder, cur
 
 After closing a document, select a neighbouring document while any remain. Closing the last document selects the last used permanent browser. Opening a file or switching tabs dismisses the temporary browser. It supports navigation, New file, New scratchpad and Open with. File management and browser splits belong to permanent browsers. Open shell here and Run command use the browser folder when the browser is selected, otherwise the document parent.
 
-The browser locator sits above the separator and shows the nearest Git branch or detached short commit ID, including for a submodule. Ctrl+G in browser and reference previews goes to an original file line within the 1 MB preview limit.
+The browser locator sits above the separator and shows the nearest Git branch or detached short commit ID, in parentheses, including for a submodule. The status follows the path, and is at the right edge while the path is typed, since the completion's border is drawn after the caret. Ctrl+G in browser and reference previews goes to an original file line within the 1 MB preview limit.
 
 There are no OK or Cancel buttons. The tab has a path row, a find row while finding (directly below the path row, above the list), the list, and a hints row. The name find and Find in files both sit there, at the top (decided 2026-12-18). Retain path entry with
 completion, search, sorting, file types, icons, modified times, and Left, Right, Alt+Left and Alt+Right.

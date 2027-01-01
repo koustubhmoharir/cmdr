@@ -44,6 +44,11 @@ public sealed class PathBreadcrumbs : View
         SetNeedsDraw();
     }
 
+    /// <summary>The column after the last folder of the path shown, in a row of the given width, or 0 when the row shows none.</summary>
+    /// <param name="width">The columns of the row, which is given since the view may not be laid out to it yet.</param>
+    public int ContentEnd(int width) =>
+        Layout(_path, width, _root) is [.., var last] ? last.X + TextWidth.Columns(last.Text) : 0;
+
     internal static IReadOnlyList<BreadcrumbPiece> Layout(string path, int width, string? root = null)
     {
         var result = new List<BreadcrumbPiece>();

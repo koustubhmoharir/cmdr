@@ -38,7 +38,7 @@ internal sealed class PreviewHeader : View
     private string _path = string.Empty;
     private bool _isFolder;
     private string? _link;
-    private string _status = string.Empty;
+    private BrowserStatus _status = BrowserStatus.Plain(string.Empty);
 
     /// <summary>Creates the header. It shows nothing until its path and status are set.</summary>
     public PreviewHeader()
@@ -49,9 +49,20 @@ internal sealed class PreviewHeader : View
     /// <summary>Sets the path, whether it is a folder, and the status. The row is drawn again only when one of them changed.</summary>
     /// <param name="path">The full path of the file or folder that the header names.</param>
     /// <param name="isFolder">Whether the path is a folder, whose name is drawn in the folder colour.</param>
-    /// <param name="status">The status, as the status label shows it.</param>
+    /// <param name="status">The status, as text.</param>
     /// <param name="link">The full path of the link when <paramref name="path"/> is a link's target, else null.</param>
     public void Set(string path, bool isFolder, string status, string? link = null)
+    {
+        ArgumentNullException.ThrowIfNull(status);
+        Set(path, isFolder, BrowserStatus.Plain(status), link);
+    }
+
+    /// <summary>Sets the path, whether it is a folder, and the status of a browser pane, which is drawn in its pieces' colours.</summary>
+    /// <param name="path">The full path of the file or folder that the header names.</param>
+    /// <param name="isFolder">Whether the path is a folder, whose name is drawn in the folder colour.</param>
+    /// <param name="status">The status, as the status label shows it.</param>
+    /// <param name="link">The full path of the link when <paramref name="path"/> is a link's target, else null.</param>
+    public void Set(string path, bool isFolder, BrowserStatus status, string? link = null)
     {
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(status);
@@ -73,7 +84,7 @@ internal sealed class PreviewHeader : View
         get
         {
             int width = Math.Max(0, Viewport.Width);
-            int columns = TextWidth.Columns(Layout(_path, _status, width, _link).Status);
+            int columns = TextWidth.Columns(Layout(_path, _status.Full, width, _link).Status);
             return new System.Drawing.Rectangle(ViewportToScreen(new System.Drawing.Point(width - columns, 0)), new System.Drawing.Size(columns, 1));
         }
     }
@@ -127,7 +138,7 @@ internal sealed class PreviewHeader : View
             return true;
         }
 
-        PreviewHeaderLayout pieces = Layout(_path, _status, width, _link);
+        PreviewHeaderLayout pieces = Layout(_path, _status.Full, width, _link);
         string link = pieces.Link.Length > 0 ? Arrow + pieces.Link : string.Empty;
         int padding = width - TextWidth.Columns(pieces.Directory) - TextWidth.Columns(pieces.Name) - TextWidth.Columns(link)
             - TextWidth.Columns(pieces.Status);
@@ -139,7 +150,8 @@ internal sealed class PreviewHeader : View
         SetAttribute(_isFolder ? FolderNameAttribute : FileNameAttribute);
         AddStr(pieces.Name);
         SetAttribute(TextAttribute);
-        AddStr(link + new string(' ', Math.Max(0, padding)) + pieces.Status);
+        AddStr(link + new string(' ', Math.Max(0, padding)));
+        _status.Draw(this, pieces.Status, TextAttribute, App?.Driver?.DefaultAttribute);
         return true;
     }
 }

@@ -42,10 +42,10 @@ public class BrowserLocatorTests
     [Fact]
     public void Branch_yields_space_to_path_and_truncates_by_columns()
     {
-        Assert.Equal("3 items", BrowserPane.StatusWithBranch("3 items", "feature", 29));
-        string status = BrowserPane.StatusWithBranch("3 items", "界界界界", 32);
-        Assert.StartsWith("⎇ ", status);
-        Assert.EndsWith("  3 items", status);
+        Assert.Equal("3 items", BrowserStatus.Of("3 items", "", "feature", 29).Full);
+        string status = BrowserStatus.Of("3 items", "", "界界界界", 32).Full;
+        Assert.StartsWith("(界", status);
+        Assert.EndsWith(")  3 items", status);
         Assert.True(TextWidth.Columns(status) <= 32 - 18);
     }
 
@@ -84,6 +84,7 @@ public sealed partial class BrowserViewTests
             Press(h, Key.Esc);
             Press(h, Key.CursorDown);
             Assert.True(h.Path.HasFocus);
+            Assert.True(popup.Visible);
             Assert.Equal("." + System.IO.Path.DirectorySeparatorChar + "al", h.Path.Text);
             h.Path.Text = "";
             Press(h, Key.CursorDown);
@@ -96,15 +97,80 @@ public sealed partial class BrowserViewTests
             Press(h, Key.Esc);
             Assert.True(h.Path.HasFocus);
             Assert.Equal(h.Root + System.IO.Path.DirectorySeparatorChar, h.Path.Text);
+
+            // The list comes back, and the focus stays in the path.
             Press(h, Key.CursorDown);
+            Assert.True(h.Path.HasFocus);
+            Assert.True(popup.Visible);
+            Assert.Equal(-1, popup.Selected);
+            Press(h, Key.Esc);
+            Press(h, Key.Esc);
             Assert.True(h.List.HasFocus);
+
+            // The selected text of Alt+D suggests nothing.
             Press(h, Key.D.WithAlt);
             Press(h, Key.CursorDown);
+            Assert.True(h.List.HasFocus);
+
+            // Nor does an empty folder.
+            h.List.Open(System.IO.Path.Combine(h.Root, "alpha"));
+            foreach (bool tick in WaitFor(() => !h.List.IsLoading && h.List.Folder.EndsWith("alpha", StringComparison.Ordinal), "alpha")) yield return tick;
+            Press(h, Key.D.WithAlt);
+            Press(h, Key.End);
+            Type(h, System.IO.Path.DirectorySeparatorChar.ToString());
+            Press(h, Key.CursorDown);
+            Assert.False(popup.Visible);
             Assert.True(h.List.HasFocus);
             h.List.Open(System.IO.Path.GetPathRoot(h.Root)!);
             Press(h, Key.D.WithAlt);
             h.Path.Text = "";
             Press(h, Key.CursorDown);
+            Assert.True(h.Path.HasFocus);
+        }
+    }
+
+    [Fact]
+    public void Locator_down_reopens_a_closed_list_and_a_second_down_highlights_its_first_name()
+    {
+        Scenario(root => Directory.CreateDirectory(System.IO.Path.Combine(root, "alpha")), Body);
+        static IEnumerable<bool> Body(Harness h)
+        {
+            var popup = h.Browser.Active.PathPopup;
+            Press(h, Key.D.WithAlt);
+            Type(h, "." + System.IO.Path.DirectorySeparatorChar + "al");
+            foreach (bool tick in WaitFor(() => popup.Visible, "completion")) yield return tick;
+            Press(h, Key.Esc);
+            Assert.False(popup.Visible);
+            Press(h, Key.CursorDown);
+            foreach (bool tick in WaitFor(() => popup.Visible, "the list again")) yield return tick;
+            Assert.Equal(-1, popup.Selected);
+            Press(h, Key.CursorDown);
+            Assert.Equal(0, popup.Selected);
+            Assert.True(h.Path.HasFocus);
+            Press(h, Key.Esc);
+            Assert.False(popup.Visible);
+            Assert.True(h.Path.HasFocus);
+        }
+    }
+
+    [Fact]
+    public void Locator_down_in_an_empty_location_reopens_the_pins()
+    {
+        PinScenario(SeedPins, Body);
+
+        static IEnumerable<bool> Body(Harness h, RecentFiles recent)
+        {
+            recent.Pin(System.IO.Path.Combine(h.Root, "beta"));
+            var popup = h.Browser.Active.PathPopup;
+            Press(h, Key.D.WithAlt);
+            Press(h, Key.Backspace);
+            foreach (bool tick in WaitFor(() => popup.Visible, "The pins")) yield return tick;
+            Press(h, Key.Esc);
+            Assert.False(popup.Visible);
+            Press(h, Key.CursorDown);
+            foreach (bool tick in WaitFor(() => popup.Visible, "The pins again")) yield return tick;
+            Assert.Single(popup.Rows);
+            Assert.Equal(-1, popup.Selected);
             Assert.True(h.Path.HasFocus);
         }
     }

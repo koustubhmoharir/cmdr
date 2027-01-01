@@ -92,7 +92,7 @@ history while you work in documents. Closing the last document selects the last 
 
 In a document, Ctrl+O toggles an independent temporary browser above the editor, starting at the current file. Find and recent files in the Alt+T menu opens it with the name find and recent files. F6 or a click moves focus between the browser and editor. Drag the divider to resize them. Its position is remembered for the current run. Opening a file or switching tabs dismisses the temporary browser. Esc closes the innermost state first, then dismisses it. Ctrl+T moves the same pane into a new leftmost permanent browser tab, keeping its history, search, preview and other state.
 
-The temporary browser supports navigation, New file, New scratchpad and Open with. File management and browser splits are available in permanent browsers. The browser locator sits above the separator and shows the nearest Git branch or detached short commit ID, including for a submodule.
+The temporary browser supports navigation, New file, New scratchpad and Open with. File management and browser splits are available in permanent browsers. The browser locator sits above the separator. Its status follows the path: the nearest Git branch or detached short commit ID in parentheses (also for a submodule), the count, and the file type filter's name as a block of colour. While the path is typed, or on a narrow row, the status is at the right edge.
 
 | Key or gesture | Action |
 |---|---|
@@ -122,7 +122,7 @@ The temporary browser supports navigation, New file, New scratchpad and Open wit
 | ↑ / ↓, PgUp / PgDn or wheel in the completion list | Highlight a matching name. A name matches when it has the typed letters in order: `stt` finds `Shared.Tui.Tests`. Either case matches, unless a capital is typed, which makes the match case-sensitive. The names that start with the text are first |
 | Tab with suggestions | Complete the highlighted name, or the first match if none is highlighted. Each new list starts with no selection |
 | Click a suggestion | Complete that name and keep editing |
-| ↓ with the completion list closed | Return to the file list only if the text matches the current folder, ignoring a final directory separator. Otherwise keep editing |
+| ↓ with the completion list closed | Show the list for the typed text again, with no name highlighted. When there is nothing to list, also with the text selected or the cursor not at its end, return to the file list if the text matches the current folder, ignoring a final directory separator, and otherwise keep editing |
 | Tab with the completion list closed, or Shift+Tab | Submit an edited location like Enter. If only a final separator differs or the text is unchanged, move focus as usual |
 | Enter in the location | Open the typed path. If a suggestion is highlighted, complete it first |
 | Esc in the location | Dismiss the completion list and keep editing. With the list closed, restore the current folder and return to the file list |
@@ -157,7 +157,7 @@ The temporary browser supports navigation, New file, New scratchpad and Open wit
 | Click a column header | Sort by it, and again to reverse |
 | Alt+S | Sort by: a menu of Name, Type, Size and Modified, with a dot at the column the list is sorted by. Choosing another column sorts by it, and choosing the current one reverses it. It does nothing during a search |
 | Right-click the Name header | The sort menu, as Alt+S. Not during a name find, whose rows are not sorted |
-| Alt+E, or a click on the count and filter at the top right | File types: a menu that limits the list to a kind of file (see below) |
+| Alt+E, or a click on the status (count and filter) in the top row | File types: a menu that limits the list to a kind of file (see below) |
 | Right-click a Size, Modified or Mode header | The format of that column |
 | Right-click a row, or F10 or the Menu key | Open the item menu (see [Menus and hints](#menus-and-hints)) |
 | Right-click blank space, or Shift+F10 | Open the folder menu |
@@ -180,7 +180,7 @@ files whose details are not read yet. Folders are left as they are, and a link's
 unblock, such as a read-only one, is named with the reason. The name column is as wide as the longest name on screen,
 plus a margin, so the other columns stay where they are while the list scrolls.
 
-**File types** (Alt+E, the folder menu, the palette, or a click on the count at the top right) limits the list to some files. Folders are
+**File types** (Alt+E, the folder menu, the palette, or a click on the count in the top row) limits the list to some files. Folders are
 always shown. The menu opens under the count, with a dot at the current choice:
 
 - All files, then the groups Scripts and programs, Source code, Projects, Text, Office and PDF, Data and configuration, Images, audio and

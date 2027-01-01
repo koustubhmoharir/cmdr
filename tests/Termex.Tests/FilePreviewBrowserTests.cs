@@ -1763,16 +1763,19 @@ public sealed class FilePreviewBrowserTests
             h.Preview.ChooseLanguage();
             shown!.Single(command => command.Name == "  JSON").Execute!();
             Assert.Equal("Formatted", h.Preview.FormatCommandName);
+            Assert.Contains("^F Find  Alt+⇧F Formatted", Row(h, h.App.Screen.Height - 1), StringComparison.Ordinal);
 
             Press(h, Key.F.WithAlt.WithShift);
             foreach (bool tick in UntilFormatted(h)) yield return tick;
             Assert.Equal("Original text", h.Preview.FormatCommandName);
+            Assert.Contains("^F Find  Alt+⇧F Original text", Row(h, h.App.Screen.Height - 1), StringComparison.Ordinal);
             Assert.Equal("[\n  1\n]", h.Preview.Area.Text);
 
             h.Preview.ChooseLanguage();
             shown!.Single(command => command.Name.TrimStart().StartsWith("Automatic", StringComparison.Ordinal)).Execute!();
             Assert.Equal("[1]", h.Preview.Area.Text);
             Assert.DoesNotContain("formatted", h.Preview.StatusText());
+            Assert.DoesNotContain("Alt+⇧F", Row(h, h.App.Screen.Height - 1), StringComparison.Ordinal);
 
             h.Preview.ChooseLanguage();
             shown!.Single(command => command.Name == "  JSON").Execute!();

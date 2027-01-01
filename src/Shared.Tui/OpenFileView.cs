@@ -283,6 +283,8 @@ internal sealed class OpenFileView : Dialog<string?>, IScopedDialog
     // The keys of the path field that the completion popup did not take.
     private void OnPathKey(object? sender, Key key)
     {
+        // The completion subscribes to the same event first, and takes the Down that brings its list back.
+        if (key.Handled) return;
         if (key == Key.Enter)
         {
             OpenTypedPath();

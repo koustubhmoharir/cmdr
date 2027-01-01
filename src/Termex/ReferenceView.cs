@@ -292,7 +292,7 @@ internal sealed class ReferenceView : View
         if (preview.IsShown)
         {
             _previewHeader.Set(preview.FilePath ?? "", false, preview.StatusText());
-            _hints.Show(FilePreview.Hints(preview.ShowsCursor));
+            _hints.Show(FilePreview.Hints(preview.ShowsCursor, preview.FormatCommandName));
         }
         else UpdateHints();
     }

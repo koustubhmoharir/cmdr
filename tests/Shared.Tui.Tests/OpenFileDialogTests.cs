@@ -398,6 +398,27 @@ public sealed class OpenFileDialogTests : IDisposable
     }
 
     [Fact]
+    public void Down_reopens_the_completion_list_and_leaves_the_focus_in_the_path()
+    {
+        Run(_folder, Steps);
+
+        static IEnumerable<bool> Steps(OpenFileView view, Ui ui)
+        {
+            ui.Press(Key.L.WithCtrl);
+            ui.Type("su");
+            ui.Press(Key.Esc);
+            Assert.False(view.PathPopup.Visible);
+            ui.Press(Key.CursorDown);
+            Assert.True(view.PathPopup.Visible);
+            Assert.Equal(-1, view.PathPopup.Selected);
+            Assert.True(view.PathBox.HasFocus);
+            Assert.False(view.List.HasFocus);
+            ui.Press(Key.Esc, Key.Esc, Key.Esc);
+            yield return true;
+        }
+    }
+
+    [Fact]
     public void Nothing_can_be_marked()
     {
         Run(_folder, Steps);
