@@ -149,4 +149,26 @@ public sealed class ScratchpadTabTests : IDisposable
             Assert.Equal("= Plain now\n", File.ReadAllText(pad));
         }
     }
+
+    [Fact]
+    public void A_link_in_a_scratchpad_opens_its_file_in_a_tab_and_Alt_Left_returns_to_the_scratchpad()
+    {
+        // The item has one link, so Ctrl+Enter follows it without the caret on it.
+        string pad = Write("pad.adoc", ":termex-scratchpad: 1\n:hardbreaks-option:\n\n[x=0,y=0]\n* see link:other.adoc[other] now\n");
+        string other = Write("other.adoc", "= Title\n");
+        Run(Steps);
+
+        IEnumerable<bool> Steps(IApplication app, Workspace workspace)
+        {
+            Assert.True(workspace.Open(pad));
+            IEditorSession scratchpad = workspace.Active!;
+            Press(app, Key.Enter, Key.Enter.WithCtrl);
+            foreach (bool tick in UiScenario.Until(() => workspace.Active != scratchpad, "The opened file")) yield return tick;
+            Assert.Equal(other, workspace.Active!.Path);
+
+            Press(app, Key.CursorLeft.WithAlt);
+            foreach (bool tick in UiScenario.Until(() => workspace.Active == scratchpad, "The scratchpad again")) yield return tick;
+            Assert.Equal(pad, workspace.Active!.Path);
+        }
+    }
 }

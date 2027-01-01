@@ -57,7 +57,9 @@ public enum PadCellFlags
 /// <param name="Kind">What the cell is.</param>
 /// <param name="Flags">The marks.</param>
 /// <param name="Color">The name of the text's colour combination (see <see cref="PadTextColors"/>), or null.</param>
-public readonly record struct PadCell(string Text, int Width, CellStyle Style, PadCellKind Kind, PadCellFlags Flags, string? Color = null, bool ActiveSpan = false);
+/// <param name="ActiveSpan">Whether the character is in the inline span under the caret.</param>
+/// <param name="Link">The destination of the link that the character is in, or null.</param>
+public readonly record struct PadCell(string Text, int Width, CellStyle Style, PadCellKind Kind, PadCellFlags Flags, string? Color = null, bool ActiveSpan = false, string? Link = null);
 
 /// <summary>A cell that is drawn on the canvas beside a block.</summary>
 /// <param name="Cell">The canvas cell.</param>

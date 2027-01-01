@@ -439,13 +439,13 @@ public sealed class PadBlockView
         {
             for (int at = Math.Max(0, from); at < Math.Min(columns.Length, to); at++)
             {
-                columns[at] = new PadCell(" ", 1, glyph.Style, kind, flags, glyph.Color, active);
+                columns[at] = new PadCell(" ", 1, glyph.Style, kind, flags, glyph.Color, active, glyph.Link);
             }
 
             return;
         }
 
-        columns[from] = new PadCell(glyph.Text, glyph.Width, glyph.Style, kind, flags, glyph.Color, active);
+        columns[from] = new PadCell(glyph.Text, glyph.Width, glyph.Style, kind, flags, glyph.Color, active, glyph.Link);
         for (int at = from + 1; at < to; at++)
         {
             columns[at] = null;

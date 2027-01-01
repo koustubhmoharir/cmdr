@@ -20,6 +20,9 @@ internal sealed partial class PadWindow
     private (System.Drawing.Point Position, PadPoint Origin)? _pressed;
     private bool _dragged;
 
+    // The destination of the link that was under the pointer at the last press.
+    private string? _pressedLink;
+
     // The press was on the block that the cursor was on already, so that the click goes in.
     private bool _goesIn;
 
@@ -36,6 +39,20 @@ internal sealed partial class PadWindow
         // The horizontal flags contain the vertical ones, so they are tested first.
         MouseFlags flags = mouse.Flags;
         bool shift = flags.HasFlag(MouseFlags.Shift);
+
+        // A Ctrl+click on a link follows it on the click, which comes after the release, so that the press and the release stay with this view.
+        // The link is the one that was there at the press, as the press can put the cursor into the text and so lay it out anew.
+        if (flags.HasFlag(MouseFlags.LeftButtonPressed) && !flags.HasFlag(MouseFlags.PositionReport))
+        {
+            _pressedLink = _editor.LinkAt(_view.CellAt(position));
+        }
+
+        if (flags.HasFlag(MouseFlags.LeftButtonClicked) && flags.HasFlag(MouseFlags.Ctrl) && !_dragged && _pressedLink is { } url)
+        {
+            FollowUrl(url);
+            return true;
+        }
+
         if (flags.HasFlag(MouseFlags.WheeledLeft) || (shift && flags.HasFlag(MouseFlags.WheeledUp)))
         {
             ScrollView(-WheelColumns, 0);

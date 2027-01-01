@@ -190,6 +190,11 @@ internal sealed partial class PadWindow
             Add("Previous block", () => NextBlockOrLevel(back: true), "⇧Tab");
         }
 
+        if (FollowLinkCommand() is { } follow)
+        {
+            commands.Add(follow);
+        }
+
         Add("Outline", ShowOutline, "Alt+O");
         commands.Add(ContextMenuCommand());
         commands.Add(new PaletteCommand("Save", Key.S.WithCtrl, "^S"));

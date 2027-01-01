@@ -222,6 +222,10 @@ internal sealed partial class PadWindow
                 _editor.NewLine();
             }
         }
+        else if (IsFollowKey(key))
+        {
+            FollowAtCursor();
+        }
         else if (key == Key.Esc)
         {
             _editor.Esc();

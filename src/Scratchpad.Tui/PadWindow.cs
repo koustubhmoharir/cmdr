@@ -290,6 +290,10 @@ internal sealed partial class PadWindow : Window
         {
             _message.ShowMessage(problem, error: true);
         }
+        else if (_editor.CaretLink() is { } link)
+        {
+            _message.ShowMessage(MainWindow.LinkArrow + link, false);
+        }
         else
         {
             string indicator = _editor.IsSource ? "Source" : _editor.TypingIndicator;

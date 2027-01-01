@@ -230,6 +230,27 @@ The cursor is always at one of these places. Enter goes one level in and Esc one
 **Outline.** Alt+O lists the captions, from top to bottom and then left to right. Choosing one moves the view there and puts the
 cursor on the block. Blocks without a caption are not listed.
 
+## Links
+
+Links in the text are followed as mdedit follows them (see `docs/mdedit.md`, Links).
+
+- **Ctrl+Enter** follows the link under the caret. Ctrl+J does the same, for terminals that send Ctrl+Enter as a line feed.
+  The caret is on a link when the character after it is in the link, so a caret just before the link's first shown
+  character is on it. In an item or cell with one link, the key follows that link. With several, a menu lists their URLs.
+  Elsewhere the key does nothing.
+- **Ctrl+click** on a link follows it. The press and the release place the cursor as a plain click does.
+- The message line shows `→` and the URL while the caret is on a link, unless a message is shown.
+- A file link (`other.adoc#plan`) asks the host to open the file, relative to the scratchpad's folder, at the fragment.
+  The host keeps this place in the history, so Alt+Left in the opened file goes back to the same cursor and view.
+  A scratchpad's own Alt+Left moves the block or item left, so it does not go back from a scratchpad.
+- A URL is copied, with the same message as Copy. An empty link says so.
+- A fragment (`#id`, `<<id>>` or `xref:id[]`) goes to the first anchor or heading with that name in the file's order, in a
+  text, an item or a cell. The cursor goes to the block, or into the item or cell with the anchor.
+- **`<<Caption>>`** goes to the block whose caption is that text. The comparison ignores case and the blanks at the
+  ends, so `<<Release plan>>` finds the block captioned `Release plan`. An anchor with the same name wins over a caption.
+- A fragment that nothing has says `No heading #name` on the message line, and the cursor stays.
+- Follow link is in the palette and in the context menu, only where it would do something.
+
 ## Saving
 
 - Every change is written at once, in the background and atomically (`AtomicFile`). While a write is running, only the newest
@@ -253,5 +274,5 @@ mdedit's table view joins the lines of a cell into one, so grid cells need a lay
 
 ## Later
 
-Search, copying blocks, following links, remembering the view, blocks inside items and cells, and csvedit's
+Search, copying blocks, remembering the view, blocks inside items and cells, and csvedit's
 formulas in grids.

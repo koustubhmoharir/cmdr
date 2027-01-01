@@ -692,6 +692,15 @@ that does not report held keys every arrow is fast, and Alt+arrow goes one cell.
   or text. On the empty canvas it moves the view.
 - **Right-click** for a menu of the commands at that place.
 - **Wheel** moves the view, with Shift sideways.
+- **Ctrl+click** on a link follows it (see Links).
+
+### Links
+
+Ctrl+Enter (or Ctrl+J) follows the link under the caret in a text. In an item or cell it follows the only link there, or
+offers the links of the item or cell in a menu when there are several. A file link opens the file in its tab, and Alt+Left
+in that file returns to the scratchpad where it was. A `#id`, `<<id>>` or `<<Caption>>` goes to the block, item or cell
+that it names, in this scratchpad. A URL is copied. Follow link is in the palette and the context menu where it works.
+The details are in [the scratchpad design](scratchpad-design.md#links).
 
 ### Saving
 

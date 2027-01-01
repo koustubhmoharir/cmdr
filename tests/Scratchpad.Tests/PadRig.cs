@@ -19,13 +19,14 @@ internal sealed class FakeHost(IApplication app) : IEditorHost, IEditorHostReope
     public List<IEditorSession> Closed { get; } = [];
     public List<string> Reopened { get; } = [];
     public int FilePathCount { get; private set; }
+    public List<(string Path, string? Fragment)> Navigations { get; } = [];
 
     public void ShowFilePathMenu() => FilePathCount++;
 
     public void Browse() { }
     public void Quit() { }
     public void Close(IEditorSession session) => Closed.Add(session);
-    public void Navigate(string path, string? fragment) { }
+    public void Navigate(string path, string? fragment) => Navigations.Add((path, fragment));
     public void History(bool forward) { }
     public void Reopen(IEditorSession session, string editorId) => Reopened.Add(editorId);
 }

@@ -33,7 +33,7 @@ How to read the tables:
 | Ctrl+G | New group (edit mode) | document, preview: go to line | Go to line | | Go to | | | activity: go to tab | | | | | |
 | Ctrl+H | | | read mode: back | | Replace (alias of Ctrl+R) | | | | | | | | |
 | Ctrl+I | | | Italic | Italic | | | | | | | | | |
-| Ctrl+J | | | Follow link; read mode: scroll down; fragment editor: apply | | | | | | | | | | |
+| Ctrl+J | | | Follow link; read mode: scroll down; fragment editor: apply | Follow link | | | | | | | | | |
 | Ctrl+K | | | read mode: scroll up | | | Pick schema | | query editor: toggle comment | | | | | |
 | Ctrl+L | Toggle log (run mode) | browser: go to path | read mode: forward | | | | | | | Logs | | | Open file dialog: go to path |
 | Ctrl+M | | | | | | | | | | | | | |
@@ -222,7 +222,7 @@ Of Ctrl+digit only the one that is taken is listed.
 | Ctrl+PgDn | | anywhere: next tab | | | | | | Next query tab | next tab | | | | |
 | Ctrl+Del | | | Delete word after | Delete word after; grid: remove column | Delete columns | | | | | | | | |
 | Ctrl+Backspace | | | Delete word before; read mode: back | Delete word before | | | | | | | | | |
-| Ctrl+Enter | | browser: open with (and run command); conflict review: apply | Follow link; read mode: scroll down; fragment editor: apply | | Show value; formula column: fill down; value editor: apply | Multi-line edit | | designer: open SQL in a query | | | | | |
+| Ctrl+Enter | | browser: open with (and run command); conflict review: apply | Follow link; read mode: scroll down; fragment editor: apply | Follow link | Show value; formula column: fill down; value editor: apply | Multi-line edit | | designer: open SQL in a query | | | | | |
 | Ctrl+Space | | code: completion | | | Select column; formula: completion | Suggestions | | editor: complete; results: select column; designer: type list | | | | | |
 
 ## Ctrl+Shift with arrows and other named keys

@@ -13,6 +13,12 @@ internal enum FormattedKind
     Cell,
 }
 
+/// <summary>A link of a text: the characters from <paramref name="Start"/> to <paramref name="End"/> show it, and it goes to <paramref name="Url"/>.</summary>
+/// <param name="Start">The offset of its first shown character in the text.</param>
+/// <param name="End">The offset after its last shown character.</param>
+/// <param name="Url">The destination, as mdedit's parser gives it.</param>
+internal readonly record struct TextLink(int Start, int End, string Url);
+
 /// <summary>
 /// Formatted text from mdedit's AsciiDoc parser. Each text is parsed on its own behind the pad's header, and kept, so that
 /// a change parses the changed text only.
@@ -187,6 +193,51 @@ internal sealed class FormattedText
         return _prefix.Length + index;
     }
 
+    /// <summary>The links of a text, in the order of the text, as the offsets of the characters they show.</summary>
+    public IReadOnlyList<TextLink> Links(FormattedKind kind, string text) => LinksOf(Find(kind, text));
+
+    /// <summary>
+    /// The offset in a text of the anchor or heading that a fragment names, or null. The anchors are those of mdedit's parser,
+    /// matched as <see cref="HeadingAnchors.Find"/> matches them; an anchor in the header of the file is not one of the text's.
+    /// </summary>
+    public int? AnchorOffset(FormattedKind kind, string text, string fragment)
+    {
+        Entry entry = Find(kind, text);
+        ImmutableArray<HeadingAnchor> anchors = [.. entry.Document.Anchors.Where(anchor => anchor.Start >= _prefix.Length)];
+        return HeadingAnchors.Find(anchors, fragment) is { } start ? OffsetOf(entry, start) : null;
+    }
+
+    // The links of a parsed text as the offsets of the characters they show; a link that shows none is left out.
+    private List<TextLink> LinksOf(Entry entry) => entry.Links ??= [.. entry.Document.Blocks
+        .SelectMany(block => block.Links)
+        .Select(link => new TextLink(OffsetOf(entry, link.Start), OffsetOf(entry, link.End), link.Url))
+        .Where(link => link.End > link.Start)
+        .OrderBy(link => link.Start)];
+
+    // The destination of the link that the character at a text offset is in, or null. The links are sorted and do not overlap, so only
+    // the last one that starts at or before the offset can hold it.
+    private static string? LinkAt(List<TextLink> links, int offset)
+    {
+        int low = 0;
+        int high = links.Count - 1;
+        int found = -1;
+        while (offset >= 0 && low <= high)
+        {
+            int middle = (low + high) / 2;
+            if (links[middle].Start <= offset)
+            {
+                found = middle;
+                low = middle + 1;
+            }
+            else
+            {
+                high = middle - 1;
+            }
+        }
+
+        return found >= 0 && offset < links[found].End ? links[found].Url : null;
+    }
+
     /// <summary>A text as inline code is written into it (see <see cref="CodeText"/>).</summary>
     public CodeText Code(FormattedKind kind, string text) => new(_prefix, kind, text);
 
@@ -305,6 +356,7 @@ internal sealed class FormattedText
     private TextRows Lay(Entry entry, string text, int width, int skipped)
     {
         List<(int Start, int End, string Name)> colors = Colors(entry.Document);
+        List<TextLink> links = LinksOf(entry);
         DocumentLayout layout = DocumentLayout.Build(entry.Document, width + Gutter, new LayoutCache(),
             editable: entry.IsEditing, asciidoc: entry.IsEditing);
         var rows = new TextRow[Math.Max(1, layout.LineCount - skipped)];
@@ -344,7 +396,7 @@ internal sealed class FormattedText
                 if (cell.Text == "\t")
                 {
                     int size = 4 - (column % 4);
-                    glyphs.Add(new Glyph(" ", size, cell.Style, offset, color, sourceEnd));
+                    glyphs.Add(new Glyph(" ", size, cell.Style, offset, color, sourceEnd, LinkAt(links, offset)));
                     column += size;
                 }
                 else if (cell.Width == 0 && cell.Text.Length > 0 && !char.IsControl(cell.Text[0]))
@@ -357,7 +409,7 @@ internal sealed class FormattedText
                 else if (cell.Text.Length > 0)
                 {
                     (string shown, int size) = TextRows.Shown(cell.Text);
-                    glyphs.Add(new Glyph(shown, size, cell.Style, offset, color, sourceEnd));
+                    glyphs.Add(new Glyph(shown, size, cell.Style, offset, color, sourceEnd, LinkAt(links, offset)));
                     column += size;
                 }
             }
@@ -624,6 +676,9 @@ internal sealed class FormattedText
         public int[]? Offsets { get; } = offsets;
 
         public TextRows? Natural { get; set; }
+
+        /// <summary>See <see cref="FormattedText.LinksOf"/>.</summary>
+        public List<TextLink>? Links { get; set; }
 
         public Dictionary<int, TextRows> Wrapped { get; } = [];
     }

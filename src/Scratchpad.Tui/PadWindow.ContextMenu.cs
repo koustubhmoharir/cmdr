@@ -81,6 +81,7 @@ internal sealed partial class PadWindow
         else if (cursor is ItemCursor || inItem)
         {
             Copies(cut: true, inItem ? PasteCommand() : null);
+            Group(FollowLinkCommand());
             Formats();
             Group(NewItemCommand(above: true, wholeKey("Alt+⇧;")), NewItemCommand(above: false, wholeKey("Alt+;")),
                 LevelInCommand(), LevelOutCommand(), MoveItemCommand(down: false, wholeKey("Alt+↑")),
@@ -91,6 +92,7 @@ internal sealed partial class PadWindow
         else if (cursor is GridCursor || inCell)
         {
             Copies(cut: true, PasteCommand(), ClearCellsCommand(wholeKey("Del")));
+            Group(FollowLinkCommand());
             Formats();
             Group(NewRowCommand(above: true), NewRowCommand(above: false), DuplicateRowsCommand(),
                 MoveRowCommand(down: false, wholeKey("Alt+↑")), MoveRowCommand(down: true, wholeKey("Alt+↓")),
@@ -104,6 +106,7 @@ internal sealed partial class PadWindow
         else if (inText)
         {
             Copies(cut: true, PasteCommand(), SelectAllCommand());
+            Group(FollowLinkCommand());
             Formats();
             Group(CaptionCommand(), fitted ? FitToContentCommand() : null);
             UndoRedo();

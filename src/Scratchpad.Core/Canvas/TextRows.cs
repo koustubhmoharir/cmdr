@@ -10,7 +10,9 @@ namespace Scratchpad.Core.Canvas;
 /// <param name="Style">The look.</param>
 /// <param name="Offset">The offset of the source character; -1 for what a formatted text shows without one.</param>
 /// <param name="Color">The name of its colour combination (see <see cref="PadTextColors"/>), or null.</param>
-internal readonly record struct Glyph(string Text, int Width, CellStyle Style, int Offset, string? Color = null, int SourceEnd = -1);
+/// <param name="SourceEnd">The offset after the source of the expansion it ends, or -1.</param>
+/// <param name="Link">The destination of the link that the character is in, or null.</param>
+internal readonly record struct Glyph(string Text, int Width, CellStyle Style, int Offset, string? Color = null, int SourceEnd = -1, string? Link = null);
 
 /// <summary>One shown row of a text. A source row has one glyph for every place the caret can be on it.</summary>
 /// <param name="Glyphs">The glyphs from the left.</param>
