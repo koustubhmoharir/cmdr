@@ -673,6 +673,8 @@ travel, Ctrl+A selects all of the text, items or cells, Ctrl+C copies the text a
 undo and redo, F2 edits the caption of the block in a field on its top border (Enter writes it, Esc keeps the old one), and Alt+O lists the captions to go to one. The palette also has column width,
 new column, remove row and column, header row and fit to content.
 
+Ctrl+F finds text, F3 and Shift+F3 go to the next and previous match, and Ctrl+R replaces matches, with Replace next or Replace all, as in mdedit. A replacement keeps the markup around the text it replaces, such as bold, code, colour and link labels.
+
 **Formatting.** Ctrl+B makes text bold, Ctrl+I italic, and Alt+B previews the eight text colors.
 Choose No color to clear one. These keys affect the selection or set the style for the next characters.
 On selected items or cells they format the entire contents. Ctrl+' makes the selection inline code, or with no selection asks

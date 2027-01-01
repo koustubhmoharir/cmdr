@@ -20,6 +20,38 @@ internal enum FormattedKind
 /// <param name="Url">The destination, as mdedit's parser gives it.</param>
 internal readonly record struct TextLink(int Start, int End, string Url);
 
+/// <summary>What a text shows, as <see cref="FormattedText.ShownOf"/> gives it.</summary>
+/// <param name="characters">The characters with their offsets in the text, in the order of the offsets.</param>
+internal sealed class ShownText((int Offset, string Text)[] characters)
+{
+    /// <summary>The characters shown from the source range <c>[from, to)</c>.</summary>
+    public string Part(int from, int to)
+    {
+        int low = 0;
+        int high = characters.Length;
+        while (low < high)
+        {
+            int middle = (low + high) / 2;
+            if (characters[middle].Offset < from)
+            {
+                low = middle + 1;
+            }
+            else
+            {
+                high = middle;
+            }
+        }
+
+        var part = new System.Text.StringBuilder();
+        for (int index = low; index < characters.Length && characters[index].Offset < to; index++)
+        {
+            part.Append(characters[index].Text);
+        }
+
+        return part.ToString();
+    }
+}
+
 /// <summary>
 /// Formatted text from mdedit's AsciiDoc parser. Each text is parsed on its own behind the pad's header, and kept, so that
 /// a change parses the changed text only.
@@ -219,6 +251,28 @@ internal sealed class FormattedText
         }
 
         return new RenderSearchResult(matches.ToImmutable(), found.TimedOut);
+    }
+
+    /// <summary>The characters that a text shows, each with its offset in the text: no markup, and no bullets, which have no source of their own.</summary>
+    public ShownText ShownOf(FormattedKind kind, string text)
+    {
+        Entry entry = Find(kind, text);
+        var characters = new List<(int Offset, string Text)>();
+
+        // What is parsed in front of the text is not a part of it.
+        int start = _prefix.Length + kind switch { FormattedKind.Item => ItemStart.Length, FormattedKind.Cell => CellStart.Length, _ => 0 };
+        foreach (RenderBlock block in entry.Document.Blocks.Where(block => block.End >= start))
+        {
+            foreach (Cell cell in block.Runs.SelectMany(run => run.Cells))
+            {
+                if (cell.IsMapped && block.Start + cell.Offset >= start)
+                {
+                    characters.Add((OffsetOf(entry, block.Start + cell.Offset), cell.Text));
+                }
+            }
+        }
+
+        return new ShownText([.. characters.OrderBy(character => character.Offset)]);
     }
 
     /// <summary>The links of a text, in the order of the text, as the offsets of the characters they show.</summary>

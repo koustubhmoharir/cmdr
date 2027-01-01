@@ -41,7 +41,7 @@ How to read the tables:
 | Ctrl+O | Browse files | anywhere: show or hide the temporary browser | Browse files | Browse files | Browse files | Browse files | Browse files | Connections | | | | Cleanup configs | |
 | Ctrl+P | | | | | | | | | | | | | command palette, in every app |
 | Ctrl+Q | Quit | anywhere: quit | Quit | Quit | Quit | Quit (nested: back) | Quit | Quit | anywhere: quit | | | Quit | search bar: passes to the window |
-| Ctrl+R | Restart (run mode) | browser: rename; document: replace | Replace | | Replace | | | query list, connections: rename or edit | | Restart | | | |
+| Ctrl+R | Restart (run mode) | browser: rename; document: replace | Replace | Replace | Replace | | | query list, connections: rename or edit | | Restart | | | |
 | Ctrl+S | Save | anywhere outside the temporary browser: save | Save | Save | Save | Save | | Save query; designer: export CSV | Clean up disk: save the config being edited | | | | search bar: passes to the window |
 | Ctrl+T | | temporary browser, references: move to tab | Table menu | | | | | connections: test | | | | | |
 | Ctrl+U | | | | | | | | | | | | | |

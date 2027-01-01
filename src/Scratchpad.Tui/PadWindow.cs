@@ -57,6 +57,7 @@ internal sealed partial class PadWindow : Window, ISearchHost
         // The search bar sits above the canvas, and is shown with the canvas one row shorter (see ShowSearchBar).
         _search = new DocumentSearch(this, new PadSearchTarget(_editor));
         _search.Bar.PassThroughKeys.Add(FindKey);
+        _search.Bar.PassThroughKeys.Add(ReplaceKey);
         _search.Bar.EscapeCloses = true;
         _search.Bar.X = 0;
         _search.Bar.Y = 0;

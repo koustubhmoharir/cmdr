@@ -267,6 +267,15 @@ Links in the text are followed as mdedit follows them (see `docs/mdedit.md`, Lin
 - Every match that shows is highlighted, the active one in another colour, in formatted and source rows and in captions.
 - An edit, or a change from outside, searches again and drops the active match. The cursor does not move.
 - The palette has Find, Find next and Find previous. The hints of the canvas and of a block end with `^F Find`.
+- **Ctrl+R** replaces, with the questions of mdedit's replace: Replace next, Replace all or Cancel, then the replacement. The
+  search is the one of the bar; without a query the bar says so. Replace next takes the first match at or after the cursor, else the
+  first one. Replace all takes every match in captions, texts, items and cells, and is one undo step. A match whose source is
+  what it shows is replaced in the source, so the markup around it stays (bold, code, colour, a link's label). The result is
+  parsed once and must show the old text with the matches replaced; blanks are not compared. Any other match, such as one over the
+  edge of bold, is replaced as a paste over it, and loses that markup. Markup characters in the replacement are source, as in mdedit:
+  `*x*` gives a bold x. A replacement that would change the text around it, such as `]` in a link's label, is refused. A part of a generated text (a reference to an attribute) and
+  text of an included file, or an include line, are left, and the message says why ("Replaced 4 of 5 matches: ..."). The cursor goes into the replaced text
+  after the replacement; after Replace all it stays where it was. A pad that changed while the questions were open is not written.
 
 ## Saving
 
@@ -291,5 +300,5 @@ mdedit's table view joins the lines of a cell into one, so grid cells need a lay
 
 ## Later
 
-Replace, copying blocks, remembering the view, blocks inside items and cells, and csvedit's
+Copying blocks, remembering the view, blocks inside items and cells, and csvedit's
 formulas in grids.

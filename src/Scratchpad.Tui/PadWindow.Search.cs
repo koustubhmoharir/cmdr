@@ -42,6 +42,10 @@ internal sealed partial class PadWindow
         {
             _search.Find(next: key == FindNextKey);
         }
+        else if (key == ReplaceKey)
+        {
+            Replace();
+        }
         else if (key == Key.Esc && _search.IsOpen)
         {
             _search.Close();
@@ -62,6 +66,12 @@ internal sealed partial class PadWindow
         if (key == FindKey)
         {
             OpenSearch();
+            return true;
+        }
+
+        if (key == ReplaceKey)
+        {
+            Replace();
             return true;
         }
 

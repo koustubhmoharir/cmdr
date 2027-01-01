@@ -35,9 +35,15 @@ public sealed partial class PadEditor
     /// <summary>Sets the caption of the block that the cursor is on or in; an empty one is none.</summary>
     public bool SetCaption(string? caption)
     {
-        string? clean = caption is null ? null : Clean(caption).Replace('\n', ' ');
-        clean = string.IsNullOrEmpty(clean) ? null : clean;
+        string? clean = caption is null ? null : CaptionOf(caption);
         return ChangeFrame(block => block with { Caption = clean });
+    }
+
+    // A caption is one line of plain text; an empty one is no caption.
+    private static string? CaptionOf(string text)
+    {
+        string clean = Clean(text).Replace('\n', ' ');
+        return clean.Length == 0 ? null : clean;
     }
 
     /// <summary>Removes the given width and height of the block that the cursor is on or in.</summary>
